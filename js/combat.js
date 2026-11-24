@@ -1489,7 +1489,7 @@ const Combat = (() => {
     const onEarth = v.body === EARTH, near = onEarth && len(v.x - at(8000, 0, 0).x, v.y - at(8000, 0, 0).y, v.z - at(8000, 0, 0).z) < 60000;
     const m = mode();
     // the range: spawn once the player is near it (and on), keep it while they stay
-    if (m !== 'off' && near && !S.spawned && Terrain.earthMap.state === 'ready' && !GroundAI.battle) spawnAll(F); // (none in a Practice Battle)
+    if (m !== 'off' && near && !S.spawned && Terrain.earthMap.state === 'ready' && !GroundAI.battle && !(typeof Ship !== 'undefined' && Ship.battle)) spawnAll(F); // (none in a Practice Battle; [WP10b] nor in the Naval Practice battle)
     if ((m === 'off' || !near) && S.spawned) clearTargets(F);
     if (S.spawned) {
       for (const t of S.targets) {

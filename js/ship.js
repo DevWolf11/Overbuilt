@@ -174,6 +174,14 @@ const SHIP = {
   // [WP10 review] the sea round the Naval Range for the computer's ships' ways: depths on a `cell` m lattice over (e, z)
   // from (e0, z0), w × h cells, `slice` looked up a frame; a cell deeper than `deep` m is open water (dearer beside the shallows)
   NAV: { e0: -10000, z0: -16000, cell: 500, w: 76, h: 64, deep: 12, slice: 32 },
+  // [WP10b] the Naval Practice battle (§9.3): a side's tickets and the time limit (s), as the ground Practice Battle's; the
+  // player back `respawn` s after she is lost (a room's 5 s), the respawn panel `panel` s on (after she has gone down);
+  // a computer's ship back at her side's start `back` s after she went; a start taken only with nothing within `clear` m
+  // of it, out of the other side's sight (masthead to masthead over the horizon), or, after `wait` s of looking for one,
+  // in it; a design's masthead `top` m for that before she is built; the side's orders every `orders` s: in column
+  // `column` m astern of the ship ahead, a zone held (stopped in it) from hold[0] × its r of its middle until she drifts
+  // past hold[1] ×; a zone counts as the side's only all taken
+  NBATTLE: { tickets: 600, limit: 900, respawn: 5, panel: 1.6, back: 15, clear: 90, wait: 30, top: 30, orders: 1, column: 600, hold: [0.45, 0.8] },
   // ---- waves (§5.1): at Moderate, [amplitude m, period s, direction ° from the swell's heading, phase rad]
   SEA: { calm: { a: 0.3, t: 0.75 }, moderate: { a: 1.0, t: 1.0 }, rough: { a: 2.5, t: 1.36 } }, // amplitude and period factors
   WAVES: [[0.28, 5.5, 0, 0.0], [0.18, 4.4, 25, 1.7], [0.12, 6.6, -20, 4.1], [0.07, 3.3, 50, 2.6]],
@@ -3442,7 +3450,7 @@ const Ship = (() => {
     if (!v.ko) { v.ko = { why: 'ship', x: why === 'magazine', t: now }; for (const p of v.parts) if (p.def.control) p.ko = true; }
     v.throttle = 0;
     if (sim) {
-      const mine = v !== sim.active && v.doomBy && v.doomBy !== v && typeof Combat !== 'undefined' && Combat.byMe && Combat.byMe(v.doomBy, sim);
+      const mine = v !== sim.active && v.doomBy && v.doomBy !== v && typeof Combat !== 'undefined' && Combat.byMe && Combat.byMe(v.doomBy, sim) && !(v.ai && v.ai.ally); // ([WP10b] an ally we sank is no kill: the battle's feed says so)
       if (mine) {
         if (typeof Death !== 'undefined' && Death.feedback) Death.feedback(BANNER[v.fate] || 'SUNK', sim); // (her fate's word: SUNK once she goes down, fateStep)
         if (typeof Armour !== 'undefined') Armour.fb.ko = { text: `${word}!`, t: now };
@@ -5110,6 +5118,7 @@ const Ship = (() => {
       if (!a.away || now - a.awayAt > 60 || now < a.awayAt || hdist(a.away, v) < 600) { a.away = from ? awayPt(v, from) : null; a.awayAt = now; }
       hdg = a.away ? seaWay(v, a.away, now) : from ? wrapAngle(bearingTo(v, S, from) + Math.PI) : psi; tel = 4; a.state = 'retreat';
       if (now - a.smokeAt >= 1 && Combat.S.smoke.length < 60) { a.smokeAt = now; smokeAstern(v); }
+    } else if (a.nb && battleHelm(v, F, now, psi, T, BH)) { hdg = BH.hdg; tel = BH.tel; // [WP10b] (the Naval Practice battle's orders: a zone held, the column, the side's goal)
     } else if (T && a.seen) { // (her range: between gunK × her reach, closing at Full (Flank while far off), opening at Full, broadside at Half)
       const P = T.def ? Combat.targetCentre(T) : T, b = bearingTo(v, S, P), d = a.D, R = a.reach;
       if (d > AIC.gunK[1] * R) { hdg = seaWay(v, P, now); tel = d > 1.5 * AIC.gunK[1] * R ? 4 : 3; a.state = 'close'; }
@@ -5317,6 +5326,7 @@ const Ship = (() => {
     if (!F || !F.vessels) return;
     if (mpLive()) { if (AIS.R || AIS.ships.length || AIS.strikers.length) aiReset(F); bar(F); return; }
     if (AIS.R && F.active && AIS.R.me !== (F.active.carrier || F.active)) aiReset(F); // (a flight begun again, or another craft taken: the range starts afresh)
+    if (AIS.B) battleFrame(F, dt); // [WP10b] (the Naval Practice battle: its rules, orders and respawns; put away once its flight has gone)
     rangeFrame(F, dt);
     if (!(dt > 0)) return;
     if (!navOn() && ((AIS.R && AIS.R.mode === 'hostile') || AIS.ships.some((v) => v.ai && v.ai.role === 'fight'))) navStep(NV.slice); // ([WP10 review] the sea's lattice for their ways, a slice a frame)
@@ -5346,6 +5356,7 @@ const Ship = (() => {
     if (!v.fate) return; // (not doomed yet: fate decides)
     a.gone = true; a.down = true; a.state = 'down'; v.aimP = null; v.aimFire = v.mgFire = false; a.gt = null;
     const R = AIS.R, now = clockOf(F), by = v.doomBy || v.lastHitBy, me = !!F && typeof Combat !== 'undefined' && Combat.byMe && Combat.byMe(by, F) && !a.ally;
+    if (a.nb) { if (a.nb === AIS.B) battleDown(v, F, by); return; } // [WP10b] (a Naval Practice battle's ship: its tickets, the credit, the feed, back later)
     if (!R || !R.mine.has(v)) return;
     if (me) { R.kos++; const A = F.active; if (A) R.best = Math.max(R.best, hdist(A, v)); }
     if (R.mode === 'practice') R.dead.push({ key: a.key, role: a.role, loop: a.loop, at: now + RANGE.back });
@@ -5422,8 +5433,8 @@ const Ship = (() => {
   }
   // ([WP10 review]) nothing within RANGE.clear m of (e, z): no craft afloat or ashore there (a wreck going down counts
   // until she is 20 m under), the player's ship included
-  function spotClear(F, e, z) {
-    const P = simAt(e, z, 0, _aq), c2 = RANGE.clear * RANGE.clear;
+  function spotClear(F, e, z, r = RANGE.clear) { // ([WP10b] r: the Naval Practice battle's starts' own)
+    const P = simAt(e, z, 0, _aq), c2 = r * r;
     for (const o of F.vessels) {
       if (o.dead || !o.parts || !o.parts.length || o.body !== EARTH) continue;
       if ((o.x - P.x) ** 2 + (o.y - P.y) ** 2 + (o.z - P.z) ** 2 > c2) continue;
@@ -5543,6 +5554,7 @@ const Ship = (() => {
   }
   // everything the range put out, gone (its ships, wrecks and all, and its strike aircraft); the bar hidden
   function aiReset(F) {
+    if (AIS.B) battleReset(F); // [WP10b] (a Naval Practice battle's ships, wrecks and bar too)
     const R = AIS.R;
     for (const v of AIS.ships) if (!R || R.mine.has(v)) v.dead = true;
     if (R) { for (const v of R.mine) if (!(F && v === F.active)) v.dead = true; for (const v of R.strikers) v.dead = true; }
@@ -5676,6 +5688,7 @@ const Ship = (() => {
   // "Hostile · wave 3 · 2 ships left"
   function bar(F) {
     if (typeof document === 'undefined' || typeof el !== 'function') return;
+    if (AIS.B) { battleBar(F); return; } // [WP10b] (the Naval Practice battle's: tickets and zones, as the ground one's)
     const R = AIS.R;
     if (!R) { if (AIS.bar && !AIS.bar.root.hidden) { AIS.bar.root.hidden = true; AIS.barKey = ''; warp(false); } return; }
     if (!AIS.bar) {
@@ -5731,7 +5744,436 @@ const Ship = (() => {
       if (typeof Flight !== 'undefined' && Flight.warpIdx && Flight.setWarp) Flight.setWarp(0);
     } else if (AIS.warp) { AIS.warp = false; if (!(typeof Flight !== 'undefined' && Flight.mp)) w.hidden = false; }
   }
-  function practice(opts) { return false; } // the Naval Practice battle (§9.3): a later package's, after the multiplayer package's sea arena
+  // ---- [WP10b] The Naval Practice battle (§9.3): you and two computer's ships against three in the Shetland Sound
+  // (EARTH.arenas.sound), the Naval Battle's rules run here alone (GroundMode: zones taken by ships afloat, tickets, a
+  // ship's price in tickets, the result by tickets or by time), its objective in Ship.battle.obj (GroundMode.obj(): the
+  // HUD's zones and minimap). The money's tier picks the ships (NAVAL_STOCK): yours the blueprint's ship when it fits
+  // the money, else the tier's first stock one within it; your allies the tier's second and third, the enemy all three.
+  // Each side's computer's ships steam in column (the oldest leads, each of the others NBATTLE.column m astern of the one
+  // before it) to the nearest zone their side hasn't all taken and hold it (stopped in it); with all three taken, at the
+  // enemy (where one was last seen, else their start). What they see they fight as every computer's ship does (range,
+  // gunnery, missiles, torpedoes, evasion, retreat, never through a friend), and the A* by sea keeps them off the Sound's
+  // shores. A ship lost costs her side tickets (GroundMode.death: 30 + her price / $2,500) and comes back at her side's
+  // start NBATTLE.back s later, out of the other side's sight; the player after NBATTLE.respawn s through the respawn
+  // panel (MPUI.rsp, the Practice Battle's and a room's): their ship, another design of theirs or a stock one within the
+  // money. The battle is its flight's: the craft it launched carries v._nb, and a flight begun any other way (a launch, a
+  // saved one resumed, a room) puts it away (battleFrame), as leaving it does. Nothing of it runs in a room.
+  const NB = SHIP.NBATTLE, BH = { hdg: 0, tel: 0 }, _bq = v3(), _bs = v3(), _bp = v3();
+  const meOf = (F) => { const A = F && F.active; return A ? A.carrier || A : null; };
+  // the battle on in this flight (its player's craft the one it launched, or one it is launching; the flight running; no
+  // room), else null
+  function battleOn() {
+    const B = AIS.B;
+    if (!B || mpLive()) return null;
+    if (typeof Flight !== 'undefined' && B.F === Flight && Flight.running === false) return null;
+    if (B.launching) return B;
+    const me = meOf(B.F);
+    return me && me._nb === B ? B : null;
+  }
+  // its computer's ships afloat and fighting (team: one side's)
+  const bShips = (B, team) => AIS.ships.filter((v) => v.ai && v.ai.nb === B && !v.dead && !v.ai.down && !v.fate && (team == null || v.ai.side === team));
+  const money$ = (n) => (typeof money === 'function' ? money(n) : '$' + Math.round(n).toLocaleString('en-US'));
+  const fateWord = (v) => (v && v.fate ? { sunk: 'Sunk', capsized: 'Capsized', magazine: 'Sunk', action: 'Out of action' }[v.fate] || 'Sunk' : 'Out of action');
+  // the tier's stock ships, best first, each once (NAVAL_STOCK's, through GroundMode.navalStock: the tier's three, then
+  // the fallback)
+  function stockOf(cash) {
+    const L = typeof GroundMode !== 'undefined' && GroundMode.navalStock ? GroundMode.navalStock(cash) : typeof NAVAL_STOCK !== 'undefined' ? [...(NAVAL_STOCK[cash] || NAVAL_STOCK[45000]), NAVAL_STOCK.fallback] : ['cyclon'];
+    return [...new Set(L)].filter((k) => typeof TEMPLATES !== 'undefined' && hasOwn(TEMPLATES, k));
+  }
+  // a design that is a ship with a hull (she floats) within the money, as Flight.start builds it (the part tree holding
+  // its control part)
+  function shipFits(d, cash) {
+    if (!d || !Array.isArray(d.parts) || !isSea(d.kind)) return false;
+    const ps = partsFromDesign(d.parts), c = findControlPart(ps);
+    if (!c) return false;
+    const keep = componentOf(c.id, buildAdjacency(ps)), used = ps.filter((p) => keep.has(p.id));
+    return used.some((p) => p.def.hull) && designCost(used) <= cash;
+  }
+  // the player's ship with this money: d (the blueprint's) when it fits, else the tier's first stock ship within the
+  // money. { design, why (null: theirs) }
+  function navalDesign(cash, d) {
+    if (shipFits(d, cash)) return { design: d, why: null };
+    const L = stockOf(cash), key = L.find((k) => { const T = aiTpl(k); return !!T && shipFits({ kind: T.kind, parts: T.rows }, cash); }) || L[0] || 'cyclon', T = aiTpl(key);
+    const nm = d && d.name ? String(d.name).slice(0, 40) : 'design';
+    const why = d && isSea(d.kind) && Array.isArray(d.parts) ? (partsFromDesign(d.parts).some((p) => p.def.hull) ? `Your ${nm} costs more than ${money$(cash)}` : `Your ${nm} has no hull`) : 'Naval practice is for ships';
+    return { design: { name: T.name, kind: T.kind, key, parts: T.rows.map((q) => ({ ...q })) }, why };
+  }
+  // what the player may come back in: their saved ships within the money, then the tier's stock ones within it
+  function choices(cash) {
+    const out = [];
+    for (const d of typeof Builder !== 'undefined' && Builder.designs ? Builder.designs() : []) {
+      if (!d || !isSea(d.kind)) continue;
+      const des = { name: String(d.name || 'Ship').slice(0, 40), kind: d.kind, parts: d.parts };
+      if (shipFits(des, cash)) out.push({ name: des.name, design: des, cost: designCost(partsFromDesign(d.parts)), saved: true });
+    }
+    for (const k of stockOf(cash)) {
+      const T = aiTpl(k), des = T && { name: T.name, kind: T.kind, key: k, parts: T.rows };
+      if (des && shipFits(des, cash)) out.push({ name: T.name, design: des, cost: designCost(partsFromDesign(T.rows)) });
+    }
+    return out;
+  }
+  // a stock ship's masthead (m over the water; measured once), or NBATTLE.top for a design of the player's
+  const topFor = (d) => (d && d.key && typeof TEMPLATES !== 'undefined' && hasOwn(TEMPLATES, d.key) ? tplTop(d.key) : NB.top);
+  // how far a ship whose masthead is `top` m up at P (sim) is out of the other side's sight (m; under 0: seen): the least,
+  // over their ships, of the distance less their mastheads' horizons and hers (her lookouts and her sea radars alike see
+  // no further than the horizon)
+  function unseen(F, B, team, P, top) {
+    const Rr = EARTH.radius, h0 = Math.sqrt(2 * Rr * Math.max(0.5, top));
+    let m = Infinity;
+    const by = (o) => { const T = topOf(o, _ot); m = Math.min(m, hdist(T, P) - h0 - Math.sqrt(2 * Rr * Math.max(0.5, T.h))); };
+    for (const o of bShips(B)) if (o.ai.side !== team) by(o);
+    const me = meOf(F);
+    if (team !== B.team && me && !me.dead && !me.fate && !F.destroyed && me.body === EARTH) by(me);
+    return m;
+  }
+  // A start for one more ship of `team` (its side's pad: six abreast 120 m apart, a second row 250 m astern) with nothing
+  // within NBATTLE.clear m and out of the other side's sight; none such: null, or (anyway) the clear one least in it,
+  // else the pad's first
+  function startSpot(F, B, team, top, anyway) {
+    let best = null, bm = -Infinity;
+    for (let i = 0; i < 12; i++) {
+      const P = GroundMode.placement(B.arena, team, i, 'ship');
+      if (!P || !spotClear(F, P.e, P.z, NB.clear)) continue;
+      const m = unseen(F, B, team, simAt(P.e, P.z, 0, _bp), top);
+      if (m > 0) return P;
+      if (m > bm) { bm = m; best = P; }
+    }
+    return anyway ? best || GroundMode.placement(B.arena, team, 0, 'ship') : null;
+  }
+  // The player's ship launched at P: fresh (a new battle) on her own, else with the battle's ships, its wrecks, what is
+  // still going down and the player's own last hulk kept (Flight.start's keep), the clock running on
+  function bLaunch(F, B, design, P, fresh) {
+    const old = meOf(F);
+    const keep = fresh || !F.vessels ? [] : F.vessels.filter((o) => !o.dead && ((o.ai && o.ai.nb === B) || o.wreck || (o.sh && o.fate) || (o.hydroFrom && o.isDebris) || (o === old && F.destroyed && o._nb === B)));
+    B.launching = true;
+    try { F.start(design, { place: P, keep, time: fresh ? undefined : F.time }); } finally { B.launching = false; }
+    if (typeof store !== 'undefined' && store.set) store.set('rss.flight', null); // (a lent ship in a battle that can't be saved: nothing to resume)
+    const v = F.active;
+    v._nb = B; v.spawnAt = clockOf(F); // (4 s of spawn protection, as in a room)
+    B.cost = designCost(v.parts); B.kind = v.kind; B.design = design; B.respawnAt = 0;
+    return v;
+  }
+  // one of the computer's ships for `team` at P
+  function bSpawn(F, B, key, team, P, slot) {
+    if (!P) return null;
+    const v = aiSpawn(F, key, P, { role: 'fight', skill: AIS.rnd(), team, ally: team === B.team, slot });
+    if (!v) return null;
+    v.ai.nb = B; v.ai.side = team; v.ai.order = ++B.born; v.spawnAt = clockOf(F);
+    return v;
+  }
+  // Ship.practice(opts): a Naval Practice battle on this device. opts: { money: 45000 | 75000 | 120000, design (the
+  // player's; default the blueprint's), seed, F (default Flight) }. False: not now (a room; no map, so no Sound)
+  function practice(opts = {}) {
+    const F = opts.F || (typeof Flight !== 'undefined' ? Flight : null), ui = typeof UI !== 'undefined';
+    if (!F || typeof F.start !== 'function') return false;
+    if (mpLive()) { if (ui) UI.toast('Leave the room first: a practice battle is played alone'); return false; }
+    if (typeof App !== 'undefined' && App.afterEarth && Terrain.earthMap && Terrain.earthMap.state === 'loading') { App.afterEarth(() => practice(opts)); return true; }
+    const arena = typeof GroundMode !== 'undefined' && GroundMode.pickNaval ? GroundMode.pickNaval(mapReady()) : null;
+    if (!arena) { if (ui) UI.toast('Naval practice needs the real map of the Earth (the Shetland Sound is on it): it hasn’t loaded on this device', 'warn'); return false; }
+    const cash = [45000, 75000, 120000].includes(+opts.money) ? +opts.money : 45000;
+    const mine = opts.design || (typeof Builder !== 'undefined' && Builder.serialize ? Builder.serialize() : null), D = navalDesign(cash, mine);
+    aiReset(F); // (a range or a battle before it: gone)
+    if (typeof App !== 'undefined' && App.showScene) { if (App.scene === 'flight' && F.running && !F.mp) F.stop(); if (typeof store !== 'undefined') store.set('rss.flight', null); App.showScene('flight'); }
+    AIS.rnd = typeof mulberry32 === 'function' ? mulberry32(opts.seed != null ? +opts.seed : 9090 + ((Date.now() / 1000) | 0)) : Math.random;
+    const B = (AIS.B = { F, arena, obj: GroundMode.init(arena, { tickets: NB.tickets, format: '3v3' }, [3, 3]), money: cash, team: 0, t: 0, kos: 0, caps: 0, lost: 0, over: null, result: null,
+      design: D.design, cost: 0, kind: D.design.kind, respawnAt: 0, tickT: 0, ordT: NB.orders, dead: [], oobAt: -Infinity, launching: false, panelT: null, endT: null, born: 0 });
+    bLaunch(F, B, D.design, GroundMode.placement(arena, B.team, 0, 'ship'), true);
+    if (D.why) say(F, `${D.why}: you take the ${D.design.name}`, 'warn');
+    const stock = stockOf(cash).slice(0, 3), at = (i) => stock[i % stock.length];
+    for (let i = 1; i <= 2; i++) bSpawn(F, B, at(i), B.team, GroundMode.placement(arena, B.team, i, 'ship'), i);
+    for (let i = 0; i < 3; i++) bSpawn(F, B, at(i), 1 - B.team, GroundMode.placement(arena, 1 - B.team, i, 'ship'), i);
+    orders(F, B);
+    say(F, `Naval practice in the ${GroundMode.arena(arena).name}: hold the zones at sea · ${NB.tickets} tickets a side`, 'info');
+    if (typeof App !== 'undefined' && App.use3D && !App.use3D()) say(F, 'Naval battles need the 3D view: this device can’t show it', 'warn');
+    AIS.barKey = ''; bar(F);
+    return true;
+  }
+  // which ship the player takes into a battle with this money (the class picker says so): { name, cost, yours }
+  function practiceShip(cash) {
+    const mine = typeof Builder !== 'undefined' && Builder.serialize ? Builder.serialize() : null, D = navalDesign(cash, mine);
+    return { name: String(D.design.name || 'Your ship').slice(0, 40), cost: designCost(partsFromDesign(D.design.parts)), yours: !D.why };
+  }
+  // Each side's orders (NBATTLE.orders a second): its column (the oldest leads, each of the others astern of the one
+  // before it) and its goal, the same for each of its ships: the nearest zone to its lead that the side hasn't all taken,
+  // else the enemy (the nearest one the side saw within the last minute, else their start)
+  function orders(F, B) {
+    const now = clockOf(F), Z = B.obj.zones;
+    for (const team of [0, 1]) {
+      const L = bShips(B, team).sort((p, q) => p.ai.order - q.ai.order);
+      if (!L.length) continue;
+      L.forEach((v, i) => { v.ai.lead = i ? L[i - 1] : null; });
+      const P = ezOf(L[0], { e: 0, z: 0 });
+      let g = null, bd = Infinity;
+      for (const zn of Z) {
+        if (zn.own === team && Math.abs(zn.p) >= 0.999) continue;
+        const d = Math.hypot(zn.e - P.e, zn.z - P.z);
+        if (d < bd) { bd = d; g = { zone: zn.id, e: zn.e, z: zn.z, r: zn.r }; }
+      }
+      if (!g) {
+        let T = null, td = Infinity;
+        for (const v of L) { const a = v.ai, t = a.tgt && a.seen ? a.tgt : a.tLast && now - a.tSeen < 60 ? a.tLast : null; if (t) { const d = hdist(t.def ? Combat.targetCentre(t) : t, v); if (d < td) { td = d; T = t; } } }
+        const Q = T ? ezOf(T.def ? Combat.targetCentre(T) : T, { e: 0, z: 0 }) : GroundMode.arena(B.arena).pads[1 - team];
+        g = { zone: null, e: Q.e, z: Q.z, r: 600 };
+      }
+      for (const v of L) { const a = v.ai; if (!a.goal || a.goal.zone !== g.zone) a.hold = false; a.goal = g; }
+    }
+  }
+  // Her battle's helm (from helm, after a torpedo to comb and a retreat): stopped in her side's goal zone while the side
+  // hasn't all of it (from hold[0] × its r of its middle, until she drifts past hold[1] ×); a zone to take comes before
+  // what she sees (her guns and missiles fight it on the way: weapons'), the enemy goal after it (null: helm's range
+  // keeping); in column astern of the one ahead (stopping with it, never turning back for her place); else to the goal
+  // (a zone at Flank, slower closing in; the enemy at Full), slowing while her column falls behind (one joining from far
+  // off not waited for). Into o: { hdg, tel }, a.state
+  function battleHelm(v, F, now, psi, T, o) {
+    const a = v.ai, B = a.nb, G = a.goal;
+    if (!B || B !== AIS.B || B.over || !G) return null;
+    if (G.zone) {
+      const Z = B.obj.zones.find((z) => z.id === G.zone), r = Z ? Z.r : G.r, ours = !!Z && Z.own === a.side && Math.abs(Z.p) >= 0.999;
+      const d = hdist(simAt(G.e, G.z, 0, _bp), v);
+      if (!ours && (d < NB.hold[0] * r || (a.hold && d < NB.hold[1] * r))) { a.hold = true; a.state = 'hold'; o.hdg = psi; o.tel = 0; return o; }
+      a.hold = false;
+    }
+    if (T && a.seen && !G.zone) return null; // (a zone to take comes first: her guns and missiles fight on the way)
+    const L = a.lead;
+    if (L && !L.dead && !L.fate && L.ai && !L.ai.down && L.sh) {
+      const LS = L.sh, Fw = qrot(L.q, LS.ax.x, LS.ax.y, LS.ax.z, _bq), k = NB.column;
+      _bs.x = L.x - Fw.x * k; _bs.y = L.y - Fw.y * k; _bs.z = L.z - Fw.z * k;
+      const d = hdist(_bs, v), ahead = (_bs.x - v.x) * Fw.x + (_bs.y - v.y) * Fw.y + (_bs.z - v.z) * Fw.z, Lt = LS.tel | 0;
+      if (ahead < -60 && d < 2 * k) { o.hdg = heading(L, LS); o.tel = Lt > 0 ? Math.max(1, Lt - 1) : ahead < -200 ? -1 : 0; } // (past her place: the lead's course, dropping back)
+      else if (d > 150) { o.hdg = seaWay(v, _bs, now); o.tel = ahead > 1500 ? 4 : ahead > 600 ? 3 : ahead > 250 ? 2 : 1; if (Lt > 0 && ahead > 0) o.tel = Math.max(o.tel, Lt); }
+      else { o.hdg = heading(L, LS); o.tel = Math.max(0, Lt); }
+      a.state = 'column';
+      return o;
+    }
+    const d = hdist(simAt(G.e, G.z, 0, _bp), v);
+    o.hdg = seaWay(v, _bp, now);
+    if (G.zone) { o.tel = d > 2500 ? 4 : d > 1200 ? 3 : d > 500 ? 2 : 1; a.state = 'zone'; }
+    else { o.tel = d > 1000 ? 3 : 1; a.state = 'search'; }
+    if (o.tel > 2) for (const q of AIS.ships) {
+      if (!q.ai || q.ai.lead !== v || q.dead || q.ai.down) continue;
+      const dq = hdist(q, v);
+      if (dq > 3000) continue;
+      if (dq > 1.5 * NB.column) { o.tel = 2; break; }
+      if (dq > 1.15 * NB.column) o.tel = 3;
+    }
+    return o;
+  }
+  // The battle's rules (4 times a second, GroundMode's): who is in which zone (ships afloat, the player's and the
+  // computer's), the captures and the bleed, the feed, the result; out of the battle area a warning every 5 s
+  const OOB = 'Out of the battle area: the zones are behind you';
+  function rules(F, B, dt) {
+    const O = B.obj, U = [], me = meOf(F), now = clockOf(F);
+    B.t += dt;
+    if (me && !F.destroyed && !me.dead && !me.fate && me.body === EARTH) {
+      const P = ezOf(me, { e: 0, z: 0 }), A = GroundMode.arena(B.arena), bx = !isAirKind(me.kind) && A && A.box, since = now - B.oobAt;
+      U.push({ team: B.team, e: P.e, z: P.z, kind: me.kind, speed: me.speed(), gd: me.sh && me.afloat ? 1 : 0, v: me });
+      if (bx && (P.e < bx.e0 || P.e > bx.e1 || P.z < bx.z0 || P.z > bx.z1) && (since >= 5 || since < 0)) { B.oobAt = now; say(F, OOB, 'warn'); }
+    }
+    for (const v of bShips(B)) { const P = ezOf(v, { e: 0, z: 0 }); U.push({ team: v.ai.side, e: P.e, z: P.z, kind: v.kind, speed: v.speed(), gd: v.afloat ? 1 : 0, v }); }
+    for (const ev of GroundMode.tick(O, dt, U)) {
+      const name = ev.zone;
+      if (ev.k === 'cap') {
+        const mine = ev.team === B.team, byMe = mine && ev.by.some((i) => U[i] && U[i].v === me);
+        if (byMe) B.caps++;
+        say(F, byMe ? `You took ${name}` : mine ? `Your side took ${name}` : `The enemy took ${name}`, mine ? 'kill' : 'warn');
+      } else if (ev.k === 'lost') say(F, ev.team === B.team ? `${name} lost` : `${name} is neutral again`, ev.team === B.team ? 'warn' : 'info');
+    }
+    const res = GroundMode.result(O, B.t >= NB.limit);
+    if (res) battleEnd(F, res);
+  }
+  // Each frame (aiFrame): put away once its flight has gone; the computer's ships lost back at their side's start when
+  // their time comes (and their side has tickets), out of the other side's sight (in it after NBATTLE.wait s); the
+  // orders; the rules
+  function battleFrame(F, dt) {
+    const B = AIS.B;
+    if (B.launching) return;
+    if (B.F !== F || !battleOn()) { battleReset(F); return; }
+    if (!(dt > 0)) return;
+    const now = clockOf(F);
+    for (let i = B.dead.length; i--;) {
+      const d = B.dead[i];
+      if (now < d.at || B.over || !(B.obj.tk[d.team] > 0)) continue;
+      const P = startSpot(F, B, d.team, topFor({ key: d.key }), now - d.due >= NB.wait);
+      if (!P) { d.at = now + 5; continue; }
+      B.dead.splice(i, 1);
+      const v = bSpawn(F, B, d.key, d.team, P, 0);
+      if (v) { orders(F, B); if (d.team === B.team) say(F, `Ally ${v.name} back at your start`, 'info'); }
+    }
+    if ((B.ordT -= dt) <= 0) { B.ordT = NB.orders; orders(F, B); }
+    B.tickT = Math.min(B.tickT + dt, 1);
+    while (B.tickT >= 0.25) { B.tickT -= 0.25; if (!B.over) rules(F, B, 0.25); }
+  }
+  // One of the battle's computer's ships lost (aiDown, once her fate is sealed): her side's tickets, our kill if ours
+  // (Combat.byMe), the feed's line, and back at her side's start later
+  function battleDown(v, F, by) {
+    const B = AIS.B, a = v.ai;
+    if (!B || B.over) return;
+    const n = GroundMode.death(B.obj, a.side, a.cost || 0, false), friend = a.side === B.team, me = !!F && typeof Combat !== 'undefined' && !!Combat.byMe && Combat.byMe(by, F);
+    if (me && !friend) B.kos++;
+    const w = { sunk: 'sunk', capsized: 'capsized', magazine: 'blew up', action: 'out of action' }[v.fate] || 'sunk';
+    say(F, me && friend ? `You sank your ally’s ${v.name} (−${n} tickets)` : friend ? `Ally ${v.name} ${w} (−${n} tickets)` : me ? `−${n} enemy tickets` : `Enemy ${v.name} ${w} (−${n} enemy tickets)`, friend ? 'warn' : 'info');
+    const at = clockOf(F) + NB.back;
+    B.dead.push({ key: a.key, team: a.side, at, due: at });
+  }
+  // The player's ship lost (Flight.onDestroyed): her side's tickets, then the respawn panel once she has gone down. True:
+  // handled
+  function battleLost(F) {
+    const B = battleOn();
+    if (!B || B.F !== F) return false;
+    const v = meOf(F);
+    if (!B.over) {
+      B.lost++;
+      const n = GroundMode.death(B.obj, B.team, B.cost, false), by = v && v.doomBy && v.doomBy !== v ? v.doomBy : v && v.lastHitBy && v.lastHitBy !== v ? v.lastHitBy : null;
+      say(F, `${fateWord(v)}${by && by.name ? ` by ${String(by.name).slice(0, 40)}` : ''} (−${n} tickets)`, 'warn');
+    }
+    B.respawnAt = clockOf(F) + NB.respawn;
+    panelLater(F);
+    AIS.barKey = ''; bar(F);
+    return true;
+  }
+  // the respawn panel, NBATTLE.panel s on, once she has gone down (Flight.afterFall waits for a ship to sink)
+  function panelLater(F) {
+    const B = AIS.B;
+    if (!B || typeof setTimeout !== 'function' || typeof UI === 'undefined') return;
+    if (B.panelT) clearTimeout(B.panelT);
+    const go = () => { if (AIS.B === B && F.running && F.destroyed) panel(F); };
+    B.panelT = setTimeout(() => { B.panelT = null; if (typeof F.afterFall === 'function') F.afterFall(go); else go(); }, NB.panel * 1000);
+  }
+  // Back in the battle in design d (the panel's choice): only once the respawn time has come and the side has tickets,
+  // at a start of its own clear of everything and out of the enemy's sight where one is
+  function battleRespawn(F, d) {
+    const B = battleOn();
+    if (!B || B.F !== F || B.over || !F.destroyed || clockOf(F) < B.respawnAt - 0.3 || !(B.obj.tk[B.team] > 0)) return false;
+    const D = navalDesign(B.money, d || B.design);
+    if (typeof UI !== 'undefined' && UI.modalOpen) UI.closeModal();
+    bLaunch(F, B, D.design, startSpot(F, B, B.team, topFor(D.design), true));
+    say(F, `Back in the fight: ${D.design.name || 'your ship'}`, 'info');
+    AIS.barKey = ''; bar(F);
+    return true;
+  }
+  // "Revert to launch" (Flight.revert): over, a new battle; lost, the respawn panel again; else back to her start now,
+  // which costs the side her tickets as a loss would. True: handled
+  function battleRevert(F) {
+    const B = battleOn();
+    if (!B || B.F !== F) return false;
+    if (B.over) { practice({ money: B.money, F }); return true; }
+    if (F.destroyed) { if (typeof UI !== 'undefined' && typeof MPUI !== 'undefined') panel(F); else battleRespawn(F, B.design); return true; }
+    const n = GroundMode.death(B.obj, B.team, B.cost, false);
+    B.lost++;
+    say(F, `Back to your start (−${n} tickets)`, 'warn');
+    bLaunch(F, B, B.design, startSpot(F, B, B.team, topFor(B.design), true));
+    AIS.barKey = ''; bar(F);
+    return true;
+  }
+  // It's over (rules: tickets or time): the computer's ships stop where they are, never firing; the line said; the
+  // results 1.5 s on
+  function battleEnd(F, res) {
+    const B = AIS.B;
+    if (!B || B.over) return;
+    B.over = res;
+    for (const v of bShips(B)) { const a = v.ai; a.role = 'passive'; a.gt = null; a.tgt = null; a.hold = false; v.aimP = null; v.aimFire = v.mgFire = false; }
+    const win = res.winner === B.team, tk = `${B.obj.tk[B.team]} – ${B.obj.tk[1 - B.team]}`, title = res.winner == null ? 'Draw' : win ? 'Victory' : 'Defeat', out = !(B.obj.tk[0] > 0) || !(B.obj.tk[1] > 0);
+    const line = res.why === 'time' || (res.why === 'draw' && !out) ? `Time’s up: ${res.winner == null ? 'the sides are level on tickets' : win ? 'your side holds more tickets' : 'the enemy holds more tickets'} (${tk})`
+      : res.winner == null ? `Both sides out of tickets (${tk})` : `${win ? 'The enemy is' : 'Your side is'} out of ${res.why === 'wiped' ? 'ships' : 'tickets'} (${tk})`;
+    say(F, `${title}! ${line}`, win ? 'achievement' : 'warn');
+    B.result = { title, line };
+    if (typeof setTimeout === 'function' && typeof UI !== 'undefined') B.endT = setTimeout(() => { B.endT = null; if (AIS.B === B && F.running) results(F); }, 1500);
+    AIS.barKey = ''; bar(F);
+  }
+  // out of the battle to the hangar: the flight stopped as App.toBuild stops it (nothing saved: the battle still on),
+  // then everything the battle put out gone
+  function leave(F) { if (typeof App !== 'undefined' && App.toBuild) App.toBuild(); battleReset(F); }
+  // The results (the Practice Battle's modal): the line, the player's tally; back to the hangar, or play again
+  function results(F) {
+    const B = AIS.B;
+    if (!B || !B.result || typeof UI === 'undefined' || typeof el !== 'function') return;
+    const body = el('div', { class: 'rsp' }, el('p', { class: 'rsp-wait', text: B.result.line }),
+      el('p', { class: 'muted', text: `You: ${B.kos} ship${B.kos === 1 ? '' : 's'} sunk, ${B.caps} zone${B.caps === 1 ? '' : 's'} taken, ${B.lost} lost` }));
+    UI.modal({ kicker: 'Naval practice', title: B.result.title, body,
+      actions: [{ label: 'Back to hangar', onClick: () => leave(F) }, { label: 'Play again', primary: true, onClick: () => practice({ money: B.money }) }] });
+  }
+  // The respawn panel (MPUI.rsp: the room's and the Practice Battle's): back in after NBATTLE.respawn s in your ship,
+  // another of your designs or a stock one within the money; or leave
+  function panel(F) {
+    const B = battleOn();
+    if (!B || typeof UI === 'undefined' || typeof MPUI === 'undefined' || !MPUI.rsp || typeof document === 'undefined' || !F.destroyed || B.over) return;
+    const state = () => {
+      if (AIS.B !== B || !F.destroyed) return null;
+      const left = Math.ceil(B.respawnAt - clockOf(F)), out = !(B.obj.tk[B.team] > 0);
+      return { text: out ? 'Your side is out of tickets.' : left > 0 ? `Back in the fight in ${left} s` : 'Pick your ship', wait: out || left > 0 };
+    };
+    const go = (d) => { if (!battleRespawn(F, d)) UI.toast('Not yet: wait for the timer', 'warn'); };
+    const main = (R) => {
+      const d = B.design;
+      R.opt(`Your ship (${String(d.name || VEHICLE_KINDS.ship.name).slice(0, 40)})`, money$(designCost(partsFromDesign(d.parts))), () => go(d));
+      R.opt('Change ship…', 'Another of your designs, or a stock one within the money', () => R.page(pick), true, true);
+    };
+    const pick = (R) => {
+      R.opt('‹ Back', 'Your ship', () => R.page(main), true, true);
+      const C = choices(B.money);
+      for (const c of C) R.opt(c.name, `${money$(c.cost)}${c.saved ? ' · your design' : ''}`, () => go(c.design));
+      if (!C.length) R.list.append(el('p', { class: 'muted', text: 'No ship fits the money.' }));
+    };
+    const v = meOf(F), by = v && (v.doomBy && v.doomBy !== v ? v.doomBy : v.lastHitBy && v.lastHitBy !== v ? v.lastHitBy : null), name = by && by.name ? String(by.name).slice(0, 40) : null;
+    const word = { sunk: 'Sunk by', capsized: 'Capsized by', magazine: 'Sunk by', action: 'Put out of action by' }[v && v.fate] || 'Put out of action by';
+    MPUI.rsp({ kicker: 'Naval practice', title: name ? `${word} ${by.ai && by.ai.ally ? 'your ally’s ' : 'the enemy '}${name}` : fateWord(v), state, fill: main,
+      actions: [{ label: 'Leave the battle', onClick: () => leave(F) }, { label: 'Watch', primary: false }] });
+  }
+  // The battle's bar (#naval-bar, in the ground Practice Battle's form): its tickets either side of the zones (ours, theirs,
+  // being taken), under them the time left and the zone she is in, or her fate and the seconds to her respawn, and a
+  // Respawn button while she is lost; the time warp's place taken (the battle runs on the sim's clock)
+  function battleBar(F) {
+    const B = AIS.B;
+    if (!AIS.bar) {
+      const root = el('div', { id: 'naval-bar', class: 'gai-bar panel', 'aria-live': 'polite' }), main = el('div', { class: 'gai-main' }), sub = el('div', { class: 'gai-sub' });
+      root.append(main, sub);
+      ($('#flight-ui') || document.body).append(root);
+      AIS.bar = { root, main, sub };
+      if (typeof Flight !== 'undefined' && Flight._alP && Flight._alP.ro) Flight._alP.ro.observe(root);
+    }
+    const E = AIS.bar;
+    if (!E.btn) {
+      E.btn = el('button', { class: 'btn small primary gai-btn', text: 'Respawn' });
+      E.btn.addEventListener('click', () => { const b = battleOn(); if (b && b.F.destroyed) panel(b.F); });
+      E.root.append(E.btn);
+    }
+    const O = B.obj, now = clockOf(F), left = Math.max(0, NB.limit - B.t), me = meOf(F), P = me && !F.destroyed ? ezOf(me, { e: 0, z: 0 }) : null, inZ = P && O.zones.find((z) => GroundMode.inZone(P.e, P.z, z));
+    const zones = O.zones.map((z) => (z.own < 0 ? (Math.abs(z.p) > 0.02 ? 'taking' : '') : z.own === B.team ? 'own' : 'foe'));
+    const main = `${O.tk[B.team]}|${O.tk[1 - B.team]}`;
+    const sub = B.over ? B.result.title : F.destroyed ? (now < B.respawnAt ? `${fateWord(me)} · back in ${Math.ceil(B.respawnAt - now)} s` : fateWord(me))
+      : `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')} left` + (inZ ? ` · ${inZ.id} ${Math.round(Math.abs(inZ.p) * 100)}%` : '');
+    const btn = !!F.destroyed && !B.over && !(typeof UI !== 'undefined' && UI.modalOpen), key = `b|${main}|${zones.join()}|${sub}|${btn}`;
+    if (E.root.hidden) E.root.hidden = false;
+    E.root.classList.remove('under-warp');
+    warp(true);
+    if (key === AIS.barKey) return;
+    AIS.barKey = key;
+    const [t0, t1] = main.split('|');
+    E.main.textContent = '';
+    E.main.append(el('span', { class: 'gai-tk t0', text: t0 }));
+    const zs = el('span', { class: 'gai-zones' });
+    O.zones.forEach((z, i) => zs.append(el('b', { class: zones[i], text: z.id })));
+    E.main.append(zs, el('span', { class: 'gai-tk t1', text: t1 }));
+    E.sub.textContent = ''; // (its parts whole: a narrow bar breaks the line between them, never inside one)
+    sub.split(' · ').forEach((q, i) => { if (i) E.sub.append(' · '); E.sub.append(el('span', { text: q })); });
+    E.btn.hidden = !btn;
+  }
+  // Everything the battle put out, gone: its computer's ships (afloat, going down and wrecks), the player's old hulks, its
+  // timers; Ship.battle null; the bar back to the range's (hidden with none). The player's own craft stays (theirs to fly
+  // on, or a flight that has gone)
+  function battleReset(F) {
+    const B = AIS.B;
+    if (!B) return;
+    AIS.B = null;
+    if (typeof clearTimeout === 'function') { if (B.panelT) clearTimeout(B.panelT); if (B.endT) clearTimeout(B.endT); }
+    B.panelT = B.endT = null;
+    const me = meOf(B.F);
+    for (const v of AIS.ships) if (v.ai && v.ai.nb === B) v.dead = true;
+    for (const L of [B.F && B.F.vessels, F && F !== B.F && F.vessels]) if (L) for (const o of L) if ((o.ai && o.ai.nb === B) || (o._nb === B && o !== me)) o.dead = true;
+    AIS.ships = AIS.ships.filter((v) => !v.dead);
+    if (AIS.bar && AIS.bar.btn) AIS.bar.btn.hidden = true;
+    AIS.barKey = ''; bar(F || B.F || {});
+  }
 
   // ==== mp ====
   // [WP11] A ship in a room (mp.js carries the messages; NET_VERSION 14). Her owner runs her: physics, flooding, fires,
@@ -6084,10 +6526,12 @@ const Ship = (() => {
     // hud
     hud, help, keys,
     // ai
-    aiDown, flyStriker, range: rangeFrame, practice, battle: null,
+    aiDown, flyStriker, range: rangeFrame, practice,
+    get battle() { return battleOn(); }, // [WP10b] (the Naval Practice battle on in this flight: { obj, arena, team, money, t, kos, caps, lost, over, ... }, else null)
+    battleLost, battleRespawn, battleRevert, practiceShip, practiceChoices: choices, battleLeave: leave, // [WP10b] (flight.js's hooks; mpui.js's class picker; the respawn panel's choices; out to the hangar)
     aiSpawn, aiFrame, aiReset, rangeStart, spawnStriker, tally, // [WP10] (a computer's ship; the AI's frame, from Combat.frame with no ship afloat; the range; [WP10 review] its tally for the end screen)
     aiSeed(n) { AIS.rnd = typeof mulberry32 === 'function' ? mulberry32(n) : Math.random; }, // (the AI's dice: the tests')
-    get aiOn() { return !!(AIS.R || AIS.ships.length || AIS.strikers.length || (AIS.bar && !AIS.bar.root.hidden)); }, // (anything of the AI's still out, or its bar up)
+    get aiOn() { return !!(AIS.R || AIS.B || AIS.ships.length || AIS.strikers.length || (AIS.bar && !AIS.bar.root.hidden)); }, // ([WP10b] or a Naval Practice battle, to be put away) // (anything of the AI's still out, or its bar up)
     get naval() { return AIS.R; }, get aiShips() { return AIS.ships; }, get strikers() { return AIS.strikers; }, // (the Naval Range's state, the computer's ships, the strike aircraft)
     _ai: { seaSeen: (v, F) => seaSeen(v, F, []), airSeen: (v, F) => airSeen(v, F, []), shoreSeen: (v, F, R) => shoreSeen(v, F, R, []), think, look, sense: (v, F) => sense(v, F, clockOf(F)), weapons: (v, F) => weapons(v, F, clockOf(F)), gunsOf, reachOf, seeRange, torpCourse, simAt, ezOf, bearingTo,
       navStep, navOn, navPath, navClear, navOpen, waveSpot, friendInLine, enemyNear: (F) => !!AIS.R && enemyNear(F, AIS.R), nav: NAVS }, // (the tests')
