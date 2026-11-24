@@ -239,6 +239,31 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
   t(`...a frigate's 76 mm stays laid on her ship while her SAM's lock is on a missile astern (barrel to her aim point: cos ${o.worst} at the worst)`, o.aim && o.worst > 0.95, o);
 }
 
+// 4f. The battle's area holds its ships (review: in three seeded $120k battles ships ended 2.2-4.4 km out of it): one
+// whose rudders are shot away takes her way off astern and stops (she had steamed on, straight out of the Sound, at Half
+// for minutes; at Stop an Arley coasts on at 6 m/s two minutes later) and
+// leaves her column, the next one leading; one retreating from an enemy south of her by the area's north side, where
+// straight away is out of it, keeps in it
+{
+  const o = J(`(() => { fresh(21); var F = world(); Ship.practice({ F, money: 120000, design: null, seed: 21 }); go(F, 3); F.active.parts.forEach((p) => { p.hp = 1e9; });
+    const box = EARTH.arenas.sound.box, outOf = (v) => { const P = ez(v); return Math.max(box.e0 - P.e, P.e - box.e1, box.z0 - P.z, P.z - box.z1, 0); };
+    const L = ships(1).sort((p, q) => p.ai.order - q.ai.order), lead = L[0];
+    go(F, 20); const v0 = +lead.speed().toFixed(1);
+    F.breakParts(lead, lead.sh.rudders.slice()); go(F, 60);
+    const adrift = { key: lead.ai.key, v0, v: +lead.speed().toFixed(1), state: lead.ai.state, tel: lead.sh.tel, lead: lead.ai.lead ? 'x' : '-', leads: L.slice(1).map((v) => v.ai.lead ? v.ai.lead.ai.key : '-'), steer: lead.sh.rudders.length };
+    // a retreat by the north side
+    const put = (v, P) => { v.placeOnSurface(EARTH, siteAngle(EARTH, P.e), 0, P.z, P.yaw); Ship.launch(v, P); const q = v.ai; q.path = null; q.wayTo = null; q.avoid = null; q.away = null; };
+    const r = ships(0).find((v) => v.ai.key === 'vizby'), en = ships(1).find((v) => v.ai.key === 'olivar');
+    for (const v of ships()) if (v !== r) v.ai.role = 'passive';
+    put(r, { e: 20600, z: 2800, yaw: -Math.PI / 2 }); put(en, { e: 20600, z: 4300, yaw: 0 }); r.parts.forEach((p) => { p.hp = 1e9; }); en.parts.forEach((p) => { p.hp = 1e9; });
+    let out = 0, n = 0, ret = 0;
+    go(F, 90, (F, f) => { r.ai.retreat = true; r.ai.tLast = { x: en.x, y: en.y, z: en.z }; if (f % 30) return; n++; if (r.ai.state === 'retreat') ret++; out = Math.max(out, outOf(r)); });
+    return JSON.stringify({ adrift, retreat: { share: +(ret / n).toFixed(2), out: Math.round(out), at: ez(r) } }); })()`);
+  t(`the battle's area holds its ships: the enemy's ${o.adrift.key} with her rudders shot away stops (${o.adrift.v0} → ${o.adrift.v} m/s a minute later, ${o.adrift.state}, telegraph ${o.adrift.tel}) and leaves her column (it follows ${o.adrift.leads.join(', ')}); a ship retreating by the area's north side stays in it (${o.retreat.out} m out at most, retreating ${Math.round(o.retreat.share * 100)} % of the time)`,
+    o.adrift.steer === 0 && o.adrift.state === 'adrift' && o.adrift.tel <= 0 && o.adrift.v < 1.5 && o.adrift.lead === '-' && o.adrift.leads[0] === '-'
+      && o.retreat.share > 0.8 && o.retreat.out === 0, o);
+}
+
 // ================================================================ ships lost and back
 // 5. An enemy ship you sink: her side loses 30 + her price / $2,500 tickets, she is your kill, the feed says it; she
 // comes back NBATTLE.back s later at her side's start, out of your side's sight where it can be

@@ -184,9 +184,10 @@ const SHIP = {
   // ships' reaches and `gap` m more (a design's reach `reach` m when it can't be measured), with two more rows `back2` m
   // astern of the pad's two; your side's column follows you while you make over withYou[0] m/s (within the last
   // withYou[1] s) within withYou[2] m of its first ship; a ship in column keeps her speed a rung at most every telT s;
-  // ships of one side give each other way only within both reaches and `mate` m
+  // ships of one side give each other way only within both reaches and `mate` m; a ship within `edge` m of the battle
+  // area's sides (or past them) heading out turns in, and one that has lost her steering stops her engines
   NBATTLE: { tickets: 600, limit: 900, respawn: 5, panel: 1.6, back: 15, clear: 90, wait: 30, top: 30, orders: 1, column: 600, hold: [0.45, 0.8],
-    reach: 80, gap: 40, back2: 500, withYou: [2, 20, 3000], telT: 2, mate: 40 },
+    reach: 80, gap: 40, back2: 500, withYou: [2, 20, 3000], telT: 2, mate: 40, edge: 400 },
   // ---- waves (§5.1): at Moderate, [amplitude m, period s, direction ° from the swell's heading, phase rad]
   SEA: { calm: { a: 0.3, t: 0.75 }, moderate: { a: 1.0, t: 1.0 }, rough: { a: 2.5, t: 1.36 } }, // amplitude and period factors
   WAVES: [[0.28, 5.5, 0, 0.0], [0.18, 4.4, 25, 1.7], [0.12, 6.6, -20, 4.1], [0.07, 3.3, 50, 2.6]],
@@ -5136,6 +5137,7 @@ const Ship = (() => {
     a.stuckT = (v.speed() < 0.5 && S.tel > 0 && (v.contactTime > 0 || a.avoid || S.depth < (v.draft || 3) + 6)) || v.landed ? a.stuckT + 1 / AIC.think : 0;
     if (a.stuckT > AIC.stuck) { a.stuckT = 0; a.backUntil = now + AIC.astern; a.path = null; a.wayTo = null; a.away = null; a.avoid = null; }
     if (now < a.backUntil && (!a.torp || a.nb)) { a.state = 'astern'; a.want = null; order(v, psi, -2, F); return; } // ([WP10b] a Naval Practice battle's ship backs off a shore even with a torpedo about)
+    if (a.nb && !steers(v)) { const Fw = qrot(v.q, S.ax.x, S.ax.y, S.ax.z, _aq); a.state = 'adrift'; a.want = null; order(v, psi, v.vx * Fw.x + v.vy * Fw.y + v.vz * Fw.z > 1 ? -2 : 0, F); return; } // [WP10b] (her rudders shot away: her way taken off, astern, then all stop: never steaming or coasting on out of the battle area; her guns fight on)
     if (a.torp) { // (a torpedo seen running at her: comb its track, bow or stern on to it, whichever is the smaller turn, Flank)
       const s = a.torp, tb = Math.atan2(s.vx * S.E.x + s.vy * S.E.y + s.vz * S.E.z, s.vx * S.N.x + s.vy * S.N.y + s.vz * S.N.z), b0 = wrapAngle(tb + Math.PI);
       hdg = Math.abs(wrapAngle(tb - psi)) < Math.abs(wrapAngle(b0 - psi)) ? tb : b0; tel = 4; a.state = 'comb';
@@ -5168,18 +5170,32 @@ const Ship = (() => {
       if (now - a.zigAt >= AIC.zigT) { a.zigAt = now; a.zig = -a.zig; }
       hdg += a.zig * AIC.zig * DEG;
     }
+    if (a.nb) hdg = keepIn(v, S, hdg); // [WP10b] (the Naval Practice battle's area: in, not out)
     a.want = wrapAngle(hdg);
     hdg = avoidShips(v, F, hdg, a.state === 'column' ? AIC.column / 2 : AIC.avoid);
     const A = a.avoid && now < a.avoid.until ? a.avoid : null;
     if (A) { hdg = a.want + A.off; if (A.slow) tel = Math.min(tel, a.state === 'comb' && !a.nb ? 4 : 1); } // ([WP10b] a Naval Practice battle's ship slows for the shallows even combing a torpedo's track)
     order(v, hdg, tel, F);
   }
-  // [WP10b] open water (her draft and 3 m more under her) 300 and 600 m along heading h
-  const OW = v3();
+  // [WP10b] open water (her draft and 3 m more under her) 300 and 600 m along heading h, in her battle's area
+  const OW = v3(), _ow = { e: 0, z: 0 };
   function openWay(v, S, h) {
     const need = (v.draft || S.draft || 3) + 3;
-    for (const d of [300, 600]) { along(v, S, h, d, OW); Terrain.locate(v.body, OW.x, OW.y, OW.z, LOC); if (-Terrain.heightAt(v.body, LOC.a, LOC.z) < need) return false; }
+    for (const d of [300, 600]) { along(v, S, h, d, OW); Terrain.locate(v.body, OW.x, OW.y, OW.z, LOC); if (-Terrain.heightAt(v.body, LOC.a, LOC.z) < need) return false; if (v.ai && v.ai.nb && !inArea(v.ai.nb, ezOf(OW, _ow), 0)) return false; }
     return true;
+  }
+  // [WP10b] her steering: a rudder (or a steering outboard or waterjet) still aboard
+  const steers = (v) => !!v.sh && v.sh.rudders.some((p) => !p.broken && v.byId.has(p.id));
+  // [WP10b] (e, z) within battle B's area, m in from its sides (no area: anywhere)
+  function inArea(B, P, m) { const A = B && GroundMode.arena(B.arena), X = A && A.box; return !X || (P.e > X.e0 + m && P.e < X.e1 - m && P.z > X.z0 + m && P.z < X.z1 - m); }
+  // [WP10b] a battle's ship within NBATTLE.edge m of its area's sides (or past them) heading more than 75° off the way
+  // back in (to the nearest point twice that far inside) takes that way instead
+  const _ki = { e: 0, z: 0 }, _kp = v3();
+  function keepIn(v, S, hdg) {
+    const B = v.ai.nb, A = B && GroundMode.arena(B.arena), X = A && A.box, m = SHIP.NBATTLE.edge, P = ezOf(v, _ki);
+    if (!X || inArea(B, P, m)) return hdg;
+    const bin = bearingTo(v, S, simAt(clamp(P.e, X.e0 + 2 * m, X.e1 - 2 * m), clamp(P.z, X.z0 + 2 * m, X.z1 - 2 * m), 0, _kp));
+    return Math.abs(wrapAngle(hdg - bin)) > 75 * DEG ? bin : hdg;
   }
   // ([WP10 review]) where a retreat from P heads: AI.away m from her, away from P or as near that as open water with a
   // clear line to it lies (then any open water: a way round), within 120° of straight away
@@ -5189,7 +5205,7 @@ const Ship = (() => {
     if (!navOn()) return null;
     for (const wide of [true, false]) for (const o of AWAY) {
       const b = b0 + o * DEG, q = { e: me.e + Math.cos(b) * AIC.away, z: me.z + Math.sin(b) * AIC.away };
-      if (navCell(q.e, q.z) >= 0 && navOpen(q.e, q.z, true) && (!wide || navClear(me, q))) return simAt(q.e, q.z, 0, v3());
+      if (navCell(q.e, q.z) >= 0 && navOpen(q.e, q.z, true) && (!wide || navClear(me, q)) && (!v.ai || !v.ai.nb || inArea(v.ai.nb, q, SHIP.NBATTLE.edge))) return simAt(q.e, q.z, 0, v3()); // ([WP10b] a battle's ship: in its area)
     }
     return null;
   }
@@ -5954,7 +5970,7 @@ const Ship = (() => {
   // the one a column follows: a computer's ship of the battle afloat and fighting, or the player's ship afloat
   const leadOk = (L, F) => !!L && !L.dead && !L.fate && !!L.sh && L.body === EARTH && (L.ai ? !L.ai.down : L === meOf(F) && !F.destroyed && !!L.afloat);
   // Each side's orders (NBATTLE.orders a second): its column (the oldest leads, each of the others astern of the one
-  // before it; a ship retreating out of it, the next leading) and its goal, the same for each of its ships: the nearest
+  // before it; a ship retreating or with her steering gone out of it, the next leading) and its goal, the same for each of its ships: the nearest
   // zone to its lead that the side hasn't all taken, else the enemy (the nearest one the side saw within the last
   // minute, else their start). Your side's column follows you while you are under way (over withYou[0] m/s within the
   // last withYou[1] s) within withYou[2] m of its first ship; stopped or far off, it goes on alone
@@ -5962,8 +5978,8 @@ const Ship = (() => {
     const now = clockOf(F), Z = B.obj.zones, me = meOf(F), meOk = !!me && me._nb === B && leadOk(me, F);
     if (meOk && me.speed() > NB.withYou[0]) B.meAt = now;
     for (const team of [0, 1]) {
-      const all = bShips(B, team), L = all.filter((v) => !v.ai.retreat).sort((p, q) => p.ai.order - q.ai.order);
-      for (const v of all) if (v.ai.retreat) v.ai.lead = null;
+      const all = bShips(B, team), L = all.filter((v) => !v.ai.retreat && steers(v)).sort((p, q) => p.ai.order - q.ai.order);
+      for (const v of all) if (v.ai.retreat || !steers(v)) v.ai.lead = null; // (retreating, or her steering gone: out of the column)
       if (!L.length) continue;
       const C = team === B.team && meOk && now - B.meAt < NB.withYou[1] && hdist(me, L[0]) < NB.withYou[2] ? [me, ...L] : L;
       C.forEach((v, i) => { if (v.ai) v.ai.lead = i ? C[i - 1] : null; });
