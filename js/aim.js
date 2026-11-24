@@ -407,7 +407,7 @@ const Aim = {
     const rho = airDensity(b, r - b.radius), gr = b.mu / (r * r), real = !want && this.realistic(), zero = (typeof GHUD !== 'undefined' && GHUD.reach ? GHUD.reach(v) : 3000) > 3000 ? clamp(F.zero || 800, 100, 20000) : clamp(F.zero || 800, 200, 3000); // ([WP9] a naval gun's sight to 20 km: GHUD.reach; any other craft's within [200, 3000], all the old setters ever gave, whatever a ship left in F.zero)
     const n = (v._aimN || 0) + 1, cur = Combat.systems(v)[v.wsel];
     // a lock: the guns lead the target (else the lead is only the HUD's marker)
-    const lead = this.leadAt(v, cur, rho), Pg = v.trk && v.trk.lock && lead ? lead : P;
+    const lead = this.leadAt(v, cur, rho), Pg = v.trk && v.trk.lock && lead && !(want && v.ai && v.ai.sea && v.ai.gt !== v.trk.lock) ? lead : P; // ([WP10b] a computer's ship's guns lead her fire-control radar's lock only when it is their own target: her SAM's lock on a missile coming at a friend never swings them off the ship they are laid on, firing past it into her own side)
     // 1. stabilisers: held where they pointed in the world a step ago, the hull's turn and pitch taken out
     for (const g of v.tg) {
       const R = g.ring;

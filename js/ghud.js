@@ -689,7 +689,7 @@ const GHUD = (() => {
       else if (o.ai && o.ai.drone) { const en = !friendAI(o); if (en && !(typeof Drone !== 'undefined' && Drone.marked(v, o))) continue; const p = eZ(o); out.push([p.e, p.z, en ? 2 : 1, 1]); continue; } // (the big update: the AI's drones, as a player's: a small diamond once our sensors mark it)
       else if (o.ai) {
         const en = !friendAI(o), d = Math.hypot(o.x - v.x, o.y - v.y, o.z - v.z);
-        if (en && (o.ai.ground ? !spotted(F, v, o, d) : d > 3000)) continue; // (an aircraft is seen within 3 km)
+        if (en && (o.ai.ground ? !spotted(F, v, o, d) : o.ai.nb && typeof Ship !== 'undefined' && Ship.battle ? !Ship.battleSeen(F).has(o) : d > 3000)) continue; // (an aircraft is seen within 3 km; [WP10b] the Naval Practice battle's enemy ships while your side sees them, as in a room's naval battle)
         k = en ? 2 : 1;
       }
       else k = 1;
