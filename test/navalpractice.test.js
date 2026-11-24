@@ -424,17 +424,18 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
 // 9.4 km: the LOD's), timed in a plain script (the test VM's globals cost several times a page's: navalai.test 16b), in
 // CPU time, as the page runs them: Flight.update's frame (what is near stepped twice at 1/120 s with each tick's
 // Combat.step, then Combat.frame: Ship.frame's moorings, decks, bumps, flooding and the AI), the physics and the AI's
-// frame timed apart; at the start (15 s in, the best of two 10 s runs) and in a fight (the enemy's three put 6 km off
-// your side's, 20 s in, the best of two). The machine's speed from the Hostile wave's own physics timed first in the same
-// process (navalai.test 16b's: §15's 15 ms reference; a slower machine's budget scaled by it). The start within the
-// Hostile wave's budget for six ships (§15: 15 ms for four, so 22.5 ms), asserted at 3× (the shared machine's load
-// moves it by half from run to run, and the wave has one ship near the camera where the battle has three, each at the
-// LOD's full rate); no ship counts another's deck out of her reach (they had: 7,188 of 7,200 ground() calls in the
-// first 10 s probed a whole hull, 7-15× this); a think within 0.1 ms a ship (at 2×). The fight is reported, held to
-// twice the start's limit: three ships near you stepped every 1/120 s, flooding and the thinking with every shot and
-// missile in the air take it past the start; but no ship probes her hull for the bed while it can't reach her (review:
-// the enemy's Arley and Olivar in the Sound's 23-26 m probed all of theirs every step, 17 and 8 ms a second of it; the
-// bed's bound, 12a, clears them)
+// frame timed apart; at the start (15 s in, two 10 s runs) and in a fight (the enemy's three put 6 km off your side's,
+// 20 s in, two runs). Against §15's Hostile wave (navalai.test 16b's: your Arley and three computer's ships 4.5 km off,
+// 15 ms for four), whose four ships are stepped in the very same frames, in a world of their own (review: timed apart,
+// before the battle, a shared machine's load and the fight's collector moved the two by half and more): six ships within
+// the wave's budget for six, 1.5 times its four (asserted at 1.75 for the noise left), with every computer's ship's
+// forces one step in four (her LOD_AI, wherever she is: [WP10b]; review: in the page's frame six ships cost 1.8 times
+// the wave at the start, 2-2.5 in a fight); no ship counts another's deck out of her reach (they had: 7,188 of 7,200
+// ground() calls in the first 10 s probed a whole hull, 7-15× this); a think within 0.1 ms a ship (at 2×). The fight is
+// reported, held to 1.5 times the start's limit: flooding, the bed under the enemy's put spot, debris, every shot and
+// missile in the air take it past the start (the wave's four rise with them, the collector's); but no ship probes her
+// hull for the bed while it can't reach her (review: the enemy's Arley and Olivar in the Sound's 23-26 m probed all of
+// theirs every step, 17 and 8 ms a second of it; the bed's bound, 12a, clears them)
 {
   const fs = require('fs'), path = require('path'), src = (f) => fs.readFileSync(path.join(G.ROOT, 'js', f), 'utf8'), b = src('builder.js');
   const ship = src('ship.js'), hook = '    aiFrame(F, dt); // [WP10]', hook2 = '        think(v, F);\n';
@@ -468,23 +469,26 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
     Ship.practice({ F, money: 120000, design: null, seed: 81 });
     F.active.parts.forEach((p) => { p.hp = 1e9; });
     const near = (v) => { const A = F.active, d = Math.hypot(v.x - A.x, v.y - A.y, v.z - A.z); return v === A || d < 3000 || (v.hydro && (!!v.ai || !!v.fate) && d < SHIP.aiNear); };
-    let ph = 0, dk = 0;
-    const frame = () => { for (let i = 0; i < 2; i++) { const a = cpu(); for (const v of F.vessels.slice()) { if (v.dead || v.wreck || v.remote || v.kin || !v.parts.length || !near(v) || v.lash) continue; if (v !== F.active && v.landed && v.restTime > 2 && !v.thrust) continue; if (v.moored && v !== F.active) { Ship.drift(v, 1 / 120, F); continue; } v.physicsStep(1 / 120, F); } ph += cpu() - a; Combat.step(1 / 120, F); F.time += 1 / 120; }
+    let ph = 0, wph = 0, dk = 0;
+    // (each substep: the battle's ships, then the Hostile wave's four (their own world, G), then the battle's Combat.step)
+    const frame = () => { for (let i = 0; i < 2; i++) { const a = cpu(); for (const v of F.vessels.slice()) { if (v.dead || v.wreck || v.remote || v.kin || !v.parts.length || !near(v) || v.lash) continue; if (v !== F.active && v.landed && v.restTime > 2 && !v.thrust) continue; if (v.moored && v !== F.active) { Ship.drift(v, 1 / 120, F); continue; } v.physicsStep(1 / 120, F); } ph += cpu() - a;
+        const b = cpu(); for (const o of W) o.physicsStep(1 / 120, G); G.time += 1 / 120; wph += cpu() - b; Combat.step(1 / 120, F); F.time += 1 / 120; }
       Combat.frame(F, 1 / 60); F.vessels = F.vessels.filter((v) => !v.dead && v.parts.length); };
-    const win = (secs, n, deck) => { const r = []; for (let k = 0; k < n; k++) { ph = 0; __AI = 0; __TH = 0; __THN = 0; for (let f = 0; f < secs * 60; f++) { frame(); if (deck && f % 30 === 0) dk += F.vessels.filter((v) => v.sh && Ship.D.length && Ship.deckTop(v) > -Infinity).length; } r.push([ph / secs, __AI / secs, __TH / Math.max(1, __THN)]); } return r; };
+    const win = (secs, n, deck) => { const r = []; for (let k = 0; k < n; k++) { ph = 0; wph = 0; __AI = 0; __TH = 0; __THN = 0; for (let f = 0; f < secs * 60; f++) { frame(); if (deck && f % 30 === 0) dk += F.vessels.filter((v) => v.sh && Ship.D.length && Ship.deckTop(v) > -Infinity).length; } r.push([ph / secs, __AI / secs, __TH / Math.max(1, __THN), wph / secs]); } return r; };
     win(15, 1, true); const start = win(10, 2, true);
     const put = (v, e, z, yaw) => { v.placeOnSurface(EARTH, siteAngle(EARTH, e), 0, z, yaw); Ship.launch(v, { e, z, yaw }); };
     Ship.aiShips.filter((v) => v.ai.nb && v.ai.side === 1).forEach((v, i) => put(v, 21500, 4400 + 250 * i, Math.PI));
     win(20, 1); __GN = 0; __GF = 0; const fight = win(10, 2); const probed = [__GF, __GN];
-    const best = (r) => r.reduce((m, x) => (x[0] < m[0] ? x : m));
-    const S = best(start), Fb = best(fight), ships = Ship.aiShips.filter((v) => v.ai.nb && !v.ai.down).length;
-    console.log(JSON.stringify({ start: +S[0].toFixed(1), fight: +Fb[0].toFixed(1), ai: [+S[1].toFixed(2), +Fb[1].toFixed(2)], think: [+S[2].toFixed(3), +Fb[2].toFixed(3)], ships, wave: +Math.min(...wave).toFixed(1), dk, probed, on: !!Ship.battle, seen: Ship.aiShips.filter((v) => v.ai.nb && v.ai.seen).length,
-      runs: { start: start.map((x) => +x[0].toFixed(1)), fight: fight.map((x) => +x[0].toFixed(1)), wave: wave.map((x) => +x.toFixed(1)) } }));`].join('\n;\n');
+    const sum = (r, i) => r.reduce((m, x) => m + x[i], 0) / r.length, ratio = (r) => sum(r, 0) / sum(r, 3);
+    const ships = Ship.aiShips.filter((v) => v.ai.nb && !v.ai.down).length;
+    console.log(JSON.stringify({ start: +sum(start, 0).toFixed(1), fight: +sum(fight, 0).toFixed(1), same: [+sum(start, 3).toFixed(1), +sum(fight, 3).toFixed(1)], ratio: [+ratio(start).toFixed(2), +ratio(fight).toFixed(2)],
+      ai: [+sum(start, 1).toFixed(2), +sum(fight, 1).toFixed(2)], think: [+Math.min(...start.map((x) => x[2])).toFixed(3), +Math.min(...fight.map((x) => x[2])).toFixed(3)], ships, wave: +Math.min(...wave).toFixed(1), dk, probed, on: !!Ship.battle, seen: Ship.aiShips.filter((v) => v.ai.nb && v.ai.seen).length,
+      runs: { start: start.map((x) => +(x[0] / x[3]).toFixed(2)), fight: fight.map((x) => +(x[0] / x[3]).toFixed(2)), wave: wave.map((x) => +x.toFixed(1)) } }));`].join('\n;\n');
   const o = JSON.parse(require('child_process').execFileSync(process.execPath, ['-'], { input: code, encoding: 'utf8', maxBuffer: 1 << 24 }).trim().split('\n').pop());
-  const k = Math.max(1, o.wave / 15), lim = 3 * 22.5 * k;
-  t(`cost, as the page runs it: six ships' physics at the start ${o.start} ms a second of the sim (runs ${o.runs.start.join(', ')}; §15's Hostile wave budget for six: 22.5 ms, asserted at 3× (a shared machine's load moves it by half) on one whose wave makes ${o.wave} ms: ≤ ${lim.toFixed(0)}), no ship counting another's deck out of her reach (${o.dk}); a think ${o.think[0]} ms a ship (§15: ≤ 0.1, at 2×; the AI's whole frame ${o.ai[0]} ms a second, the aim each frame with it)`,
-    o.on && o.start <= lim && o.dk === 0 && o.think[0] <= 0.2 * k, o);
-  t(`...in a fight: ${o.fight} ms a second (runs ${o.runs.fight.join(', ')}; ${o.seen} of the computer's ships seeing an enemy; ships' hulls probed for the bed in ${o.probed[0]} of their ${o.probed[1]} contact checks), a think ${o.think[1]} ms a ship (the AI's frame ${o.ai[1]} ms a second): reported, held to twice the start's limit (≤ ${(2 * lim).toFixed(0)})`,
-    o.seen >= 3 && o.fight <= 2 * lim && o.probed[1] > 0 && o.probed[0] <= 0.02 * o.probed[1] && o.think[1] <= 0.8 * k, o);
+  const k = Math.max(1, o.wave / 15);
+  t(`cost, as the page runs it: six ships' physics at the start ${o.start} ms a second of the sim, ${o.ratio[0]}× the Hostile wave's four stepped in the same frames (${o.same[0]} ms; runs ${o.runs.start.join('×, ')}×; §15's budget for six, its 15 ms for four: 1.5×, asserted at 1.75× for a shared machine's noise), no ship counting another's deck out of her reach (${o.dk}); a think ${o.think[0]} ms a ship (§15: ≤ 0.1, at 2×; the AI's whole frame ${o.ai[0]} ms a second, the aim each frame with it)`,
+    o.on && o.ratio[0] <= 1.75 && o.dk === 0 && o.think[0] <= 0.2 * k, o);
+  t(`...in a fight: ${o.fight} ms a second, ${o.ratio[1]}× the wave's (${o.same[1]} ms in the same frames; runs ${o.runs.fight.join('×, ')}×; ${o.seen} of the computer's ships seeing an enemy; ships' hulls probed for the bed in ${o.probed[0]} of their ${o.probed[1]} contact checks), a think ${o.think[1]} ms a ship (the AI's frame ${o.ai[1]} ms a second): the fight's own costs on top (flooding, the bed under her, debris), held to 1.5 times the start's 1.5 (≤ 2.25×)`,
+    o.on && o.seen >= 3 && o.ratio[1] <= 2.25 && o.probed[1] > 0 && o.probed[0] <= 0.02 * o.probed[1] && o.think[1] <= 0.8 * k, o);
 }
 t.done();

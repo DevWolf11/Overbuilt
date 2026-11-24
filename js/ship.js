@@ -589,9 +589,14 @@ const Ship = (() => {
   function forces(v, dt, vb, wb, sim) {
     const S = v.sh;
     if (!S) return;
-    const A = sim && sim.active, d2 = A && A !== v && A.body === v.body ? (A.x - v.x) ** 2 + (A.y - v.y) ** 2 + (A.z - v.z) ** 2 : 0, far = !!A && d2 > SHIP.LOD * SHIP.LOD;
+    const A = sim && sim.active, d2 = A && A !== v && A.body === v.body ? (A.x - v.x) ** 2 + (A.y - v.y) ** 2 + (A.z - v.z) ** 2 : 0;
+    // ([WP10b] the Naval Practice battle's computer's ships of 20 m and more: one step in LOD_AI wherever they are, her
+    // allies in column about the player's as her enemies 9 km off (a big ship's forces held for 1/30 s: nothing to see).
+    // Six ships, three of them about her, every other step near her, cost 1.8 times a Hostile wave's four stepped in the
+    // same frames; so, 1.45 (§15's six for four: 1.5))
+    const nb = !!A && A !== v && !!v.ai && !!v.ai.nb && (S.Lwl || 0) >= 20, far = !!A && (d2 > SHIP.LOD * SHIP.LOD || nb);
     // ([WP10 review] a computer's ship of 20 m and more over 2 × LOD off: her forces one step in LOD_AI, held between)
-    const k = far && v.ai && v.ai.sea && d2 > 4 * SHIP.LOD * SHIP.LOD && (S.Lwl || 0) >= 20 ? SHIP.LOD_AI : 2;
+    const k = far && v.ai && v.ai.sea && (nb || d2 > 4 * SHIP.LOD * SHIP.LOD) && (S.Lwl || 0) >= 20 ? SHIP.LOD_AI : 2;
     if (far && v.hF && (k === 2 ? (S.lodT = S.lodT ? 0 : 1) === 0 : (S.lodT = (S.lodT + 1) % k) !== 1)) return; // (the step between: last step's forces again)
     const hF = v.hF || (v.hF = v3()), hT = v.hT || (v.hT = v3());
     hF.x = hF.y = hF.z = 0; hT.x = hT.y = hT.z = 0;
