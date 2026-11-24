@@ -7,6 +7,7 @@
 // velocity in sim axes. Positions and velocities are relative to the body's centre.
 
 const DEFAULT_BREAK_SPEED = 9;
+const BED_M = 4; // [WP10b] (lattice steps: how far round a floating craft's points Vessel.bedTop looks; it holds while they move 0.9 of it)
 // (into the sea: fast skims break up) an aircraft's part meeting the water breaks when it goes fast (v m/s or more, past
 // any ditching speed) and into it at all (s m/s or more), or at 60 m/s or more with its speed into the water times its
 // whole speed at k m²/s² or more (the slam of the water on it: a fighter skimming in at 200 m/s and 5°, about 3,400; a
@@ -1531,6 +1532,34 @@ class Vessel {
     const lo = (a, b, m) => Math.min(a * m, b * m);
     return -(lo(H.x0 - c.x, H.x1 - c.x, u.x) + lo(H.y0 - c.y, H.y1 - c.y, u.y) + lo(H.z0 - cz, H.z1 - cz, u.z)) + H.r + 0.01;
   }
+  // [WP10b] The highest the bed can lie (over the body's radius) under any of its hull's and wheels' points: the top
+  // lattice node within BED_M steps of each one's cell when they were last looked at (Terrain.latticeTop), kept while
+  // none of them can have moved 0.9 of BED_M steps since (its centre's way and its turn times its farthest point); then
+  // looked at again. +Infinity by the track. (lowReach first: its box gives the farthest point)
+  bedTop(b) {
+    const H = this._hb, c = this.com, cz = c.z || 0, q = this.q;
+    let M = this._bt;
+    if (M && M.hull === this.hull && M.wheels === this.wheelPts && M.b === b && M.cx === c.x && M.cy === c.y && M.cz === cz) {
+      const d = Math.hypot(this.x - M.x, this.y - M.y, this.z - M.z), th = 2 * Math.acos(Math.min(1, Math.abs(q.w * M.qw + q.x * M.qx + q.y * M.qy + q.z * M.qz)));
+      if (d + M.lever * th < M.lim) return M.top;
+    }
+    if (!H || H.hull !== this.hull || H.wheels !== this.wheelPts || !(H.x1 >= H.x0)) return Infinity;
+    const lever = Math.hypot(Math.max(Math.abs(H.x0 - c.x), Math.abs(H.x1 - c.x)), Math.max(Math.abs(H.y0 - c.y), Math.abs(H.y1 - c.y)), Math.max(Math.abs(H.z0 - cz), Math.abs(H.z1 - cz)));
+    const N = this.hull.length + this.wheelPts.length, m = BED_M;
+    // (a point d m off moves by under d·R/(ρ·GS) lattice steps in angle, ρ its distance from the axis; d·R/|P| in z)
+    const rho = Math.hypot(this.x, this.y) - lever - 2 * m * Terrain.GS;
+    if (!M || M.A.length < N) M = { A: new Float64Array(N), Z: new Float64Array(N), loc: {} };
+    Object.assign(M, { hull: this.hull, wheels: this.wheelPts, b, cx: c.x, cy: c.y, cz, x: this.x, y: this.y, z: this.z, qw: q.w, qx: q.x, qy: q.y, qz: q.z, lever,
+      lim: rho > 0 ? (0.9 * m * Terrain.GS * rho) / b.radius : 0 });
+    this._bt = M;
+    let i = 0;
+    for (const L of [this.hull, this.wheelPts]) for (const k of L) {
+      const o = qrot(q, k.x - c.x, k.y - c.y, (k.z || 0) - cz);
+      Terrain.locate(b, this.x + o.x, this.y + o.y, this.z + o.z, M.loc);
+      M.A[i] = M.loc.a; M.Z[i] = M.loc.z; i++;
+    }
+    return (M.top = Terrain.latticeTop(b, M.A, M.Z, N, m));
+  }
   // Ground and water contact with impulses at the hull's corners and the wheels' rims.
   ground(dt, sim) {
     if (this.gear.length) return Gear.ground(this, dt, sim); // tracks and armoured wheels: their own contact (gear.js)
@@ -1549,8 +1578,9 @@ class Vessel {
     if (!pb && r - this.reach > lim0) return clear();
     // [WP10b] a craft that floats, all of its hull's and wheels' points over lim0 (each probe's own test below, worked out
     // at once from their box: a ship's hull has hundreds, every step, and in a shallow sea, the Shetland Sound's 15-40 m,
-    // the reach test above never clears a long ship); no deck near, no props
-    if (hy && !pb && dkT === -Infinity && r - this.lowReach() > lim0) return clear();
+    // the reach test above never clears a long ship); no deck near, no props. Or all of them over the highest the bed can
+    // be under them (bedTop: every probe's floor, the lattice's, no higher; no carrier's deck near)
+    if (hy && !pb && dkT === -Infinity) { const lo = r - this.lowReach(); if (lo > lim0 || (!(dk === dk) && lo > R + this.bedTop(b))) return clear(); }
     const contacts = [], loc = {}, cz = this.com.z || 0;
     const probe = (k, rad, wheel) => {
       const o = qrot(this.q, k.x - this.com.x, k.y - this.com.y, k.z - cz);

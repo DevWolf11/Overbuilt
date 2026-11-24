@@ -675,6 +675,39 @@ function latticeAt(b, c, a, z) {
   const h0 = lerp(cell(c, n, ia, iz), cell(c, n, ia + 1, iz), tx), h1 = lerp(cell(c, n, ia, iz + 1), cell(c, n, ia + 1, iz + 1), tx);
   return lerp(h0, h1, tz);
 }
+// [WP10b] The highest lattice node within m node steps of the cells holding the points (A[i], Z[i]), i < N: the most
+// heightAt can give anywhere less than m steps (in angle and in z) from one of them, each bilinear cell there being
+// among them. Each row of nodes runs from the least to the most cell of the points' rows within m of it, m more either
+// way (more than their own blocks: an upper bound all the same). +Infinity where the track's own profile could rule
+// instead (within its widest half-width, m steps and 10 m) or a node isn't a number. Read-only: the lattice's heights
+// and cache are latticeAt's own
+const LTR = { lo: new Int32Array(64), hi: new Int32Array(64) };
+function latticeTop(b, A, Z, N, m) {
+  const c = cfgOf(b), R = c.R, n = Math.max(8, Math.round((TAU * R) / GS)), zt = (b === EARTH ? 270 : 35) + m * GS;
+  let iz0 = Infinity, iz1 = -Infinity, ref = NaN;
+  for (let i = 0; i < N; i++) { const z = Z[i]; if (!(Math.abs(z) > zt) || !(A[i] === A[i])) return Infinity; const iz = Math.floor(z / GS); if (iz < iz0) iz0 = iz; if (iz > iz1) iz1 = iz; }
+  if (!(iz1 >= iz0)) return -Infinity;
+  const rows = iz1 - iz0 + 1;
+  if (LTR.lo.length < rows) { LTR.lo = new Int32Array(rows * 2); LTR.hi = new Int32Array(rows * 2); }
+  const lo = LTR.lo, hi = LTR.hi;
+  lo.fill(2147483647, 0, rows); hi.fill(-2147483648, 0, rows);
+  for (let i = 0; i < N; i++) {
+    let fa = ((A[i] % TAU) / TAU) * n;
+    if (fa < 0) fa += n;
+    let ia = Math.floor(fa);
+    if (ref !== ref) ref = ia; else if (ia - ref > n / 2) ia -= n; else if (ref - ia > n / 2) ia += n; // (round the seam at ±π: one side's way)
+    const r = Math.floor(Z[i] / GS) - iz0;
+    if (ia < lo[r]) lo[r] = ia; if (ia > hi[r]) hi[r] = ia;
+  }
+  if (hcBody !== b || hc.size > 80000) { hc.clear(); hwc.clear(); hcBody = b; }
+  let top = -Infinity;
+  for (let j = iz0 - m; j <= iz1 + 1 + m; j++) {
+    let l = 2147483647, h = -2147483648;
+    for (let r = Math.max(0, j - 1 - m - iz0), r1 = Math.min(rows - 1, j + m - iz0); r <= r1; r++) { if (lo[r] < l) l = lo[r]; if (hi[r] > h) h = hi[r]; } // (cell rows j - 1 - m … j + m reach node row j)
+    for (let i = l - m; i <= h + 1 + m; i++) { const v = cell(c, n, i, j); if (v !== v) return Infinity; if (v > top) top = v; }
+  }
+  return top;
+}
 function inlandOff(c, a, z) {
   const n = Math.max(8, Math.round((TAU * c.R) / GS));
   let fa = ((a % TAU) / TAU) * n;
@@ -735,5 +768,6 @@ return {
   hashI, vnoise2, vnoise3, fbm3, cfgOf, grid, setCol, setRow, contAt, height, h3dAt, trackHalf, trackBlend, apronW,
   dark: () => crDark, heightAt, surfaceAt, waterAt: waterAt3, locate, normalAt, fieldAt, deckAt, arenaW, bermAt, BERM,
   GS, // (the physics' lattice step, m: render3d's near ground is drawn on its nodes)
+  latticeTop, // [WP10b] (vessel.js bedTop: the most the bed can be about a point)
 };
 })();
