@@ -28,6 +28,7 @@ const MPUI = {
     const busy = (on, text, err) => {
       for (const id of ['#mp-create-sandbox', '#mp-create-pvp', '#mp-create-ground', '#mp-practice']) $(id).disabled = on;
       this.navalBtn(on); // [WP11]
+      this.practiceNavalBtn(on); // [WP10b]
       const jb = $('#mp-join'), joining = on && this.connecting && this.connecting.join; // (a join can wait a minute on a host: let the player call it off)
       jb.textContent = joining ? 'Cancel' : 'Join'; jb.classList.toggle('primary', !joining); jb.disabled = on && !joining;
       const st = $('#mp-status'); st.textContent = text || ''; st.classList.toggle('err', !!err);
@@ -52,6 +53,7 @@ const MPUI = {
     $('#mp-create-ground').addEventListener('click', () => go(() => MP.host('pvp', transport(), { game: 'ground' }), 'Opening a room…'));
     $('#mp-create-naval').addEventListener('click', () => { if (MP.mapReady()) go(() => MP.host('pvp', transport(), { game: 'naval' }), 'Opening a room…'); else UI.toast('Naval battles need the real map of the Earth: it hasn’t loaded on this device', 'warn'); }); // [WP11]
     $('#mp-practice').addEventListener('click', () => { if (!this.connecting && !MP.active) this.practice(); });
+    $('#mp-practice-naval').addEventListener('click', () => { if (!this.connecting && !MP.active) this.practiceNaval(); }); // [WP10b]
     const join = () => go((status) => MP.join($('#mp-join-code').value, transport(), status), 'Joining…', true);
     const stoppable = () => this.connecting && this.connecting.join && !MP.active; // (still looking for the host, not yet in)
     $('#mp-join').addEventListener('click', () => { if (!this.connecting) join(); else if (stoppable()) this.abandon(); });
@@ -168,6 +170,7 @@ const MPUI = {
     if (live) { $('#mp-code').textContent = Net.code; $('#mp-code-box .mp-code-label').textContent = Net.offline ? 'Joining paused: reconnecting…' : 'Room code'; }
     $('#mp-kicker').textContent = live ? (s.mode === 'pvp' ? `${MP.ground ? 'Ground battle' : MP.naval ? 'Naval battle' : 'Battle'} · ${s.settings.format.toUpperCase()}` : 'Sandbox') + (Net.transport === 'local' ? ' · this device' : ' · online') : 'Multiplayer';
     if (!live && !this.connecting) this.navalBtn(false); // [WP11]
+    if (!live && !this.connecting) this.practiceNavalBtn(false); // [WP10b]
     $('#mp-heading').textContent = live ? (s.mode === 'pvp' ? (s.phase === 'lobby' ? 'Battle lobby' : 'Battle in progress') : 'Shared sandbox') : 'Play together';
     if (live) { this.renderPlayers(); this.renderSettings(); this.renderFoot(); }
     this.renderBar();
@@ -877,6 +880,31 @@ const MPUI = {
       list.append(b);
     }
     UI.modal({ kicker: 'Practice battle', title: 'Against the AI', body, actions: [{ label: 'Back' }] });
+  },
+  // [WP10b] The Naval Practice battle's button: off while a room opens, and without the Earth map (the Sound is on it),
+  // saying why, as the naval battle's
+  practiceNavalBtn(busy) {
+    const b = $('#mp-practice-naval');
+    if (!b) return;
+    const ok = MP.mapReady(), sub = b.querySelector('.hb-sub');
+    b.disabled = !!busy || !ok;
+    const t = ok ? 'The naval battle on your own: you and two AI ships against three, holding three zones at sea in the Shetland Sound.'
+      : Terrain.earthMap && Terrain.earthMap.state === 'loading' ? 'Waiting for the map of the Earth: the Shetland Sound is on it.' : 'Needs the real map of the Earth, which didn’t load on this device: the Shetland Sound is on it.';
+    if (sub && sub.textContent !== t) sub.textContent = t;
+  },
+  // [WP10b] The Naval Practice battle (ship.js): the naval battle's rules alone on this device, against the AI. The class
+  // sets the money and the stock ships; each says which ship you'll take (yours from the blueprint when it fits)
+  practiceNaval() {
+    if (!MP.mapReady()) { UI.toast('Naval practice needs the real map of the Earth: it hasn’t loaded on this device', 'warn'); return; }
+    const body = el('div', { class: 'rsp' }), list = el('div', { class: 'rsp-list' });
+    body.append(el('p', { class: 'mp-explain', text: 'You and two AI ships against three, 600 tickets a side, in the Shetland Sound: take and hold its three zones at sea. Pick the class: it sets the money and the stock ships. You take the ship on your blueprint when it fits the money.' }), list);
+    for (const [cash, name, sub] of [[45000, 'Patrol · $45k', 'Patrol boats, missile boats and RIBs'], [75000, 'Corvettes · $75k', 'Stealth corvettes, hydrofoils and missile boats'], [120000, 'Destroyers · $120k', 'Destroyers and frigates: radar SAMs, torpedoes, anti-ship missiles']]) {
+      const me = Ship.practiceShip(cash);
+      const b = el('button', { class: 'rsp-opt' }, el('b', { text: name }), el('span', { text: sub }), el('span', { class: 'rsp-you', text: `You take ${me.yours ? 'your' : 'the stock'} ${me.name} · ${money(me.cost)}` }));
+      b.addEventListener('click', () => { UI.closeModal(); Sound.click(); Ship.practice({ money: cash }); });
+      list.append(b);
+    }
+    UI.modal({ kicker: 'Naval practice', title: 'Against the AI', body, actions: [{ label: 'Back' }] });
   },
   // A ground battle's ground must be the same for everyone: say so when our map isn't the host's
   mapCheck() {

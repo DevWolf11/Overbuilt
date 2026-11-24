@@ -1030,6 +1030,11 @@ body:has(#naval-bar.under-warp:not([hidden])) .toasts { top: var(--naval-b, calc
 .home-btn.primary.naval .hb-sub { color: rgba(4, 16, 28, 0.78); }
 .home-btn.primary.naval:disabled { background: rgba(61, 143, 214, 0.25); border-color: rgba(61, 143, 214, 0.45); }
 .home-btn.primary.naval:disabled .hb-name, .home-btn.primary.naval:disabled .hb-sub { color: #9ccdf3; }
+/* [WP10b] the Naval Practice battle's button (#mp-practice-naval): sea blue as the naval battle's; off without the Earth map,
+   its reason still readable (not dimmed to black on the map behind) */
+.home-btn.naval:not(.primary):disabled { filter: none; opacity: 1; border-color: rgba(76, 160, 230, 0.3); background: rgba(61, 143, 214, 0.08); }
+.home-btn.naval:not(.primary):disabled .hb-name { color: rgba(156, 205, 243, 0.6); }
+.home-btn.naval:not(.primary):disabled .hb-sub { color: #9ccdf3; }
 .mp-set .mp-money { grid-template-columns: repeat(3, 1fr); }
 .mp-money .kind-btn { flex-direction: column; gap: 0; line-height: 1.15; }
 .mp-money .kind-btn small { font-size: 9px; letter-spacing: 0.06em; color: var(--muted); }
