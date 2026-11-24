@@ -185,9 +185,10 @@ const SHIP = {
   // astern of the pad's two; your side's column follows you while you make over withYou[0] m/s (within the last
   // withYou[1] s) within withYou[2] m of its first ship; a ship in column keeps her speed a rung at most every telT s;
   // ships of one side give each other way only within both reaches and `mate` m; a ship within `edge` m of the battle
-  // area's sides (or past them) heading out turns in, and one that has lost her steering stops her engines
+  // area's sides (or past them) heading out turns in, and one that has lost her steering stops her engines, fights on
+  // where she lies for `adrift` s and is then given up: out of action (her last hitter's), scuttled, back at her start
   NBATTLE: { tickets: 600, limit: 900, respawn: 5, panel: 1.6, back: 15, clear: 90, wait: 30, top: 30, orders: 1, column: 600, hold: [0.45, 0.8],
-    reach: 80, gap: 40, back2: 500, withYou: [2, 20, 3000], telT: 2, mate: 40, edge: 400 },
+    reach: 80, gap: 40, back2: 500, withYou: [2, 20, 3000], telT: 2, mate: 40, edge: 400, adrift: 90 },
   // ---- waves (§5.1): at Moderate, [amplitude m, period s, direction ° from the swell's heading, phase rad]
   SEA: { calm: { a: 0.3, t: 0.75 }, moderate: { a: 1.0, t: 1.0 }, rough: { a: 2.5, t: 1.36 } }, // amplitude and period factors
   WAVES: [[0.28, 5.5, 0, 0.0], [0.18, 4.4, 25, 1.7], [0.12, 6.6, -20, 4.1], [0.07, 3.3, 50, 2.6]],
@@ -5035,6 +5036,7 @@ const Ship = (() => {
     if (a.role === 'loop') { loopHelm(v, F); return; }
     sense(v, F, now);
     helm(v, F, now);
+    if (a.down) return; // [WP10b] (a battle's ship given up adrift: her helm put her out of action)
     weapons(v, F, now);
   }
   // round her loop's waypoints (16 to a lap) at its speed, the next one when within a quarter of the loop's radius
@@ -5160,7 +5162,12 @@ const Ship = (() => {
     a.stuckT = (v.speed() < 0.5 && S.tel > 0 && (v.contactTime > 0 || a.avoid || S.depth < (v.draft || 3) + 6)) || v.landed ? a.stuckT + 1 / AIC.think : 0;
     if (a.stuckT > AIC.stuck) { a.stuckT = 0; a.backUntil = now + AIC.astern; a.path = null; a.wayTo = null; a.away = null; a.avoid = null; }
     if (now < a.backUntil && (!a.torp || a.nb)) { a.state = 'astern'; a.want = null; order(v, psi, -2, F); return; } // ([WP10b] a Naval Practice battle's ship backs off a shore even with a torpedo about)
-    if (a.nb && !steers(v)) { const Fw = qrot(v.q, S.ax.x, S.ax.y, S.ax.z, _aq); a.state = 'adrift'; a.want = null; order(v, psi, v.vx * Fw.x + v.vy * Fw.y + v.vz * Fw.z > 1 ? -2 : 0, F); return; } // [WP10b] (her rudders shot away: her way taken off, astern, then all stop: never steaming or coasting on out of the battle area; her guns fight on)
+    if (a.nb && !steers(v)) { // [WP10b] (her rudders shot away: her way taken off, astern, then all stop: never steaming or coasting on out of the battle area; her guns fight on, for NBATTLE.adrift s: then she is given up, out of action, and comes back at her start as any ship lost)
+      if (a.adriftAt == null || a.adriftAt > now) a.adriftAt = now;
+      if (now - a.adriftAt >= SHIP.NBATTLE.adrift && doom(v, F, 'action')) return;
+      const Fw = qrot(v.q, S.ax.x, S.ax.y, S.ax.z, _aq); a.state = 'adrift'; a.want = null; order(v, psi, v.vx * Fw.x + v.vy * Fw.y + v.vz * Fw.z > 1 ? -2 : 0, F); return;
+    }
+    if (a.nb) a.adriftAt = null;
     if (a.torp) { // (a torpedo seen running at her: comb its track, bow or stern on to it, whichever is the smaller turn, Flank)
       const s = a.torp, tb = Math.atan2(s.vx * S.E.x + s.vy * S.E.y + s.vz * S.E.z, s.vx * S.N.x + s.vy * S.N.y + s.vz * S.N.z), b0 = wrapAngle(tb + Math.PI);
       hdg = Math.abs(wrapAngle(tb - psi)) < Math.abs(wrapAngle(b0 - psi)) ? tb : b0; tel = 4; a.state = 'comb';

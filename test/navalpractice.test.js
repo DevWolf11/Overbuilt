@@ -257,6 +257,12 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
     go(F, 20); const v0 = +lead.speed().toFixed(1);
     F.breakParts(lead, lead.sh.rudders.slice()); go(F, 60);
     const adrift = { key: lead.ai.key, v0, v: +lead.speed().toFixed(1), state: lead.ai.state, tel: lead.sh.tel, lead: lead.ai.lead ? 'x' : '-', leads: L.slice(1).map((v) => v.ai.lead ? v.ai.lead.ai.key : '-'), steer: lead.sh.rudders.length };
+    // (fix2: adrift NBATTLE.adrift s, she is given up: out of action, her side's tickets, and a fresh one back at her start)
+    const B = Ship.battle, tk0 = B.obj.tk[1]; let gaveAt = null;
+    go(F, SHIP.NBATTLE.adrift, (F, f) => { if (gaveAt == null && lead.fate) gaveAt = Math.round(F.time); });
+    const given = { fate: lead.fate || null, down: !!lead.ai.down, at: gaveAt, lost: tk0 - B.obj.tk[1] };
+    go(F, SHIP.NBATTLE.back + 3); const nu = ships(1).find((v) => v !== lead && v.ai.key === lead.ai.key);
+    given.back = nu ? { pad: fromPad(nu, 1), steer: nu.sh.rudders.length, state: nu.ai.state } : null;
     // a retreat by the north side
     const put = (v, P) => { v.placeOnSurface(EARTH, siteAngle(EARTH, P.e), 0, P.z, P.yaw); Ship.launch(v, P); const q = v.ai; q.path = null; q.wayTo = null; q.avoid = null; q.away = null; };
     const r = ships(0).find((v) => v.ai.key === 'vizby'), en = ships(1).find((v) => v.ai.key === 'olivar');
@@ -264,10 +270,12 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
     put(r, { e: 20600, z: 2800, yaw: -Math.PI / 2 }); put(en, { e: 20600, z: 4300, yaw: 0 }); r.parts.forEach((p) => { p.hp = 1e9; }); en.parts.forEach((p) => { p.hp = 1e9; });
     let out = 0, n = 0, ret = 0;
     go(F, 90, (F, f) => { r.ai.retreat = true; r.ai.tLast = { x: en.x, y: en.y, z: en.z }; if (f % 30) return; n++; if (r.ai.state === 'retreat') ret++; out = Math.max(out, outOf(r)); });
-    return JSON.stringify({ adrift, retreat: { share: +(ret / n).toFixed(2), out: Math.round(out), at: ez(r) } }); })()`);
+    return JSON.stringify({ adrift, given, retreat: { share: +(ret / n).toFixed(2), out: Math.round(out), at: ez(r) } }); })()`);
   t(`the battle's area holds its ships: the enemy's ${o.adrift.key} with her rudders shot away stops (${o.adrift.v0} → ${o.adrift.v} m/s a minute later, ${o.adrift.state}, telegraph ${o.adrift.tel}) and leaves her column (it follows ${o.adrift.leads.join(', ')}); a ship retreating by the area's north side stays in it (${o.retreat.out} m out at most, retreating ${Math.round(o.retreat.share * 100)} % of the time)`,
     o.adrift.steer === 0 && o.adrift.state === 'adrift' && o.adrift.tel <= 0 && o.adrift.v < 1.5 && o.adrift.lead === '-' && o.adrift.leads[0] === '-'
       && o.retreat.share > 0.8 && o.retreat.out === 0, o);
+  t(`...and adrift ${'NBATTLE.adrift'} s she is given up (review: a rudderless Arley sat 7 km off for 8 minutes, an Olivar 443 m off her start for the battle's last 270 s): ${o.given.fate} at ${o.given.at} s (−${o.given.lost} tickets), and ${'NBATTLE.back'} s later a fresh ${o.adrift.key} is back ${o.given.back && o.given.back.pad} m from her start with her rudders (${o.given.back && o.given.back.steer}), ${o.given.back && o.given.back.state}`,
+    o.given.fate === 'action' && o.given.down && o.given.at >= 2 + 20 + 60 && o.given.lost >= 30 && !!o.given.back && o.given.back.pad < 1500 && o.given.back.steer > 0 && o.given.back.state !== 'adrift', o);
 }
 
 // 4g. Never through each other (review, fix2): (a) a column follower's anti-ship missile flies out along her bow before it
