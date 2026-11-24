@@ -181,7 +181,8 @@ const SHIP = {
   // in it; a design's masthead `top` m for that before she is built; the side's orders every `orders` s: in column
   // `column` m astern of the ship ahead, a zone held (stopped in it) from hold[0] × its r of its middle until she drifts
   // past hold[1] ×; a zone counts as the side's only all taken
-  NBATTLE: { tickets: 600, limit: 900, respawn: 5, panel: 1.6, back: 15, clear: 90, wait: 30, top: 30, orders: 1, column: 600, hold: [0.45, 0.8] },
+  NBATTLE: { tickets: 600, limit: 900, respawn: 5, panel: 1.6, back: 15, clear: 90, wait: 30, top: 30, orders: 1, column: 600, hold: [0.45, 0.8],
+    reach: 80, gap: 40, back2: 500 }, // ([WP10b] a start kept clear of every craft by both ships' reaches and `gap` m (a design's reach `reach` m if it can't be measured); a second pair of rows `back2` m astern of the pad's two)
   // ---- waves (§5.1): at Moderate, [amplitude m, period s, direction ° from the swell's heading, phase rad]
   SEA: { calm: { a: 0.3, t: 0.75 }, moderate: { a: 1.0, t: 1.0 }, rough: { a: 2.5, t: 1.36 } }, // amplitude and period factors
   WAVES: [[0.28, 5.5, 0, 0.0], [0.18, 4.4, 25, 1.7], [0.12, 6.6, -20, 4.1], [0.07, 3.3, 50, 2.6]],
@@ -1297,10 +1298,20 @@ const Ship = (() => {
     for (const D of DECKS) {
       const s = D.v;
       if (s === v || s.dead || s.body !== v.body || (v.sh && s.remote) || !near(s, v)) continue; // ([WP11] our ship never stands on another player's: deckContacts)
+      if (v.sh && !deckReach(D, v)) continue; // [WP10b] (a ship: only a deck that one of her points could touch)
       worldOf(s, D.x + D.ey.x * D.top, D.y + D.ey.y * D.top, D.z, _dO);
       h = Math.max(h, Math.hypot(_dO.x, _dO.y, _dO.z) - v.body.radius);
     }
     return h;
+  }
+  // [WP10b] whether any probe of v (her hull's and wheels' points, all within v.reach of her centre) could lie in deck
+  // D's box (its rectangle, DECK_BAND under its top): deckContacts' own test, bounded. Ships 120 m abreast (a battle's
+  // start) are within each other's reach (near) while a helicopter deck at one's stern is far beyond the other's hull;
+  // counted, it raised vessel.js ground()'s lim0 to the deck's top and every hull point of hers was probed each step
+  function deckReach(D, v) {
+    worldOf(D.v, D.x, D.y, D.z, _dO);
+    const r = v.reach + Math.hypot(D.hl, D.hw, Math.abs(D.top) + SHIP.DECK_BAND) + 1;
+    return (_dO.x - v.x) ** 2 + (_dO.y - v.y) ** 2 + (_dO.z - v.z) ** 2 < r * r;
   }
   // a deck's point velocity at the world point P (sim, absolute), into o
   function deckVel(D, P, o) { const s = D.v; return s.pointVel(v3(P.x - s.x, P.y - s.y, P.z - s.z), o || v3()); }
@@ -5433,11 +5444,12 @@ const Ship = (() => {
   }
   // ([WP10 review]) nothing within RANGE.clear m of (e, z): no craft afloat or ashore there (a wreck going down counts
   // until she is 20 m under), the player's ship included
-  function spotClear(F, e, z, r = RANGE.clear) { // ([WP10b] r: the Naval Practice battle's starts' own)
+  function spotClear(F, e, z, r = RANGE.clear, own) { // ([WP10b] r: the Naval Practice battle's starts' own; own: the reach of the ship to start there, each craft then kept her reach, its own and NBATTLE.gap m off)
     const P = simAt(e, z, 0, _aq), c2 = r * r;
     for (const o of F.vessels) {
       if (o.dead || !o.parts || !o.parts.length || o.body !== EARTH) continue;
-      if ((o.x - P.x) ** 2 + (o.y - P.y) ** 2 + (o.z - P.z) ** 2 > c2) continue;
+      const q = own != null ? Math.max(r, own + (o.reach || 0) + SHIP.NBATTLE.gap) : r;
+      if ((o.x - P.x) ** 2 + (o.y - P.y) ** 2 + (o.z - P.z) ** 2 > (own != null ? q * q : c2)) continue;
       if (o.sh && Math.hypot(o.x, o.y, o.z) - EARTH.radius < -20) continue; // (gone under)
       return false;
     }
@@ -5826,14 +5838,34 @@ const Ship = (() => {
     if (team !== B.team && me && !me.dead && !me.fate && !F.destroyed && me.body === EARTH) by(me);
     return m;
   }
-  // A start for one more ship of `team` (its side's pad: six abreast 120 m apart, a second row 250 m astern) with nothing
-  // within NBATTLE.clear m and out of the other side's sight; none such: null, or (anyway) the clear one least in it,
-  // else the pad's first
-  function startSpot(F, B, team, top, anyway) {
+  // a ship's reach (m from her centre of mass to her farthest point: Vessel.reach) before she is built: a stock one's
+  // measured once, a design's once per design (NBATTLE.reach if she can't be built)
+  const REACH = new WeakMap();
+  function reachFor(d) {
+    const T = d && d.key && typeof TEMPLATES !== 'undefined' && hasOwn(TEMPLATES, d.key) ? aiTpl(d.key) : null, rows = T ? T.rows : d && d.parts;
+    if (!Array.isArray(rows)) return NB.reach;
+    let r = T ? T.reach : REACH.get(d);
+    if (r == null) {
+      r = NB.reach;
+      try {
+        const ps = partsFromDesign(rows), all = buildAdjacency(ps), c = findControlPart(ps);
+        if (c) { const keep = componentOf(c.id, all), parts = ps.filter((p) => keep.has(p.id)), adj = new Map(); for (const p of parts) adj.set(p.id, new Set([...all.get(p.id)].filter((id) => keep.has(id)))); r = new Vessel(parts, adj, EARTH).reach || NB.reach; }
+      } catch (e) { r = NB.reach; }
+      if (T) T.reach = r; else if (d && typeof d === 'object') REACH.set(d, r);
+    }
+    return r;
+  }
+  // A start for one more ship of `team` (its side's pad: six abreast 120 m apart, a second row 250 m astern; then the
+  // same two rows 500 m further astern) where no craft's hull can meet hers (both reaches and NBATTLE.gap m between, at
+  // least NBATTLE.clear m) and out of the other side's sight; none such: null, or (anyway) the clear one least in it,
+  // else (nothing clear: everything crowding the pad) the pad's first
+  function startSpot(F, B, team, top, anyway, reach = NB.reach) {
     let best = null, bm = -Infinity;
-    for (let i = 0; i < 12; i++) {
-      const P = GroundMode.placement(B.arena, team, i, 'ship');
-      if (!P || !spotClear(F, P.e, P.z, NB.clear)) continue;
+    for (let i = 0; i < 24; i++) {
+      const P = GroundMode.placement(B.arena, team, i % 12, 'ship');
+      if (!P) continue;
+      if (i >= 12) { P.e -= Math.cos(P.yaw || 0) * NB.back2; P.z -= Math.sin(P.yaw || 0) * NB.back2; }
+      if (!spotClear(F, P.e, P.z, NB.clear, reach)) continue;
       const m = unseen(F, B, team, simAt(P.e, P.z, 0, _bp), top);
       if (m > 0) return P;
       if (m > bm) { bm = m; best = P; }
@@ -5993,7 +6025,7 @@ const Ship = (() => {
     for (let i = B.dead.length; i--;) {
       const d = B.dead[i];
       if (now < d.at || B.over || !(B.obj.tk[d.team] > 0)) continue;
-      const P = startSpot(F, B, d.team, topFor({ key: d.key }), now - d.due >= NB.wait);
+      const P = startSpot(F, B, d.team, topFor({ key: d.key }), now - d.due >= NB.wait, reachFor({ key: d.key }));
       if (!P) { d.at = now + 5; continue; }
       B.dead.splice(i, 1);
       const v = bSpawn(F, B, d.key, d.team, P, 0);
@@ -6046,7 +6078,7 @@ const Ship = (() => {
     if (!B || B.F !== F || B.over || !F.destroyed || clockOf(F) < B.respawnAt - 0.3 || !(B.obj.tk[B.team] > 0)) return false;
     const D = navalDesign(B.money, d || B.design);
     if (typeof UI !== 'undefined' && UI.modalOpen) UI.closeModal();
-    bLaunch(F, B, D.design, startSpot(F, B, B.team, topFor(D.design), true));
+    bLaunch(F, B, D.design, startSpot(F, B, B.team, topFor(D.design), true, reachFor(D.design)));
     say(F, `Back in the fight: ${D.design.name || 'your ship'}`, 'info');
     AIS.barKey = ''; bar(F);
     return true;
@@ -6061,7 +6093,7 @@ const Ship = (() => {
     const n = GroundMode.death(B.obj, B.team, B.cost, false);
     B.lost++;
     say(F, `Back to your start (−${n} tickets)`, 'warn');
-    bLaunch(F, B, B.design, startSpot(F, B, B.team, topFor(B.design), true));
+    bLaunch(F, B, B.design, startSpot(F, B, B.team, topFor(B.design), true, reachFor(B.design)));
     AIS.barKey = ''; bar(F);
     return true;
   }
