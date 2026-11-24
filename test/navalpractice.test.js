@@ -8,6 +8,7 @@
 // as Flight.update steps them (two 1/120 s physics steps a frame for what is stepped near, Combat.step with each,
 // Combat.frame once a frame), with a Flight stand-in whose start() builds, places and floats a design as Flight.start does
 // (keeping opts.keep) and whose onDestroyed and revert open with flight.js's lines. Seeded.
+// Math.random is seeded too (fresh), so a run is the same battle every time.
 //   node test/navalpractice.test.js
 const G = require('./lib/game.js');
 const ctx = G.load({ combat: true, flight: true });
@@ -56,7 +57,9 @@ var dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 var padOf = (team) => EARTH.arenas.sound.pads[team];
 var fromPad = (v, team) => { const P = ez(v), f = padOf(team); return Math.round(Math.hypot(P.e - f.e, P.z - f.z)); };
 var ships = (team) => Ship.aiShips.filter((v) => v.ai.nb && !v.ai.down && (team == null || v.ai.side === team));
-var fresh = (n) => { Combat.reset({}); Ship.aiReset(null); Ship.seed(500 + n); Armour.seed(600 + n); Ship.setSea('calm'); Settings.data.targets = 'practice'; };
+var fresh = (n) => { Math.random = mulberry32(700 + n); Combat.reset({}); Ship.aiReset(null); Ship.seed(500 + n); Armour.seed(600 + n); Ship.setSea('calm'); Settings.data.targets = 'practice'; }; // (Math.random too: combat.js, aim.js, armour.js and ship.js roll with it, so every run is the same battle)
+var nomDraft = (v) => (v.__d0 != null ? v.__d0 : (v.__d0 = v.draft || 0)); // (her draft as she came out: a ship flooded down onto the bed is sinking, not stranded)
+var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])); return new Vessel(ps, buildAdjacency(ps), EARTH).reach; };
 `);
 
 // ================================================================ the start
@@ -84,7 +87,7 @@ var fresh = (n) => { Combat.reset({}); Ship.aiReset(null); Ship.seed(500 + n); A
 {
   const o = J(`(() => { const out = {};
     for (const cash of [45000, 75000, 120000]) { fresh(2); const F = world(); Ship.practice({ F, money: cash, design: designOf('buggy'), seed: 3 });
-      out[cash] = { me: F.active.name, cost: designCost(F.active.parts), allies: ships(0).map((v) => v.ai.key), foes: ships(1).map((v) => v.ai.key), why: F.toasts.find((m) => /: you take/.test(m)) || null }; }
+      out[cash] = { me: F.active.name, cost: designCost(F.active.parts), allies: ships(0).map((v) => v.ai.key), foes: ships(1).map((v) => v.ai.key), why: F.toasts.find((m) => /: you take/.test(m)) || null, aiCost: Math.max(...ships().map((v) => designCost(v.parts))) }; }
     fresh(3); let F = world(); Ship.practice({ F, money: 75000, design: designOf('cyclon'), seed: 3 }); out.own = { me: F.active.name, why: F.toasts.some((m) => /: you take/.test(m)) };
     fresh(4); F = world(); Ship.practice({ F, money: 45000, design: designOf('arley'), seed: 3 }); out.over = { me: F.active.name, why: F.toasts.find((m) => /: you take/.test(m)) };
     const hull = designOf('cyclon'); hull.parts = hull.parts.filter((r) => !PARTS[r.type].hull); hull.name = 'Raft';
@@ -92,11 +95,13 @@ var fresh = (n) => { Combat.reset({}); Ship.aiReset(null); Ship.seed(500 + n); A
     const was = globalThis.Builder; globalThis.Builder = { serialize: () => designOf('olivar') };
     out.pick = [45000, 75000, 120000].map((c) => Ship.practiceShip(c));
     globalThis.Builder = was;
-    out.stock = { 45000: NAVAL_STOCK[45000], 75000: NAVAL_STOCK[75000], 120000: NAVAL_STOCK[120000] };
+    const fit = (c) => [...new Set([...NAVAL_STOCK[c], NAVAL_STOCK.fallback])].filter((k) => designCost(partsFromDesign(templateRows(TEMPLATES[k]))) <= c).slice(0, 3);
+    out.stock = { 45000: fit(45000), 75000: fit(75000), 120000: fit(120000) };
+    out.left = [45000, 75000, 120000].map((c) => NAVAL_STOCK[c].filter((k) => designCost(partsFromDesign(templateRows(TEMPLATES[k]))) > c));
     return JSON.stringify(out); })()`);
-  const tierOk = [45000, 75000, 120000].every((c) => { const S = o.stock[c], r = o[c]; return r.allies.join() === S.slice(1).join() && r.foes.join() === S.join() && r.cost <= c && /Naval practice is for ships/.test(r.why); });
-  t(`the stock: $45k you take the ${o[45000].me} (allies ${o[45000].allies.join(', ')}; enemies ${o[45000].foes.join(', ')}), $75k the ${o[75000].me}, $120k the ${o[120000].me}: each within the money; a buggy on the blueprint said ("Naval practice is for ships")`,
-    tierOk && o[45000].me === 'Cyclon Patrol Boat' && o[75000].me === 'Vizby Stealth Corvette' && o[120000].me === 'Arley Berk Destroyer', o);
+  const at = (S, i) => S[i % S.length], tierOk = [45000, 75000, 120000].every((c) => { const S = o.stock[c], r = o[c]; return r.allies.join() === [at(S, 1), at(S, 2)].join() && r.foes.join() === [0, 1, 2].map((i) => at(S, i)).join() && r.cost <= c && r.aiCost <= c && /Naval practice is for ships/.test(r.why); });
+  t(`the stock: $45k you take the ${o[45000].me} (allies ${o[45000].allies.join(', ')}; enemies ${o[45000].foes.join(', ')}), $75k the ${o[75000].me}, $120k the ${o[120000].me}: every ship, yours and the computer's, within the money (left out: ${o.left.map((L) => L.join(', ') || 'none').join(' / ')}); a buggy on the blueprint said ("Naval practice is for ships")`,
+    tierOk && o[45000].me === 'Cyclon Patrol Boat' && o[75000].me === 'Vizby Stealth Corvette' && o[120000].me === 'Arley Berk Destroyer' && o.left[0].includes('osca') && !o[45000].foes.includes('osca'), o);
   t(`...your own ship when it fits: a Cyclon at $75k is yours (${o.own.me}); an Arley at $45k isn't ("${o.over.why}"), nor a ship with no hull ("${o.hull.why}"); the class picker says so (an Olivar on the blueprint: ${o.pick.map((p) => `${p.yours ? 'yours' : 'stock'} ${p.name}`).join(', ')})`,
     o.own.me === 'Cyclon Patrol Boat' && !o.own.why && o.over.me === 'Cyclon Patrol Boat' && /costs more than \$45,000/.test(o.over.why) && /has no hull/.test(o.hull.why)
       && !o.pick[0].yours && !o.pick[1].yours && o.pick[2].yours && o.pick[2].name === 'Olivar Perri Frigate', o);
@@ -105,12 +110,16 @@ var fresh = (n) => { Combat.reset({}); Ship.aiReset(null); Ship.seed(500 + n); A
 // ================================================================ the battle played (§9.3)
 // 3. Seven minutes of a $75k battle, you parked at your start: the allies steam in column (the second 600 m astern of
 // the first) to the nearest zone and take it, the enemy the same on their side; they fight on the way (rounds, missiles
-// and torpedoes both ways, hits taken); the zones' bleed and the losses drain tickets; nobody touches the Sound's shores
-// or its bed (her draft and a metre more under her always), and no ship is ever hit by one of her own side
+// and torpedoes both ways, hits taken); the zones' bleed and the losses drain tickets; nobody strands on the Sound's
+// shores or shoals (her draft as she came out and a metre more under her always: a ship flooded down onto the bed is
+// sinking, not stranded), nobody leaves the battle area (300 m of slack for a turn at its edge), no ship of a column
+// closes on the one she follows (40 m between their reaches at least), and no ship is ever hit by one of her own side.
+// The minimap's enemy (Ship.battleSeen): what your side's sensors and lookouts see
 {
   const o = J(`(() => { fresh(6); var F = world(); Ship.practice({ F, money: 75000, design: null, seed: 21 });
     const me = F.active; me.parts.forEach((p) => { p.hp = 1e9; }); // (you sit it out at your start)
-    const col = [0, 0], caps = [], fire = [new Set(), new Set()], hit = [0, 0], ff = []; let bed = 0, shallow = Infinity, maxCol = 0, n = 0;
+    const col = [0, 0], caps = [], fire = [new Set(), new Set()], hit = [0, 0], ff = []; let bed = 0, sunkBed = 0, shallow = Infinity, maxCol = 0, n = 0, gap = Infinity, out = 0;
+    const box = EARTH.arenas.sound.box, outOf = (v) => { const P = ez(v); return Math.max(box.e0 - P.e, P.e - box.e1, box.z0 - P.z, P.z - box.z1, 0); };
     const last = new Map();
     const side = (o) => (o && o.ai && o.ai.nb ? o.ai.side : o && o._nb ? 0 : -1); // (a side's: the computer's ships and yours)
     go(F, 420, (F, f) => {
@@ -119,9 +128,10 @@ var fresh = (n) => { Combat.reset({}); Ship.aiReset(null); Ship.seed(500 + n); A
       const B = Ship.battle; if (!B) return;
       for (const v of ships()) {
         const a = v.ai; n++;
-        if (a.state === 'column' && a.lead) { col[a.side]++; maxCol = Math.max(maxCol, dist(v, a.lead)); }
-        if (v.landed || v.contactTime > 0) bed++;
-        shallow = Math.min(shallow, deepAt(v) - (v.draft || 0));
+        if (a.state === 'column' && a.lead) { col[a.side]++; maxCol = Math.max(maxCol, dist(v, a.lead)); gap = Math.min(gap, dist(v, a.lead) - v.reach - a.lead.reach); }
+        const keel = deepAt(v) - nomDraft(v);
+        if (v.landed || v.contactTime > 0) { if (keel < 1) bed++; else sunkBed++; }
+        shallow = Math.min(shallow, keel); out = Math.max(out, outOf(v));
         const h = v.lastHitBy; if (h && last.get(v) !== v.lastHitAt) { last.set(v, v.lastHitAt); if (side(h) >= 0 && h !== v) { if (side(h) === a.side) ff.push([a.key, h.ai ? h.ai.key : 'you']); else hit[a.side]++; } }
       }
       { const h = me.lastHitBy; if (h && last.get(me) !== me.lastHitAt) { last.set(me, me.lastHitAt); if (side(h) === 0 && h !== me) ff.push(['you', h.ai.key]); else if (side(h) === 1) hit[0]++; } }
@@ -129,14 +139,17 @@ var fresh = (n) => { Combat.reset({}); Ship.aiReset(null); Ship.seed(500 + n); A
     });
     const B = Ship.battle;
     globalThis.F3 = F;
-    return JSON.stringify({ col, maxCol: Math.round(maxCol), caps, fire: fire.map((s) => s.size), hit, ff, bed, shallow: +shallow.toFixed(1), tk: B.obj.tk, t: Math.round(B.t), over: !!B.over,
+    const eyes = [me, ...ships(0)], want = new Set(); for (const v of eyes) for (const x of Ship._ai.seaSeen(v, F, [])) want.add(x);
+    const got = Ship.battleSeen(F), seen = { got: got.size, want: want.size, same: got.size === want.size && [...want].every((x) => got.has(x)), foes: [...got].every((x) => x.ai && x.ai.side === 1) };
+    return JSON.stringify({ col, maxCol: Math.round(maxCol), gap: Math.round(gap), out: Math.round(out), sunkBed, seen, caps, fire: fire.map((s) => s.size), hit, ff, bed, shallow: +shallow.toFixed(1), tk: B.obj.tk, t: Math.round(B.t), over: !!B.over,
       zones: B.obj.zones.map((z) => z.id + z.own).join(), states: ships().map((v) => [v.ai.key, v.ai.side, v.ai.state]), feed: F.toasts.filter((m) => /took|sunk|out of action|tickets/.test(m)).slice(0, 12) }); })()`);
   t(`the battle: each side's ships steam in column (${o.col.join(' / ')} looks, at most ${o.maxCol} m apart) and take zones (${o.caps.map((c) => `${c[0]} by ${c[1] ? 'the enemy' : 'your side'} at ${c[2]} s`).join(', ')})`,
     o.col[0] > 10 && o.col[1] > 10 && o.caps.some((c) => c[1] === 0) && o.caps.some((c) => c[1] === 1), o);
   t(`...and fight: rounds and missiles both ways (${o.fire.join(' / ')}), hits taken (${o.hit.join(' / ')}); tickets ${o.tk.join(' – ')} after ${o.t} s (the bleed and the losses)`,
     o.fire[0] > 20 && o.fire[1] > 20 && o.hit[0] + o.hit[1] >= 3 && o.tk[0] < 600 && o.tk[1] < 600, o);
-  t(`...nobody on the Sound's shores or its bed (${o.bed} touches; at least ${o.shallow} m under a keel), nobody hit by their own side (${o.ff.length})`,
-    o.bed === 0 && o.shallow >= 1 && o.ff.length === 0, o);
+  t(`...nobody stranded on the Sound's shores or shoals (${o.bed} touches; at least ${o.shallow} m under a keel as she came out; ${o.sunkBed} looks at ships flooded down onto the bed), nobody out of the battle area (${o.out} m at most), no column closing up (${o.gap} m between reaches at the closest), nobody hit by their own side (${o.ff.length})`,
+    o.bed === 0 && o.shallow >= 1 && o.out <= 300 && o.gap >= 40 && o.ff.length === 0, o);
+  t(`...the minimap's enemy: the ${o.seen.got} enemy ship(s) your side's sensors and lookouts see (Ship.battleSeen: ${o.seen.same ? 'theirs exactly' : 'NOT theirs'})`, o.seen.same && o.seen.foes, o.seen);
 }
 
 // 4. The zones' bleed: one side holding more zones than the other loses a ticket a second for each it holds fewer of
@@ -144,12 +157,86 @@ var fresh = (n) => { Combat.reset({}); Ship.aiReset(null); Ship.seed(500 + n); A
   const o = J(`(() => { const F = F3, B = Ship.battle, O = B.obj, tk = O.tk.slice();
     for (const z of O.zones) { z.own = 1; z.p = 1; }
     const keep = ships().map((v) => [v, v.ai.role]); for (const [v] of keep) v.ai.role = 'passive'; // (nobody moves the zones meanwhile)
-    const sh = ships(); for (const v of sh) { v.__x = [v.x, v.y, v.z]; }
-    go(F, 10); const d = [tk[0] - O.tk[0], tk[1] - O.tk[1]];
+    const lost = [0, 0], gd = GroundMode.death; GroundMode.death = function (obj, team, ...r) { const n = gd.call(this, obj, team, ...r); if (obj === O) lost[team] += n; return n; }; // (a ship lost meanwhile to a hit already on its way: not the bleed)
+    try { go(F, 10); } finally { GroundMode.death = gd; }
+    const d = [tk[0] - O.tk[0] - lost[0], tk[1] - O.tk[1] - lost[1]];
     for (const [v, r] of keep) v.ai.role = r;
-    return JSON.stringify({ d, zones: O.zones.map((z) => z.id + z.own).join() }); })()`);
-  t(`...the bleed: with the enemy holding all three zones your side loses about 3 tickets a second (${o.d[0]} in 10 s), theirs none from it (${o.d[1]})`,
-    o.d[0] >= 27 && o.d[0] <= 33, o);
+    return JSON.stringify({ d, lost, zones: O.zones.map((z) => z.id + z.own).join() }); })()`);
+  t(`...the bleed: with the enemy holding all three zones your side loses about 3 tickets a second (${o.d[0]} in 10 s, ships lost meanwhile apart: ${o.lost.join(' / ')}), theirs none from it (${o.d[1]})`,
+    o.d[0] >= 27 && o.d[0] <= 33 && o.d[1] === 0, o);
+}
+
+// 4b. Allies in column with you (§9.3): you steam for zone C at Full; once you are under way your allies form up astern of
+// you (the first 600 m astern, the second astern of her), never closing on you; stopped, they go on for a zone alone
+{
+  const o = J(`(() => { fresh(15); var F = world(); Ship.practice({ F, money: 75000, design: null, seed: 21 });
+    const me = F.active; me.parts.forEach((p) => { p.hp = 1e9; });
+    const C = EARTH.arenas.sound.zones.find((z) => z.id === 'C'), Cp = Ship._ai.simAt(C.e, C.z, 0);
+    let n = 0, mine = 0, gap = Infinity, d1 = [];
+    go(F, 150, (F, f) => {
+      if (f % 30 === 0) { me.sh.hold = Ship._ai.bearingTo(me, me.sh, Cp); me.sh.man = false; Ship.setTel(me, 3); }
+      if (f % 60 || F.time < 60) return; // (formed up: they start abreast of you)
+      const A = ships(0).sort((p, q) => p.ai.order - q.ai.order);
+      for (const v of A) { n++; if (v.ai.lead === me || (v.ai.lead && v.ai.lead.ai && v.ai.lead.ai.lead === me)) mine++; if (v.ai.lead === me) gap = Math.min(gap, dist(v, me) - v.reach - me.reach); }
+      if (f % 600 === 0 && A[0]) d1.push(Math.round(dist(A[0], me)));
+    });
+    const followed = ships(0).map((v) => v.ai.lead === me ? 'you' : v.ai.lead ? v.ai.lead.ai.key : '-');
+    Ship.setTel(me, -3); go(F, 90, () => { if (me.speed() < 0.9 * SHIP.NBATTLE.withYou[0]) { Ship.setTel(me, 0); return false; } }); go(F, SHIP.NBATTLE.withYou[1] + 5); // (stopped, Full astern to under 2 m/s: the allies go on alone)
+    const stopped = +me.speed().toFixed(2);
+    const alone = ships(0).map((v) => v.ai.lead === me ? 'you' : v.ai.lead ? v.ai.lead.ai.key : '-');
+    return JSON.stringify({ share: +(mine / Math.max(1, n)).toFixed(2), gap: Math.round(gap), d1, followed, alone, stopped, states: ships(0).map((v) => v.ai.state) }); })()`);
+  t(`allies in column with you: under way, they follow you (${Math.round(o.share * 100)} % of looks; the first ${o.d1.join(', ')} m off you, ${o.gap} m between reaches at the closest; ${o.followed.join(', ')}); stopped, they go on alone (${o.alone.join(', ')})`,
+    o.share >= 0.9 && o.gap >= 100 && o.d1.every((d) => d >= 300 && d <= 1100) && !o.alone.includes('you'), o);
+}
+// 4c. A ship turning to retreat leaves her column: the next one leads it, the last follows her, and the side goes on for
+// its zone; the orders give the retreating ship no lead
+{
+  const o = J(`(() => { fresh(16); var F = world(); Ship.practice({ F, money: 75000, design: null, seed: 21 }); go(F, 3);
+    const L = ships(1).sort((p, q) => p.ai.order - q.ai.order), before = L.map((v) => v.ai.lead ? v.ai.lead.ai.key : '-');
+    L[0].ai.retreat = true; go(F, 2);
+    const after = L.map((v) => v.ai.lead ? v.ai.lead.ai.key : '-');
+    return JSON.stringify({ keys: L.map((v) => v.ai.key), before, after, goal: L[1].ai.goal && L[1].ai.goal.zone }); })()`);
+  t(`...a ship turning to retreat leaves her column: leads ${o.before.join(', ')} → ${o.after.join(', ')} (${o.keys.join(', ')}); the next goes on for ${o.goal}`,
+    o.before[1] === o.keys[0] && o.after[0] === '-' && o.after[1] === '-' && o.after[2] === o.keys[1] && !!o.goal, o);
+}
+// 4d. Shores before torpedoes: a ship by the Sound's north shore (Shetland's shoals 400-600 m north of her) combing a
+// torpedo running north at her takes the open way along its track, never the shoals (her keel clear of the bed); stuck
+// on a shore with a torpedo about, she backs off it
+{
+  const o = J(`(() => { fresh(17); var F = world(); Ship.practice({ F, money: 120000, design: null, seed: 5 }); go(F, 2); F.active.parts.forEach((p) => { p.hp = 1e9; });
+    const put = (v, P) => { v.placeOnSurface(EARTH, siteAngle(EARTH, P.e), 0, P.z, P.yaw); Ship.launch(v, P); const q = v.ai; q.path = null; q.wayTo = null; q.avoid = null; };
+    const t = ships(1).find((v) => v.ai.key === 'vizby'), sh = ships(0).find((v) => v.parts.some((p) => p.def.weapon && p.def.weapon.kind === 'torp'));
+    for (const v of ships()) if (v !== t) v.ai.role = 'passive';
+    ships(1).filter((v) => v !== t).forEach((v, i) => put(v, { e: 24000, z: 5500 + 400 * i, yaw: Math.PI }));
+    ships(0).filter((v) => v !== sh).forEach((v, i) => put(v, { e: 15500, z: 5500 + 400 * i, yaw: 0 }));
+    put(t, { e: 20150, z: 2750, yaw: Math.PI / 2 }); put(sh, { e: 20150, z: 5250, yaw: Math.PI / 2 });
+    t.parts.forEach((p) => { p.hp = 1e9; }); t.ai.tgt = null;
+    sh.parts.forEach((p) => { if (p.def.weapon && p.def.weapon.kind === 'torp') p.ammo = 99; });
+    let bed = 0, keel = Infinity, comb = 0, n = 0;
+    go(F, 75, (F, f) => { if (f === 30) Ship.torpAt(sh, Ship._ai.bearingTo(sh, sh.sh, t), F); if (f % 30) return; n++; if (t.ai.state === 'comb') comb++; keel = Math.min(keel, deepAt(t) - nomDraft(t)); if (t.contactTime > 0 || t.landed) bed++; });
+    // aground with a torpedo running at her: astern
+    const a = t.ai; a.backUntil = F.time + 5; a.torp = { vx: 0, vy: 0, vz: 0, x: t.x, y: t.y, z: t.z }; Ship._ai.helm(t, F, F.time); const tel = t.sh.tel;
+    return JSON.stringify({ comb: +(comb / n).toFixed(2), keel: +keel.toFixed(1), bed, tel }); })()`);
+  t(`...shores before torpedoes: combing a torpedo's track by Shetland's shoals (${Math.round(o.comb * 100)} % of the time), never on the bed (${o.bed} touches; ${o.keel} m under her keel at least); stuck with a torpedo about, astern (telegraph ${o.tel})`,
+    o.comb > 0.3 && o.bed === 0 && o.keel >= 3 && o.tel < 0, o);
+}
+// 4e. A frigate's guns stay on the ship they are laid on while her fire-control radar's lock (her SAM's) is on a missile
+// astern of her (they had followed the lock and fired past it into her own side): the allied Olivar laid on an enemy ship
+// 3.5 km ahead, a missile 2 km astern locked
+{
+  const o = J(`(() => { fresh(18); var F = world(); Ship.practice({ F, money: 120000, design: null, seed: 5 }); go(F, 2); F.active.parts.forEach((p) => { p.hp = 1e9; });
+    const put = (v, P) => { v.placeOnSurface(EARTH, siteAngle(EARTH, P.e), 0, P.z, P.yaw); Ship.launch(v, P); };
+    const ol = ships(0).find((v) => v.ai.key === 'olivar'), en = ships(1)[0];
+    for (const v of ships()) v.ai.role = 'passive';
+    put(ol, { e: 17000, z: 4600, yaw: 0 }); put(en, { e: 20500, z: 4600, yaw: Math.PI }); ol.parts.forEach((p) => { p.hp = 1e9; }); en.parts.forEach((p) => { p.hp = 1e9; });
+    const gun = ol.parts.find((p) => p.def.weapon && p.def.weapon.kind === 'tgun'), M = Ship._ai.simAt(15000, 4600, 30);
+    const fake = { k: 'missile', x: M.x, y: M.y, z: M.z, vx: 0, vy: 0, vz: 0, dead: false, b: EARTH };
+    const a = ol.ai; let worst = 1;
+    go(F, 8, (F, f) => { a.gt = en; a.gk = 'sea'; a.tgt = en; a.seen = true; ol.trk = ol.trk || {}; ol.trk.lock = fake; ol.trk.on = true;
+      if (f < 240 || f % 10) return; const D = Aim.dir(ol, gun, { x: 0, y: 0, z: 0 }), P = ol.aimP; if (!P) return; const dx = P.x - ol.x, dy = P.y - ol.y, dz = P.z - ol.z, l = Math.hypot(dx, dy, dz);
+      worst = Math.min(worst, (D.x * dx + D.y * dy + D.z * dz) / l); });
+    return JSON.stringify({ worst: +worst.toFixed(3), aim: !!ol.aimP }); })()`);
+  t(`...a frigate's 76 mm stays laid on her ship while her SAM's lock is on a missile astern (barrel to her aim point: cos ${o.worst} at the worst)`, o.aim && o.worst > 0.95, o);
 }
 
 // ================================================================ ships lost and back
@@ -181,6 +268,23 @@ var fresh = (n) => { Combat.reset({}); Ship.aiReset(null); Ship.seed(500 + n); A
     /^Ally .+ capsized \(−\d+ tickets\)$/.test(o.l1) && o.lost1 > 30 && o.l2.some((m) => /^You sank your ally’s .+ \(−\d+ tickets\)$/.test(m)) && !o.l2.some((m) => /^Enemy /.test(m)) && o.kos === 0, o);
 }
 
+// 6b. A ship comes back clear of every hull: your 155 m Arley stopped 100 m ahead of the West pad's middle (inside the
+// old 90 m test's reach of the next start), an ally sunk: 15 s later she comes back where neither hull reaches the other
+// (both reaches and 40 m apart), and nobody is holed or charged for it
+{
+  const o = J(`(() => { fresh(19); var F = world(); Ship.practice({ F, money: 120000, design: null, seed: 3 }); go(F, 1);
+    const B = Ship.battle, me = F.active, pad = padOf(0), P = { e: pad.e + 100, z: pad.z, yaw: 0 };
+    me.placeOnSurface(EARTH, siteAngle(EARTH, P.e), VEHICLE_KINDS.ship.launchRot, P.z, P.yaw); Ship.launch(me, P); me.parts.forEach((p) => { p.hp = 1e9; });
+    for (const v of ships(0)) { const Q = { e: pad.e + 1500, z: pad.z - 1200 - 400 * v.ai.order, yaw: 0 }; v.placeOnSurface(EARTH, siteAngle(EARTH, Q.e), 0, Q.z, 0); Ship.launch(v, Q); v.ai.role = 'passive'; }
+    const vic = ships(0).find((v) => v.ai.key === 'olivar'), had = new Set(Ship.aiShips), tk = B.obj.tk[0]; Ship.doom(vic, F, 'sunk', ships(1)[0]); const lost1 = tk - B.obj.tk[0];
+    let nv = null, d = null;
+    go(F, 30, () => { if (!nv) { nv = Ship.aiShips.find((o) => !had.has(o)) || null; if (nv) d = Math.round(dist(me, nv) - me.reach - nv.reach); } });
+    const holes = (v) => v.parts.reduce((s, p) => s + (p.holes ? p.holes.length : 0), 0);
+    return JSON.stringify({ back: nv && nv.ai.key, d, holes: [holes(me), nv ? holes(nv) : -1], fate: nv && nv.fate, lost: tk - B.obj.tk[0] - lost1, feed: F.toasts.slice(-2) }); })()`);
+  t(`...a ship comes back clear of every hull: the ${o.back} ${o.d} m beyond both reaches of your stopped Arley, holes ${o.holes.join(' / ')}, no more tickets charged (${o.lost})`,
+    o.back === 'olivar' && o.d >= 40 && o.holes[0] === 0 && o.holes[1] === 0 && !o.fate && o.lost === 0, o);
+}
+
 // 7. The player's ship lost: her side's tickets, the strip's line; the respawn refused before NBATTLE.respawn s and done
 // after, at her side's start, in the same ship, with every computer's ship and her own hulk (still going down) kept
 {
@@ -192,10 +296,14 @@ var fresh = (n) => { Combat.reset({}); Ship.aiReset(null); Ship.seed(500 + n); A
     const late = Ship.battleRespawn(F, B.design), n = F.active;
     const kept = ai.every((v) => F.vessels.includes(v)) && F.vessels.includes(me);
     go(F, 3);
+    // a ship of the enemy's finished by your last one (her torpedo or missile landing after you were back): yours
+    const en = ships(1)[0], kos = B.kos; en.lastHitBy = me; en.lastHitAt = F.time; Ship.doom(en, F, 'sunk', me); const kill = { kos: B.kos - kos, feed: F.toasts.slice(-3) };
     globalThis.F7 = F;
-    return JSON.stringify({ lost, dn, line, early, late, fresh: n !== me && n.name === me.name && !F.destroyed && !!Ship.battle, at: fromPad(n, 0), afloat: n.afloat, kept, sinking: !!me.fate && !me.dead, lostN: B.lost, spawnAt: n.spawnAt != null }); })()`);
-  t(`you lost: −${o.lost} tickets, "${o.line}"; the respawn refused before ${5} s and done after, ${o.at} m from your start, the AI and your own hulk kept (still going down)`,
-    o.lost >= 30 && o.dn === 1 && /^Sunk by .+ \(−\d+ tickets\)$/.test(o.line) && !o.early && o.late && o.fresh && o.at < 400 && o.afloat && o.kept && o.sinking && o.lostN === 1 && o.spawnAt, o);
+    return JSON.stringify({ lost, dn, line, early, late, fresh: n !== me && n.name === me.name && !F.destroyed && !!Ship.battle, at: fromPad(n, 0), afloat: n.afloat, kept, sinking: !!me.fate && !me.dead, lostN: B.lost, spawnAt: n.spawnAt != null, kill }); })()`);
+  t(`you lost: −${o.lost} tickets, "${o.line}" (whose ship it was said); the respawn refused before ${5} s and done after, ${o.at} m from your start, the AI and your own hulk kept (still going down)`,
+    o.lost >= 30 && o.dn === 1 && /^Sunk by the enemy .+ \(−\d+ tickets\)$/.test(o.line) && !o.early && o.late && o.fresh && o.at < 400 && o.afloat && o.kept && o.sinking && o.lostN === 1 && o.spawnAt, o);
+  t(`...an enemy finished by your last ship after you are back is your kill (+${o.kill.kos}): "${o.kill.feed.join(' | ')}"`,
+    o.kill.kos === 1 && o.kill.feed.some((m) => /^−\d+ enemy tickets$/.test(m)) && o.kill.feed.some((m) => /^Enemy .+: sunk!$/.test(m)) && !o.kill.feed.some((m) => /enemy tickets\)$/.test(m)), o.kill);
 }
 // 8. Revert to launch under way: back at her start in a fresh ship, the AI kept, for her side's tickets as a loss
 {
@@ -253,10 +361,17 @@ var fresh = (n) => { Combat.reset({}); Ship.aiReset(null); Ship.seed(500 + n); A
     globalThis.MP = room; const was = !!Ship.battle; Ship.aiFrame(F, 1 / 60); const off = Ship.battle === null && Ship.aiShips.length === 0 && all.every((v) => v.dead); delete globalThis.MP;
     fresh(14); const F2 = world(); GroundAI.startBattle(F2, { money: 45000, design: designOf('tk34'), seed: 5 }); go(F2, 1);
     const g = { ground: !!GroundAI.battle, naval: Ship.battle, ships: Ship.aiShips.length };
-    GroundAI.reset(F2); Flight.running = false;
-    return JSON.stringify({ r, on, was, gb: gb === null, off, g }); })()`);
-  t(`a room: practice refuses (${o.r}) and one on is put away; a naval battle leaves GroundAI.battle null, and a ground Practice Battle runs no naval one`,
-    o.r === false && !o.on && !o.was && o.gb && o.off && o.g.ground && o.g.naval === null && o.g.ships === 0, o);
+    GroundAI.reset(F2);
+    // (review) one left while all its computer's ships are down, between their respawns (none out): a room's first frame
+    // puts it away too, so its bar never shows over the room's HUD
+    fresh(20); const F3 = world(); Ship.practice({ F: F3, money: 45000, design: null, seed: 7 }); go(F3, 1);
+    for (const v of Ship.aiShips.slice()) Ship.doom(v, F3, 'sunk', F3.active); go(F3, 1);
+    const down = { ships: Ship.aiShips.length, on: Ship.aiOn };
+    globalThis.MP = room; const R2 = world(); R2.mp = { mode: 'sandbox' }; R2.start(designOf('skylark'), {}); Ship.aiFrame(R2, 1 / 60); const leak = { on: Ship.aiOn, battle: Ship.battle }; delete globalThis.MP;
+    Flight.running = false;
+    return JSON.stringify({ r, on, was, gb: gb === null, off, g, down, leak: { on: leak.on, battle: leak.battle === null } }); })()`);
+  t(`a room: practice refuses (${o.r}) and one on is put away (with its ships afloat, or all of them down: ${o.down.ships} out, then aiOn ${o.leak.on}); a naval battle leaves GroundAI.battle null, and a ground Practice Battle runs no naval one`,
+    o.r === false && !o.on && !o.was && o.gb && o.off && o.g.ground && o.g.naval === null && o.g.ships === 0 && o.down.ships === 0 && o.down.on && !o.leak.on && o.leak.battle, o);
 }
 
 // ================================================================ the cost (§15)
@@ -275,35 +390,66 @@ var fresh = (n) => { Combat.reset({}); Ship.aiReset(null); Ship.seed(500 + n); A
   t(`...the bed's early-out changes nothing: ${o.map((r) => `${r[0]} ${r[1] ? 'identical' : 'DIFFERENT'} (aground ${r[2]} frames)`).join(', ')}`, o.every((r) => r[1] && r[2] === r[3]) && o.some((r) => r[2] > 0), o);
 }
 // 12. Six ships' physics and AI ($120k: your Arley Berk and five computer's ships, the allies 120-240 m off, the enemy
-// 9.4 km: the LOD's), timed in a plain script as the page runs them (the test VM's globals cost several times a page's:
-// navalai.test 16b), in CPU time, the best of three 10 s runs: the physics within the Hostile wave's budget for six
-// ships (§15: 15 ms a second for four, so 22.5 ms for six), the AI's thinking (4 a second) within 0.1 ms a ship;
-// asserted at 2× (a slow, shared machine)
+// 9.4 km: the LOD's), timed in a plain script (the test VM's globals cost several times a page's: navalai.test 16b), in
+// CPU time, as the page runs them: Flight.update's frame (what is near stepped twice at 1/120 s with each tick's
+// Combat.step, then Combat.frame: Ship.frame's moorings, decks, bumps, flooding and the AI), the physics and the AI's
+// frame timed apart; at the start (15 s in, the best of two 10 s runs) and in a fight (the enemy's three put 6 km off
+// your side's, 20 s in, the best of two). The machine's speed from the Hostile wave's own physics timed first in the same
+// process (navalai.test 16b's: §15's 15 ms reference; a slower machine's budget scaled by it). The start within the
+// Hostile wave's budget for six ships (§15: 15 ms for four, so 22.5 ms), asserted at 3× (the shared machine's load
+// moves it by half from run to run); no ship counts another's deck out of her reach (they had: 7,188 of 7,200 ground()
+// calls in the first 10 s probed a whole hull, 7-15× this); a think within 0.1 ms a ship (at 2×). The fight is
+// reported, held only to 4× the start's limits: three ships near you stepped every 1/120 s, the flooding, a long ship's
+// bed probes in the Sound's 20-30 m of water (WP6's ground: no early-out for a 150 m hull in under about 35 m) and the
+// thinking with every shot and missile in the air take it past §15's figures
 {
   const fs = require('fs'), path = require('path'), src = (f) => fs.readFileSync(path.join(G.ROOT, 'js', f), 'utf8'), b = src('builder.js');
+  const ship = src('ship.js'), hook = '    aiFrame(F, dt); // [WP10]', hook2 = '        think(v, F);\n';
+  if (!ship.includes(hook) || !ship.includes(hook2)) throw new Error("Ship.frame's aiFrame line or aiFrame's think moved: the cost check times them");
   const code = [src('util.js').replace(/const \$ =[\s\S]*$/, ''), src('space.js'), src('terrain.js'), `Terrain.setEarthData(require(${JSON.stringify(path.join(G.ROOT, 'test/lib/earth.js'))}).layers());`,
-    src('parts.js'), src('vessel.js'), src('gear.js'), src('aim.js'), src('armour.js'), src('drone.js'), src('ship.js'), 'var Sound = new Proxy({}, { get: () => () => {} }); var FX = { add() {}, explosion() {}, sparks() {}, puff() {}, splash() {}, clear() {}, list: [], death() {}, flame() {}, smoke() {}, trail() {}, seed() {}, rnd() { return 0.5; }, q() { return 1; }, nq(n) { return n; }, dir() { return { x: 0, y: 0, z: 1 }; } }; var Settings = { get: (k) => ({ targets: \'off\' })[k] };',
+    src('parts.js'), src('vessel.js'), src('gear.js'), src('aim.js'), src('armour.js'), src('drone.js'), 'var __AI = 0, __TH = 0, __THN = 0, __cpu = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };',
+    ship.replace(hook, '    { const __a = __cpu(); aiFrame(F, dt); __AI += __cpu() - __a; } //').replace(hook2, '        { const __t = __cpu(); think(v, F); __TH += __cpu() - __t; __THN++; }\n'),
+    'var Sound = new Proxy({}, { get: () => () => {} }); var FX = { add() {}, explosion() {}, sparks() {}, puff() {}, splash() {}, clear() {}, list: [], death() {}, flame() {}, smoke() {}, trail() {}, seed() {}, rnd() { return 0.5; }, q() { return 1; }, nq(n) { return n; }, dir() { return { x: 0, y: 0, z: 1 }; } }; var Settings = { get: (k) => ({ targets: \'off\' })[k] };',
     src('combat.js'), src('radar.js'), src('death.js'), src('gmode.js'), src('groundai.js'),
     b.match(/const TEMPLATES = \{[\s\S]*?\n\};/)[0], b.match(/function templateRows\(t\) \{[\s\S]*?\n\}/)[0], `
-    const cpu = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
-    const F = { time: 0, vessels: [], active: null, running: true, destroyed: false, toast() {}, ripParts() {}, breakParts() {}, onDestroyed() {},
+    Math.random = mulberry32(81); Ship.seed(81); Armour.seed(81); Ship.setSea('calm');
+    const cpu = __cpu;
+    // (the Hostile wave first: the player's Arley at Half, a Vizby, an Osca and an Olivar 4.5 km off, physics alone)
+    const mk = (key, e, z, yaw, ai) => { const rows = templateRows(TEMPLATES[key]).map((r) => ({ ...r })), parts = partsFromDesign(rows), adjAll = buildAdjacency(parts), ctrl = findControlPart(parts), keep = componentOf(ctrl.id, adjAll);
+      const ps = parts.filter((p) => keep.has(p.id)), adj = new Map(); for (const p of ps) adj.set(p.id, new Set([...adjAll.get(p.id)].filter((id) => keep.has(id))));
+      const v = new Vessel(ps, adj, EARTH); v.kind = 'ship'; v.name = key; v.stages = []; v.rebuildGroups(); v.placeOnSurface(EARTH, siteAngle(EARTH, e), 0, z, yaw); Ship.launch(v, { e, z, yaw }); v.sh.tel = 2; if (ai) v.ai = { sea: true }; return v; };
+    const pl = mk('arley', 9000, 0, 0), W = [pl, ...['vizby', 'osca', 'olivar'].map((k, i) => mk(k, 13500, -1500 + i * 1500, Math.PI, true))], G = { time: 0, active: pl, vessels: W, toast() {}, ripParts() {}, breakParts() {} };
+    const wstep = (secs) => { for (let i = 0; i < secs * 120; i++) { for (const o of W) o.physicsStep(1 / 120, G); G.time += 1 / 120; } };
+    wstep(30); const wave = []; for (let r = 0; r < 2; r++) { const a = cpu(); wstep(10); wave.push((cpu() - a) / 10); }
+    // (the battle, with Flight.start's stand-in)
+    const F = { time: 0, vessels: [], active: null, running: true, destroyed: false, toast() {}, onDestroyed() { this.destroyed = true; },
+      ripParts(v, parts) { for (const p of parts) { for (const n of v.adj.get(p.id) || []) v.adj.get(n) && v.adj.get(n).delete(p.id); v.adj.get(p.id).clear(); } for (const q of v.splitComponents()) { q.isDebris = !q.control; this.vessels.push(q); } v.rebuildGroups(); },
+      breakParts(v, parts) { for (const p of parts) { v.parts = v.parts.filter((q) => q !== p); for (const n of v.adj.get(p.id) || []) v.adj.get(n) && v.adj.get(n).delete(p.id); v.adj.delete(p.id); } if (!v.parts.length) { v.dead = true; return; } for (const q of v.splitComponents()) { q.isDebris = !q.control; this.vessels.push(q); } v.rebuildGroups(); },
       start(design, opts) { const ps = partsFromDesign(design.parts), adjAll = buildAdjacency(ps), ctrl = findControlPart(ps), keep = componentOf(ctrl.id, adjAll), parts = ps.filter((p) => keep.has(p.id)), adj = new Map();
         for (const p of parts) adj.set(p.id, new Set([...adjAll.get(p.id)].filter((id) => keep.has(id))));
         const v = new Vessel(parts, adj, EARTH); v.name = design.name; v.kind = design.kind; v.stages = []; v.rebuildGroups(); v.sas = 'hold'; if (v.aimed.length) Aim.limits(v);
         const P = opts.place; v.placeOnSurface(EARTH, siteAngle(EARTH, P.e), 0, P.z, P.yaw || 0); Ship.launch(v, P);
         this.vessels = [v, ...(opts.keep || [])]; this.active = v; this.time = opts.time != null ? opts.time : 0; Combat.reset(this); return v; } };
-    Ship.setSea('calm');
     Ship.practice({ F, money: 120000, design: null, seed: 81 });
+    F.active.parts.forEach((p) => { p.hp = 1e9; });
     const near = (v) => { const A = F.active, d = Math.hypot(v.x - A.x, v.y - A.y, v.z - A.z); return v === A || d < 3000 || (v.hydro && (!!v.ai || !!v.fate) && d < SHIP.aiNear); };
-    // (the physics as flight.js steps it: what is near, twice a 60 fps frame; the AI's frame (Ship.frame) once a frame, timed apart)
-    let ai = 0;
-    const run = (secs) => { for (let f = 0; f < secs * 60; f++) { for (let i = 0; i < 2; i++) { for (const v of F.vessels) if (!v.dead && near(v)) v.physicsStep(1 / 120, F); F.time += 1 / 120; } const a = cpu(); Ship.aiFrame(F, 1 / 60); ai += cpu() - a; } };
-    run(5);
-    const reps = []; for (let r = 0; r < 3; r++) { ai = 0; const a = cpu(); run(10); reps.push([(cpu() - a - ai) / 10, ai / 10]); }
-    const best = reps.reduce((m, r) => (r[0] + r[1] < m[0] + m[1] ? r : m));
-    console.log(JSON.stringify({ phys: +best[0].toFixed(1), ai: +best[1].toFixed(2), reps: reps.map((r) => r.map((x) => +x.toFixed(1))), n: F.vessels.filter((v) => !v.dead).length, on: !!Ship.battle, lod: F.vessels.filter((v) => v.ai && v.sh && v.sh.lodT != null).length }));`].join('\n;\n');
+    let ph = 0, dk = 0;
+    const frame = () => { for (let i = 0; i < 2; i++) { const a = cpu(); for (const v of F.vessels.slice()) { if (v.dead || v.wreck || v.remote || v.kin || !v.parts.length || !near(v) || v.lash) continue; if (v !== F.active && v.landed && v.restTime > 2 && !v.thrust) continue; if (v.moored && v !== F.active) { Ship.drift(v, 1 / 120, F); continue; } v.physicsStep(1 / 120, F); } ph += cpu() - a; Combat.step(1 / 120, F); F.time += 1 / 120; }
+      Combat.frame(F, 1 / 60); F.vessels = F.vessels.filter((v) => !v.dead && v.parts.length); };
+    const win = (secs, n, deck) => { const r = []; for (let k = 0; k < n; k++) { ph = 0; __AI = 0; __TH = 0; __THN = 0; for (let f = 0; f < secs * 60; f++) { frame(); if (deck && f % 30 === 0) dk += F.vessels.filter((v) => v.sh && Ship.D.length && Ship.deckTop(v) > -Infinity).length; } r.push([ph / secs, __AI / secs, __TH / Math.max(1, __THN)]); } return r; };
+    win(15, 1, true); const start = win(10, 2, true);
+    const put = (v, e, z, yaw) => { v.placeOnSurface(EARTH, siteAngle(EARTH, e), 0, z, yaw); Ship.launch(v, { e, z, yaw }); };
+    Ship.aiShips.filter((v) => v.ai.nb && v.ai.side === 1).forEach((v, i) => put(v, 21500, 4400 + 250 * i, Math.PI));
+    win(20, 1); const fight = win(10, 2);
+    const best = (r) => r.reduce((m, x) => (x[0] < m[0] ? x : m));
+    const S = best(start), Fb = best(fight), ships = Ship.aiShips.filter((v) => v.ai.nb && !v.ai.down).length;
+    console.log(JSON.stringify({ start: +S[0].toFixed(1), fight: +Fb[0].toFixed(1), ai: [+S[1].toFixed(2), +Fb[1].toFixed(2)], think: [+S[2].toFixed(3), +Fb[2].toFixed(3)], ships, wave: +Math.min(...wave).toFixed(1), dk, on: !!Ship.battle, seen: Ship.aiShips.filter((v) => v.ai.nb && v.ai.seen).length,
+      runs: { start: start.map((x) => +x[0].toFixed(1)), fight: fight.map((x) => +x[0].toFixed(1)), wave: wave.map((x) => +x.toFixed(1)) } }));`].join('\n;\n');
   const o = JSON.parse(require('child_process').execFileSync(process.execPath, ['-'], { input: code, encoding: 'utf8', maxBuffer: 1 << 24 }).trim().split('\n').pop());
-  t(`cost: six ships' physics ${o.phys} ms a second of the sim (runs ${o.reps.map((r) => r[0]).join(', ')}; §15's Hostile wave budget for six: 22.5 ms), the battle's AI ${o.ai} ms a second (${(o.ai / 5 / 4).toFixed(3)} ms a think a ship: ≤ 0.1); asserted at 2×`,
-    o.on && o.n === 6 && o.phys <= 45 && o.ai / 5 / 4 <= 0.2, o);
+  const k = Math.max(1, o.wave / 15), lim = 3 * 22.5 * k;
+  t(`cost, as the page runs it: six ships' physics at the start ${o.start} ms a second of the sim (runs ${o.runs.start.join(', ')}; §15's Hostile wave budget for six: 22.5 ms, asserted at 3× (a shared machine's load moves it by half) on one whose wave makes ${o.wave} ms: ≤ ${lim.toFixed(0)}), no ship counting another's deck out of her reach (${o.dk}); a think ${o.think[0]} ms a ship (§15: ≤ 0.1, at 2×; the AI's whole frame ${o.ai[0]} ms a second, the aim each frame with it)`,
+    o.on && o.start <= lim && o.dk === 0 && o.think[0] <= 0.2 * k, o);
+  t(`...in a fight: ${o.fight} ms a second (runs ${o.runs.fight.join(', ')}; ${o.seen} of the computer's ships seeing an enemy), a think ${o.think[1]} ms a ship (the AI's frame ${o.ai[1]} ms a second): reported, past §15's figures (three ships near you every step, flooding, a long ship's bed probes in the Sound's shallows; the thinking with every shot and missile in the air to weigh), held to 4× the start's limits`,
+    o.seen >= 3 && o.fight <= 4 * lim && o.think[1] <= 0.8 * k, o);
 }
 t.done();

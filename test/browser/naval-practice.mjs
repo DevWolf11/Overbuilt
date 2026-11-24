@@ -84,7 +84,7 @@ for (const vp of [[1280, 720, false], [390, 844, true]]) {
   const bar0 = await barOf(page);
   await shot(page, `start-${sz}`);
   ok(`${tag}the battle: you in the ${st.me} ${st.at} m from the West pad, allies and enemies ${st.ai.join(', ')}, tickets ${st.tk}; the bar "${bar0.text}" (zones ${bar0.zones}) in the warp's place, on the screen and clear of the helm and the minimap; no old range, no Naval Range`,
-    st.me === 'Cyclon Patrol Boat' && st.at < 60 && st.tk === '600,600' && st.zones === 3 && st.ai.join() === 'osca0,zodiak0,cyclon1,osca1,zodiak1' && !st.old && !st.range && !st.ground && st.warp === 0
+    st.me === 'Cyclon Patrol Boat' && st.at < 60 && st.tk === '600,600' && st.zones === 3 && st.ai.join() === 'zodiak0,cyclon0,cyclon1,zodiak1,cyclon1' && !st.old && !st.range && !st.ground && st.warp === 0
       && bar0.shown && bar0.inside && !bar0.helm && !bar0.map && !bar0.warp && /600/.test(bar0.text) && /A/.test(bar0.zones) && /15:00 left|14:5\d left/.test(bar0.text), { st, bar0 });
   // under way: 40 s on, the computer's ships steam for the zones in column
   const go = await ev(async () => { await window.__simWait(40); return window.__ships().map((v) => [v.ai.key + v.ai.side, v.ai.state, v.sh.tel, Math.round(v.speed() * 1.944)]); });

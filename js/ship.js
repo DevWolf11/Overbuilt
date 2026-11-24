@@ -6015,17 +6015,18 @@ const Ship = (() => {
     const L = a.lead;
     if (leadOk(L, F)) {
       // (in column: her station NBATTLE.column m astern of the one ahead, kept by her own speed: as fast as the lead and
-      // a metre a second more for every 40 m her station lies ahead of her, less past it (to a stop, never astern, never
-      // turning back for it); steering for the lead's track a little ahead of her. Abreast of the lead or ahead of her
-      // and in her way (a start abreast, the lead turned about): out to the lead's beam, slowly, until she has passed.
-      // Never closing on her: slower than her within both reaches and 150 m, stopped within 40 m)
+      // a metre a second more for every 40 m her station lies ahead of her, less past it (to 2 m/s while the lead is
+      // under way, a stop while she isn't; never astern, never turning back for it); steering for the lead's track a
+      // little ahead of her. Abreast of the lead or ahead of her and in her way (a start abreast, the lead turned about):
+      // out to the lead's beam, slowly, until she has passed. Never closing on her: slower than her within both reaches
+      // and 150 m, stopped within 40 m)
       const LS = L.sh, Fw = qrot(L.q, LS.ax.x, LS.ax.y, LS.ax.z, _bq), k = NB.column, VL = Math.max(0, L.vx * Fw.x + L.vy * Fw.y + L.vz * Fw.z);
       const dx = v.x - L.x, dy = v.y - L.y, dz = v.z - L.z, sA = dx * Fw.x + dy * Fw.y + dz * Fw.z, rr = Math.hypot(L.x, L.y, L.z) || 1;
       const Rx = (Fw.y * L.z - Fw.z * L.y) / rr, Ry = (Fw.z * L.x - Fw.x * L.z) / rr, Rz = (Fw.x * L.y - Fw.y * L.x) / rr; // (the lead's beam)
       const lat = dx * Rx + dy * Ry + dz * Rz, clr = (L.reach || 0) + (v.reach || 0), dL = Math.hypot(dx, dy, dz);
       let want, side = 0;
       if (sA > -clr - 60 && Math.abs(lat) < clr + 100) { side = lat < 0 ? -1 : 1; want = Math.min(4, VL); }
-      else want = clamp(VL + (-k - sA) / 40, 0, 40);
+      else want = clamp(VL + (-k - sA) / 40, VL > 3 ? 2 : 0, 40); // (with the lead under way, never below steerage way: she drops back under her helm, not stopped)
       if (dL < clr + 150 && sA < 0) want = Math.min(want, Math.max(0, VL - 3));
       if (dL < clr + 40) want = 0;
       const t = sA + Math.max(300, 25 * v.speed()), w = side * (clr + 150);
@@ -6636,7 +6637,7 @@ const Ship = (() => {
     get aiOn() { return !!(AIS.R || AIS.B || AIS.ships.length || AIS.strikers.length || (AIS.bar && !AIS.bar.root.hidden)); }, // ([WP10b] or a Naval Practice battle, to be put away) // (anything of the AI's still out, or its bar up)
     get naval() { return AIS.R; }, get aiShips() { return AIS.ships; }, get strikers() { return AIS.strikers; }, // (the Naval Range's state, the computer's ships, the strike aircraft)
     _ai: { seaSeen: (v, F) => seaSeen(v, F, []), airSeen: (v, F) => airSeen(v, F, []), shoreSeen: (v, F, R) => shoreSeen(v, F, R, []), think, look, sense: (v, F) => sense(v, F, clockOf(F)), weapons: (v, F) => weapons(v, F, clockOf(F)), gunsOf, reachOf, seeRange, torpCourse, simAt, ezOf, bearingTo,
-      navStep, navOn, navPath, navClear, navOpen, waveSpot, friendInLine, enemyNear: (F) => !!AIS.R && enemyNear(F, AIS.R), nav: NAVS }, // (the tests')
+      navStep, navOn, navPath, navClear, navOpen, waveSpot, friendInLine, enemyNear: (F) => !!AIS.R && enemyNear(F, AIS.R), nav: NAVS, helm }, // (the tests'; [WP10b] helm)
     // mp
     snap, unsnap, ghost, downSea, onDownSea, cleanHoles, cleanFires, netRows, netHoles, netHit, slew, netTorp, torpMsg, spots, hullMsg, unhull, // [WP11]
     netAfloat, netVW, draftOf, netNoise, // [WP11] (review)
