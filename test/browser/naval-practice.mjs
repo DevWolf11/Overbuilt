@@ -104,11 +104,13 @@ for (const vp of [[1280, 720, false], [390, 844, true]]) {
     window.__flood(me, by); await window.__until(() => !!me.fate, 15);
     return { tk: tk - B.obj.tk[0], strip: $('#flight-alert').textContent, shown: !$('#flight-alert').hidden, destroyed: Flight.destroyed, fate: me.fate }; });
   if (lost.shown) await page.locator('#flight-alert').first().click({ timeout: 5000 }).catch(() => {});
-  await page.waitForFunction(() => !$('#modal').hidden && document.querySelector('#modal .rsp'), null, { timeout: 60000 });
-  const panel = await ev(() => ({ kicker: $('#modal-card .modal-kicker').textContent, title: $('#modal-card .modal-title').textContent, wait: $('#modal .rsp-wait').textContent, opts: [...document.querySelectorAll('#modal .rsp-opt')].map((e) => [e.querySelector('b').textContent, e.disabled]) }));
+  // (the panel: at once after the tap, else on its own timer, NBATTLE.panel s after she has gone down: waited for on the
+  // sim's clock, Flight.time, as long as headless Chromium on a shared machine takes)
+  const up = await ev(() => window.__until(() => !$('#modal').hidden && !!document.querySelector('#modal .rsp'), 30));
+  const panel = !up ? { up } : await ev(() => ({ up: true, kicker: $('#modal-card .modal-kicker').textContent, title: $('#modal-card .modal-title').textContent, wait: $('#modal .rsp-wait').textContent, opts: [...document.querySelectorAll('#modal .rsp-opt')].map((e) => [e.querySelector('b').textContent, e.disabled]) }));
   await shot(page, `respawn-${sz}`);
   ok(`${tag}your ship sunk (−${lost.tk} tickets): the strip "${lost.strip}"; a tap, the respawn panel "${panel.title}": "${panel.wait}", ${panel.opts.map((o) => o[0] + (o[1] ? ' (waits)' : '')).join(', ')}`,
-    lost.tk >= 30 && lost.destroyed && lost.fate === 'sunk' && lost.shown && /^Sunk/.test(lost.strip) && panel.kicker === 'Naval practice' && /^Sunk by the enemy /.test(panel.title)
+    lost.tk >= 30 && lost.destroyed && lost.fate === 'sunk' && lost.shown && /^Sunk/.test(lost.strip) && panel.up && panel.kicker === 'Naval practice' && /^Sunk by the enemy /.test(panel.title)
       && /Back in the fight in \d s|Pick your ship/.test(panel.wait) && panel.opts.some((o) => /^Your ship \(Cyclon Patrol Boat\)$/.test(o[0])) && panel.opts.some((o) => /Change ship/.test(o[0])), { lost, panel });
   // Watch: the panel away, her going down seen, the bar's line and its Respawn button; the button brings the panel back
   await press('#modal-card .modal-actions .btn >> text=/^Watch$/');
@@ -118,8 +120,8 @@ for (const vp of [[1280, 720, false], [390, 844, true]]) {
   await shot(page, `sinking-${sz}`);
   ok(`${tag}...watching her go down: the bar "${bar1.text}" with its Respawn button (${bar1.btn}), on the screen`, /Sunk/.test(bar1.text) && bar1.btn && bar1.inside && !bar1.helm && !bar1.map, bar1);
   await press('#naval-bar .gai-btn');
-  await page.waitForFunction(() => !$('#modal').hidden && /Pick your ship|Back in the fight/.test(($('#modal .rsp-wait') || {}).textContent || ''), null, { timeout: 60000 });
-  await page.waitForFunction(() => /Pick your ship/.test(($('#modal .rsp-wait') || {}).textContent || ''), null, { timeout: 300000 });
+  await ev(() => window.__until(() => !$('#modal').hidden && /Pick your ship|Back in the fight/.test(($('#modal .rsp-wait') || {}).textContent || ''), 10));
+  await ev(() => window.__until(() => /Pick your ship/.test(($('#modal .rsp-wait') || {}).textContent || ''), 30));
   await press('#modal .rsp-opt >> text=/^Your ship/');
   const back = await ev(async () => { await window.__simWait(1); const B = Ship.battle, me = Flight.active, P = window.__ez(me);
     return { on: !!B, me: me.name, afloat: !!me.afloat, at: Math.round(Math.hypot(P.e - EARTH.arenas.sound.pads[0].e, P.z - EARTH.arenas.sound.pads[0].z)), lost: B && B.lost, modal: !$('#modal').hidden, destroyed: Flight.destroyed, ai: window.__ships().length }; });
@@ -130,14 +132,14 @@ for (const vp of [[1280, 720, false], [390, 844, true]]) {
   const end = await ev(async () => { const B = Ship.battle, e = window.__ships(1)[0]; B.obj.tk[1] = 5; e.lastHitBy = Flight.active; Ship.doom(e, Flight, 'sunk', Flight.active);
     await window.__until(() => !$('#modal').hidden && !!document.querySelector('#modal-card .modal-title'), 10);
     return { over: B.over, title: B.result && B.result.title }; });
-  await page.waitForFunction(() => !$('#modal').hidden && /Victory|Defeat|Draw/.test($('#modal-card .modal-title').textContent), null, { timeout: 60000 });
+  await ev(() => window.__until(() => !$('#modal').hidden && /Victory|Defeat|Draw/.test(($('#modal-card .modal-title') || {}).textContent || ''), 30));
   const res = await ev(() => ({ kicker: $('#modal-card .modal-kicker').textContent, title: $('#modal-card .modal-title').textContent, body: $('#modal-card .modal-body').innerText.replace(/\s+/g, ' '), acts: [...document.querySelectorAll('#modal-card .modal-actions .btn')].map((e) => e.textContent) }));
   await shot(page, `result-${sz}`);
   ok(`${tag}the result: "${res.title}": ${res.body} (${res.acts.join(', ')})`,
     !!end.over && end.over.why === 'tickets' && res.kicker === 'Naval practice' && res.title === 'Victory' && /The enemy is out of tickets/.test(res.body) && /You: 2 ships sunk/.test(res.body) && /1 lost/.test(res.body) && res.acts.join() === 'Back to hangar,Play again', { end, res });
   if (!phone) {
     await press('#modal-card .modal-actions .btn >> text=/Play again/');
-    await page.waitForFunction(() => Ship.battle && !Ship.battle.over && Flight.running && Flight.time > 1, null, { timeout: 120000 });
+    await page.waitForFunction(() => Ship.battle && !Ship.battle.over && Flight.running && Flight.time > 1, null, { timeout: 300000 }); // (a second of the new battle's sim: about 13 s here, more on a loaded machine)
     const again = await ev(() => ({ tk: Ship.battle.obj.tk.join(), lost: Ship.battle.lost, ai: window.__ships().length, me: Flight.active.name }));
     ok(`${tag}...Play again: a new battle (${again.tk}, ${again.ai} computer's ships, you in the ${again.me})`, again.tk === '600,600' && again.lost === 0 && again.ai === 5, again);
     await ev(() => { App.toBuild(); Ship.battleLeave(Flight); });
