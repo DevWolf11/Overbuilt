@@ -4092,19 +4092,24 @@ const Ship = (() => {
     const m = C.slew * DEG * dt, y0 = p.aimYaw || 0, e0 = p.aimEl || 0;
     p.aimYaw = y0 + clamp(wantY - y0, -m, m); p.aimEl = e0 + clamp(wantE - e0, -m, m);
     if (p.tgt) on = Math.hypot(wantY - p.aimYaw, wantE - p.aimEl) < K.on * DEG;
-    if (p.tgt && (on || p.bT > 0) && (v._nb || (v.ai && v.ai.nb)) && ciwsFriend(v, p, F)) { on = false; p.bT = 0; } // [WP10b] (a Naval Practice battle's ship holds her close-in gun while a ship of her side lies on its line within its rounds' reach)
+    if ((on || p.bT > 0) && (v._nb || (v.ai && v.ai.nb)) && (!p.tgt || ciwsFriend(v, p, F, M))) { on = false; p.bT = 0; } // [WP10b] (a Naval Practice battle's ship holds her close-in gun while a ship of her side lies in its rounds' cone within their reach, and her burst stops with its target gone: it had run its second out slewing home, across an ally 891 m off)
     if (on) p.bT = K.burst; else if (p.bT > 0) p.bT -= dt; // (a burst runs its second out)
     p.gunOn = on || p.bT > 0;
     if (!p.gunOn) { p.cF = 0; return; }
     p.cF = (p.cF || 0) + dt;
     while (p.cF >= CIWS_DT && p.ammo > 0) { p.cF -= CIWS_DT; round(v, p, F, M); }
   }
-  // [WP10b] a ship of v's side on mount p's line to its target, within its rounds' reach (looked at ten times a second)
-  function ciwsFriend(v, p, F) {
+  // [WP10b] a ship of v's side in mount p's rounds' cone, out to their reach (looked at ten times a second): along its
+  // line to the lead point (where its barrels go: _cl from muzzle M), as wide as their spread (CIWS.disp), three times its
+  // fire control's error there (p.eK, each round's own: ±14 m at 700 m on a missile 1.4 km out) and the on° it fires
+  // within, 15 m more (review: rounds passing 75-237 m off an ally 687 m away hit her, the line to the missile clear)
+  const _cfP = v3();
+  function ciwsFriend(v, p, F, M) {
     const now = F.time || 0;
-    if (p.cfAt != null && now - p.cfAt < 0.1 && now >= p.cfAt) return p.cfB;
-    const T = p.tgt, D = hdist(T, v);
-    p.cfAt = now; p.cfB = !!friendInLine(v, T, 15, Math.max(0, p.def.ciws.range + 400 - D), F);
+    if (p.cfAt != null && p.cfT === p.tgt && now - p.cfAt < 0.1 && now >= p.cfAt) return p.cfB; // (looked at for this target within 0.1 s)
+    const C = p.def.ciws, K = SHIP.CIWS, L = Math.hypot(_cl.x, _cl.y, _cl.z) || 1, R = C.range + 400;
+    _cfP.x = M.x + (_cl.x / L) * R; _cfP.y = M.y + (_cl.y / L) * R; _cfP.z = M.z + (_cl.z / L) * R;
+    p.cfAt = now; p.cfT = p.tgt; p.cfB = !!friendInLine(v, _cfP, 15, 0, F, K.disp + 3 * (p.eK || 0) + K.on * DEG);
     return p.cfB;
   }
   const gauss = () => Math.sqrt(-2 * Math.log(Math.max(1e-12, crnd()))) * Math.cos(TAU * crnd()); // (a normal deviate: the combat's dice)
@@ -4443,12 +4448,25 @@ const Ship = (() => {
     if (!P || !aiCan(v) || typeof Aim === 'undefined') return 0;
     v.aimP = { x: P.x, y: P.y, z: P.z };
     let n = 0;
-    const sys = Combat.systems(v);
+    const sys = Combat.systems(v), nb = !!v.ai && !!v.ai.nb;
     for (const s of sys) if (s.w.kind === 'tgun' && s.w.naval) for (const p of s.parts) {
       if (p.broken || !(p.ammo > 0) || p.reload > 0 || !(p._err < 0.5 * DEG)) continue;
+      if (nb && !laidOn(v, p, P)) continue; // [WP10b]
       if (Aim.shoot(v, p, F)) { p.ammo--; p.reload = p.reloadT = p.ammo > 0 ? Aim.reloadOf(v, p) : 0; n++; }
     }
     return n;
+  }
+  // [WP10b] whether gun p's barrel points P's way: its bearing (in the sea's plane) within SALVO_ON° of the line from its
+  // trunnion to P (its lead and its drift ride inside that), whatever its _err reads (the aim step's error is to the
+  // point it laid on: review, an Olivar's 76 mm laid on her SAM's lock astern read 0 and fired into her own side). In the
+  // Naval Practice battle, a gun laid anywhere else holds its fire
+  const SALVO_ON = 5, _lo = v3(), _lt = v3();
+  function laidOn(v, p, P) {
+    const D = Aim.dir(v, p, _lo), T = Aim.trunnion(v, p, _lt), r = Math.hypot(T.x, T.y, T.z) || 1, ux = T.x / r, uy = T.y / r, uz = T.z / r;
+    let dx = P.x - T.x, dy = P.y - T.y, dz = P.z - T.z, k = dx * ux + dy * uy + dz * uz; dx -= ux * k; dy -= uy * k; dz -= uz * k;
+    let bx = D.x, by = D.y, bz = D.z; k = bx * ux + by * uy + bz * uz; bx -= ux * k; by -= uy * k; bz -= uz * k;
+    const a = Math.hypot(dx, dy, dz), b = Math.hypot(bx, by, bz);
+    return a > 1 && b > 1e-3 && (dx * bx + dy * by + dz * bz) / (a * b) > Math.cos(SALVO_ON * DEG);
   }
   // a torpedo from the tube on the side facing `bearing` (rad, clockwise from game north as Ship.heading), set to run
   // there after its straight run (its gyro). The shot, or null.
@@ -5282,7 +5300,7 @@ const Ship = (() => {
     if (!T || !a.seen || a.retreat || now - a.tAt < sk(REACT, a.skill)) return; // (her missiles and torpedoes once she has looked at it a moment)
     // anti-ship missiles: within AI.asm m at her skill, every asmEvery s; two, a few seconds apart, at the best skill
     // ([WP10 review] neither through a ship of her side: a missile's or a torpedo's run held while one lies on it)
-    const mClear = () => !friendInLine(v, T.def ? Combat.targetCentre(T) : T, 2 * AIC.ffW, 500, F);
+    const mClear = () => !friendInLine(v, T.def ? Combat.targetCentre(T) : T, 2 * AIC.ffW, 500, F) && !(a.nb && asmFriend(v, T.def ? Combat.targetCentre(T) : T, 2 * AIC.ffW, 500, F)); // ([WP10b] in the Naval Practice battle, nor on the way it really flies: out along its canister, then its turn)
     if (a.asm2 != null && now >= a.asm2) { a.asm2 = null; if (mClear()) asmAt(v, T, F); }
     if (a.D <= sk(AIC.asm, a.skill) && a.D > 1200 && now - a.asmAt >= AIC.asmEvery && has(v, (w) => w.asm) && mClear()) {
       if (asmAt(v, T, F)) { a.asmAt = now; if (a.skill >= 0.85) a.asm2 = now + 3; }
@@ -5297,21 +5315,68 @@ const Ship = (() => {
     }
   }
   // ([WP10 review]) a craft of her own side (a ship afloat, or a vehicle on the ground: not an aircraft overhead) within w
-  // m of her line of fire to P (along the sea: its way out to P and `beyond` m past it, where a round falls long), or null
-  function friendInLine(v, P, w, beyond, F) {
+  // m of her line of fire to P (along the sea: its way out to P and `beyond` m past it, where a round falls long), or null.
+  // ([WP10b] cone: the width grows by cone m a metre out, a gun's spread; in the Naval Practice battle a ship of her side
+  // out of action but still afloat is a hull in the way too, rounds and missiles meeting her as any other)
+  function friendInLine(v, P, w, beyond, F, cone = 0) {
     if (!F || !F.vessels || !P) return null;
-    const r = Math.hypot(v.x, v.y, v.z) || 1, ux = v.x / r, uy = v.y / r, uz = v.z / r, side = teamOf(v);
+    const r = Math.hypot(v.x, v.y, v.z) || 1, ux = v.x / r, uy = v.y / r, uz = v.z / r, side = teamOf(v), nb = !!v.ai && !!v.ai.nb || !!v._nb;
     let dx = P.x - v.x, dy = P.y - v.y, dz = P.z - v.z;
     const k = dx * ux + dy * uy + dz * uz; dx -= ux * k; dy -= uy * k; dz -= uz * k;
     const D = Math.hypot(dx, dy, dz) || 1; dx /= D; dy /= D; dz /= D;
     for (const o of F.vessels) {
-      if (o === v || o === P || o.dead || o.wreck || o.fate || o.isDebris || o.hulk != null || o.remote || !o.parts.length || o.body !== v.body || o.carrier === v) continue;
+      if (o === v || o === P || o.dead || o.wreck || (o.fate && !(nb && o.sh && o.sunk == null)) || o.isDebris || o.hulk != null || o.remote || !o.parts.length || o.body !== v.body || o.carrier === v) continue; // ([WP10b] a battle's: one doomed and not yet gone down still in the way)
       if (!(o.sh ? o.afloat : isGround(o.kind) || o.landed) || teamOf(o) !== side) continue;
       let ox = o.x - v.x, oy = o.y - v.y, oz = o.z - v.z;
       const ko = ox * ux + oy * uy + oz * uz; ox -= ux * ko; oy -= uy * ko; oz -= uz * ko;
       const al = ox * dx + oy * dy + oz * dz;
       if (al < 0 || al > D + beyond) continue;
-      if (Math.hypot(ox - dx * al, oy - dy * al, oz - dz * al) < w + (o.reach || 10)) return o;
+      if (Math.hypot(ox - dx * al, oy - dy * al, oz - dz * al) < w + cone * al + (o.reach || 10)) return o;
+    }
+    return null;
+  }
+  // [WP10b] a ship of v's side within w m of the way an anti-ship missile from her launcher would fly to P (and `beyond` m
+  // past it), or null: armShot's way out of the canister (its heading, the launcher's turned by its rot), its first second
+  // straight on, then asmStep's turn toward P at its turn g (the lead left out) until it heads for P, and on to it, at its
+  // booster's speed (40 m/s out of the canister, its own in 1.5 s: asmStep's). A column's ships 600 m apart: the one ahead
+  // lay on a follower's bow, off the line to a target 28° off it, and a missile out along the bow flew into her
+  const AP = [];
+  function asmFriend(v, P, w, beyond, F) {
+    const p = v.parts.find((q) => q.def.weapon && q.def.weapon.asm && !q.broken && q.ammo > 0);
+    if (!p || !F || !F.vessels) return null;
+    const r0 = Math.hypot(v.x, v.y, v.z) || 1, Ux = v.x / r0, Uy = v.y / r0, Uz = v.z / r0, el = Math.hypot(Uy, Ux) || 1, E = { x: Uy / el, y: -Ux / el, z: 0 }, N = { x: Uy * E.z - Uz * E.y, y: Uz * E.x - Ux * E.z, z: Ux * E.y - Uy * E.x }; // (her east and north, as frameOf has them)
+    const W = p.def.weapon, spd = W.speed || 260, g6 = (W.turn || 6) * 9.81, h = 0.25;
+    let lx = Math.cos(15 * DEG), ly = Math.sin(15 * DEG);
+    for (let j = 0, k = p.rot & 3; j < k; j++) { const t = lx; lx = -ly; ly = t; }
+    const d = v.axis(lx, ly, 0), tx = (P.x - v.x) * E.x + (P.y - v.y) * E.y + (P.z - v.z) * E.z, ty = (P.x - v.x) * N.x + (P.y - v.y) * N.y + (P.z - v.z) * N.z;
+    let hx = d.x * E.x + d.y * E.y + d.z * E.z, hy = d.x * N.x + d.y * N.y + d.z * N.z, x = 0, y = 0;
+    const hl = Math.hypot(hx, hy);
+    if (!(hl > 1e-3)) { hx = tx; hy = ty; } // (straight up: it turns from wherever)
+    const l0 = Math.hypot(hx, hy) || 1; hx /= l0; hy /= l0;
+    AP.length = 0; AP.push(0, 0);
+    for (let t = 0; t < 30; t += h) {
+      const sp = Math.min(spd, 40 + spd * Math.min(1, (t + h / 2) / 1.5));
+      if (t >= 1) {
+        const bx = tx - x, by = ty - y, bl = Math.hypot(bx, by);
+        if (bl < 50) break;
+        const c = clamp((hx * bx + hy * by) / bl, -1, 1), ang = Math.acos(c);
+        if (ang < 2 * DEG) break; // (heading for it: the rest is the straight line)
+        const r = Math.min(ang, (g6 / Math.max(sp, 50)) * h) * (Math.sign(hx * by - hy * bx) || 1), cr = Math.cos(r), sr = Math.sin(r), nx = hx * cr - hy * sr;
+        hy = hx * sr + hy * cr; hx = nx;
+      }
+      x += hx * sp * h; y += hy * sp * h; AP.push(x, y);
+    }
+    const bx = tx - x, by = ty - y, bl = Math.hypot(bx, by) || 1;
+    AP.push(tx + (bx / bl) * beyond, ty + (by / bl) * beyond);
+    const side = teamOf(v);
+    for (const o of F.vessels) {
+      if (o === v || o.dead || o.wreck || (o.fate && !(o.sh && o.sunk == null)) || o.isDebris || o.hulk != null || o.remote || !o.parts.length || o.body !== v.body || o.carrier === v) continue;
+      if (!(o.sh ? o.afloat : isGround(o.kind) || o.landed) || teamOf(o) !== side) continue;
+      const ox = (o.x - v.x) * E.x + (o.y - v.y) * E.y + (o.z - v.z) * E.z, oy = (o.x - v.x) * N.x + (o.y - v.y) * N.y + (o.z - v.z) * N.z, lim = w + (o.reach || 10);
+      for (let i = 0; i + 3 < AP.length; i += 2) {
+        const ax = AP[i], ay = AP[i + 1], sx = AP[i + 2] - ax, sy = AP[i + 3] - ay, sl = sx * sx + sy * sy, u = sl > 0 ? clamp(((ox - ax) * sx + (oy - ay) * sy) / sl, 0, 1) : 0;
+        if (Math.hypot(ox - ax - sx * u, oy - ay - sy * u) < lim) return o;
+      }
     }
     return null;
   }
@@ -6658,7 +6723,8 @@ const Ship = (() => {
     get aiOn() { return !!(AIS.R || AIS.B || AIS.ships.length || AIS.strikers.length || (AIS.bar && !AIS.bar.root.hidden)); }, // ([WP10b] or a Naval Practice battle, to be put away) // (anything of the AI's still out, or its bar up)
     get naval() { return AIS.R; }, get aiShips() { return AIS.ships; }, get strikers() { return AIS.strikers; }, // (the Naval Range's state, the computer's ships, the strike aircraft)
     _ai: { seaSeen: (v, F) => seaSeen(v, F, []), airSeen: (v, F) => airSeen(v, F, []), shoreSeen: (v, F, R) => shoreSeen(v, F, R, []), think, look, sense: (v, F) => sense(v, F, clockOf(F)), weapons: (v, F) => weapons(v, F, clockOf(F)), gunsOf, reachOf, seeRange, torpCourse, simAt, ezOf, bearingTo,
-      navStep, navOn, navPath, navClear, navOpen, waveSpot, friendInLine, enemyNear: (F) => !!AIS.R && enemyNear(F, AIS.R), nav: NAVS, helm }, // (the tests'; [WP10b] helm)
+      navStep, navOn, navPath, navClear, navOpen, waveSpot, friendInLine, enemyNear: (F) => !!AIS.R && enemyNear(F, AIS.R), nav: NAVS, helm, // (the tests'; [WP10b] helm)
+      asmFriend, ciwsFriend: (v, p, F, D) => { _cl.x = D.x; _cl.y = D.y; _cl.z = D.z; p.cfAt = null; return ciwsFriend(v, p, F, muzzleOf(v, p, _cw)); } }, // ([WP10b] fix2: ciwsFriend with its lead along D)
     // mp
     snap, unsnap, ghost, downSea, onDownSea, cleanHoles, cleanFires, netRows, netHoles, netHit, slew, netTorp, torpMsg, spots, hullMsg, unhull, // [WP11]
     netAfloat, netVW, draftOf, netNoise, // [WP11] (review)

@@ -235,8 +235,14 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
     go(F, 8, (F, f) => { a.gt = en; a.gk = 'sea'; a.tgt = en; a.seen = true; ol.trk = ol.trk || {}; ol.trk.lock = fake; ol.trk.on = true;
       if (f < 240 || f % 10) return; const D = Aim.dir(ol, gun, { x: 0, y: 0, z: 0 }), P = ol.aimP; if (!P) return; const dx = P.x - ol.x, dy = P.y - ol.y, dz = P.z - ol.z, l = Math.hypot(dx, dy, dz);
       worst = Math.min(worst, (D.x * dx + D.y * dy + D.z * dz) / l); });
-    return JSON.stringify({ worst: +worst.toFixed(3), aim: !!ol.aimP }); })()`);
-  t(`...a frigate's 76 mm stays laid on her ship while her SAM's lock is on a missile astern (barrel to her aim point: cos ${o.worst} at the worst)`, o.aim && o.worst > 0.95, o);
+    // (and a gun whose barrel is off her point holds its fire whatever its _err reads (fix2): swung astern, read laid)
+    for (const v of ships()) { v.ai.role = 'passive'; v.ai.gt = null; v.ai.tgt = null; }
+    const P = { x: ol.aimP.x, y: ol.aimP.y, z: ol.aimP.z }, g = ol.tgOf.get(gun.id), turn = (d) => { if (g) g.ring.aimYaw = (g.ring.aimYaw || 0) + d; else gun.aimYaw = (gun.aimYaw || 0) + d; };
+    const cosTo = () => { const D = Aim.dir(ol, gun, { x: 0, y: 0, z: 0 }), dx = P.x - ol.x, dy = P.y - ol.y, dz = P.z - ol.z; return (D.x * dx + D.y * dy + D.z * dz) / Math.hypot(dx, dy, dz); };
+    const fire = () => { gun._err = 0; gun.reload = 0; gun.ammo = Math.max(1, gun.ammo || 0); return Ship.salvo(ol, P, F); };
+    turn(Math.PI); const cb = cosTo(), back = fire(); turn(-Math.PI); const cf = cosTo(), fwd = fire();
+    return JSON.stringify({ worst: +worst.toFixed(3), aim: !!ol.aimP, back, cb: +cb.toFixed(2), fwd, cf: +cf.toFixed(3) }); })()`);
+  t(`...a frigate's 76 mm stays laid on her ship while her SAM's lock is on a missile astern (barrel to her aim point: cos ${o.worst} at the worst); swung astern (cos ${o.cb}) with its error read 0 it fires ${o.back} rounds, laid (cos ${o.cf}) ${o.fwd}`, o.aim && o.worst > 0.95 && o.cb < 0 && o.back === 0 && o.cf > 0.95 && o.fwd > 0, o);
 }
 
 // 4f. The battle's area holds its ships (review: in three seeded $120k battles ships ended 2.2-4.4 km out of it): one
@@ -262,6 +268,38 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
   t(`the battle's area holds its ships: the enemy's ${o.adrift.key} with her rudders shot away stops (${o.adrift.v0} → ${o.adrift.v} m/s a minute later, ${o.adrift.state}, telegraph ${o.adrift.tel}) and leaves her column (it follows ${o.adrift.leads.join(', ')}); a ship retreating by the area's north side stays in it (${o.retreat.out} m out at most, retreating ${Math.round(o.retreat.share * 100)} % of the time)`,
     o.adrift.steer === 0 && o.adrift.state === 'adrift' && o.adrift.tel <= 0 && o.adrift.v < 1.5 && o.adrift.lead === '-' && o.adrift.leads[0] === '-'
       && o.retreat.share > 0.8 && o.retreat.out === 0, o);
+}
+
+// 4g. Never through each other (review, fix2): (a) a column follower's anti-ship missile flies out along her bow before it
+// turns for its target: her lead 600 m ahead, 9° off her bow, lies 195 m off the line to an enemy 6.4 km out 28° off it
+// (past the line's 180 m) but on the missile's way, so the launch is held (asmFriend; ahead 9° the other way, clear);
+// (b) an ally out of action but afloat is a hull in the way as any other; (c) the close-in gun's rounds spread with the
+// range: an ally 700 m off, 10° off its line to a missile 1.4 km out, 122 m from it, holds its fire (past the old 15 m and
+// her reach), one 35° off doesn't
+{
+  const o = J(`(() => { fresh(31); var F = world(); Ship.practice({ F, money: 120000, design: null, seed: 31 }); go(F, 2); F.active.parts.forEach((p) => { p.hp = 1e9; });
+    for (const v of ships()) v.ai.role = 'passive';
+    const put = (v, e, z, yaw) => { v.placeOnSurface(EARTH, siteAngle(EARTH, e), 0, z, yaw); Ship.launch(v, { e, z, yaw }); v.vx = v.vy = v.vz = 0; };
+    const vz = ships(0).find((v) => v.ai.key === 'vizby'), ol = ships(0).find((v) => v.ai.key === 'olivar'), en = ships(1)[0], A = Ship._ai, deg = Math.PI / 180;
+    const at = (e, z, b, d) => [e + d * Math.cos(b * deg), z + d * Math.sin(b * deg)];
+    put(vz, 15500, 3400, 0); put(en, ...at(15500, 3400, 28, 6400), Math.PI); put(ol, ...at(15500, 3400, 9, 600), 0); go(F, 0.5);
+    const name = (o) => (o ? o.ai.key : null), off = Math.round(600 * Math.sin(19 * deg));
+    const a = { line: name(A.friendInLine(vz, en, 120, 500, F)), asm: name(A.asmFriend(vz, en, 120, 500, F)) };
+    put(ol, ...at(15500, 3400, -9, 600), 0); go(F, 0.5);
+    const a2 = { line: name(A.friendInLine(vz, en, 120, 500, F)), asm: name(A.asmFriend(vz, en, 120, 500, F)) };
+    // (b) the Olivar out of action, afloat, on the line
+    put(ol, ...at(15500, 3400, 28, 700), 0); go(F, 0.5); Ship.doom(ol, F, 'action'); go(F, 1);
+    const b = { fate: ol.fate, afloat: !!ol.afloat, line: name(A.friendInLine(vz, en, 120, 500, F)) };
+    // (c) your Arley's close-in gun, a missile coming at her, the Vizby 700 m off
+    const me = F.active, p = me.ciws[0], M0 = A.simAt(16000, 4600, 0, v3()), dirTo = (bb) => { const [e, z] = at(16000, 4600, bb, 1400), Q = A.simAt(e, z, 10, v3()), d = Math.hypot(Q.x - M0.x, Q.y - M0.y, Q.z - M0.z); return { x: (Q.x - M0.x) / d, y: (Q.y - M0.y) / d, z: (Q.z - M0.z) / d }; };
+    put(me, 16000, 4600, 0); put(vz, ...at(16000, 4600, 0, 700), 0); go(F, 0.5);
+    p.eK = SHIP.CIWS.err * 1400 / SHIP.CIWS.errD;
+    const c = { near: A.ciwsFriend(me, p, F, dirTo(10)), far: A.ciwsFriend(me, p, F, dirTo(35)), old: name(A.friendInLine(me, (() => { const D = dirTo(10); return { x: M0.x + D.x * 1400, y: M0.y + D.y * 1400, z: M0.z + D.z * 1400 }; })(), 15, 0, F)) }; // (old: the line to the missile, 15 m and her reach)
+    return JSON.stringify({ a, a2, b, c, off }); })()`);
+  t(`never through each other: a follower's missile with her lead 600 m ahead, 9° off her bow and ${o.off} m off the line to an enemy 28° off it: the line ${o.a.line || 'clear'}, the missile's way ${o.a.asm || 'clear'} (held); her lead 9° the other way: ${o.a2.line || 'clear'}, ${o.a2.asm || 'clear'}`,
+    o.a.line === null && o.a.asm === 'olivar' && o.a2.line === null && o.a2.asm === null, o);
+  t(`...an ally out of action (${o.b.fate}) but afloat on the line is in the way (${o.b.line}); your close-in gun holds for an ally 700 m off, 10° off its line to a missile (${o.c.near}; the old 15 m line: ${o.c.old || 'clear'}), and fires past one 35° off (${o.c.far})`,
+    o.b.fate === 'action' && o.b.afloat && o.b.line === 'olivar' && o.c.near === true && o.c.far === false && o.c.old === null, o);
 }
 
 // ================================================================ ships lost and back
