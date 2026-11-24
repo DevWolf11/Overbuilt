@@ -5849,7 +5849,7 @@ const Ship = (() => {
     try { F.start(design, { place: P, keep, time: fresh ? undefined : F.time }); } finally { B.launching = false; }
     if (typeof store !== 'undefined' && store.set) store.set('rss.flight', null); // (a lent ship in a battle that can't be saved: nothing to resume)
     const v = F.active;
-    v._nb = B; v.spawnAt = clockOf(F); // (4 s of spawn protection, as in a room)
+    v._nb = B; v.spawnAt = clockOf(F); B.all.add(v); // (4 s of spawn protection, as in a room)
     B.cost = designCost(v.parts); B.kind = v.kind; B.design = design; B.respawnAt = 0;
     return v;
   }
@@ -5858,7 +5858,7 @@ const Ship = (() => {
     if (!P) return null;
     const v = aiSpawn(F, key, P, { role: 'fight', skill: AIS.rnd(), team, ally: team === B.team, slot });
     if (!v) return null;
-    v.ai.nb = B; v.ai.side = team; v.ai.order = ++B.born; v.spawnAt = clockOf(F);
+    v.ai.nb = B; v.ai.side = team; v.ai.order = ++B.born; v.spawnAt = clockOf(F); B.all.add(v);
     return v;
   }
   // Ship.practice(opts): a Naval Practice battle on this device. opts: { money: 45000 | 75000 | 120000, design (the
@@ -5876,7 +5876,7 @@ const Ship = (() => {
     if (typeof App !== 'undefined' && App.showScene) { if (App.scene === 'flight' && F.running && !F.mp) F.stop(); if (typeof store !== 'undefined') store.set('rss.flight', null); App.showScene('flight'); }
     AIS.rnd = typeof mulberry32 === 'function' ? mulberry32(opts.seed != null ? +opts.seed : 9090 + ((Date.now() / 1000) | 0)) : Math.random;
     const B = (AIS.B = { F, arena, obj: GroundMode.init(arena, { tickets: NB.tickets, format: '3v3' }, [3, 3]), money: cash, team: 0, t: 0, kos: 0, caps: 0, lost: 0, over: null, result: null,
-      design: D.design, cost: 0, kind: D.design.kind, respawnAt: 0, tickT: 0, ordT: NB.orders, dead: [], oobAt: -Infinity, launching: false, panelT: null, endT: null, born: 0 });
+      design: D.design, cost: 0, kind: D.design.kind, respawnAt: 0, tickT: 0, ordT: NB.orders, dead: [], oobAt: -Infinity, launching: false, panelT: null, endT: null, born: 0, all: new Set() }); // (all: every craft it put out)
     bLaunch(F, B, D.design, GroundMode.placement(arena, B.team, 0, 'ship'), true);
     if (D.why) say(F, `${D.why}: you take the ${D.design.name}`, 'warn');
     const stock = stockOf(cash).slice(0, 3), at = (i) => stock[i % stock.length];
@@ -6168,8 +6168,8 @@ const Ship = (() => {
     if (typeof clearTimeout === 'function') { if (B.panelT) clearTimeout(B.panelT); if (B.endT) clearTimeout(B.endT); }
     B.panelT = B.endT = null;
     const me = meOf(B.F);
-    for (const v of AIS.ships) if (v.ai && v.ai.nb === B) v.dead = true;
-    for (const L of [B.F && B.F.vessels, F && F !== B.F && F.vessels]) if (L) for (const o of L) if ((o.ai && o.ai.nb === B) || (o._nb === B && o !== me)) o.dead = true;
+    for (const o of B.all) if (o !== me) o.dead = true;
+    B.all.clear();
     AIS.ships = AIS.ships.filter((v) => !v.dead);
     if (AIS.bar && AIS.bar.btn) AIS.bar.btn.hidden = true;
     AIS.barKey = ''; bar(F || B.F || {});

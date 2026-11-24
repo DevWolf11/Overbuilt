@@ -1512,6 +1512,25 @@ class Vessel {
     return false;
   }
 
+  // [WP10b] How far under its centre of mass (along its vertical) its hull's and wheels' lowest point can lie (less a
+  // wheel's radius): their box in body axes (made once a hull) against the way down in those axes, 1 cm more; never short
+  lowReach() {
+    let H = this._hb;
+    if (!H || H.hull !== this.hull || H.wheels !== this.wheelPts) {
+      H = this._hb = { hull: this.hull, wheels: this.wheelPts, x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity, r: 0, u: v3(), qc: { w: 1, x: 0, y: 0, z: 0 } };
+      for (const L of [this.hull, this.wheelPts]) for (const k of L) {
+        const z = k.z || 0;
+        if (k.x < H.x0) H.x0 = k.x; if (k.x > H.x1) H.x1 = k.x; if (k.y < H.y0) H.y0 = k.y; if (k.y > H.y1) H.y1 = k.y; if (z < H.z0) H.z0 = z; if (z > H.z1) H.z1 = z;
+        if (L === this.wheelPts && k.r > H.r) H.r = k.r;
+      }
+    }
+    if (!(H.x1 >= H.x0)) return 0;
+    const r = Math.hypot(this.x, this.y, this.z) || 1, c = this.com, cz = c.z || 0, q = this.q;
+    H.qc.w = q.w; H.qc.x = -q.x; H.qc.y = -q.y; H.qc.z = -q.z;
+    const u = qrot(H.qc, this.x / r, this.y / r, this.z / r, H.u); // (up, in body axes)
+    const lo = (a, b, m) => Math.min(a * m, b * m);
+    return -(lo(H.x0 - c.x, H.x1 - c.x, u.x) + lo(H.y0 - c.y, H.y1 - c.y, u.y) + lo(H.z0 - cz, H.z1 - cz, u.z)) + H.r + 0.01;
+  }
   // Ground and water contact with impulses at the hull's corners and the wheels' rims.
   ground(dt, sim) {
     if (this.gear.length) return Gear.ground(this, dt, sim); // tracks and armoured wheels: their own contact (gear.js)
@@ -1528,6 +1547,10 @@ class Vessel {
     const dkT = typeof Ship !== 'undefined' && Ship.D.length ? Ship.deckTop(this) : -Infinity; // [WP6] (a ship's deck near: its top is ground too)
     const h0 = Math.max(surf(b, L0.a, L0.z), dk === dk ? dk : -Infinity, dkT), lim0 = R + h0 + 2 + this.reach * 0.3;
     if (!pb && r - this.reach > lim0) return clear();
+    // [WP10b] a craft that floats, all of its hull's and wheels' points over lim0 (each probe's own test below, worked out
+    // at once from their box: a ship's hull has hundreds, every step, and in a shallow sea, the Shetland Sound's 15-40 m,
+    // the reach test above never clears a long ship); no deck near, no props
+    if (hy && !pb && dkT === -Infinity && r - this.lowReach() > lim0) return clear();
     const contacts = [], loc = {}, cz = this.com.z || 0;
     const probe = (k, rad, wheel) => {
       const o = qrot(this.q, k.x - this.com.x, k.y - this.com.y, k.z - cz);
