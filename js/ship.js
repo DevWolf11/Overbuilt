@@ -5324,7 +5324,7 @@ const Ship = (() => {
   // ---- each frame (Ship.frame; and from Combat.frame while the range's bar or ships are still up with no ship afloat)
   function aiFrame(F, dt) {
     if (!F || !F.vessels) return;
-    if (mpLive()) { if (AIS.R || AIS.ships.length || AIS.strikers.length) aiReset(F); bar(F); return; }
+    if (mpLive()) { if (AIS.R || AIS.B || AIS.ships.length || AIS.strikers.length) aiReset(F); bar(F); return; } // ([WP10b] a Naval Practice battle too, even with all its ships down)
     if (AIS.R && F.active && AIS.R.me !== (F.active.carrier || F.active)) aiReset(F); // (a flight begun again, or another craft taken: the range starts afresh)
     if (AIS.B) battleFrame(F, dt); // [WP10b] (the Naval Practice battle: its rules, orders and respawns; put away once its flight has gone)
     rangeFrame(F, dt);
