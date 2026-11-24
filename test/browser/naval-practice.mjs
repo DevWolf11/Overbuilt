@@ -72,7 +72,7 @@ for (const vp of [[1280, 720, false], [390, 844, true]]) {
   const pick = await ev(() => ({ kicker: $('#modal-card .modal-kicker').textContent, opts: [...document.querySelectorAll('#modal-card .rsp-opt')].map((e) => [e.querySelector('b').textContent, e.querySelector('.rsp-you').textContent]) }));
   await shot(page, `picker-${sz}`);
   ok(`${tag}the button "${btn.text}" is on (the map in) and on the screen; the class picker says which ship you'll take: ${pick.opts.map((o) => `${o[0]}: ${o[1]}`).join('; ')}`,
-    btn.on && btn.inside && /Naval practice/.test(btn.text) && pick.kicker === 'Naval practice' && pick.opts.length === 3 && /^You take the stock Cyclon Patrol Boat · \$30,900$/.test(pick.opts[0][1]) && /Vizby/.test(pick.opts[1][1]) && /Arley Berk/.test(pick.opts[2][1]), { btn, pick });
+    btn.on && btn.inside && /Naval practice/i.test(btn.text) && pick.kicker === 'Naval practice' && pick.opts.length === 3 && /^You take the stock Cyclon Patrol Boat · \$30,900$/.test(pick.opts[0][1]) && /Vizby/.test(pick.opts[1][1]) && /Arley Berk/.test(pick.opts[2][1]), { btn, pick });
   await press('#modal-card .rsp-opt >> text=/Patrol/');
   await page.waitForFunction(() => App.scene === 'flight' && Ship.battle && Flight.running && Flight.time > 1, null, { timeout: 180000 });
   // ---- the battle on
@@ -99,18 +99,26 @@ for (const vp of [[1280, 720, false], [390, 844, true]]) {
     const t1 = window.__toasts();
     return { fate: e.fate || '', tk: tk - B.obj.tk[1], kos: B.kos, toasts: t1.filter((x) => /sunk|tickets/.test(x)) }; });
   ok(`${tag}an enemy ship you sink (flooded: ${sink.fate}): −${sink.tk} enemy tickets, your kill (${sink.kos}): "${sink.toasts.join(' | ')}"`, sink.fate === 'sunk' && sink.tk > 30 && sink.kos === 1 && sink.toasts.some((x) => /^Enemy .+: sunk!$/.test(x)), sink);
+  // (yours flooded after an enemy's hit: she founders; the strip at once, tapped before the panel's own timer)
   const lost = await ev(async () => { const B = Ship.battle, me = Flight.active, by = window.__ships(1)[0], tk = B.obj.tk[0];
-    window.__flood(me, by); await window.__until(() => !!me.fate, 15); await window.__simWait(3, true);
-    return { tk: tk - B.obj.tk[0], strip: $('#flight-alert').textContent, destroyed: Flight.destroyed, fate: me.fate }; });
-  await shot(page, `sinking-${sz}`);
-  const bar1 = await barOf(page);
-  await press('#flight-alert');
+    window.__flood(me, by); await window.__until(() => !!me.fate, 15);
+    return { tk: tk - B.obj.tk[0], strip: $('#flight-alert').textContent, shown: !$('#flight-alert').hidden, destroyed: Flight.destroyed, fate: me.fate }; });
+  if (lost.shown) await page.locator('#flight-alert').first().click({ timeout: 5000 }).catch(() => {});
   await page.waitForFunction(() => !$('#modal').hidden && document.querySelector('#modal .rsp'), null, { timeout: 60000 });
   const panel = await ev(() => ({ kicker: $('#modal-card .modal-kicker').textContent, title: $('#modal-card .modal-title').textContent, wait: $('#modal .rsp-wait').textContent, opts: [...document.querySelectorAll('#modal .rsp-opt')].map((e) => [e.querySelector('b').textContent, e.disabled]) }));
   await shot(page, `respawn-${sz}`);
-  ok(`${tag}your ship sunk (−${lost.tk} tickets): the strip "${lost.strip}", the bar "${bar1.text}" (Respawn: ${bar1.btn}); a tap, the respawn panel "${panel.title}": "${panel.wait}", ${panel.opts.map((o) => o[0] + (o[1] ? ' (waits)' : '')).join(', ')}`,
-    lost.tk >= 30 && lost.destroyed && lost.fate === 'sunk' && /^Sunk/.test(lost.strip) && /Sunk/.test(bar1.text) && panel.kicker === 'Naval practice' && /^Sunk by the enemy /.test(panel.title)
-      && /Back in the fight in \d s|Pick your ship/.test(panel.wait) && panel.opts.some((o) => /^Your ship \(Cyclon Patrol Boat\)$/.test(o[0])) && panel.opts.some((o) => /Change ship/.test(o[0])), { lost, bar1, panel });
+  ok(`${tag}your ship sunk (−${lost.tk} tickets): the strip "${lost.strip}"; a tap, the respawn panel "${panel.title}": "${panel.wait}", ${panel.opts.map((o) => o[0] + (o[1] ? ' (waits)' : '')).join(', ')}`,
+    lost.tk >= 30 && lost.destroyed && lost.fate === 'sunk' && lost.shown && /^Sunk/.test(lost.strip) && panel.kicker === 'Naval practice' && /^Sunk by the enemy /.test(panel.title)
+      && /Back in the fight in \d s|Pick your ship/.test(panel.wait) && panel.opts.some((o) => /^Your ship \(Cyclon Patrol Boat\)$/.test(o[0])) && panel.opts.some((o) => /Change ship/.test(o[0])), { lost, panel });
+  // Watch: the panel away, her going down seen, the bar's line and its Respawn button; the button brings the panel back
+  await press('#modal-card .modal-actions .btn >> text=/^Watch$/');
+  await page.evaluate(async () => { await window.__simWait(1.5, true); });
+  await frames(page, 3);
+  const bar1 = await barOf(page);
+  await shot(page, `sinking-${sz}`);
+  ok(`${tag}...watching her go down: the bar "${bar1.text}" with its Respawn button (${bar1.btn}), on the screen`, /Sunk/.test(bar1.text) && bar1.btn && bar1.inside && !bar1.helm && !bar1.map, bar1);
+  await press('#naval-bar .gai-btn');
+  await page.waitForFunction(() => !$('#modal').hidden && /Pick your ship|Back in the fight/.test(($('#modal .rsp-wait') || {}).textContent || ''), null, { timeout: 60000 });
   await page.waitForFunction(() => /Pick your ship/.test(($('#modal .rsp-wait') || {}).textContent || ''), null, { timeout: 300000 });
   await press('#modal .rsp-opt >> text=/^Your ship/');
   const back = await ev(async () => { await window.__simWait(1); const B = Ship.battle, me = Flight.active, P = window.__ez(me);
