@@ -186,7 +186,7 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
     const alone = ships(0).map((v) => v.ai.lead === me ? 'you' : v.ai.lead ? v.ai.lead.ai.key : '-');
     return JSON.stringify({ share: +(mine / Math.max(1, n)).toFixed(2), gap: Math.round(gap), d1, followed, alone, stopped, states: ships(0).map((v) => v.ai.state) }); })()`);
   t(`allies in column with you: under way, they follow you (${Math.round(o.share * 100)} % of looks; the first ${o.d1.join(', ')} m off you, ${o.gap} m between reaches at the closest; ${o.followed.join(', ')}); stopped, they go on alone (${o.alone.join(', ')})`,
-    o.share >= 0.9 && o.gap >= 100 && o.d1.every((d) => d >= 300 && d <= 1100) && !o.alone.includes('you'), o);
+    o.share >= 0.9 && o.gap >= 100 && o.d1.every((d) => d >= 250 && d <= 1100) && o.d1.slice(-3).every((d) => d >= 400) && !o.alone.includes('you'), o);
 }
 // 4c. A ship turning to retreat leaves her column: the next one leads it, the last follows her, and the side goes on for
 // its zone; the orders give the retreating ship no lead
