@@ -5,8 +5,10 @@
 //    time warp's place (tickets either side of the zones A, B, C, the time left), on the screen and clear of the helm
 //    panel and the minimap; neither the old target range nor the Naval Range out (Targets: Practice); the computer's
 //    ships under way for the zones;
-//  - a sinking: an enemy ship sunk by you (its tickets, your kill); then yours, sunk by an enemy: the strip, a tap, the
-//    respawn panel ("Sunk by the enemy …", the countdown, then Your ship), back at your start with the battle going on;
+//  - a sinking: an enemy ship sunk by you (her compartments flooded, your hit the last: she founders by physics, the
+//    damage model dooms her; her tickets, your kill); then yours, flooded the same way after an enemy's hit: she goes
+//    down, the strip, a tap, the respawn panel ("Sunk by the enemy …", the countdown, then Your ship), back at your
+//    start with the battle going on;
 //  - the result: the enemy's last tickets gone with a ship of theirs: Victory and the results (your tally); Play again
 //    (a new battle) on the desktop, Back to hangar on the phone (everything put away: no battle, no ships, no bar);
 //  - on a desktop (1280×720) and a phone in portrait (390×844): screenshots (naval-practice-*.png) to look at; no console
@@ -90,13 +92,15 @@ for (const vp of [[1280, 720, false], [390, 844, true]]) {
   await shot(page, `underway-${sz}`);
   ok(`${tag}...under way: ${go.map((r) => `${r[0]} ${r[1]} at ${r[3]} kn`).join(', ')}`, go.length === 5 && go.every((r) => ['zone', 'column', 'close', 'engage', 'open', 'hold', 'comb'].includes(r[1]) && r[3] >= 3), go);
   // ---- a sinking: an enemy ship you sink, then yours
+  // (flooded: every compartment of hers 97 % full, so she founders as the damage model has it)
+  await ev(() => { window.__flood = (v, by) => { v.lastHitBy = by; v.lastHitAt = Flight.time; for (const c of v.sh.comps) c.W = 0.97 * c.V; }; });
   const sink = await ev(async () => { const B = Ship.battle, e = window.__ships(1)[0], tk = B.obj.tk[1], me = Flight.active;
-    e.lastHitBy = me; e.lastHitAt = Flight.time; Ship.doom(e, Flight, 'sunk', me);
+    window.__flood(e, me); await window.__until(() => !!e.fate, 15);
     const t1 = window.__toasts();
-    return { tk: tk - B.obj.tk[1], kos: B.kos, toasts: t1.filter((x) => /sunk|tickets/.test(x)) }; });
-  ok(`${tag}an enemy ship you sink: −${sink.tk} enemy tickets, your kill (${sink.kos}): "${sink.toasts.join(' | ')}"`, sink.tk > 30 && sink.kos === 1 && sink.toasts.some((x) => /^Enemy .+: sunk!$/.test(x)), sink);
+    return { fate: e.fate || '', tk: tk - B.obj.tk[1], kos: B.kos, toasts: t1.filter((x) => /sunk|tickets/.test(x)) }; });
+  ok(`${tag}an enemy ship you sink (flooded: ${sink.fate}): −${sink.tk} enemy tickets, your kill (${sink.kos}): "${sink.toasts.join(' | ')}"`, sink.fate === 'sunk' && sink.tk > 30 && sink.kos === 1 && sink.toasts.some((x) => /^Enemy .+: sunk!$/.test(x)), sink);
   const lost = await ev(async () => { const B = Ship.battle, me = Flight.active, by = window.__ships(1)[0], tk = B.obj.tk[0];
-    Ship.doom(me, Flight, 'sunk', by); await window.__simWait(2.5, true);
+    window.__flood(me, by); await window.__until(() => !!me.fate, 15); await window.__simWait(3, true);
     return { tk: tk - B.obj.tk[0], strip: $('#flight-alert').textContent, destroyed: Flight.destroyed, fate: me.fate }; });
   await shot(page, `sinking-${sz}`);
   const bar1 = await barOf(page);
