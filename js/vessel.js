@@ -376,9 +376,9 @@ class Vessel {
   // and sums the same, bit for bit; made again whenever the parts or their joints change (rebuildGroups, which splits
   // and breakage call) or this.parts is not the array, or the length, they were made from. cool: at the last step's
   // heat every part was at AMBIENT_T exactly and none burned (updateHeat); eng: an engine in any of her fuel groups
-  // (rebuildGroups' this.groups, which only it makes: applyEngines). (At sea a ship's 20-43 parts went through
-  // these loops every step for nothing: a fifth of a computer's ship's physics under the LOD, where her water's forces
-  // are held three steps in four)
+  // (rebuildGroups' this.groups, which only it makes: applyEngines). (At sea a ship's 6-43 parts went through these
+  // loops every step for nothing: 8-36 % of a computer's ship's physics under the LOD, where her water's forces are held
+  // three steps in four, 30-36 % of a frigate's or a destroyer's; 5-18 % of the player's own, her forces every step)
   shipLoops() {
     if (!this.sh || this.kind !== 'ship') return null;
     const P = this.parts;
@@ -1517,7 +1517,8 @@ class Vessel {
     const flux = rho > 0 ? rho * v * v * v * smoothstep(500, 1400, v) : 0;
     // [WP10b] a ship under 500 m/s (no flux) with every part at AMBIENT_T after the last step's heat (shipLoops' cool): the
     // loop below would leave each part's temperature as it is (T + (0 - 0·0.08)·dt), burn none and find the worst 0.
-    // (Only this method changes a vessel's parts' temperatures; a part new or restored comes with a new parts array)
+    // (Only this method changes a vessel's parts' temperatures; a part new or restored comes with a new parts array, or
+    // a longer one: death.js's cut half, Vessel.restore, makePart's AMBIENT_T)
     const SL = this.shipLoops();
     if (SL && SL.cool && flux === 0 && Number.isFinite(dt)) { this.maxHeat = 0; this.heatFlux = flux; return false; }
     let front = -Infinity;
