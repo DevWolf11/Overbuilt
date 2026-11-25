@@ -1320,6 +1320,7 @@ const Ship = (() => {
       const s = D.v;
       if (s === v || s.dead || s.body !== v.body || (v.sh && s.remote) || !near(s, v)) continue; // ([WP11] our ship never stands on another player's: deckContacts)
       if (v.sh && !deckReach(D, v)) continue; // [WP10b] (a ship: only a deck that one of her points could touch)
+      if (v.sh && (s.wreck || s.sunk != null)) continue; // [WP10b] finish2 (nor a sunk ship's on the bed: a live Olivar adrift over a Naval Practice battle's wreck probed her whole hull every step, 19 ms a second, for a deck 20 m under her keel)
       worldOf(s, D.x + D.ey.x * D.top, D.y + D.ey.y * D.top, D.z, _dO);
       h = Math.max(h, Math.hypot(_dO.x, _dO.y, _dO.z) - v.body.radius);
     }

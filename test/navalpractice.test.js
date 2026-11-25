@@ -591,6 +591,24 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
   t(`...the bed's early-outs change nothing: ${o.map((r) => `${r[0]} ${r[1] ? 'identical' : 'DIFFERENT'} (aground ${r[2]} frames; the bed's bound cleared ${r[4]} of ${r[5]} steps)`).join(', ')}`,
     o.every((r) => r[1] && r[2] === r[3]) && o[2][2] > 0 && o[3][2] > 0 && o[0][4] > 0.9 * o[0][5] && o[3][4] > 0.3 * o[3][5], o);
 }
+// 12b. [WP10b] finish2: a ship afloat over a sunk ship's wreck counts no deck of hers (review: a live Olivar adrift over a
+// battle's wreck had probed her whole hull for the bed every step, 19 ms a second: the wreck's helicopter deck, 20 m
+// under her keel, raised her contact check's floor to it). The enemy's Olivar given up goes down to a wreck on the bed;
+// an ally's Olivar put right over her: no deck under her (Ship.deckTop), her deck contacts never asked for, while the
+// wreck's deck is still in Ship.D (a helicopter could still find it)
+{
+  const o = J(`(() => { fresh(27); var F = world(); Ship.practice({ F, money: 120000, design: null, seed: 27 }); go(F, 1);
+    const E = ships(1), A = ships(0), wr = E.find((v) => v.ai.key === 'olivar'), al = A.find((v) => v.ai.key === 'olivar');
+    for (const v of ships()) v.ai.role = 'passive';
+    Ship.doom(wr, F, 'action'); let t = 0; while (!wr.wreck && t < 120 * 120) { wr.physicsStep(1 / 120, F); F.time += 1 / 120; if (t % 2) Ship.frame(F, 1 / 60); t++; }
+    const P = ez(wr); al.placeOnSurface(EARTH, siteAngle(EARTH, P.e), 0, P.z, 0); Ship.launch(al, { e: P.e, z: P.z, yaw: 0 });
+    const DC = Ship.deckContacts; let calls = 0; Ship.deckContacts = function (v) { if (v === al) calls++; return DC.apply(this, arguments); };
+    let top = null, deck = false, gap = null;
+    try { for (let i = 0; i < 240; i++) { al.physicsStep(1 / 120, F); F.time += 1 / 120; if (i % 2) Ship.frame(F, 1 / 60); } top = Ship.deckTop(al); deck = Ship.D.some((D) => D.v === wr); gap = Math.round(dist(al, wr)); } finally { Ship.deckContacts = DC; }
+    return JSON.stringify({ wreck: !!wr.wreck, secs: Math.round(t / 120), top: Number.isFinite(top) ? +top.toFixed(1) : 'none', deck, calls, gap, afloat: al.afloat }); })()`);
+  t(`a ship afloat over a wreck counts no deck of hers: the enemy's Olivar a wreck on the bed ${o.secs} s after she was given up, an ally's Olivar ${o.gap} m over her: the deck under her ${o.top}, her deck contacts asked for ${o.calls} times (the wreck's deck still among the decks: ${o.deck})`,
+    o.wreck && o.afloat && o.top === 'none' && o.calls === 0 && o.deck && o.gap < 60, o);
+}
 // 12. Six ships' physics and AI ($120k: your Arley Berk and five computer's ships, the allies 120-240 m off, the enemy
 // 9.4 km: the LOD's), timed in a plain script (the test VM's globals cost several times a page's: navalai.test 16b) as
 // the page runs them: Flight.update's frame (what is near stepped twice at 1/120 s with each tick's Combat.step, then
