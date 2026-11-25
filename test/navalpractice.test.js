@@ -258,20 +258,26 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
     F.breakParts(lead, lead.sh.rudders.slice()); go(F, 60);
     const adrift = { key: lead.ai.key, v0, v: +lead.speed().toFixed(1), state: lead.ai.state, tel: lead.sh.tel, lead: lead.ai.lead ? 'x' : '-', leads: L.slice(1).map((v) => v.ai.lead ? v.ai.lead.ai.key : '-'), steer: lead.sh.rudders.length };
     // (fix2: adrift NBATTLE.adrift s, she is given up: out of action, her side's tickets, and a fresh one back at her start)
-    const B = Ship.battle, tk0 = B.obj.tk[1]; let gaveAt = null;
-    go(F, SHIP.NBATTLE.adrift, (F, f) => { if (gaveAt == null && lead.fate) gaveAt = Math.round(F.time); });
+    const B = Ship.battle, tk0 = B.obj.tk[1]; let gaveAt = null, nu = null, nuAt = null, back = null;
+    // (finish1: the fresh one looked at 3 s after she is back, not wherever she is by the end: an Arley at Flank tears
+    // her own rudders off in a hard enough turn, WP6's rudders: in this check's run one did, a minute after she was back)
+    const fresh1 = (F) => { if (!nu) { nu = ships(1).find((v) => v !== lead && v.ai.key === lead.ai.key) || null; if (nu) nuAt = F.time; }
+      if (nu && !back && F.time - nuAt >= 3) back = { pad: fromPad(nu, 1), steer: nu.sh.rudders.length, state: nu.ai.state }; };
+    go(F, SHIP.NBATTLE.adrift, (F, f) => { if (gaveAt == null && lead.fate) gaveAt = Math.round(F.time); fresh1(F); });
     const given = { fate: lead.fate || null, down: !!lead.ai.down, at: gaveAt, lost: tk0 - B.obj.tk[1] };
-    go(F, SHIP.NBATTLE.back + 3); const nu = ships(1).find((v) => v !== lead && v.ai.key === lead.ai.key);
-    given.back = nu ? { pad: fromPad(nu, 1), steer: nu.sh.rudders.length, state: nu.ai.state } : null;
+    go(F, SHIP.NBATTLE.back + 3, (F) => { fresh1(F); });
+    given.back = back;
     // a retreat by the north side
     const put = (v, P) => { v.placeOnSurface(EARTH, siteAngle(EARTH, P.e), 0, P.z, P.yaw); Ship.launch(v, P); const q = v.ai; q.path = null; q.wayTo = null; q.avoid = null; q.away = null; };
-    const r = ships(0).find((v) => v.ai.key === 'vizby'), en = ships(1).find((v) => v.ai.key === 'olivar');
+    // (finish1: whichever of them is afloat then, the Vizby and the Olivar first: the battle before decides who is; the
+    // enemy's Olivar had been put out of action by your side's guns, her respawn not yet due)
+    const steady = (v) => v.ai.state !== 'adrift' && v !== lead, r = ships(0).find((v) => v.ai.key === 'vizby') || ships(0).find(steady), en = ships(1).find((v) => v.ai.key === 'olivar') || ships(1).find(steady);
     for (const v of ships()) if (v !== r) v.ai.role = 'passive';
     put(r, { e: 20600, z: 2800, yaw: -Math.PI / 2 }); put(en, { e: 20600, z: 4300, yaw: 0 }); r.parts.forEach((p) => { p.hp = 1e9; }); en.parts.forEach((p) => { p.hp = 1e9; });
     let out = 0, n = 0, ret = 0;
     go(F, 90, (F, f) => { r.ai.retreat = true; r.ai.tLast = { x: en.x, y: en.y, z: en.z }; if (f % 30) return; n++; if (r.ai.state === 'retreat') ret++; out = Math.max(out, outOf(r)); });
-    return JSON.stringify({ adrift, given, retreat: { share: +(ret / n).toFixed(2), out: Math.round(out), at: ez(r) } }); })()`);
-  t(`the battle's area holds its ships: the enemy's ${o.adrift.key} with her rudders shot away stops (${o.adrift.v0} → ${o.adrift.v} m/s a minute later, ${o.adrift.state}, telegraph ${o.adrift.tel}) and leaves her column (it follows ${o.adrift.leads.join(', ')}); a ship retreating by the area's north side stays in it (${o.retreat.out} m out at most, retreating ${Math.round(o.retreat.share * 100)} % of the time)`,
+    return JSON.stringify({ adrift, given, retreat: { share: +(ret / n).toFixed(2), out: Math.round(out), at: ez(r), who: [r.ai.key, en.ai.key] } }); })()`);
+  t(`the battle's area holds its ships: the enemy's ${o.adrift.key} with her rudders shot away stops (${o.adrift.v0} → ${o.adrift.v} m/s a minute later, ${o.adrift.state}, telegraph ${o.adrift.tel}) and leaves her column (it follows ${o.adrift.leads.join(', ')}); a ship retreating by the area's north side stays in it (your ${o.retreat.who[0]} from the enemy ${o.retreat.who[1]}: ${o.retreat.out} m out at most, retreating ${Math.round(o.retreat.share * 100)} % of the time)`,
     o.adrift.steer === 0 && o.adrift.state === 'adrift' && o.adrift.tel <= 0 && o.adrift.v < 1.5 && o.adrift.lead === '-' && o.adrift.leads[0] === '-'
       && o.retreat.share > 0.8 && o.retreat.out === 0, o);
   t(`...and adrift ${'NBATTLE.adrift'} s she is given up (review: a rudderless Arley sat 7 km off for 8 minutes, an Olivar 443 m off her start for the battle's last 270 s): ${o.given.fate} at ${o.given.at} s (−${o.given.lost} tickets), and ${'NBATTLE.back'} s later a fresh ${o.adrift.key} is back ${o.given.back && o.given.back.pad} m from her start with her rudders (${o.given.back && o.given.back.steer}), ${o.given.back && o.given.back.state}`,
@@ -308,6 +314,45 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
     o.a.line === null && o.a.asm === 'olivar' && o.a2.line === null && o.a2.asm === null, o);
   t(`...an ally out of action (${o.b.fate}) but afloat on the line is in the way (${o.b.line}); your close-in gun holds for an ally 700 m off, 10° off its line to a missile (${o.c.near}; the old 15 m line: ${o.c.old || 'clear'}), and fires past one 35° off (${o.c.far})`,
     o.b.fate === 'action' && o.b.afloat && o.b.line === 'olivar' && o.c.near === true && o.c.far === false && o.c.old === null, o);
+}
+
+// 4h. [WP10b] No ship rams her own side's ship lying stopped (review: an Olivar steaming for zone B at 10 m/s rammed her
+// side's Arley given up across her track, 57,940 of crash damage, keel segments 10.9 m into each other: a ship of her side
+// was kept only the 40 m a column mate under way is). The enemy's Arley stopped 1 km east of zone B, broadside to the
+// way there, -60, 0 and +40 m off it, her rudders shot away (adrift, then given up: out of action, afloat); their Olivar
+// 2.5 km east of B heading west for it at 10 m/s, every other ship passive (verify2/adriftway2.js's set-up). And once
+// with the Olivar 1.3 km off, so she meets the Arley still adrift. Each: no damage from her own side, the hulls never
+// closer than a positive gap (between their reaches, or where those overlap their keels' segments less their half
+// beams), and on for her zone past the Arley
+{
+  const o = J(`(() => { const out = [];
+    const keel = (v) => { const B = v.bounds, c = v.com || { y: 0 }; return [v.toWorld(B.minX, c.y, 0), v.toWorld(B.maxX, c.y, 0), Math.max(Math.abs(B.minZ || 0), Math.abs(B.maxZ || 0))]; };
+    const segD = (a0, a1, b0, b1) => { let best = Infinity; for (let i = 0; i <= 40; i++) { const t = i / 40, P = { x: a0.x + (a1.x - a0.x) * t, y: a0.y + (a1.y - a0.y) * t, z: a0.z + (a1.z - a0.z) * t }; const dx = b1.x - b0.x, dy = b1.y - b0.y, dz = b1.z - b0.z, L = dx * dx + dy * dy + dz * dz, u = Math.max(0, Math.min(1, ((P.x - b0.x) * dx + (P.y - b0.y) * dy + (P.z - b0.z) * dz) / L)); best = Math.min(best, Math.hypot(P.x - b0.x - dx * u, P.y - b0.y - dy * u, P.z - b0.z - dz * u)); } return best; };
+    const sideOf = (o) => (o && o.ai && o.ai.nb ? o.ai.side : o && o._nb ? 0 : -1), dmg = Combat.damage;
+    for (const [off, e0, secs] of [[-60, 23900, 170], [0, 23900, 170], [40, 23900, 170], [0, 23200, 105]]) {
+      fresh(21); Math.random = mulberry32(21); var F = world(); Ship.practice({ F, money: 120000, design: null, seed: 21 }); go(F, 2); F.active.parts.forEach((p) => { p.hp = 1e9; });
+      const put = (v, e, z, yaw, sp) => { v.placeOnSurface(EARTH, siteAngle(EARTH, e), 0, z, yaw); Ship.launch(v, { e, z, yaw }); const q = v.ai; q.path = null; q.wayTo = null; q.avoid = null; q.away = null;
+        const Fw = qrot(v.q, v.sh.ax.x, v.sh.ax.y, v.sh.ax.z); v.vx = Fw.x * sp; v.vy = Fw.y * sp; v.vz = Fw.z * sp; };
+      const E = ships(1), ar = E.find((v) => v.ai.key === 'arley'), ol = E.find((v) => v.ai.key === 'olivar');
+      for (const v of ships()) if (v !== ar && v !== ol) v.ai.role = 'passive';
+      for (const v of ships(0)) put(v, 16000, 6500 - 200 * ships(0).indexOf(v), 0, 0);
+      put(ar, 22400, 3800 + off, Math.PI / 2, 0); put(ol, e0, 3800, Math.PI, 10);
+      ar.parts.forEach((p) => { p.hp = 1e9; }); ol.parts.forEach((p) => { p.hp = 1e9; });
+      F.breakParts(ar, ar.sh.rudders.slice());
+      for (const v of [ar, ol]) { v.ai.tgt = null; v.ai.seen = false; }
+      const r = { off, e0, hits: 0, gap: Infinity, at: null, state: null, states: new Set() };
+      Combat.damage = function (v, p, amt, cause, sim, by) { if (by && v !== by && sideOf(v) >= 0 && sideOf(v) === sideOf(by)) r.hits++; return dmg.apply(this, arguments); };
+      try {
+        go(F, secs, (F, f) => { if (f % 6) return;
+          let g = dist(ar, ol) - ar.reach - ol.reach;
+          if (g < 0) { const A = keel(ar), O = keel(ol); g = segD(A[0], A[1], O[0], O[1]) - A[2] - O[2]; }
+          if (g < r.gap) { r.gap = +g.toFixed(1); r.at = Math.round(F.time); r.state = ar.ai.state; }
+          r.states.add(ol.ai.state); });
+      } finally { Combat.damage = dmg; }
+      out.push({ ...r, states: [...r.states], past: Math.round(ez(ar).e - ez(ol).e), goal: ol.ai.goal && ol.ai.goal.zone }); }
+    return JSON.stringify(out); })()`);
+  t(`no ship rams her own side's ship lying stopped: the enemy's Olivar steaming for zone B past their Arley stopped across her way (rudders shot away), ${o.map((r) => `${r.off} m off it (${r.e0 - 22400} m to go): ${r.hits} hits from her own side, ${r.gap} m between the hulls at the closest (${r.at} s, the Arley ${r.state}), ${r.past} m past her`).join('; ')}`,
+    o.every((r) => r.hits === 0 && r.gap > 0 && r.past > 0 && r.goal === 'B' && r.states.includes('zone')) && o.slice(0, 3).every((r) => r.state === 'down') && o[3].state === 'adrift', o);
 }
 
 // ================================================================ ships lost and back

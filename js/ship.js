@@ -184,11 +184,13 @@ const SHIP = {
   // ships' reaches and `gap` m more (a design's reach `reach` m when it can't be measured), with two more rows `back2` m
   // astern of the pad's two; your side's column follows you while you make over withYou[0] m/s (within the last
   // withYou[1] s) within withYou[2] m of its first ship; a ship in column keeps her speed a rung at most every telT s;
-  // ships of one side give each other way only within both reaches and `mate` m; a ship within `edge` m of the battle
+  // ships of one side under way give each other way only within both reaches and `mate` m (one lying stopped, adrift,
+  // holding, out of action, or your ship at Stop under `still` m/s, gets the room any hull does, given back at `ease`
+  // °/s once she is past); a ship within `edge` m of the battle
   // area's sides (or past them) heading out turns in, and one that has lost her steering stops her engines, fights on
   // where she lies for `adrift` s and is then given up: out of action (her last hitter's), scuttled, back at her start
   NBATTLE: { tickets: 600, limit: 900, respawn: 5, panel: 1.6, back: 15, clear: 90, wait: 30, top: 30, orders: 1, column: 600, hold: [0.45, 0.8],
-    reach: 80, gap: 40, back2: 500, withYou: [2, 20, 3000], telT: 2, mate: 40, edge: 400, adrift: 90 },
+    reach: 80, gap: 40, back2: 500, withYou: [2, 20, 3000], telT: 2, mate: 40, still: 1, ease: 8, edge: 400, adrift: 90 },
   // ---- waves (§5.1): at Moderate, [amplitude m, period s, direction ° from the swell's heading, phase rad]
   SEA: { calm: { a: 0.3, t: 0.75 }, moderate: { a: 1.0, t: 1.0 }, rough: { a: 2.5, t: 1.36 } }, // amplitude and period factors
   WAVES: [[0.28, 5.5, 0, 0.0], [0.18, 4.4, 25, 1.7], [0.12, 6.6, -20, 4.1], [0.07, 3.3, 50, 2.6]],
@@ -5137,19 +5139,37 @@ const Ship = (() => {
   // the heading she steers off for ships ahead of her within r m (and 20 s of their closing speed more: not her column's):
   // away from one off her bow, to starboard from one dead ahead (the rule of the road: they pass port to port), harder
   // the nearer it is
+  // ([WP10b] review: a ship of her side lying stopped is a hull in her way, not a column mate keeping her station: an
+  // Olivar steaming for her zone at 10 m/s rammed her side's Arley given up across her track (rudders shot away), kept
+  // only the 40 m a moving mate is. Stopped: doomed (out of action or going down), given up or adrift, holding in a zone;
+  // the player's ship (your column's lead) at Stop or astern under NBATTLE.still m/s. A computer's ship otherwise at a
+  // stop is keeping her column's station (waiting for her lead to draw ahead at the start, or astern of her stopped) or
+  // about to get under way (her first think): under way)
+  const still = (o) => !!o.fate || (o.ai ? !!o.ai.down || o.ai.state === 'adrift' || o.ai.state === 'hold' : !(o.sh && o.sh.tel > 0) && o.speed() < SHIP.NBATTLE.still);
+  // ([WP10b] the room one of her side lying stopped gets eases off at NBATTLE.ease °/s once she is past her, as the
+  // rest of it comes at once: a big ship's rudder can't take a sudden swing at speed (an Olivar at 24 kn, back on her
+  // course 53° in one step as the Arley she had steered round fell out of the ±80° she looks over, tore hers off: WP6's
+  // rudders give at FOIL.brk × their load, an Olivar's and an Arley's at full throw at Flank; swung at 8°/s, 1.1 ×))
   function avoidShips(v, F, hdg, r) {
     const a = v.ai;
-    let off = 0;
+    let off = 0, offS = 0;
     for (const o of F.vessels) {
       if (o === v || o.dead || o.wreck || !o.hydro || !o.parts.length || (o.sh && !o.afloat)) continue;
       const mate = o === a.lead || (o.ai && o.ai.lead === v) || (!!a.nb && !!o.ai && o.ai.nb === a.nb && o.ai.side === a.side); // ([WP10b] a Naval Practice battle's: any ship of her side)
       if (mate && !a.nb) continue; // (her column's own keep their places)
+      const close = mate && !still(o); // [WP10b] (a mate under way: close quarters; one lying stopped: the room any hull gets)
       const dx = o.x - v.x, dy = o.y - v.y, dz = o.z - v.z, d = Math.hypot(dx, dy, dz) || 1, cl = Math.max(0, -((o.vx - v.vx) * dx + (o.vy - v.vy) * dy + (o.vz - v.vz) * dz) / d);
-      const R = (mate ? SHIP.NBATTLE.mate : r) + (o.reach || 0) + (v.reach || 0) + 20 * cl; // ([WP10b] her side's ships only at close quarters: their columns keep their own distances)
+      const R = (close ? SHIP.NBATTLE.mate : r) + (o.reach || 0) + (v.reach || 0) + 20 * cl; // ([WP10b] her side's ships under way only at close quarters: their columns keep their own distances)
       if (d > R) continue;
       const rel = wrapAngle(bearingTo(v, v.sh, o) - hdg);
       if (Math.abs(rel) > 80 * DEG) continue;
-      off += (Math.abs(rel) < 12 * DEG ? 1 : rel > 0 ? -1 : 1) * 60 * DEG * clamp(1.4 - d / R, 0.3, 1);
+      const k = (Math.abs(rel) < 12 * DEG ? 1 : rel > 0 ? -1 : 1) * 60 * DEG * clamp(1.4 - d / R, 0.3, 1);
+      if (mate && !close) offS += k; else off += k;
+    }
+    if (a.nb) { // [WP10b]
+      const now = clockOf(F), S0 = Number.isFinite(a.offS) && now - a.offSAt < 1 && now >= a.offSAt ? a.offS : 0, m = (SHIP.NBATTLE.ease * DEG) / AIC.think;
+      a.offS = Math.abs(offS) >= Math.abs(S0) ? offS : S0 + clamp(offS - S0, -m, m); a.offSAt = now;
+      off += a.offS;
     }
     return hdg + clamp(off, -90 * DEG, 90 * DEG);
   }
