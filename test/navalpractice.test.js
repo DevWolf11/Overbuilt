@@ -414,7 +414,7 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
 // 1/10 s: hits from her own side, the hulls' gap (between their reaches, or within 150 m of them their keels' segments less
 // their half beams), her helm's order past 20° either way swung over to the other side (reversals), her stopped hulls'
 // offset (a.offS) swung over past 10°, her telegraph ahead <-> astern, s astern; when she is past them all (her centre her
-// reach and 8 m beyond the far one along her way)
+// reach and 8 m beyond the far one along her way). S.swAt: at that many s her goal becomes zone S.goal2 (4m)
 R(`var passScene = (S) => { const out = { hits: 0, gap: Infinity, helmRev: 0, offRev: 0, telRev: 0, astern: 0, past: null, rud: 0, rud0: 0 }, ad = SHIP.NBATTLE.adrift, dmg = Combat.damage;
   const keel = (v) => { const B = v.bounds, c = v.com || { y: 0 }; return [v.toWorld(B.minX, c.y, 0), v.toWorld(B.maxX, c.y, 0), Math.max(Math.abs(B.minZ || 0), Math.abs(B.maxZ || 0))]; };
   const segD = (a0, a1, b0, b1) => { let best = Infinity; for (let i = 0; i <= 40; i++) { const t = i / 40, P = { x: a0.x + (a1.x - a0.x) * t, y: a0.y + (a1.y - a0.y) * t, z: a0.z + (a1.z - a0.z) * t }; const dx = b1.x - b0.x, dy = b1.y - b0.y, dz = b1.z - b0.z, L = dx * dx + dy * dy + dz * dz, u = Math.max(0, Math.min(1, ((P.x - b0.x) * dx + (P.y - b0.y) * dy + (P.z - b0.z) * dz) / L)); best = Math.min(best, Math.hypot(P.x - b0.x - dx * u, P.y - b0.y - dy * u, P.z - b0.z - dz * u)); } return best; };
@@ -437,7 +437,7 @@ R(`var passScene = (S) => { const out = { hits: 0, gap: Infinity, helmRev: 0, of
     Combat.damage = function (o, p, amt, cause, sim, by) { if (by && o !== by && sideOf(o) >= 0 && sideOf(o) === sideOf(by)) out.hits++; return dmg.apply(this, arguments); };
     let hs = 0, os = 0, ts = 0;
     const t0 = F.time;
-    go(F, S.secs, (F, f) => { for (const z of hz) z.p = 0; if (f % 6) return;
+    go(F, S.secs, (F, f) => { for (const z of hz) z.p = 0; if (S.swAt != null && !out.sw && F.time - t0 >= S.swAt) { out.sw = true; v.ai.goal = zone(S.goal2); } if (f % 6) return;
       for (const o of H) { let g = dist(v, o) - v.reach - o.reach; if (g < 150) { const A = keel(v), Q = keel(o); g = segD(A[0], A[1], Q[0], Q[1]) - A[2] - Q[2]; } if (g < out.gap) out.gap = +g.toFixed(1); }
       const r = v.sh.rud || 0, rs = Math.abs(r) > 20 ? Math.sign(r) : 0; if (rs && hs && rs !== hs) out.helmRev++; if (rs) hs = rs;
       const w = v.ai.offS || 0, ws = Math.abs(w) > 10 * D ? Math.sign(w) : 0; if (ws && os && ws !== os) out.offRev++; if (ws) os = ws;
@@ -508,6 +508,18 @@ R(`var passScene = (S) => { const out = { hits: 0, gap: Infinity, helmRev: 0, of
   const o = [run(true), run(false)];
   t(`her guns hold their fire while her own side lies on the line they are laid on: her Olivar 160 m off the line to the target (on it: ${o[0].line}), on the line to her guns' point (${o[0].laid}): ${o[0].shells} rounds fired, ${o[0].struck} on the Olivar; her guns laid on the target: ${o[1].shells} rounds, ${o[1].struck} on her`,
     !o[0].line && o[0].laid && o[0].shells === 0 && o[0].struck === 0 && !o[1].laid && o[1].shells > 0 && o[1].struck === 0, o);
+}
+
+// 4m. [WP10b] S1: never across a hull lying stopped from the side her bow is on (review: in a seeded $120k battle an allied
+// Vizby steering 55° to starboard of your ship stopped on her way had her course swing 45° to port, a torpedo's track
+// combed and back in column; the side nearer her new course was the hull's far one, and her helm put her bow onto your
+// stern at 10 m/s, 9,211 of damage each way, twice). A Vizby at 11 m/s for zone A, her side's Arley adrift along her way
+// 60 m to port of her track 900 m ahead; her goal turned to zone C (43° to port) 35, 40 and 45 s on, the Arley's near end
+// 410, 340 and 280 m ahead: no hits, never astern, the offset never swung over, the hulls well apart
+{
+  const o = J(`(() => JSON.stringify([35, 40, 45].map((sw) => passScene({ seed: 21, secs: 100, ram: ['vizby', 21700, 3800, 180, 11, 'A'], hulks: [['arley', 20800, 3860, 0, 'adrift']], swAt: sw, goal2: 'C' }))))()`);
+  t(`her course swung across a hull lying stopped: she keeps to the side her bow is on, ${o.map((r, i) => `turned for C ${35 + 5 * i} s on: ${r.hits} hits, ${r.gap} m between the hulls, ${r.astern} s astern, the offset swung over ${r.offRev} times`).join('; ')}`,
+    o.every((r) => r.sw && r.hits === 0 && r.gap > 30 && r.astern === 0 && r.telRev === 0 && r.offRev === 0), o);
 }
 
 // ================================================================ ships lost and back

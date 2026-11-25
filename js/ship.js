@@ -197,8 +197,9 @@ const SHIP = {
     scuttle: 20, sink: 45, sinkK: [1.9, 0.75, 1.1], sinkMax: 25, // [WP10b] finish2: a ship given up is scuttled `scuttle` s on and goes down within `sink` s of it (the keel holes sinkK sizes, at most sinkMax m²; fateStep)
     way: [40, 20, 60], wayL: 700, // [WP10b] finish2: a hull lying stopped on her track ahead: Slow while she'd be on it within way[0] s, astern within way[1] s or way[2] m of it; a start's way ahead clear of such hulls wayL m out
     // [WP10b] S1: such a hull's keel line, not its reach: her helm steers her track `gap` m and `gapT` s of her way clear
-    // of it (both half beams more), seen from where she'll be `lead` s on, on the side she picked (kept unless the other
-    // is `side`° nearer, never while her way is off for one), the offset moving at `ease` °/s; her way comes off only
+    // of it (both half beams more), seen from where she'll be `lead` s on, on the side her bow is on (between the edges,
+    // the other only when `side`° nearer her heading, never while her way is off for one), the offset moving at `ease`
+    // °/s; her way comes off only
     // while it lies within `wayM` m (and both half beams) of her track now: Slow within `wayN` × her length or way[0] s,
     // her helm hard over, or while she can't turn clear in time (her turn's advance: `turn` × her length × the sine of
     // the turn, `lag` × her length more); astern only then and within way[2] m and way[1] s of her way, backing
@@ -5327,9 +5328,9 @@ const Ship = (() => {
   // [WP10b] S1: the heading offset (rad from hdg, + to starboard) that keeps her track clear of every stopped hull's keel
   // line (centre within 80° of hdg) by both half beams, NBATTLE.gap m and gapT s of her way: the bearings each one's
   // ahead part blocks (its ends' bearings, each side widened by asin(room / its nearest point's distance)), those that
-  // overlap merged; within such a span, its nearer edge, on the side she picked while any such hull is about (a.stSide),
-  // turned to the other only when that is NBATTLE.side° nearer. Clear of them all: none. Two hulks with room between
-  // them for her: her way lies between
+  // overlap merged; within such a span, its edge on the side she keeps while any such hull is about (a.stSide): the one
+  // her bow is on, never across the hull from it. Clear of them all: none. Two hulks with room between them for her: her
+  // way lies between
   const BI = [];
   function stopOff(v, a, hdg, n, u, psi) {
     const NB = SHIP.NBATTLE, c = Math.cos(hdg), s = Math.sin(hdg), wv = beamOf(v.sh) + NB.gap + NB.gapT * Math.max(0, u), ld = Math.max(0, u) * (NB.lead || 0), le = ld * Math.sin(psi), ln = ld * Math.cos(psi);
@@ -5348,9 +5349,14 @@ const Ship = (() => {
     // (merged: the span round her course, if any)
     let lo = 0, hi = 0, grew = true;
     while (grew) { grew = false; for (let i = 0; i < BI.length; i += 2) if (BI[i] < hi && BI[i + 1] > lo && (BI[i] < lo || BI[i + 1] > hi)) { lo = Math.min(lo, BI[i]); hi = Math.max(hi, BI[i + 1]); grew = true; } }
-    if (lo === 0 && hi === 0) { a.stEdge = 0; return 0; }
-    const band = NB.side * DEG;
-    if (!a.stSide || (a.way == null && (a.stSide > 0 ? hi > -lo + band : -lo > hi + band))) a.stSide = hi <= -lo ? 1 : -1; // (kept while her way is off for one: close quarters)
+    if (lo === 0 && hi === 0) { a.stEdge = 0; a.stSide = 0; return 0; } // (her course clear: the side is picked afresh when one blocks it again, from where her bow is then)
+    // (the side is the one her bow is on: past an edge, that edge's; between them, the nearer to her heading, the other
+    // only when NBATTLE.side° nearer and never while her way is off for one (close quarters). Never the edge nearer her
+    // wanted course across the hull from her bow: an allied Vizby steering 55° to starboard of your ship stopped on her
+    // way, as her course swung 45° to port (a torpedo's track combed, back in column), crossed to the port edge and her
+    // helm put her bow onto your stern, 9,211 of damage each way)
+    const band = NB.side * DEG, hp = wrapAngle(psi - hdg), past = hp >= hi ? 1 : hp <= lo ? -1 : 0, near = past || (hi - hp <= hp - lo ? 1 : -1);
+    if (!a.stSide || past || (a.way == null && near !== a.stSide && Math.abs((a.stSide > 0 ? hi : lo) - hp) > Math.abs((a.stSide > 0 ? lo : hi) - hp) + band)) a.stSide = near;
     a.stEdge = a.stSide > 0 ? hi : lo;
     return a.way != null ? a.stSide * Math.PI / 2 : a.stEdge; // (one on her track close ahead and on her course, her way off for it: hard over)
   }

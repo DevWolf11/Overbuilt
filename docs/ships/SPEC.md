@@ -1052,8 +1052,9 @@ Allies steam in column with you and take zones; enemies the same. mpui.js: a **N
 line, bow to stern, never by their reach (`avoidShips`: `stopOff`, `wayOf`). Her helm steers her track `NBATTLE.gap` 40 m
 and `gapT` 3 s of her way clear of it (both half beams more), seen from where she will be `lead` 8 s on: the nearer edge
 of the bearings the hulls ahead block, overlapping ones merged, so two hulks with room between them for her are passed
-between. She keeps the side she picked (the other only when `side` 20° nearer, never while her way is off for one) and
-the offset moves at `ease` 8°/s either way. Her way comes off only for a hull whose keel line lies within both half
+between. She keeps to the side her bow is on, never crossing the hull to the other edge (past an edge, that edge's;
+between them, the other only when `side` 20° nearer her heading, never while her way is off for one), and the offset
+moves at `ease` 8°/s either way. Her way comes off only for a hull whose keel line lies within both half
 beams and `wayM` 20 m of her track ahead of her bow: Slow within `wayN` 2 lengths or `way[0]` 40 s, her helm hard over;
 astern only while she can't turn clear in time (her length × `turn` × the sine of the turn and `lag` 0.5 length more)
 and within `way[2]` 60 m and `way[1]` 20 s of her way, Half astern then Slow astern, backing `wayH` half a length
