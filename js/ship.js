@@ -195,7 +195,15 @@ const SHIP = {
   NBATTLE: { tickets: 600, limit: 900, respawn: 5, panel: 1.6, back: 15, clear: 90, wait: 30, top: 30, orders: 1, column: 600, hold: [0.45, 0.8],
     reach: 80, gap: 40, back2: 500, withYou: [2, 20, 3000], telT: 2, mate: 40, still: 1, ease: 8, edge: 400, adrift: 90,
     scuttle: 20, sink: 45, sinkK: [1.9, 0.75, 1.1], sinkMax: 25, // [WP10b] finish2: a ship given up is scuttled `scuttle` s on and goes down within `sink` s of it (the keel holes sinkK sizes, at most sinkMax m²; fateStep)
-    way: [40, 20, 60], wayL: 700 }, // [WP10b] finish2: a hull lying stopped on her track ahead: Slow while she'd be on it within way[0] s, astern within way[1] s or way[2] m of it; a start's way ahead clear of such hulls wayL m out
+    way: [40, 20, 60], wayL: 700, // [WP10b] finish2: a hull lying stopped on her track ahead: Slow while she'd be on it within way[0] s, astern within way[1] s or way[2] m of it; a start's way ahead clear of such hulls wayL m out
+    // [WP10b] S1: such a hull's keel line, not its reach: her helm steers her track `gap` m and `gapT` s of her way clear
+    // of it (both half beams more), seen from where she'll be `lead` s on, on the side she picked (kept unless the other
+    // is `side`° nearer, never while her way is off for one), the offset moving at `ease` °/s; her way comes off only
+    // while it lies within `wayM` m (and both half beams) of her track now: Slow within `wayN` × her length or way[0] s,
+    // her helm hard over, or while she can't turn clear in time (her turn's advance: `turn` × her length × the sine of
+    // the turn, `lag` × her length more); astern only then and within way[2] m and way[1] s of her way, backing
+    // `wayH` × her length further, and never with a hull within way[2] m of her stern's track
+    gapT: 3, lead: 8, side: 20, wayM: 20, wayN: 2, turn: 1, lag: 0.5, wayH: 0.5 },
   // ---- waves (§5.1): at Moderate, [amplitude m, period s, direction ° from the swell's heading, phase rad]
   SEA: { calm: { a: 0.3, t: 0.75 }, moderate: { a: 1.0, t: 1.0 }, rough: { a: 2.5, t: 1.36 } }, // amplitude and period factors
   WAVES: [[0.28, 5.5, 0, 0.0], [0.18, 4.4, 25, 1.7], [0.12, 6.6, -20, 4.1], [0.07, 3.3, 50, 2.6]],
@@ -5258,21 +5266,26 @@ const Ship = (() => {
   // stop is keeping her column's station (waiting for her lead to draw ahead at the start, or astern of her stopped) or
   // about to get under way (her first think): under way)
   const still = (o) => !!o.fate || (o.ai ? !!o.ai.down || o.ai.state === 'adrift' || o.ai.state === 'hold' : !(o.sh && o.sh.tel > 0) && o.speed() < SHIP.NBATTLE.still);
-  // ([WP10b] the room one of her side lying stopped gets eases off at NBATTLE.ease °/s once she is past her, as the
-  // rest of it comes at once: a big ship's rudder can't take a sudden swing at speed (an Olivar at 24 kn, back on her
-  // course 53° in one step as the Arley she had steered round fell out of the ±80° she looks over, tore hers off: WP6's
-  // rudders give at FOIL.brk × their load, an Olivar's and an Arley's at full throw at Flank; swung at 8°/s, 1.1 ×;
-  // [WP10b] since then her steering gear holds every rudder at FOIL.gear × its load (Ship.pre), so none tears off: the
-  // ease stays, her course swung round steadily rather than all at once))
+  // ([WP10b] the room one of her side lying stopped gets eases off at NBATTLE.ease °/s once she is past her: a big ship's
+  // rudder can't take a sudden swing at speed (an Olivar at 24 kn, back on her course 53° in one step as the Arley she
+  // had steered round fell out of the ±80° she looks over, tore hers off: WP6's rudders give at FOIL.brk × their load,
+  // an Olivar's and an Arley's at full throw at Flank; swung at 8°/s, 1.1 ×; [WP10b] since then her steering gear holds
+  // every rudder at FOIL.gear × its load (Ship.pre), so none tears off; S1: the offset comes at that rate too, and for a
+  // hull of either side: her course swung round steadily rather than all at once))
   // ([WP10b] finish2: and her way taken off for a hull lying stopped on her track ahead (of either side, or given up), a.way
-  // the telegraph's cap (null: none): Slow while she would be on it within NBATTLE.way[0] s, astern within way[1] s or
-  // way[2] m of it. Her helm can't always turn her clear: a big ship's turning circle is several of her lengths, and at
-  // a crawl her rudder barely bites (review: an Arley back at her start 240 m behind her side's Olivar given up, her bow
-  // on it, went ahead at Flank with her helm 60° over and rammed her at 10 m/s, 57,000 of damage each way))
-  const _wf = v3();
+  // the telegraph's cap (null: none). Her helm can't always turn her clear: a big ship's turning circle is several of her
+  // lengths, and at a crawl her rudder barely bites (review: an Arley back at her start 240 m behind her side's Olivar
+  // given up, her bow on it, went ahead at Flank with her helm 60° over and rammed her at 10 m/s, 57,000 of damage each way))
+  // ([WP10b] S1: a hull lying stopped (of either side) is met by its keel line, bow to stern, and her helm and her way
+  // look at that alone (stopOff, wayOf; NBATTLE.gapT...wayH). finish2's rules had taken both reaches as the room in every
+  // direction and turned her from its centre's side of her bow: a hull dead ahead flipped that side with the first metre
+  // her turn's kick put her across (her helm hard over one way, then the other, every few seconds: Arley at 15 m/s,
+  // -24°, +26°, -30°), and a hull 150 m to one side of her track, lying along it, held her as if on it, so between two
+  // hulks 300 m apart she shuttled ahead and astern for minutes and never got through)
+  const _wf = v3(), _ko = v3(), STK = [];
   function avoidShips(v, F, hdg, r) {
     const a = v.ai;
-    let off = 0, offS = 0, way = null, psi = 0, u = 0;
+    let off = 0, psi = 0, u = 0, nS = 0;
     if (a.nb) { psi = heading(v, v.sh); const Fw = qrot(v.q, v.sh.ax.x, v.sh.ax.y, v.sh.ax.z, _wf); u = v.vx * Fw.x + v.vy * Fw.y + v.vz * Fw.z; } // [WP10b] finish2
     for (const o of F.vessels) {
       if (o === v || o.dead || o.wreck || !o.hydro || !o.parts.length || (o.sh && !o.afloat)) continue;
@@ -5282,22 +5295,112 @@ const Ship = (() => {
       const dx = o.x - v.x, dy = o.y - v.y, dz = o.z - v.z, d = Math.hypot(dx, dy, dz) || 1, cl = Math.max(0, -((o.vx - v.vx) * dx + (o.vy - v.vy) * dy + (o.vz - v.vz) * dz) / d);
       const R = (close ? SHIP.NBATTLE.mate : r) + (o.reach || 0) + (v.reach || 0) + 20 * cl; // ([WP10b] her side's ships under way only at close quarters: their columns keep their own distances)
       if (d > R) continue;
-      if (st) { // [WP10b] finish2 (on her track ahead: her way taken off)
-        const b0 = wrapAngle(bearingTo(v, v.sh, o) - psi), along = d * Math.cos(b0), room = (o.reach || 0) + (v.reach || 0) + SHIP.NBATTLE.gap, W = SHIP.NBATTLE.way;
-        if (along > 0 && Math.abs(d * Math.sin(b0)) < room) { const g = along - room, t = g / Math.max(u, 0.5), c = t < W[1] || g < W[2] ? -2 : t < W[0] ? 1 : null; if (c != null && (way == null || c < way)) way = c; }
-      }
+      if (st) { keelEN(v, o, STK, nS); nS += 6; continue; } // [WP10b] S1 (a hull lying stopped: her helm and her way below)
       const rel = wrapAngle(bearingTo(v, v.sh, o) - hdg);
       if (Math.abs(rel) > 80 * DEG) continue;
-      const k = (Math.abs(rel) < 12 * DEG && !st ? 1 : rel > 0 ? -1 : 1) * 60 * DEG * clamp(1.4 - d / R, 0.3, 1); // ([WP10b] finish2: from a hull lying stopped, away from her side of the bow, never the rule of the road's starboard: a Vizby whose column passed your ship stopped 5° on her starboard bow turned into her)
-      if (mate && !close) offS += k; else off += k;
+      off += (Math.abs(rel) < 12 * DEG ? 1 : rel > 0 ? -1 : 1) * 60 * DEG * clamp(1.4 - d / R, 0.3, 1);
     }
-    if (a.nb) { // [WP10b]
-      const now = clockOf(F), S0 = Number.isFinite(a.offS) && now - a.offSAt < 1 && now >= a.offSAt ? a.offS : 0, m = (SHIP.NBATTLE.ease * DEG) / AIC.think;
-      a.offS = Math.abs(offS) >= Math.abs(S0) ? offS : S0 + clamp(offS - S0, -m, m); a.offSAt = now;
-      off += a.offS;
-      a.way = way; // [WP10b] finish2
+    if (a.nb) { // [WP10b] S1: the offset for the hulls lying stopped, at NBATTLE.ease °/s either way
+      const NB = SHIP.NBATTLE, now = clockOf(F), S0 = Number.isFinite(a.offS) && now - a.offSAt < 1 && now >= a.offSAt ? a.offS : 0, m = (NB.ease * DEG) / AIC.think;
+      if (!nS) a.stSide = 0;
+      a.offS = S0 + clamp((nS ? stopOff(v, a, hdg, nS, u, psi) : 0) - S0, -m, m); a.offSAt = now;
+      const h = hdg + clamp(off + a.offS, -90 * DEG, 90 * DEG);
+      if (!nS) a.stEdge = 0;
+      a.way = nS ? wayOf(v, a, F, psi, hdg + clamp(off + a.stEdge, -90 * DEG, 90 * DEG), u, nS) : ((a.wayA = false), null);
+      return h;
     }
     return hdg + clamp(off, -90 * DEG, 90 * DEG);
+  }
+  // [WP10b] S1: her half beam, and her bow and stern from her centre along her axis (m)
+  const beamOf = (S) => (S.bb && Number.isFinite(S.bb.z0) ? Math.max(-S.bb.z0, S.bb.z1, 0) : 0);
+  const axOf = (v) => (v.com ? v.com.x * v.sh.ax.x + v.com.y * v.sh.ax.y : 0);
+  const bowOf = (v) => (Number.isFinite(v.sh.x1) ? v.sh.x1 - axOf(v) : v.reach || 0), sternOf = (v) => (Number.isFinite(v.sh.x0) ? axOf(v) - v.sh.x0 : v.reach || 0);
+  // [WP10b] S1: o's keel line east and north of v (m, on v's frame), into K at i: [bow e, n, stern e, n, o's half beam,
+  // the bearing of o's centre]; a craft that isn't a ship: its centre, its reach for a half beam
+  function keelEN(v, o, K, i) {
+    const S = v.sh, dx = o.x - v.x, dy = o.y - v.y, dz = o.z - v.z, e = dx * S.E.x + dy * S.E.y + dz * S.E.z, n = dx * S.N.x + dy * S.N.y + dz * S.N.z;
+    K[i + 5] = Math.atan2(e, n);
+    if (!o.sh) { K[i] = K[i + 2] = e; K[i + 1] = K[i + 3] = n; K[i + 4] = o.reach || 0; return; }
+    const T = o.sh, Fw = qrot(o.q, T.ax.x, T.ax.y, T.ax.z, _ko), fe = Fw.x * S.E.x + Fw.y * S.E.y + Fw.z * S.E.z, fn = Fw.x * S.N.x + Fw.y * S.N.y + Fw.z * S.N.z, b = bowOf(o), s = -sternOf(o);
+    K[i] = e + fe * b; K[i + 1] = n + fn * b; K[i + 2] = e + fe * s; K[i + 3] = n + fn * s; K[i + 4] = beamOf(T);
+  }
+  // [WP10b] S1: the heading offset (rad from hdg, + to starboard) that keeps her track clear of every stopped hull's keel
+  // line (centre within 80° of hdg) by both half beams, NBATTLE.gap m and gapT s of her way: the bearings each one's
+  // ahead part blocks (its ends' bearings, each side widened by asin(room / its nearest point's distance)), those that
+  // overlap merged; within such a span, its nearer edge, on the side she picked while any such hull is about (a.stSide),
+  // turned to the other only when that is NBATTLE.side° nearer. Clear of them all: none. Two hulks with room between
+  // them for her: her way lies between
+  const BI = [];
+  function stopOff(v, a, hdg, n, u, psi) {
+    const NB = SHIP.NBATTLE, c = Math.cos(hdg), s = Math.sin(hdg), wv = beamOf(v.sh) + NB.gap + NB.gapT * Math.max(0, u), ld = Math.max(0, u) * (NB.lead || 0), le = ld * Math.sin(psi), ln = ld * Math.cos(psi);
+    BI.length = 0;
+    for (let i = 0; i < n; i += 6) {
+      if (Math.abs(wrapAngle(STK[i + 5] - hdg)) > 80 * DEG) continue;
+      // (from where she will be in NBATTLE.lead s on her heading now, as her helm answers: at most half way to it)
+      const k = Math.min(1, (0.5 * Math.min(Math.hypot(STK[i], STK[i + 1]), Math.hypot(STK[i + 2], STK[i + 3]))) / Math.max(ld, 1e-6)), e1 = STK[i] - le * k, n1 = STK[i + 1] - ln * k, e2 = STK[i + 2] - le * k, n2 = STK[i + 3] - ln * k;
+      let x1 = n1 * c + e1 * s, y1 = e1 * c - n1 * s, x2 = n2 * c + e2 * s, y2 = e2 * c - n2 * s;
+      if (x1 <= 0 && x2 <= 0) continue;
+      if (x1 < 0) { const t = x1 / (x1 - x2); y1 += (y2 - y1) * t; x1 = 0; } else if (x2 < 0) { const t = x2 / (x2 - x1); y2 += (y1 - y2) * t; x2 = 0; }
+      const ex = x2 - x1, ey = y2 - y1, L2 = ex * ex + ey * ey, t = L2 > 1e-9 ? clamp(-(x1 * ex + y1 * ey) / L2, 0, 1) : 0, rm = Math.hypot(x1 + ex * t, y1 + ey * t), w = wv + STK[i + 4];
+      const h = rm > w ? Math.asin(w / rm) : Math.PI / 2, b1 = Math.atan2(y1, x1), b2 = Math.atan2(y2, x2);
+      BI.push(Math.min(b1, b2) - h, Math.max(b1, b2) + h);
+    }
+    // (merged: the span round her course, if any)
+    let lo = 0, hi = 0, grew = true;
+    while (grew) { grew = false; for (let i = 0; i < BI.length; i += 2) if (BI[i] < hi && BI[i + 1] > lo && (BI[i] < lo || BI[i + 1] > hi)) { lo = Math.min(lo, BI[i]); hi = Math.max(hi, BI[i + 1]); grew = true; } }
+    if (lo === 0 && hi === 0) { a.stEdge = 0; return 0; }
+    const band = NB.side * DEG;
+    if (!a.stSide || (a.way == null && (a.stSide > 0 ? hi > -lo + band : -lo > hi + band))) a.stSide = hi <= -lo ? 1 : -1; // (kept while her way is off for one: close quarters)
+    a.stEdge = a.stSide > 0 ? hi : lo;
+    return a.way != null ? a.stSide * Math.PI / 2 : a.stEdge; // (one on her track close ahead and on her course, her way off for it: hard over)
+  }
+  // [WP10b] S1: her way (the telegraph's cap, null: none) for the stopped hulls whose keel line lies within both half
+  // beams and NBATTLE.wayM m of her track ahead of her bow, g m off it (to its side): Slow while within wayN × her length
+  // or way[0] s at her speed (stopOff puts her helm hard over meanwhile); while she can't turn clear in time (the turn to
+  // h, the heading that clears them, or a right angle's if that one's track is no clearer: her length × NBATTLE.turn ×
+  // its sine and NBATTLE.lag × her length more, as far as g): Slow, and astern within way[2] m and way[1] s of her way
+  // (Half astern to take it off, then Slow astern), until she is back wayH × her length further (a.wayA); a hull within
+  // way[2] m of her stern's track: Stop instead
+  function wayOf(v, a, F, psi, h, u, n) {
+    const NB = SHIP.NBATTLE, W = NB.way, bow = bowOf(v), wv = beamOf(v.sh) + NB.wayM, L = Math.max(10, (v.sh.x1 - v.sh.x0) || 2 * (v.reach || 0));
+    const g = gapOn(STK, psi, n, wv, bow);
+    if (g == null) { a.wayA = false; return null; }
+    const gh = gapOn(STK, h, n, wv, bow), dt = gh == null ? Math.abs(wrapAngle(h - psi)) : Math.PI / 2, A = L * (NB.turn * Math.sin(Math.min(dt, Math.PI / 2)) + NB.lag);
+    const ua = Math.max(u, 0), turn = g > A;
+    let c = !turn || g < ua * W[0] || g < NB.wayN * L ? 1 : null;
+    if (!turn && (g < W[2] + ua * W[1] || (a.wayA && g < W[2] + NB.wayH * L))) c = asternClear(v, F, psi) ? (u > 1 ? -2 : -1) : 0; // (her way off at Half astern, then backing at Slow astern)
+    a.wayA = c != null && c < 0;
+    return c;
+  }
+  // [WP10b] S1: on heading th, the nearest gap (m) from her bow to a stopped hull's keel line within wv m and its half
+  // beam of her track ahead of her bow (K: keelEN's, n numbers); none: null
+  function gapOn(K, th, n, wv, bow) {
+    const c = Math.cos(th), s = Math.sin(th);
+    let g = Infinity;
+    for (let i = 0; i < n; i += 6) {
+      const x1 = K[i + 1] * c + K[i] * s, y1 = K[i] * c - K[i + 1] * s, x2 = K[i + 3] * c + K[i + 2] * s, y2 = K[i + 2] * c - K[i + 3] * s, w = wv + K[i + 4], dy = y2 - y1;
+      let t0 = 0, t1 = 1;
+      if (Math.abs(dy) < 1e-6) { if (Math.abs(y1) > w) continue; }
+      else { const ta = (-w - y1) / dy, tb = (w - y1) / dy; t0 = Math.max(0, Math.min(ta, tb)); t1 = Math.min(1, Math.max(ta, tb)); if (t0 > t1) continue; }
+      const xa = x1 + (x2 - x1) * t0, xb = x1 + (x2 - x1) * t1;
+      if (Math.max(xa, xb) <= bow) continue; // (beside her or astern)
+      const q = Math.max(0, Math.min(xa, xb) - bow - K[i + 4]);
+      if (q < g) g = q;
+    }
+    return g === Infinity ? null : g;
+  }
+  // [WP10b] S1: no hull afloat (any craft on the water, stopped or not) within NBATTLE.way[2] m of her stern's track
+  // (both half beams and NBATTLE.wayM m either side of it)
+  const _kA = [];
+  function asternClear(v, F, psi) {
+    const NB = SHIP.NBATTLE, st = sternOf(v), wv = beamOf(v.sh) + NB.wayM, back = wrapAngle(psi + Math.PI);
+    for (const o of F.vessels) {
+      if (o === v || o.dead || o.wreck || !o.hydro || !o.parts.length || (o.sh && !o.afloat) || hdist(o, v) > st + (o.reach || 0) + NB.way[2] + 50) continue;
+      keelEN(v, o, _kA, 0);
+      const g = gapOn(_kA, back, 6, wv, st); // (astern: her heading turned about, her stern for a bow)
+      if (g != null && g < NB.way[2]) return false;
+    }
+    return true;
   }
   function helm(v, F, now) {
     const a = v.ai, S = v.sh, psi = heading(v, S);

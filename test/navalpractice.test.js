@@ -322,8 +322,9 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
 // way there, -60, 0 and +40 m off it, her rudders shot away (adrift, then given up: out of action, afloat); their Olivar
 // 2.5 km east of B heading west for it at 10 m/s, every other ship passive (verify2/adriftway2.js's set-up). And once
 // with the Olivar 1.3 km off, so she meets the Arley still adrift. Each: no damage from her own side, the hulls never
-// closer than a positive gap (between their reaches, or where those overlap their keels' segments less their half
-// beams), and on for her zone past the Arley
+// closer than 30 m (their keels' segments less their half beams within 150 m of both reaches, else the gap between
+// those; [WP10b] S1: the reaches alone count a hull's half-length sideways, and an Olivar passing the Arley's end 62 m
+// clear read 0 m: she now passes that close, where finish2 kept 170-230 m), and on for her zone past the Arley
 {
   const o = J(`(() => { const out = [];
     const keel = (v) => { const B = v.bounds, c = v.com || { y: 0 }; return [v.toWorld(B.minX, c.y, 0), v.toWorld(B.maxX, c.y, 0), Math.max(Math.abs(B.minZ || 0), Math.abs(B.maxZ || 0))]; };
@@ -345,24 +346,25 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
       try {
         go(F, secs, (F, f) => { if (f % 6) return;
           let g = dist(ar, ol) - ar.reach - ol.reach;
-          if (g < 0) { const A = keel(ar), O = keel(ol); g = segD(A[0], A[1], O[0], O[1]) - A[2] - O[2]; }
+          if (g < 150) { const A = keel(ar), O = keel(ol); g = segD(A[0], A[1], O[0], O[1]) - A[2] - O[2]; }
           if (g < r.gap) { r.gap = +g.toFixed(1); r.at = Math.round(F.time); r.state = ar.ai.state; }
           r.states.add(ol.ai.state); });
       } finally { Combat.damage = dmg; }
       out.push({ ...r, states: [...r.states], past: Math.round(ez(ar).e - ez(ol).e), goal: ol.ai.goal && ol.ai.goal.zone }); }
     return JSON.stringify(out); })()`);
   t(`no ship rams her own side's ship lying stopped: the enemy's Olivar steaming for zone B past their Arley stopped across her way (rudders shot away), ${o.map((r) => `${r.off} m off it (${r.e0 - 22400} m to go): ${r.hits} hits from her own side, ${r.gap} m between the hulls at the closest (${r.at} s, the Arley ${r.state}), ${r.past} m past her`).join('; ')}`,
-    o.every((r) => r.hits === 0 && r.gap > 0 && r.past > 0 && r.goal === 'B' && r.states.includes('zone')) && o.slice(0, 3).every((r) => r.state === 'down') && o[3].state === 'adrift', o);
+    o.every((r) => r.hits === 0 && r.gap > 30 && r.past > 0 && r.goal === 'B' && r.states.includes('zone')) && o.slice(0, 3).every((r) => r.state === 'down') && o[3].state === 'adrift', o);
 }
 
 // 4i. [WP10b] finish2: nor one lying stopped right on her bow (review: in natural battles an Arley back at her start 240 m
 // behind her side's Olivar given up went ahead at Flank, her helm 60° over, and rammed her at 10 m/s, 56,840 of damage
 // each way; a Vizby steering round the Sound's shallows, whose helm overrides the room a hull gets, ran into another
-// given up at 11 m/s). Her way is taken off for a hull lying stopped on her track ahead: Slow within NBATTLE.way[0] s
-// of it, astern within way[1] s or way[2] m. (a) The enemy's Arley stopped, her bow on their Olivar given up 240 m off
+// given up at 11 m/s). Her way is taken off for a hull lying stopped on her track ahead (S1: its keel line within her
+// beam, its and NBATTLE.wayM m of her track): Slow, her helm hard over, and astern only while she can't turn clear in
+// time (avoidShips' wayOf). (a) The enemy's Arley stopped, her bow on their Olivar given up 240 m off
 // (centre to centre) and 0 or 30 m off her track, every other ship passive: no hits from her own side and the hulls
-// more than 10 m apart, for two and a half minutes (the Olivar goes down in that time; her helm alone passed within
-// 0.2-0.4 m of her). (b) A ship coming back takes a
+// more than 10 m apart (their keels within 150 m of both reaches, as 4h's), for two and a half minutes (the Olivar goes
+// down in that time; her helm alone passed within 0.2-0.4 m of her). (b) A ship coming back takes a
 // start whose way ahead is open: the Olivar given up 300 m ahead of the East pad's middle start, the Arley lost; she comes
 // back at a start with no hull lying stopped within NBATTLE.wayL m ahead of her (of her reach, its own and 40 m)
 {
@@ -384,7 +386,7 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
         go(F, 150, (F, f) => { if (f % 6) return; if (ar.ai.way != null) r.caps.add(ar.ai.way);
           if (ol.wreck || ol.dead || !ol.afloat) return;
           let g = dist(ar, ol) - ar.reach - ol.reach;
-          if (g < 0) { const A = keel(ar), O = keel(ol); g = segD(A[0], A[1], O[0], O[1]) - A[2] - O[2]; }
+          if (g < 150) { const A = keel(ar), O = keel(ol); g = segD(A[0], A[1], O[0], O[1]) - A[2] - O[2]; }
           if (g < r.gap) { r.gap = +g.toFixed(1); r.at = Math.round(F.time); } });
       } finally { Combat.damage = dmg; }
       const e1 = ez(ar); r.moved = Math.round(Math.hypot(e1.e - e0.e, e1.z - e0.z));
@@ -404,6 +406,80 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
     o.a.every((r) => r.hits === 0 && r.gap > 10 && r.caps.length > 0 && r.sunk), o.a);
   t(`...a ship back at her side's start takes one whose way ahead is open: the ${o.b.back} at ${o.b.at} (the middle start ${o.b.slot0}, an Olivar given up 300 m ahead of it), that hulk ${o.b.ahead && `${o.b.ahead.along} m along her heading and ${o.b.ahead.lat} m off her track (room ${o.b.ahead.room} m)`}`,
     o.b.back === 'arley' && !!o.b.ahead && (o.b.ahead.lat >= o.b.ahead.room || o.b.ahead.along < -o.b.ahead.room || o.b.ahead.along > 700 + o.b.ahead.room), o.b);
+}
+
+// [WP10b] S1: a scene for 4j and 4k. Ships of the enemy's side only (the rest passive, parked in the Sound's north-west), the
+// battle's orders held: the ship S.ram = [key, e, z, yaw°, m/s, goal zone] steaming for her goal, S.hulks = [[key, e, z, yaw°,
+// how: 'adrift' (rudders shot away; never given up while it runs) | 'hold' (holding zone B)], ...] lying stopped. Each
+// 1/10 s: hits from her own side, the hulls' gap (between their reaches, or within 150 m of them their keels' segments less
+// their half beams), her helm's order past 20° either way swung over to the other side (reversals), her stopped hulls'
+// offset (a.offS) swung over past 10°, her telegraph ahead <-> astern, s astern; when she is past them all (her centre her
+// reach and 8 m beyond the far one along her way)
+R(`var passScene = (S) => { const out = { hits: 0, gap: Infinity, helmRev: 0, offRev: 0, telRev: 0, astern: 0, past: null, rud: 0, rud0: 0 }, ad = SHIP.NBATTLE.adrift, dmg = Combat.damage;
+  const keel = (v) => { const B = v.bounds, c = v.com || { y: 0 }; return [v.toWorld(B.minX, c.y, 0), v.toWorld(B.maxX, c.y, 0), Math.max(Math.abs(B.minZ || 0), Math.abs(B.maxZ || 0))]; };
+  const segD = (a0, a1, b0, b1) => { let best = Infinity; for (let i = 0; i <= 40; i++) { const t = i / 40, P = { x: a0.x + (a1.x - a0.x) * t, y: a0.y + (a1.y - a0.y) * t, z: a0.z + (a1.z - a0.z) * t }; const dx = b1.x - b0.x, dy = b1.y - b0.y, dz = b1.z - b0.z, L = dx * dx + dy * dy + dz * dz, u = Math.max(0, Math.min(1, ((P.x - b0.x) * dx + (P.y - b0.y) * dy + (P.z - b0.z) * dz) / L)); best = Math.min(best, Math.hypot(P.x - b0.x - dx * u, P.y - b0.y - dy * u, P.z - b0.z - dz * u)); } return best; };
+  const sideOf = (o) => (o && o.ai && o.ai.nb ? o.ai.side : o && o._nb ? 0 : -1), D = Math.PI / 180;
+  try {
+    SHIP.NBATTLE.adrift = 1e6;
+    fresh(S.seed); Math.random = mulberry32(S.seed); var F = world(); Ship.practice({ F, money: 120000, design: null, seed: S.seed }); go(F, 2); F.active.parts.forEach((p) => { p.hp = 1e9; });
+    const B = Ship.battle; B.ordT = 1e12;
+    const put = (v, e, z, yaw, sp) => { v.placeOnSurface(EARTH, siteAngle(EARTH, e), 0, z, yaw); Ship.launch(v, { e, z, yaw }); const q = v.ai; if (q) { q.path = null; q.wayTo = null; q.avoid = null; q.away = null; q.lead = null; q.tgt = null; q.seen = false; }
+      const Fw = qrot(v.q, v.sh.ax.x, v.sh.ax.y, v.sh.ax.z); v.vx = Fw.x * sp; v.vy = Fw.y * sp; v.vz = Fw.z * sp; v.parts.forEach((p) => { p.hp = 1e9; }); };
+    const zone = (id) => { const z = B.obj.zones.find((q) => q.id === id); return { zone: z.id, e: z.e, z: z.z, r: z.r }; };
+    const pool = ships(1).slice(), take = (k) => pool.splice(pool.findIndex((v) => v.ai.key === k), 1)[0];
+    const v = take(S.ram[0]), H = S.hulks.map((h) => take(h[0])), all = [v, ...H];
+    let k = 0; for (const o of ships()) if (!all.includes(o)) { o.ai.role = 'passive'; o.ai.lead = null; put(o, 14700 + 260 * k, 6850 - (k % 2) * 140, 0, 0); k++; }
+    put(F.active, 14700, 2700, 0, 0);
+    put(v, S.ram[1], S.ram[2], S.ram[3] * D, S.ram[4]); v.ai.goal = zone(S.ram[5]); v.ai.hold = false;
+    S.hulks.forEach((h, i) => { const o = H[i]; put(o, h[1], h[2], h[3] * D, 0); if (h[4] === 'adrift') F.breakParts(o, o.sh.rudders.slice()); else { o.ai.goal = zone(h[5]); o.ai.hold = false; } });
+    const hz = S.hulks.filter((h) => h[4] === 'hold').map((h) => B.obj.zones.find((q) => q.id === h[5])), E0 = S.ram[1], far = Math.min(...S.hulks.map((h) => h[1]));
+    out.rud0 = v.sh.rudders.length;
+    Combat.damage = function (o, p, amt, cause, sim, by) { if (by && o !== by && sideOf(o) >= 0 && sideOf(o) === sideOf(by)) out.hits++; return dmg.apply(this, arguments); };
+    let hs = 0, os = 0, ts = 0;
+    const t0 = F.time;
+    go(F, S.secs, (F, f) => { for (const z of hz) z.p = 0; if (f % 6) return;
+      for (const o of H) { let g = dist(v, o) - v.reach - o.reach; if (g < 150) { const A = keel(v), Q = keel(o); g = segD(A[0], A[1], Q[0], Q[1]) - A[2] - Q[2]; } if (g < out.gap) out.gap = +g.toFixed(1); }
+      const r = v.sh.rud || 0, rs = Math.abs(r) > 20 ? Math.sign(r) : 0; if (rs && hs && rs !== hs) out.helmRev++; if (rs) hs = rs;
+      const w = v.ai.offS || 0, ws = Math.abs(w) > 10 * D ? Math.sign(w) : 0; if (ws && os && ws !== os) out.offRev++; if (ws) os = ws;
+      const s = Math.sign(v.sh.tel); if (s && ts && s !== ts) out.telRev++; if (s) ts = s; if (s < 0) out.astern += 0.1;
+      if (out.past == null && ez(v).e < far - v.reach - 8) out.past = +(F.time - t0).toFixed(1); });
+    out.rud = v.sh.rudders.filter((p) => !p.broken && v.byId.has(p.id)).length; out.astern = Math.round(out.astern);
+  } finally { Combat.damage = dmg; SHIP.NBATTLE.adrift = ad; }
+  return out; };`);
+
+// 4j. [WP10b] S1: a hull lying stopped dead ahead: she picks the side she passes it on once and keeps it, her helm never
+// swinging hard over one way and then the other (review: finish2 turned her from the side of her bow the hull's centre lay
+// on; dead ahead the first metre her turn's kick put her across flipped it: an Arley at 15 m/s, the offset -24°, +26°, -30°
+// in 7 s, her helm full over each way, both rudders torn off before the steering gear held them, adrift, given up). An
+// Arley at 15 m/s for zone A (Flank) with her side's Olivar adrift across her track 1.8 km ahead (on it, and 10 m off it);
+// an Olivar at 12 m/s for zone A with her side's Arley holding zone B across her track 1.5 km ahead: no helm order swung
+// past 20° to the other side, the offset never swung over, both rudders aboard, no hits from her own side, the hulls well
+// apart, past within 160 s
+{
+  const o = J(`(() => JSON.stringify([
+    passScene({ seed: 21, secs: 160, ram: ['arley', 24200, 3800, 180, 15, 'A'], hulks: [['olivar', 22400, 3800, 90, 'adrift']] }),
+    passScene({ seed: 21, secs: 160, ram: ['arley', 24200, 3800, 180, 15, 'A'], hulks: [['olivar', 22400, 3810, 90, 'adrift']] }),
+    passScene({ seed: 21, secs: 160, ram: ['olivar', 22900, 3800, 180, 12, 'A'], hulks: [['arley', 21400, 3800, 90, 'hold', 'B']] })]))()`);
+  const who = ['the Arley, the Olivar adrift on her track', '...10 m off it', 'the Olivar, the Arley holding zone B'];
+  t(`a hull lying stopped dead ahead: she picks a side and keeps it, ${o.map((r, i) => `${who[i]}: her helm swung over ${r.helmRev} times, the offset ${r.offRev}, rudders ${r.rud}/${r.rud0}, ${r.hits} hits, ${r.gap} m between the hulls, past at ${r.past} s`).join('; ')}`,
+    o.every((r) => r.helmRev === 0 && r.offRev === 0 && r.rud === r.rud0 && r.hits === 0 && r.gap > 30 && r.past != null && r.past < 160), o);
+}
+
+// 4k. [WP10b] S1: held only by a hull whose keel line lies on her track, and past it under helm (review: finish2's way cap
+// counted a hull lying stopped on her track while its centre was within both reaches and 40 m of it, and backed her within
+// 20 s or 60 m of those: between two hulks 300 m apart she shuttled ahead and astern for minutes and never got through,
+// and from rest 280 m behind one across her track she was past only after 263 s, six times ahead and astern). (a) An
+// Olivar at 11 m/s for zone B, her side's Arley and Vizby adrift lying along her way 150 m either side of it 600 m ahead:
+// through within 120 s, no telegraph reversal; (b) the Olivar at rest 280 m behind the Arley adrift across her track: past
+// within 90 s (Slow, her helm hard over, then on her way), at most one reversal, the hulls apart
+{
+  const o = J(`(() => JSON.stringify([
+    passScene({ seed: 21, secs: 120, ram: ['olivar', 23000, 3800, 180, 11, 'B'], hulks: [['arley', 22400, 3650, 0, 'adrift'], ['vizby', 22400, 3950, 0, 'adrift']] }),
+    passScene({ seed: 21, secs: 90, ram: ['olivar', 22700, 3800, 180, 0, 'B'], hulks: [['arley', 22420, 3800, 90, 'adrift']] })]))()`);
+  t(`between two hulks 300 m apart she goes through: past at ${o[0].past} s, ${o[0].telRev} telegraph reversals (${o[0].astern} s astern), ${o[0].gap} m from the nearer, ${o[0].hits} hits`,
+    o[0].past != null && o[0].past <= 120 && o[0].telRev === 0 && o[0].gap > 50 && o[0].hits === 0, o[0]);
+  t(`...from rest 280 m behind a hulk across her track: past at ${o[1].past} s, ${o[1].telRev} telegraph reversals (${o[1].astern} s astern), ${o[1].gap} m between the hulls, ${o[1].hits} hits`,
+    o[1].past != null && o[1].past <= 90 && o[1].telRev <= 1 && o[1].gap > 10 && o[1].hits === 0, o[1]);
 }
 
 // ================================================================ ships lost and back
