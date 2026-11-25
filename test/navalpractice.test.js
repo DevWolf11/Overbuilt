@@ -631,11 +631,12 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
 // LOD_AI within 3 km of you and one of 2 × LOD_AI beyond, each hulk in one of 2 × LOD_AI, your ship in every one
 // (review: a partial revert of the battle's LOD, every other step, passed the timings). The AI and the rest of the
 // battle's frame against the wave's four in the same frames, so the machine's load cancels (review: a 30 % costlier
-// think, Ship.frame or Combat.step had passed): a think within §15's 0.1 ms at the start (0.06) and 0.2 in the fight
-// (0.15: her sea picture over the horizon, the shells in the air, her gunnery and salvoes; the Naval Range's ships cost
-// the same in the same fight), × the machine's own speed (the wave's four against their 15 ms); the AI's frame within
-// 0.2 of the wave's physics in the fight (0.14-0.15), Ship.frame besides it within 0.3 (0.21-0.22), Combat.step within 2
-// (1.3-1.65: the fight's 70 shells in the air cost more than its six ships' physics). No ship counts another's deck out
+// think, Ship.frame or Combat.step had passed): a think within §15's 0.1 ms at the start (0.06-0.07) and 0.19 in the
+// fight (0.15-0.17: her sea picture over the horizon, the shells in the air, her gunnery and salvoes; the Naval Range's
+// ships cost the same in the same fight), × the machine's own speed (the wave's four against their 15 ms); the AI's
+// frame within 0.2 of the wave's physics in the fight (0.14-0.17), Ship.frame besides it within 0.27 (0.21-0.23),
+// Combat.step within 1.9 (1.3-1.65: the fight's 70 shells in the air cost more than its six ships' physics, and that
+// spread is itself a quarter: a 30 % costlier Combat.step shows on a quiet run). No ship counts another's deck out
 // of her reach (they had: 7,188 of 7,200 ground() calls in the first 10 s probed a whole hull); no ship afloat probes her
 // hull for the bed while it can't reach her (12a's bound; finish2: ships alone, not debris lying on the bed, nor a hulk
 // settling onto it)
@@ -718,8 +719,8 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
     o.on && S.main <= 1.6 && o.dk === 0 && S.think <= 0.1 * k, o);
   t(`...in a fight: ${Fi.ms} ms a second, ${Fi.main}× the wave's (${Fi.same} ms in the same frames, the wave built afresh: ${o.wd[1]} m off; runs ${Fi.runs.join('×, ')}×, the lower one asserted at 1.8×; CPU ${Fi.cpu}×), a ship of a class ms a second as the wave's (your Arley ${o.class.you.join(' / ')}, a Vizby ${o.class.vizby.join(' / ')}, an Olivar ${o.class.olivar.join(' / ')}; their Arley ${o.class.arley[0]} where the wave has an Osca, ${o.class.arley[1]}; debris ${o.class.debris}); ${o.seen} of the computer's ships seeing an enemy; ships' hulls probed for the bed in ${o.probed[0]} of their ${o.probed[1]} contact checks`,
     o.on && o.seen >= 3 && Fi.main <= 1.8 && o.probed[1] > 0 && o.probed[0] <= 0.02 * o.probed[1], o);
-  t(`...the AI and the rest of the battle's frame in the fight against the wave's physics in the same frames: a think ${Fi.think} ms a ship (CPU ${Fi.thinkCpu}; asserted at 0.2), the AI's frame ${Fi.ai} ms a second (${Fi.aiK} of the wave's; ${(Fi.ai / 10).toFixed(2)} % of this core, ${(Fi.ai * 4 / 10).toFixed(1)} % of a phone's at 4×; asserted at 0.2), Ship.frame besides it ${Fi.sf} (${Fi.sfK}; asserted at 0.3), Combat.step ${Fi.cs} (${Fi.csK}; asserted at 2)`,
-    Fi.think <= 0.2 * k && Fi.aiK <= 0.2 && Fi.sfK <= 0.3 && Fi.csK <= 2, o);
+  t(`...the AI and the rest of the battle's frame in the fight against the wave's physics in the same frames: a think ${Fi.think} ms a ship (CPU ${Fi.thinkCpu}; asserted at 0.19), the AI's frame ${Fi.ai} ms a second (${Fi.aiK} of the wave's; ${(Fi.ai / 10).toFixed(2)} % of this core, ${(Fi.ai * 4 / 10).toFixed(1)} % of a phone's at 4×; asserted at 0.2), Ship.frame besides it ${Fi.sf} (${Fi.sfK}; asserted at 0.27), Combat.step ${Fi.cs} (${Fi.csK}; asserted at 1.9)`,
+    Fi.think <= 0.19 * k && Fi.aiK <= 0.2 && Fi.sfK <= 0.27 && Fi.csK <= 1.9, o);
   const lodOk = (L) => Object.entries(L).every(([k, x]) => k === 'other' || (k === 'you' ? x[0] === x[1] : Math.abs(q(x) - 1 / (k === 'live ' + K + ' near' ? K : k === 'live ' + 2 * K + ' far' || k === 'hulk ' + 2 * K + ' far' || k === 'hulk ' + 2 * K + ' near' ? 2 * K : NaN)) < 0.01));
   const lodS = (L) => Object.entries(L).filter(([k]) => k !== 'other').map(([k, x]) => `${k === 'you' ? 'yours' : k.replace(/ (\d+) /, ', one in $1, ')} ${x.join(' of ')}`).join('; ');
   t(`...the battle's LOD, counted (each kind of ship's force calls, how many worked out): in the fight ${lodS(o.lodF)}; with hulks ${lodS(o.lodH)} (LOD_AI ${K}: one in ${K} for a live computer's ship within 3 km of you, one in ${2 * K} further off and for a hulk, yours every one)`,
