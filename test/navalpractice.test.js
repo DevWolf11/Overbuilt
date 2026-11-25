@@ -355,6 +355,57 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
     o.every((r) => r.hits === 0 && r.gap > 0 && r.past > 0 && r.goal === 'B' && r.states.includes('zone')) && o.slice(0, 3).every((r) => r.state === 'down') && o[3].state === 'adrift', o);
 }
 
+// 4i. [WP10b] finish2: nor one lying stopped right on her bow (review: in natural battles an Arley back at her start 240 m
+// behind her side's Olivar given up went ahead at Flank, her helm 60° over, and rammed her at 10 m/s, 56,840 of damage
+// each way; a Vizby steering round the Sound's shallows, whose helm overrides the room a hull gets, ran into another
+// given up at 11 m/s). Her way is taken off for a hull lying stopped on her track ahead: Slow within NBATTLE.way[0] s
+// of it, astern within way[1] s or way[2] m. (a) The enemy's Arley stopped, her bow on their Olivar given up 240 m off
+// (centre to centre) and 0 or 30 m off her track, every other ship passive: no hits from her own side and the hulls
+// more than 10 m apart, for two and a half minutes (the Olivar goes down in that time; her helm alone passed within
+// 0.2-0.4 m of her). (b) A ship coming back takes a
+// start whose way ahead is open: the Olivar given up 300 m ahead of the East pad's middle start, the Arley lost; she comes
+// back at a start with no hull lying stopped within NBATTLE.wayL m ahead of her (of her reach, its own and 40 m)
+{
+  const o = J(`(() => { const out = [];
+    const keel = (v) => { const B = v.bounds, c = v.com || { y: 0 }; return [v.toWorld(B.minX, c.y, 0), v.toWorld(B.maxX, c.y, 0), Math.max(Math.abs(B.minZ || 0), Math.abs(B.maxZ || 0))]; };
+    const segD = (a0, a1, b0, b1) => { let best = Infinity; for (let i = 0; i <= 40; i++) { const t = i / 40, P = { x: a0.x + (a1.x - a0.x) * t, y: a0.y + (a1.y - a0.y) * t, z: a0.z + (a1.z - a0.z) * t }; const dx = b1.x - b0.x, dy = b1.y - b0.y, dz = b1.z - b0.z, L = dx * dx + dy * dy + dz * dz, u = Math.max(0, Math.min(1, ((P.x - b0.x) * dx + (P.y - b0.y) * dy + (P.z - b0.z) * dz) / L)); best = Math.min(best, Math.hypot(P.x - b0.x - dx * u, P.y - b0.y - dy * u, P.z - b0.z - dz * u)); } return best; };
+    const sideOf = (o) => (o && o.ai && o.ai.nb ? o.ai.side : o && o._nb ? 0 : -1), dmg = Combat.damage;
+    const put = (v, e, z, yaw) => { v.placeOnSurface(EARTH, siteAngle(EARTH, e), 0, z, yaw); Ship.launch(v, { e, z, yaw }); const q = v.ai; q.path = null; q.wayTo = null; q.avoid = null; q.away = null; };
+    for (const lat of [0, 30]) {
+      fresh(25); Math.random = mulberry32(25); var F = world(); Ship.practice({ F, money: 120000, design: null, seed: 25 }); go(F, 1); F.active.parts.forEach((p) => { p.hp = 1e9; });
+      const E = ships(1), ar = E.find((v) => v.ai.key === 'arley'), ol = E.find((v) => v.ai.key === 'olivar');
+      for (const v of ships()) if (v !== ar) v.ai.role = 'passive';
+      put(ar, 23000, 4600, Math.PI); put(ol, 22760, 4600 + lat, Math.PI / 2); Ship.doom(ol, F, 'action');
+      ar.parts.forEach((p) => { p.hp = 1e9; }); ol.parts.forEach((p) => { p.hp = 1e9; });
+      const r = { lat, hits: 0, gap: Infinity, at: null, caps: new Set(), moved: 0 };
+      Combat.damage = function (v, p, amt, cause, sim, by) { if (by && v !== by && sideOf(v) >= 0 && sideOf(v) === sideOf(by)) r.hits++; return dmg.apply(this, arguments); };
+      const e0 = ez(ar);
+      try {
+        go(F, 150, (F, f) => { if (f % 6) return; if (ar.ai.way != null) r.caps.add(ar.ai.way);
+          if (ol.wreck || ol.dead || !ol.afloat) return;
+          let g = dist(ar, ol) - ar.reach - ol.reach;
+          if (g < 0) { const A = keel(ar), O = keel(ol); g = segD(A[0], A[1], O[0], O[1]) - A[2] - O[2]; }
+          if (g < r.gap) { r.gap = +g.toFixed(1); r.at = Math.round(F.time); } });
+      } finally { Combat.damage = dmg; }
+      const e1 = ez(ar); r.moved = Math.round(Math.hypot(e1.e - e0.e, e1.z - e0.z));
+      out.push({ ...r, caps: [...r.caps].sort(), sunk: !!(ol.wreck || ol.dead), state: ar.ai.state }); }
+    // (b) a start whose way ahead is open
+    fresh(26); Math.random = mulberry32(26); var F = world(); Ship.practice({ F, money: 120000, design: null, seed: 26 }); go(F, 1);
+    const B = Ship.battle, E = ships(1), ar = E.find((v) => v.ai.key === 'arley'), ol = E.find((v) => v.ai.key === 'olivar'), P0 = GroundMode.placement(B.arena, 1, 0, 'ship');
+    for (const v of ships()) v.ai.role = 'passive';
+    for (const v of E) if (v !== ol) put(v, 21000, 3000 + 300 * E.indexOf(v), 0);
+    put(ol, P0.e + Math.cos(P0.yaw) * 300, P0.z + Math.sin(P0.yaw) * 300, Math.PI / 2); Ship.doom(ol, F, 'action');
+    const had = new Set(Ship.aiShips); Ship.doom(ar, F, 'sunk', F.active);
+    let nv = null; go(F, SHIP.NBATTLE.back + 3, () => { if (!nv) nv = Ship.aiShips.find((o) => !had.has(o)) || null; });
+    let ahead = null;
+    if (nv) { const P = ez(nv), Q = ez(ol), yaw = Math.PI, c = Math.cos(yaw), s = Math.sin(yaw), de = Q.e - P.e, dz = Q.z - P.z, room = nv.reach + ol.reach + SHIP.NBATTLE.gap; ahead = { along: Math.round(de * c + dz * s), lat: Math.round(Math.abs(dz * c - de * s)), room: Math.round(room) }; }
+    return JSON.stringify({ a: out, b: { back: nv && nv.ai.key, ahead, slot0: [Math.round(P0.e), Math.round(P0.z)], at: nv && [Math.round(ez(nv).e), Math.round(ez(nv).z)] } }); })()`);
+  t(`no ship rams her own side's ship lying stopped on her bow: the enemy's Arley stopped 240 m behind their Olivar given up, ${o.a.map((r) => `${r.lat} m off her track: ${r.hits} hits from her own side, ${r.gap} m between the hulls at the closest (${r.at} s), her telegraph held to ${r.caps.join(', ')}, ${r.moved} m under way, the Olivar ${r.sunk ? 'gone down' : 'still afloat'}`).join('; ')}`,
+    o.a.every((r) => r.hits === 0 && r.gap > 10 && r.caps.length > 0 && r.sunk), o.a);
+  t(`...a ship back at her side's start takes one whose way ahead is open: the ${o.b.back} at ${o.b.at} (the middle start ${o.b.slot0}, an Olivar given up 300 m ahead of it), that hulk ${o.b.ahead && `${o.b.ahead.along} m along her heading and ${o.b.ahead.lat} m off her track (room ${o.b.ahead.room} m)`}`,
+    o.b.back === 'arley' && !!o.b.ahead && (o.b.ahead.lat >= o.b.ahead.room || o.b.ahead.along < -o.b.ahead.room || o.b.ahead.along > 700 + o.b.ahead.room), o.b);
+}
+
 // ================================================================ ships lost and back
 // 5. An enemy ship you sink: her side loses 30 + her price / $2,500 tickets, she is your kill, the feed says it; she
 // comes back NBATTLE.back s later at her side's start, out of your side's sight where it can be
