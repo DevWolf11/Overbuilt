@@ -375,7 +375,8 @@ class Vessel {
   // from this.parts in its own order, so each loop meets the very parts it met over the whole array, in the same order,
   // and sums the same, bit for bit; made again whenever the parts or their joints change (rebuildGroups, which splits
   // and breakage call) or this.parts is not the array, or the length, they were made from. cool: at the last step's
-  // heat every part was at AMBIENT_T exactly and none burned (updateHeat). (At sea a ship's 20-43 parts went through
+  // heat every part was at AMBIENT_T exactly and none burned (updateHeat); eng: an engine in any of her fuel groups
+  // (rebuildGroups' this.groups, which only it makes: applyEngines). (At sea a ship's 20-43 parts went through
   // these loops every step for nothing: a fifth of a computer's ship's physics under the LOD, where her water's forces
   // are held three steps in four)
   shipLoops() {
@@ -383,7 +384,7 @@ class Vessel {
     const P = this.parts;
     let C = this._shl;
     if (C && C.parts === P && C.n === P.length) return C;
-    C = this._shl = { parts: P, n: P.length, rw: 0, air: [], chutes: [], ctl: [], cool: false };
+    C = this._shl = { parts: P, n: P.length, rw: 0, air: [], chutes: [], ctl: [], cool: false, groups: this.groups, eng: !this.groups || this.groups.some((g) => g.engines.length > 0) };
     for (const p of P) {
       if (p.def.torque) C.rw += p.def.torque; // (physicsStep's sum, in its order)
       if (p.def.air && p.def.air.kind !== 'jet') C.air.push(p); // (spinRotors')
@@ -574,6 +575,10 @@ class Vessel {
 
   // Thrust (part axes) and its torque this step; also burns propellant. vb is the velocity in part axes.
   applyEngines(dt, rho, vb, sim) {
+    // [WP10b] a ship with no engine in any of her fuel groups (every stock one: her screws are ship.js's): the loop below
+    // would fire, burn and change nothing, and give these zeros
+    const SL = this.shipLoops();
+    if (SL && !SL.eng && SL.groups === this.groups) return { F: v3(), T: v3(), total: 0, gimbal: 0, gimbalZ: 0, rotorTorque: 0 };
     const F = v3(), T = v3();
     let gimbal = 0, gimbalZ = 0, rotorTorque = 0, total = 0;
     const pressure = clamp(rho / EARTH.rho0, 0, 1);
