@@ -190,7 +190,8 @@ const SHIP = {
   // area's sides (or past them) heading out turns in, and one that has lost her steering stops her engines, fights on
   // where she lies for `adrift` s and is then given up: out of action (her last hitter's), scuttled, back at her start
   NBATTLE: { tickets: 600, limit: 900, respawn: 5, panel: 1.6, back: 15, clear: 90, wait: 30, top: 30, orders: 1, column: 600, hold: [0.45, 0.8],
-    reach: 80, gap: 40, back2: 500, withYou: [2, 20, 3000], telT: 2, mate: 40, still: 1, ease: 8, edge: 400, adrift: 90 },
+    reach: 80, gap: 40, back2: 500, withYou: [2, 20, 3000], telT: 2, mate: 40, still: 1, ease: 8, edge: 400, adrift: 90,
+    sink: 60, sinkK: [1.9, 0.75, 1.1], sinkMax: 25 }, // [WP10b] finish2: a ship given up goes down within `sink` s of her scuttling (the keel holes sinkK sizes, at most sinkMax m²; fateStep)
   // ---- waves (§5.1): at Moderate, [amplitude m, period s, direction ° from the swell's heading, phase rad]
   SEA: { calm: { a: 0.3, t: 0.75 }, moderate: { a: 1.0, t: 1.0 }, rough: { a: 2.5, t: 1.36 } }, // amplitude and period factors
   WAVES: [[0.28, 5.5, 0, 0.0], [0.18, 4.4, 25, 1.7], [0.12, 6.6, -20, 4.1], [0.07, 3.3, 50, 2.6]],
@@ -597,9 +598,12 @@ const Ship = (() => {
     // allies in column about the player's as her enemies 9 km off (a big ship's forces held for 1/30 s: nothing to see).
     // Six ships, three of them about her, every other step near her, cost 1.8 times a Hostile wave's four stepped in the
     // same frames; so, 1.45 (§15's six for four: 1.5))
-    const nb = !!A && A !== v && !!v.ai && !!v.ai.nb && (S.Lwl || 0) >= 20, far = !!A && (d2 > SHIP.LOD * SHIP.LOD || nb);
+    // ([WP10b] finish2: and a hull of 20 m and more of the battle's given up or going down, the player's own last one
+    // too: one step in 2 × LOD_AI. They drift and settle; stepped as a live ship, each had cost what one does)
+    const hulk = !!A && A !== v && !!v.fate && (v.ai ? !!v.ai.nb : !!v._nb) && S.x1 - S.x0 >= 20;
+    const nb = !!A && A !== v && !!v.ai && !!v.ai.nb && (S.Lwl || 0) >= 20, far = !!A && (d2 > SHIP.LOD * SHIP.LOD || nb || hulk);
     // ([WP10 review] a computer's ship of 20 m and more over 2 × LOD off: her forces one step in LOD_AI, held between)
-    const k = far && v.ai && v.ai.sea && (nb || d2 > 4 * SHIP.LOD * SHIP.LOD) && (S.Lwl || 0) >= 20 ? SHIP.LOD_AI : 2;
+    const k = hulk ? 2 * SHIP.LOD_AI : far && v.ai && v.ai.sea && (nb || d2 > 4 * SHIP.LOD * SHIP.LOD) && (S.Lwl || 0) >= 20 ? SHIP.LOD_AI : 2;
     if (far && v.hF && (k === 2 ? (S.lodT = S.lodT ? 0 : 1) === 0 : (S.lodT = (S.lodT + 1) % k) !== 1)) return; // (the step between: last step's forces again)
     const hF = v.hF || (v.hF = v3()), hT = v.hT || (v.hT = v3());
     hF.x = hF.y = hF.z = 0; hT.x = hT.y = hT.z = 0;
@@ -3424,7 +3428,7 @@ const Ship = (() => {
     }
     // doomed: the crew scuttle a capsized ship or one out of action, the smoke of her going, and under: sunk
     const age = clockOf(sim) - (v.doomed ?? clockOf(sim));
-    if (v.fate !== 'sunk' && age >= FA.scuttleT && !S.scuttled) { S.scuttled = true; keelHoles(v, S, FA.scuttleA, sim); } // (capsized, out of action, or a half of her: she goes down)
+    if (v.fate !== 'sunk' && age >= FA.scuttleT && !S.scuttled) { S.scuttled = true; keelHoles(v, S, nbShip(v) ? nbScuttleA(v, S) : FA.scuttleA, sim); } // (capsized, out of action, or a half of her: she goes down; [WP10b] in the Naval Practice battle within NBATTLE.sink s)
     const top = topDepth(v, S, h0, t);
     S.bedT = v.landed || v.contactTime > 0 ? (S.bedT || 0) + dt : 0;
     if (!v.sunk && (top > FA.under || S.bedT >= FA.bedT)) {
@@ -3455,6 +3459,22 @@ const Ship = (() => {
     if (alt < S.level - S.depth - (v.reach || 1) - 2) { v.dead = true; return; }
     S.bedT = (v.landed || v.contactTime > 0) && v.speed() < 1 ? (S.bedT || 0) + dt : 0;
     if (S.bedT >= SHIP.FATE.bedT) wreckOf(v, sim);
+  }
+  // [WP10b] finish2: a ship of the Naval Practice battle on (one of its computer's ships, or a ship of the player's it
+  // launched)
+  const nbShip = (v) => !!AIS.B && (v.ai ? v.ai.nb === AIS.B : v._nb === AIS.B);
+  // [WP10b] finish2: the keel holes (m² a compartment) that take a Naval Practice battle's ship given up under within
+  // NBATTLE.sink s of her scuttling. WP8's scuttleA (1 m²) took an Olivar 500 s and an Arley 440 s: hulks afloat for up to
+  // nine minutes, each stepped at a live ship's cost beside her replacement (the battle 1.8-2.6 times the Hostile wave's
+  // four), and in the way of their own side's columns. Measured on the stock ships at 1 m², the time goes as 1.9 · r^0.75
+  // s (r: the reserve buoyancy left in each compartment, m³) and falls as the area^0.9; so (1.9 r^0.75 / sink)^1.1 m²,
+  // never under scuttleA nor over sinkMax: every stock ship from the Cyclon to the Arley under in 55-65 s
+  function nbScuttleA(v, S) {
+    if (S.vtot == null) hullVol(S);
+    let W = 0;
+    for (const c of S.comps) W += c.W || 0;
+    const K = NB.sinkK, r = Math.max(0, S.vtot - v.mass / SHIP.RHO - W) / Math.max(1, S.comps.length);
+    return clamp(Math.pow((K[0] * Math.pow(r, K[1])) / NB.sink, K[2]), SHIP.FATE.scuttleA, NB.sinkMax);
   }
   // holes of a m² at the keel of every compartment (scuttling, a derelict's end)
   function keelHoles(v, S, a, sim) {

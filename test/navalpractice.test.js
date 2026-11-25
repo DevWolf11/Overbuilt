@@ -401,6 +401,33 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
     o.back === 'olivar' && o.d >= 40 && o.holes[0] === 0 && o.holes[1] === 0 && !o.fate && o.lost === 0, o);
 }
 
+// 6c. [WP10b] finish2: a ship given up goes down within a minute or so of her scuttling, and costs little while she does
+// (review: WP8's 1 m² scuttling holes kept an Olivar out of action afloat for 500 s and an Arley 440 s, each stepped at
+// a live ship's cost beside her replacement, the battle 1.8-2.6 times the Hostile wave's four, and in the way of her own
+// side's columns). The enemy's Arley and Olivar and your ally's Vizby put out of action, and your own Arley too (you
+// respawned): each scuttled FATE.scuttleT s on, under within NBATTLE.sink s (and half that again) of it, a wreck on the
+// bed; while they drift each works out her water forces one step in 2 × LOD_AI (a live computer's ship one in LOD_AI,
+// yours every step). A Naval Range ship (no battle) still scuttled with WP8's 1 m² holes
+{
+  const o = J(`(() => { fresh(23); var F = world(); Ship.practice({ F, money: 120000, design: null, seed: 23 }); go(F, 1);
+    const E = ships(1), A = ships(0), dn = [E.find((v) => v.ai.key === 'arley'), E.find((v) => v.ai.key === 'olivar'), A.find((v) => v.ai.key === 'vizby')];
+    for (const v of dn) Ship.doom(v, F, 'action');
+    const mine = F.active; Ship.doom(mine, F, 'action', E[2]); go(F, SHIP.NBATTLE.respawn + 0.5); Ship.battleRespawn(F, Ship.battle.design); dn.push(mine);
+    const r = dn.map((v) => ({ key: v.ai ? v.ai.key : 'you', sc: null, wr: null, n: 0, full: 0 })), live = ships().filter((v) => !dn.includes(v))[0], L = { n: 0, full: 0 }, Y = { n: 0, full: 0 };
+    const FO = Ship.forces; Ship.forces = function (v, dt) { const k = dn.indexOf(v), c = k >= 0 ? r[k] : v === live ? L : v === F.active ? Y : null, T0 = v.hT && v.hT.x, F0 = v.hF && v.hF.x;
+      const out = FO.apply(this, arguments); if (c) { c.n++; if (v.hF && (v.hF.x !== F0 || v.hT.x !== T0)) c.full++; } return out; };
+    try { go(F, 150, (F) => { dn.forEach((v, i) => { if (r[i].sc == null && v.sh.scuttled) r[i].sc = F.time; if (r[i].wr == null && (v.wreck || v.dead)) r[i].wr = F.time; }); }); } finally { Ship.forces = FO; }
+    for (const [i, v] of dn.entries()) { const t0 = v.doomed; r[i].sc = r[i].sc == null ? null : Math.round(r[i].sc - t0); r[i].wr = r[i].wr == null ? null : Math.round(r[i].wr - t0); r[i].holes = v.sh.comps.map((c) => c.holes.length ? +c.holes[c.holes.length - 1].a.toFixed(1) : 0); }
+    // (a Naval Range ship, no battle: WP8's own)
+    fresh(24); var G = world(); const nr = G.start(designOf('olivar'), { place: { e: 19800, z: 5000, yaw: 0 } }); G.active = G.start(designOf('cyclon'), { place: { e: 16000, z: 4600, yaw: 0 }, keep: [nr] }); Ship.doom(nr, G, 'action');
+    go(G, SHIP.FATE.scuttleT + 1, () => { if (!Combat.S.sea) Ship.frame(G, 1 / 60); });
+    return JSON.stringify({ r, live: [L.full, L.n], you: [Y.full, Y.n], nr: nr.sh.comps.map((c) => c.holes.length ? c.holes[c.holes.length - 1].a : 0) }); })()`);
+  const S = 60, K = 4;
+  t(`a ship given up goes down within a minute or so of her scuttling: ${o.r.map((x) => `${x.key} scuttled at ${x.sc} s, a wreck at ${x.wr} s (holes ${x.holes.join('/')} m²), her forces in ${x.full} of ${x.n} steps`).join('; ')}; a live computer's ship's ${o.live.join(' of ')}, yours ${o.you.join(' of ')}`,
+    o.r.every((x) => x.sc === 60 && x.wr != null && x.wr - x.sc <= 1.5 * S && x.wr - x.sc >= 0.5 * S && Math.abs(x.full / x.n - 1 / (2 * K)) < 0.01) && Math.abs(o.live[0] / o.live[1] - 1 / K) < 0.01 && o.you[0] === o.you[1], o);
+  t(`...a Naval Range ship given up keeps WP8's scuttling holes: ${o.nr.join('/')} m²`, o.nr.length > 0 && o.nr.every((a) => a === 1), o);
+}
+
 // 7. The player's ship lost: her side's tickets, the strip's line; the respawn refused before NBATTLE.respawn s and done
 // after, at her side's start, in the same ship, with every computer's ship and her own hulk (still going down) kept
 {
