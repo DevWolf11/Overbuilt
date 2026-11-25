@@ -191,7 +191,7 @@ const SHIP = {
   // where she lies for `adrift` s and is then given up: out of action (her last hitter's), scuttled, back at her start
   NBATTLE: { tickets: 600, limit: 900, respawn: 5, panel: 1.6, back: 15, clear: 90, wait: 30, top: 30, orders: 1, column: 600, hold: [0.45, 0.8],
     reach: 80, gap: 40, back2: 500, withYou: [2, 20, 3000], telT: 2, mate: 40, still: 1, ease: 8, edge: 400, adrift: 90,
-    sink: 60, sinkK: [1.9, 0.75, 1.1], sinkMax: 25, // [WP10b] finish2: a ship given up goes down within `sink` s of her scuttling (the keel holes sinkK sizes, at most sinkMax m²; fateStep)
+    scuttle: 20, sink: 45, sinkK: [1.9, 0.75, 1.1], sinkMax: 25, // [WP10b] finish2: a ship given up is scuttled `scuttle` s on and goes down within `sink` s of it (the keel holes sinkK sizes, at most sinkMax m²; fateStep)
     way: [30, 12, 40], wayL: 700 }, // [WP10b] finish2: a hull lying stopped on her track ahead: Slow while she'd be on it within way[0] s, astern within way[1] s or way[2] m of it; a start's way ahead clear of such hulls wayL m out
   // ---- waves (§5.1): at Moderate, [amplitude m, period s, direction ° from the swell's heading, phase rad]
   SEA: { calm: { a: 0.3, t: 0.75 }, moderate: { a: 1.0, t: 1.0 }, rough: { a: 2.5, t: 1.36 } }, // amplitude and period factors
@@ -600,11 +600,14 @@ const Ship = (() => {
     // Six ships, three of them about her, every other step near her, cost 1.8 times a Hostile wave's four stepped in the
     // same frames; so, 1.45 (§15's six for four: 1.5))
     // ([WP10b] finish2: and a hull of 20 m and more of the battle's given up or going down, the player's own last one
-    // too: one step in 2 × LOD_AI. They drift and settle; stepped as a live ship, each had cost what one does)
+    // too, or one of its computer's ships over 2 × LOD off: one step in 2 × LOD_AI. They drift and settle, or are specks
+    // 3 km off (over 100 s at Flank and hard over, an Arley's, an Olivar's and a Vizby's tracks 1-3.5 m from one in
+    // four's, their heel within 2°); stepped as a live ship, a hulk had cost what one does, and the enemy's three kept
+    // the fight at 1.6-1.8 times the Hostile wave's four, where §15 allows six 1.5)
     const hulk = !!A && A !== v && !!v.fate && (v.ai ? !!v.ai.nb : !!v._nb) && S.x1 - S.x0 >= 20;
-    const nb = !!A && A !== v && !!v.ai && !!v.ai.nb && (S.Lwl || 0) >= 20, far = !!A && (d2 > SHIP.LOD * SHIP.LOD || nb || hulk);
+    const nb = !!A && A !== v && !!v.ai && !!v.ai.nb && (S.Lwl || 0) >= 20, far = !!A && (d2 > SHIP.LOD * SHIP.LOD || nb || hulk), far2 = d2 > 4 * SHIP.LOD * SHIP.LOD;
     // ([WP10 review] a computer's ship of 20 m and more over 2 × LOD off: her forces one step in LOD_AI, held between)
-    const k = hulk ? 2 * SHIP.LOD_AI : far && v.ai && v.ai.sea && (nb || d2 > 4 * SHIP.LOD * SHIP.LOD) && (S.Lwl || 0) >= 20 ? SHIP.LOD_AI : 2;
+    const k = hulk || (nb && far2) ? 2 * SHIP.LOD_AI : far && v.ai && v.ai.sea && (nb || far2) && (S.Lwl || 0) >= 20 ? SHIP.LOD_AI : 2;
     if (far && v.hF && (k === 2 ? (S.lodT = S.lodT ? 0 : 1) === 0 : (S.lodT = (S.lodT + 1) % k) !== 1)) return; // (the step between: last step's forces again)
     const hF = v.hF || (v.hF = v3()), hT = v.hT || (v.hT = v3());
     hF.x = hF.y = hF.z = 0; hT.x = hT.y = hT.z = 0;
@@ -3429,7 +3432,8 @@ const Ship = (() => {
     }
     // doomed: the crew scuttle a capsized ship or one out of action, the smoke of her going, and under: sunk
     const age = clockOf(sim) - (v.doomed ?? clockOf(sim));
-    if (v.fate !== 'sunk' && age >= FA.scuttleT && !S.scuttled) { S.scuttled = true; keelHoles(v, S, nbShip(v) ? nbScuttleA(v, S) : FA.scuttleA, sim); } // (capsized, out of action, or a half of her: she goes down; [WP10b] in the Naval Practice battle within NBATTLE.sink s)
+    const nbs = nbShip(v); // [WP10b] finish2
+    if (v.fate !== 'sunk' && age >= (nbs ? NB.scuttle : FA.scuttleT) && !S.scuttled) { S.scuttled = true; keelHoles(v, S, nbs ? nbScuttleA(v, S) : FA.scuttleA, sim); } // (capsized, out of action, or a half of her: she goes down; [WP10b] in the Naval Practice battle NBATTLE.scuttle s on, under within NBATTLE.sink s)
     const top = topDepth(v, S, h0, t);
     S.bedT = v.landed || v.contactTime > 0 ? (S.bedT || 0) + dt : 0;
     if (!v.sunk && (top > FA.under || S.bedT >= FA.bedT)) {
@@ -3465,11 +3469,13 @@ const Ship = (() => {
   // launched)
   const nbShip = (v) => !!AIS.B && (v.ai ? v.ai.nb === AIS.B : v._nb === AIS.B);
   // [WP10b] finish2: the keel holes (m² a compartment) that take a Naval Practice battle's ship given up under within
-  // NBATTLE.sink s of her scuttling. WP8's scuttleA (1 m²) took an Olivar 500 s and an Arley 440 s: hulks afloat for up to
-  // nine minutes, each stepped at a live ship's cost beside her replacement (the battle 1.8-2.6 times the Hostile wave's
-  // four), and in the way of their own side's columns. Measured on the stock ships at 1 m², the time goes as 1.9 · r^0.75
-  // s (r: the reserve buoyancy left in each compartment, m³) and falls as the area^0.9; so (1.9 r^0.75 / sink)^1.1 m²,
-  // never under scuttleA nor over sinkMax: every stock ship from the Cyclon to the Arley under in 55-65 s
+  // NBATTLE.sink s of her scuttling (NBATTLE.scuttle s after she was given up, where WP8 waits FATE.scuttleT). WP8's
+  // scuttleA (1 m²) took an Olivar 500 s and an Arley 440 s: hulks afloat for up to nine minutes, each stepped at what a
+  // live ship costs (her water forces held or not, the rest of her step is the same) beside her replacement (the battle
+  // 1.8-2.6 times the Hostile wave's four), and in the way of their own side's columns. Measured on the stock ships at
+  // 1 m², the time goes as 1.9 · r^0.75 s (r: the reserve buoyancy left in each compartment, m³) and falls as the
+  // area^0.9; so (1.9 r^0.75 / sink)^1.1 m², never under scuttleA nor over sinkMax: every stock ship from the Cyclon to
+  // the Arley under in 43-51 s of 45 (55-65 s of 60)
   function nbScuttleA(v, S) {
     if (S.vtot == null) hullVol(S);
     let W = 0;
@@ -4995,10 +5001,14 @@ const Ship = (() => {
     a._g = out; a._gN = v.parts.length;
     return out;
   }
+  // ([WP10b] finish2: her weapons and her magazines, each a list kept while her parts are the same (as gunsOf's): has and
+  // pool looked at every part of her (35-43 on a big ship, each def a different shape) several times a think, 8 µs a
+  // think in a fight; now only those, with the very same answers)
+  const kitOf = (v) => { const a = v.ai, n = v.parts.length; if (a && a._kN === n && a._kW) return a; const o = a || {}; o._kW = v.parts.filter((p) => p.def.weapon); o._kS = v.parts.filter((p) => p.def.store && p.def.store.rounds > 0); o._kN = n; return o; };
   // a gun of hers with rounds: ready at the gun, or (a naval gun) in her magazines to refill it (refill)
-  const pool = (v) => { let n = 0; for (const q of v.parts) if (q.def.store && q.def.store.rounds > 0 && !q.broken && !q.magUp) n += Number.isFinite(q.rounds) ? q.rounds : q.def.store.rounds; return n; };
+  const pool = (v) => { let n = 0; for (const q of kitOf(v)._kS) if (!q.broken && !q.magUp) n += Number.isFinite(q.rounds) ? q.rounds : q.def.store.rounds; return n; };
   const live = (v, g) => g.sys.parts.some((p) => !p.broken && (p.ammo > 0 || (g.naval && pool(v) > 0)));
-  const has = (v, f) => v.parts.some((p) => p.def.weapon && f(p.def.weapon) && !p.broken && p.ammo > 0);
+  const has = (v, f) => kitOf(v)._kW.some((p) => f(p.def.weapon) && !p.broken && p.ammo > 0);
   // the round a naval gun loads next for a kind of target: HE-VT at aircraft, semi-armour-piercing at a big ship's
   // plate (one over 60 m), HE at the rest and at the shore
   function loadFor(v, gk, t) {
@@ -5113,16 +5123,21 @@ const Ship = (() => {
     // threats: a torpedo in the water within 3 km closing on her (the nearest), missiles homing on her or her side
     a.torp = null; a.msl = TH; TH.length = 0;
     let td = 3000;
+    // ([WP10b] finish2: the rounds first, each shot's kind read once and her own sums kept out of the loop: a fight's 70
+    // rounds in the air cost 36 µs a think, read field by field over shots of many shapes; the same answers)
+    const vx = v.x, vy = v.y, vz = v.z, r2 = 1e4 + (v.reach || 0) ** 2;
     for (const s of Combat.S.shots) {
       if (s.dead) continue;
-      if ((s.k === 'stor' || (s.k === 'bomb' && s.torpedo)) && s.ph !== 'air' && s.owner !== v && (s.owner ? foe(v, s.owner) : true)) {
+      const k = s.k;
+      if (k === 'shell' || k === 'bullet') { // (rounds of a foe's falling round her: under fire)
+        const o = s.owner;
+        if (o && o !== v && (s.x - vx) ** 2 + (s.y - vy) ** 2 + (s.z - vz) ** 2 < r2 && foe(v, o)) a.fireAt = now; // ([WP10 review] the distance first: a battle's hundreds of rounds in the air cost a sum each, not a foe() each)
+      } else if ((k === 'stor' || (k === 'bomb' && s.torpedo)) && s.ph !== 'air' && s.owner !== v && (s.owner ? foe(v, s.owner) : true)) {
         const d = hdist(s, v), cl = (s.vx - v.vx) * (v.x - s.x) + (s.vy - v.vy) * (v.y - s.y) + (s.vz - v.vz) * (v.z - s.z);
         if (d < td && cl > 0) { td = d; a.torp = s; }
-      } else if (s.k === 'missile' && shotFoe(v, s) && (s.target === v || (s.target && s.target.parts && !foe(v, s.target)) || (!s.target && s.asm))) {
+      } else if (k === 'missile' && shotFoe(v, s) && (s.target === v || (s.target && s.target.parts && !foe(v, s.target)) || (!s.target && s.asm))) {
         const d = hdist(s, v);
         if (d < 8000) TH.push(s);
-      } else if (s.k === 'shell' || s.k === 'bullet') { // (rounds of a foe's falling round her: under fire)
-        if (s.owner && s.owner !== v && (s.x - v.x) ** 2 + (s.y - v.y) ** 2 + (s.z - v.z) ** 2 < 1e4 + (v.reach || 0) ** 2 && foe(v, s.owner)) a.fireAt = now; // ([WP10 review] the distance first: a battle's hundreds of rounds in the air cost a sum each, not a foe() each)
       }
     }
     if (v.lastHitAt != null && v.lastHitAt !== a.hitAt) { a.hitAt = v.lastHitAt; if (v.lastHitBy && v.lastHitBy !== v) a.fireAt = now; }
