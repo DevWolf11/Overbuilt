@@ -482,6 +482,34 @@ R(`var passScene = (S) => { const out = { hits: 0, gap: Infinity, helmRev: 0, of
     o[1].past != null && o[1].past <= 90 && o[1].telRev <= 1 && o[1].gap > 10 && o[1].hits === 0, o[1]);
 }
 
+// 4l. [WP10b] S1: her guns hold their fire while a ship of her side lies on the line to the point they are laid on, not
+// only on the line to her target (review: the fall of shot walks that point up to a quarter of the range off the target,
+// and in a seeded $120k battle a Vizby's salvoes, walked across her side's Olivar 150 m off the line to their target 600 m
+// out, struck her five times). Your Vizby 2.6 km from an enemy, her Olivar 700 m out and 160 m off the line to it (outside
+// the line's ffW + 1 % of the range and her reach), the fall of shot's correction held on the line through the Olivar
+// (three quarters of the range out): no round fired, none on her; with no correction she fires at her target. Struck: the
+// Olivar's lastHitBy (a shell's hit on a ship never passes through Combat.damage)
+{
+  const run = (towards) => J(`(() => { fresh(18); var F = world(); Ship.practice({ F, money: 120000, design: null, seed: 5 }); go(F, 2); F.active.parts.forEach((p) => { p.hp = 1e9; });
+    const put = (v, P) => { v.placeOnSurface(EARTH, siteAngle(EARTH, P.e), 0, P.z, P.yaw); Ship.launch(v, P); };
+    const vz = ships(0).find((v) => v.ai.key === 'vizby'), ol = ships(0).find((v) => v.ai.key === 'olivar'), en = ships(1)[0];
+    for (const v of ships()) if (v !== vz) v.ai.role = 'passive';
+    put(vz, { e: 17000, z: 4600, yaw: 0 }); put(ol, { e: 17700, z: 4760, yaw: 0 }); put(en, { e: 19600, z: 4600, yaw: Math.PI });
+    for (const v of [vz, ol, en]) v.parts.forEach((p) => { p.hp = 1e9; });
+    const a = vz.ai, seen = new Set(), D = dist(en, vz), w = SHIP.AI.ffW + 0.01 * D, A = Ship._ai;
+    let shells = 0, struck = 0, lh = null, line = null, laid = null;
+    go(F, 10, (F, f) => { a.gt = en; a.gk = 'sea'; a.tgt = en; a.seen = true; a.lead = null; a.corrFor = en;
+      if (${towards}) { const dx = ol.x - vz.x, dy = ol.y - vz.y, dz = ol.z - vz.z, l = Math.hypot(dx, dy, dz), k = 0.75 * D / l; a.corr.x = vz.x + dx * k - en.x; a.corr.y = vz.y + dy * k - en.y; a.corr.z = vz.z + dz * k - en.z; }
+      else a.corr.x = a.corr.y = a.corr.z = 0;
+      for (const s of Combat.S.shots) if (s.owner === vz && !seen.has(s)) { seen.add(s); shells++; }
+      if (ol.lastHitBy === vz && ol.lastHitAt !== lh) { lh = ol.lastHitAt; struck++; }
+      if (f === 300) { line = A.friendInLine(vz, en, w, 300, F) === ol; laid = A.friendInLine(vz, a.P, w, 300, F) === ol; } });
+    return JSON.stringify({ shells, struck, line, laid }); })()`);
+  const o = [run(true), run(false)];
+  t(`her guns hold their fire while her own side lies on the line they are laid on: her Olivar 160 m off the line to the target (on it: ${o[0].line}), on the line to her guns' point (${o[0].laid}): ${o[0].shells} rounds fired, ${o[0].struck} on the Olivar; her guns laid on the target: ${o[1].shells} rounds, ${o[1].struck} on her`,
+    !o[0].line && o[0].laid && o[0].shells === 0 && o[0].struck === 0 && !o[1].laid && o[1].shells > 0 && o[1].struck === 0, o);
+}
+
 // ================================================================ ships lost and back
 // 5. An enemy ship you sink: her side loses 30 + her price / $2,500 tickets, she is your kill, the feed says it; she
 // comes back NBATTLE.back s later at her side's start, out of your side's sight where it can be

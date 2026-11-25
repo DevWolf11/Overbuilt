@@ -1058,6 +1058,9 @@ beams and `wayM` 20 m of her track ahead of her bow: Slow within `wayN` 2 length
 astern only while she can't turn clear in time (her length × `turn` × the sine of the turn and `lag` 0.5 length more)
 and within `way[2]` 60 m and `way[1]` 20 s of her way, Half astern then Slow astern, backing `wayH` half a length
 further; with a hull within `way[2]` of her stern's track, Stop instead.
+**Her guns [WP10b]** hold their fire while a ship of her side lies within `AI.ffW` 60 m and 1 % of the range (and her
+reach) of the line to her target or of the line to the point they are laid on (the fall of shot walks that point up to a
+quarter of the range off the target).
 
 ---
 

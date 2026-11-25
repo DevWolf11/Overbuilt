@@ -5524,7 +5524,10 @@ const Ship = (() => {
       // system chosen), the machine guns too within 1.5 km
       // ([WP10 review] nothing fired through a ship of her own side on the line of fire, at a ship or the shore: she
       // holds it until the bearing opens)
-      const clear = gk === 'air' || !friendInLine(v, gt.def ? Combat.targetCentre(gt) : gt, AIC.ffW + 0.01 * D, 300, F);
+      // ([WP10b] S1: in the Naval Practice battle, nor through one on the line to the point they are laid on: the fall of
+      // shot walks that point up to a quarter of the range off her target (the salvo's guns within 5° of it), and an
+      // Olivar 150 m off the line to the target, 600 m out, took a Vizby's salvoes walked across her)
+      const clear = gk === 'air' || (!friendInLine(v, gt.def ? Combat.targetCentre(gt) : gt, AIC.ffW + 0.01 * D, 300, F) && !(a.nb && friendInLine(v, a.P, AIC.ffW + 0.01 * D, 300, F)));
       let n = 0;
       if (ready && clear) n = salvo(v, a.P, F);
       if (n > 0) { a.salvoN++; a.fired += n; track(v, F, n); a.errAt = -9; }
