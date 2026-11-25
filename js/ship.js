@@ -192,7 +192,7 @@ const SHIP = {
   NBATTLE: { tickets: 600, limit: 900, respawn: 5, panel: 1.6, back: 15, clear: 90, wait: 30, top: 30, orders: 1, column: 600, hold: [0.45, 0.8],
     reach: 80, gap: 40, back2: 500, withYou: [2, 20, 3000], telT: 2, mate: 40, still: 1, ease: 8, edge: 400, adrift: 90,
     scuttle: 20, sink: 45, sinkK: [1.9, 0.75, 1.1], sinkMax: 25, // [WP10b] finish2: a ship given up is scuttled `scuttle` s on and goes down within `sink` s of it (the keel holes sinkK sizes, at most sinkMax m²; fateStep)
-    way: [30, 12, 40], wayL: 700 }, // [WP10b] finish2: a hull lying stopped on her track ahead: Slow while she'd be on it within way[0] s, astern within way[1] s or way[2] m of it; a start's way ahead clear of such hulls wayL m out
+    way: [40, 20, 60], wayL: 700 }, // [WP10b] finish2: a hull lying stopped on her track ahead: Slow while she'd be on it within way[0] s, astern within way[1] s or way[2] m of it; a start's way ahead clear of such hulls wayL m out
   // ---- waves (§5.1): at Moderate, [amplitude m, period s, direction ° from the swell's heading, phase rad]
   SEA: { calm: { a: 0.3, t: 0.75 }, moderate: { a: 1.0, t: 1.0 }, rough: { a: 2.5, t: 1.36 } }, // amplitude and period factors
   WAVES: [[0.28, 5.5, 0, 0.0], [0.18, 4.4, 25, 1.7], [0.12, 6.6, -20, 4.1], [0.07, 3.3, 50, 2.6]],
@@ -5211,7 +5211,7 @@ const Ship = (() => {
       }
       const rel = wrapAngle(bearingTo(v, v.sh, o) - hdg);
       if (Math.abs(rel) > 80 * DEG) continue;
-      const k = (Math.abs(rel) < 12 * DEG ? 1 : rel > 0 ? -1 : 1) * 60 * DEG * clamp(1.4 - d / R, 0.3, 1);
+      const k = (Math.abs(rel) < 12 * DEG && !st ? 1 : rel > 0 ? -1 : 1) * 60 * DEG * clamp(1.4 - d / R, 0.3, 1); // ([WP10b] finish2: from a hull lying stopped, away from her side of the bow, never the rule of the road's starboard: a Vizby whose column passed your ship stopped 5° on her starboard bow turned into her)
       if (mate && !close) offS += k; else off += k;
     }
     if (a.nb) { // [WP10b]
