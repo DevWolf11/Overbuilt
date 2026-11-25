@@ -1136,7 +1136,7 @@ const Flight = {
     const touch = '<div><span class="tap">Touch</span><span>Left thumb: the stick is the rudder (sideways; let go and she holds her heading). The lever over it is the engine telegraph: drag it to a step, Flank at the top, Stop just under the middle, astern below; FLANK and STOP ring them at once. Right thumb: her guns as a tank\'s: FIRE, drag the view or slide on FIRE to aim, the binoculars for the sight, the shell chips and the weapon chip</span></div>';
     return `${T ? `<div class="help-grid">${touch}</div><details class="help-keys"><summary>Keys, with a keyboard</summary>` : ''}<div class="help-grid">
       <div>${P('fwd', 'back')}<span>Ring the engine telegraph a step ahead / astern (hold to keep ringing): Full astern, Half, Slow, Stop, Slow ahead, Half, Full, Flank</span></div>
-      <div>${P('left', 'right')}<span>Rudder to port / starboard (let go: she holds her new heading)</span></div>
+      <div>${P('left', 'right')}<span>Rudder to port / starboard (let go: she holds her new heading; at speed her steering gear puts it over only as far as it can take: 'limit' on the helm)</span></div>
       <div>${f('thrFull', 'thrCut')}<span>Flank speed / all stop</span></div>
       <div>${K('sHold')}<span>Heading hold on or off (off: hand steering, the rudder centres when you let go)</span></div>
       <div>${K('sView')}<span>Bridge view or chase view (while her guns aren't aiming)</span></div>

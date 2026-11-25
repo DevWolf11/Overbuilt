@@ -252,6 +252,18 @@ Built (`propel`'s foil loop): every `def.foil` part, copy by copy (`sh.fl`), at 
 slope `FOIL.slope`·2π·ar/(ar+2), stall at 22° falling over 65° to half, induced and stall drag, lift faded in over
 `sub`·chord of depth, a rudder in a screw's slipstream (`wash`), strain past `load` and a rip past `brk` 1.5 × it.
 `foil.n: 'z'` (a rudder or skeg, turned by `p.rud` about its stock) or `'y'` (a hydrofoil, at fixed incidence `inc`).
+**The steering gear [WP10b].** A rudder's own helm never tears it off: each step `propel` works out (`sh.gw`), from the flow it
+meets (q·U²·area, its depth, its angle of attack), the window of angles that keep its load under `FOIL.gear` 0.9 × its
+rating (`gearTab`: the foil loop's own √(C_L² + C_D²), its running most to 90°, ahead and astern; `gearAt`), and
+`Ship.pre` keeps the rudder inside it at `rudRate`: past it the gear can't put it further over and the load gives it
+back toward the flow (as a ram stalls; as a plane's g-limiter holds 0.9 of its rating). At normal speeds the window is
+wider than the throw; at Flank the Olivar's and the Arley's Large Rudders (which tore off past 1.5 within seconds of full
+helm, by hand or a held-heading step of more than about 31-45°) get the most they can take, a little wider turn. The helm line shows
+the angle amber with "limit" while it holds one short (`sh.gearT`: 0.6 s after). Shots, blasts, collisions and flooding
+still break a rudder as ever, and a load past `brk` (a sudden flow the gear can't follow) still rips it. So that her
+own propulsion never makes such a flow, the shaft power her engines can give (`sh.Pa`, an outboard's `sh.ownA`) comes back
+no faster than twice their spool and goes at once: a helmsman back at the helm after one was lost (none: no power, §8.8)
+had, in one step, slammed the slipstream onto the held rudders of an Arley at Flank hard over and torn both off.
 Phase 2: a hydrofoil (`foil.kind: 'foil'`) and its struts cavitate: past the cavitation number's inception (σ = (p_atm +
 ρ·g·depth − p_v)/q under `FOIL.sig` 0.5) their drag gains `FOIL.cav`·(sig/σ − 1) (`cav` 0.13): a subcavitating foil's
 limit, so the Pegazus tops out at 48.6 kn on 20 MW (83 kn without it). The builder's top speed flies her too: below
@@ -305,7 +317,8 @@ Flight's `shipKey`/`helmKeys` (W/S, the throttle keys; Z flank, X stop) and the 
 `ctl.v` is for a craft driven that way (readControls keeps `ctl.v` 0 for a ship, so steps never double). The rudder:
 `ctl.h` × the rudders' throw (`rudMax`: a foil's `max` 35°, an outboard's or jet's `steer`); let go with `sas 'hold'`
 (the default) she holds the heading she had, led by her yaw rate (`HOLD`: lead 1.5 s, kp 2, kd 2.5·L/V); `sas 'manual'`
-centres it. Each rudder follows at `rudRate` 12 °/s. `Ship.heading(v, sh)`: rad clockwise from game north.
+centres it. Each rudder follows at `rudRate` 12 °/s, within its steering gear's window [WP10b] (§4.4). `Ship.heading(v, sh)`:
+rad clockwise from game north.
 **Remaining (WP10):** the AI drives the same interface: `sh.tel` and a heading order `sh.hold` (with `ctl.h` 0 and
 `man = false`), never keys (§9.1).
 

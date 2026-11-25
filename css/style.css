@@ -1479,3 +1479,4 @@ body.ship .throttle-box :is(#btn-tmax, #btn-tcut) { min-width: 44px; padding-lef
 .sh-fill { position: absolute; top: 0; bottom: 0; background: var(--amber); border-radius: 3px; }
 .sh-cmd { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: #fff; border-radius: 1px; }
 .sh-ang { min-width: 54px; text-align: right; white-space: nowrap; }
+.sh-ang.lim { color: var(--amber); } /* [WP10b] the steering gear at its limit: the rudder holds what it can take */

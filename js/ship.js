@@ -35,8 +35,9 @@
 //             area); draft; level (still water's height: 0 at sea, a lake's surface inland); depth (water under her);
 //             fade (the waves' share there); moorT (s still, toward mooring); lodT
 //   (and the hydro core's: ax, ay the hull's axes; kM, kI the added mass per part axis; scr, fl screws and foils copy by
-//   copy; pow the engines' share now (spooling), dem the helm's demand, T the screws' thrust (N, in v.thrust too); tk,
-//   tkT, tkN the telegraph key; man the stick on the rudder; gm, Tbar, Vol, Awp, cb; the frame U, E, N / Ub, Eb, Nb)
+//   copy; pow the engines' share now (spooling), Pa and ownA the shaft power they can give now and gw the rudders' steering
+//   gear [WP10b], dem the helm's demand, T the screws' thrust (N, in v.thrust too); tk, tkT, tkN the telegraph key; man the
+//   stick on the rudder; gearT the helm's 'limit' cue, s left [WP10b]; gm, Tbar, Vol, Awp, cb; the frame U, E, N / Ub, Eb, Nb)
 // Per vessel (hydro): afloat (her buoyancy over 5 % of her weight: not splashed, which stays the old solid sea's), heel
 // (+ starboard down), trim (+ bow down), draft; moored and mo (asleep on the swell, flight.js physicsTick drifts her).
 // The helm's interface (WP3's keys and touch, the AI): Ship.setTel(v, n) / telStep(v, ±1) or sh.tel; W/S on ctl.v step it
@@ -74,11 +75,13 @@ const SHIP = {
   STAB_T: 0.5, STAB_HEEL: 1,         // GM_now from the last STAB_T s's righting slope, past STAB_HEEL° of heel
   // ---- foils: rudders, hydrofoils, skegs (§4.4)
   FOIL: { slope: 0.9, stall: 22, post: 65, postMin: 0.5, cd0: 0.012, e: 0.8, stallCd: 1.2, sub: 0.8, wash: 0.8, washL: 3, washZ: 0.6, washY: 1, brk: 1.5,
-          sig: 0.5, cav: 0.13, p0: 101325, pv: 1700 },
+          sig: 0.5, cav: 0.13, p0: 101325, pv: 1700, gear: 0.9, gearT: 0.6 },
   //   (slope × 2π·ar/(ar + 2); stall angle; past it C_L falls over `post`° to postMin of its peak; C_D = cd0 + C_L²/(e·π·ar)
   //   + stallCd·sin²α stalled; lift fades in over sub × chord of depth; a rudder within washL·D behind a screw (|Δz| <
   //   washZ·D, |Δy| < washY·D) feels wash × its slipstream; a foil past brk × its load breaks; a hydrofoil cavitates
-  //   under the cavitation number sig (p0 the air's pressure, pv the water's vapour pressure, Pa): + cav·(sig/σ − 1))
+  //   under the cavitation number sig (p0 the air's pressure, pv the water's vapour pressure, Pa): + cav·(sig/σ − 1);
+  //   [WP10b] a rudder's steering gear holds it at most gear × its load (its ram stalls there, as a plane's g-limiter holds
+  //   0.9 of its rating: Ship.pre), and the helm's 'limit' cue stays up gearT s after it last held one short)
   rudRate: 12,                       // °/s a rudder turns
   RIDE: { h: 0.8, kh: 4, kv: 2, lim: 6, kphi: 60, kp: 20, v: 9, kt: 30, bank: 8, rate: 20, vRef: 25, steer: 0.25 }, // hydrofoil ride control [WP6]: the keel's target
   //   clearance over the waves (m; a foil's own foil.h first), °/m of it, °·s/m of her rise rate, ±° at most, ° per rad of heel
@@ -283,12 +286,12 @@ const Ship = (() => {
     for (const p of thrust) {
       const d = p.def, kind = d.jet ? 'jet' : d.engine ? 'outboard' : 'screw', D = (d.jet || d.screw).D;
       const Q = at(p, d.screw && Number.isFinite(d.screw.y) ? d.screw.y : kind === 'outboard' ? -d.h / 2 + D / 2 : 0);
-      for (const z of partZs(p)) scr.push({ p, kind, own: !!d.engine, x: Q.x, y: Q.y, z, ex: Q.U.ex, ey: Q.U.ey, D, eta: d.screw ? d.screw.eta || 0.6 : 0, T: 0 });
+      for (const z of partZs(p)) scr.push({ p, kind, own: !!d.engine, ti: thrust.indexOf(p), x: Q.x, y: Q.y, z, ex: Q.U.ex, ey: Q.U.ey, D, eta: d.screw ? d.screw.eta || 0.6 : 0, T: 0 }); // ([WP10b] ti: its place in sh.ownA)
     }
     for (const p of foils) {
       const f = p.def.foil, Q = at(p, Number.isFinite(f.y) ? f.y : 0);
       for (const z of partZs(p)) {
-        if (!f.ride) { fl.push({ p, x: Q.x, y: Q.y, z, ex: Q.U.ex, ey: Q.U.ey, f, F: 0 }); continue; }
+        if (!f.ride) { fl.push({ p, x: Q.x, y: Q.y, z, ex: Q.U.ex, ey: Q.U.ey, f, F: 0, ri: rudders.indexOf(p) }); continue; } // ([WP10b] ri: its rudder's place in sh.gw)
         const dz = partDepth(p) / 4, inc0 = f.inc || 0, was0 = was && was.fl.find((o) => o.p === p && o.z === z - dz), was1 = was && was.fl.find((o) => o.p === p && o.z === z + dz);
         fl.push({ p, x: Q.x, y: Q.y, z: z - dz, ex: Q.U.ex, ey: Q.U.ey, f, F: 0, ride: true, area: (f.area || 1) / 2, inc0, inc: was0 ? was0.inc : inc0, side: -1 });
         fl.push({ p, x: Q.x, y: Q.y, z: z + dz, ex: Q.U.ex, ey: Q.U.ey, f, F: 0, ride: true, area: (f.area || 1) / 2, inc0, inc: was1 ? was1.inc : inc0, side: 1 });
@@ -309,7 +312,10 @@ const Ship = (() => {
       // height now; Tbar: mean draft; the frame (U, E, N sim axes; Ub, Eb, Nb part axes; e0, n0 her east and north);
       // per ring: immersed area, local centroid, waterline chord, wetted girth, keel depth)
       ax, ay, kM, kI, scr, fl, pow: was ? was.pow : 0, dem: was ? was.dem : 0, T: 0, lake: was ? was.lake : false,
-      tk: 0, tkT: 0, tkN: 0, man: false, gm: was ? was.gm : 1, gmT: 0, Tbar: was ? was.Tbar : 0, Vol: 0, Awp: 0, cb: v3(),
+      // [WP10b] Pa: the shaft power the engines can give now (W), ownA: each own-engined thruster's (by its place in
+      // thrust); gw: each rudder's steering-gear window (°, lo and hi by its place in rudders: propel's, Ship.pre's)
+      Pa: was ? was.Pa : NaN, ownA: new Float64Array(thrust.length).fill(NaN), gw: gearWin(rudders.length),
+      tk: 0, tkT: 0, tkN: 0, man: false, gearT: 0, gm: was ? was.gm : 1, gmT: 0, Tbar: was ? was.Tbar : 0, Vol: 0, Awp: 0, cb: v3(),
       wx: NaN, wy: 0, wz: 0, U: v3(), E: v3(), N: v3(), Ub: v3(), Eb: v3(), Nb: v3(), e0: 0, n0: 0,
       ra: new Float64Array(n), rly: new Float64Array(n), rlz: new Float64Array(n), rb: new Float64Array(n), rg: new Float64Array(n), rk: new Float64Array(n),
       // [WP6] rk0: last step's keel depths (a slam: a ring entering the water fast); slam: the hull parts slammed this
@@ -459,13 +465,32 @@ const Ship = (() => {
     let sp = 0;
     for (const p of S.engines) sp = Math.max(sp, p.def.engine.spool || SHIP.SPOOL);
     S.pow = sp > 0 ? S.pow + clamp(dem - S.pow, -dt / sp, dt / sp) : dem;
+    // [WP10b] the shaft power her engines can give (S.Pa, W: shaftPower's; an outboard's own engine's, S.ownA) comes back no
+    // faster than twice their spool, and goes at once: a helmsman back at the helm after one was lost (none: no power), an
+    // engine mended. In one step it had slammed the slipstream onto a rudder her steering gear held at its limit and torn
+    // it off (an Arley at Flank hard over, her helmsman back after 2-4 s: both rudders). Steady, it is the power itself
+    let P = shaftPower(v, S);
+    S.Pa = !(S.Pa < P) || !(sp > 0) ? P : Math.min(P, S.Pa + (2 * P * dt) / sp);
+    for (let i = 0; i < S.thrust.length; i++) { const p = S.thrust[i]; if (!p.def.engine) continue; P = ownPower(v, p); const a = S.ownA[i], s1 = p.def.engine.spool || SHIP.SPOOL; S.ownA[i] = !(a < P) ? P : Math.min(P, a + (2 * P * dt) / s1); }
     // each rudder follows the helm at rudRate, within its own throw
+    // ([WP10b] and within what its steering gear can hold: propel's window from the last step, the angles that keep its
+    // load under FOIL.gear × its rating. At speed the gear can't put it further over (its ram stalls) and the load gives
+    // it back toward the flow (twice as fast as the gear drives it: its relief valves), so at Flank a hard turn gets the
+    // most rudder it can take, a little wider, never a rudder torn off by her own helm; at normal speeds the window is wider
+    // than the throw. The player's helm and the AI's heading orders alike; the helm line shows 'limit' while it holds one
+    // short: gearT)
     const rr = SHIP.rudRate * dt;
     const fb = S.ride && S.ride.on ? SHIP.RIDE.steer : 1; // ([WP6] foilborne: a share of the throw, her banked turn does the rest)
-    for (const p of S.rudders) {
-      const m = (p.def.foil ? p.def.foil.max || 35 : p.def.steer || (p.def.jet && p.def.jet.steer) || 30) * fb, now = Number.isFinite(p.rud) ? p.rud : 0;
-      p.rud = now + clamp(clamp(S.rud, -m, m) - now, -rr, rr);
+    let held = false;
+    for (let i = 0; i < S.rudders.length; i++) {
+      const p = S.rudders[i], m = (p.def.foil ? p.def.foil.max || 35 : p.def.steer || (p.def.jet && p.def.jet.steer) || 30) * fb, now = Number.isFinite(p.rud) ? p.rud : 0;
+      const lo = S.gw[2 * i], hi = S.gw[2 * i + 1]; // [WP10b]
+      let want = clamp(S.rud, -m, m), r = rr;
+      if (want < lo || want > hi) { const w = clamp(clamp(want, lo, hi), -m, m); if (Math.abs(w - want) > 0.5) held = true; want = w; } // [WP10b]
+      if (now < lo || now > hi) r = 2 * rr; // ([WP10b] its load past the gear's hold: it gives the rudder back twice as fast as it drives it)
+      p.rud = now + clamp(want - now, -r, r);
     }
+    S.gearT = held ? SHIP.FOIL.gearT : S.gearT > 0 ? Math.max(0, S.gearT - dt) : 0; // [WP10b]
     if (S.ride) rideStep(v, S, dt, sim); // [WP6]
   }
   // the shaft power the working engines give (W): a damaged one less (Combat.engineK, as Gear's), none with no one at the helm
@@ -687,6 +712,33 @@ const Ship = (() => {
     const FO = SHIP.FOIL, sg = (FO.p0 + SHIP.RHO * G0 * Math.max(0, dep) - FO.pv) / (0.5 * SHIP.RHO * Math.max(U2, 1e-6));
     return sg < FO.sig ? FO.cav * (FO.sig / sg - 1) : 0;
   }
+  // [WP10b] A rudder's steering gear (propel's window, Ship.pre's limit). Its table for a rudder of aspect ratio ar: the
+  // most load coefficient √(C_L² + C_D²) (the foil loop's own: its load is q·U²·area·that) at any angle of attack up to
+  // i° (i 0..90), the flow meeting its leading edge ([0]) or, going astern, its trailing edge ([1]). Past the stall the
+  // coefficient dips and climbs again on the stall's drag; the running most keeps the gear off any angle past a peak too.
+  const GEAR_TAB = new Map();
+  function gearWin(n) { const a = new Float64Array(2 * n); for (let i = 0; i < 2 * n; i += 2) { a[i] = -Infinity; a[i + 1] = Infinity; } return a; } // (open)
+  function gearTab(ar) {
+    let T = GEAR_TAB.get(ar);
+    if (T) return T;
+    const FO = SHIP.FOIL, as = (FO.stall * Math.PI) / 180, post = (FO.post * Math.PI) / 180, slope = (FO.slope * 2 * Math.PI * ar) / (ar + 2);
+    T = [new Float64Array(91), new Float64Array(91)];
+    for (let b = 0; b < 2; b++) for (let i = 0, m = 0; i <= 90; i++) {
+      const ae = (i * Math.PI) / 180, stalled = ae > as, CL = (b ? 0.7 : 1) * (stalled ? slope * as * Math.max(FO.postMin, 1 - (ae - as) / post) : slope * ae);
+      T[b][i] = m = Math.max(m, Math.hypot(CL, FO.cd0 + (CL * CL) / (FO.e * Math.PI * ar) + (stalled ? FO.stallCd * Math.sin(ae) ** 2 : 0)));
+    }
+    GEAR_TAB.set(ar, T);
+    return T;
+  }
+  // the angle of attack (°) the gear holds a rudder to, whose load would pass its hold past a coefficient G, from table t
+  // (90: anywhere)
+  function gearAt(t, G) {
+    if (!(G < t[90])) return 90;
+    if (!(G >= t[0])) return 0;
+    let lo = 0, hi = 90; // (t[lo] <= G < t[hi])
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (t[m] <= G) lo = m; else hi = m; }
+    return lo + (G - t[lo]) / (t[hi] - t[lo]);
+  }
   // the planing lift's weight at ξ along the waterline (0 its fore end, 1 its aft end): (n + 1)·(1 − ξ)^n, 1 on average
   function planeW(xi) { const n = SHIP.planeCP; return n > 0 && xi === xi ? (n + 1) * (1 - clamp(xi, 0, 1)) ** n : 1; } // (no waterline yet, all of her under: an even share)
   function rollBk(S) { let k = 0; for (const p of S.hulls) if (p.def.shull.bk) k = Math.max(k, p.def.shull.bk === true ? SHIP.bilgeKeel : +p.def.shull.bk || 0); return k; }
@@ -696,7 +748,7 @@ const Ship = (() => {
     const rho = SHIP.RHO, q = 0.5 * rho, SC = SHIP.SCREW, J = SHIP.JET, dem = S.pow;
     let live = 0, intake = NaN;
     for (const s of S.scr) if (!s.own && !s.p.broken && v.byId.has(s.p.id)) live++;
-    const each = live ? (shaftPower(v, S) * Math.abs(dem)) / live : 0, dir = dem >= 0 ? 1 : -1;
+    const each = live ? ((S.Pa === S.Pa ? S.Pa : shaftPower(v, S)) * Math.abs(dem)) / live : 0, dir = dem >= 0 ? 1 : -1; // ([WP10b] Pa: Ship.pre's)
     let Tsum = 0;
     for (const s of S.scr) {
       const p = s.p, jet = s.kind === 'jet';
@@ -724,7 +776,7 @@ const Ship = (() => {
       }
       // [WP6] an outboard (its own engine; it turns whole with the helm) or a waterjet (the pool's power, or its own
       // engine's; its nozzle turns, and astern its bucket throws the jet forward: −bucket of the thrust, no ASTERN)
-      const P = s.own ? ownPower(v, p) * Math.abs(dem) : each;
+      const P = s.own ? (Number.isFinite(S.ownA[s.ti]) ? S.ownA[s.ti] : ownPower(v, p)) * Math.abs(dem) : each; // ([WP10b] ownA: Ship.pre's)
       if (!(P > 0)) continue;
       const T0 = SC.k0 * Math.cbrt(2 * rho * ((Math.PI * s.D * s.D) / 4) * P * P), ua = _u.x * s.ex.x + _u.y * s.ex.y;
       let T;
@@ -737,6 +789,8 @@ const Ship = (() => {
       push(v, _c, _f);
     }
     S.T = Tsum;
+    const gw = S.gw; // ([WP10b] the steering gear's windows, from this step's flow below)
+    for (let i = 0; i < gw.length; i += 2) { gw[i] = -Infinity; gw[i + 1] = Infinity; }
     if (!wet && !S.ride) return; // ([WP6] a hydrofoil flies with her hull clear of the water: her foils still in it)
     const FO = SHIP.FOIL, as = (FO.stall * Math.PI) / 180, post = (FO.post * Math.PI) / 180;
     for (const o of S.fl) {
@@ -751,7 +805,7 @@ const Ship = (() => {
         area = o.ch * imm * o.ns; ar = Math.max(0.5, imm / o.ch); s = 1; dep = imm * 0.5;
         _c.x += o.ey.x * imm * 0.5; _c.y += o.ey.y * imm * 0.5;
       } else { dep = depthOf(v, S, _c, h0, t); s = smoothstep(0, FO.sub * (f.chord || 1), dep); } // (a foil that surfaces loses its lift)
-      if (s <= 0) continue;
+      if (s <= 0 && f.kind !== 'rudder') continue; // ([WP10b] a rudder out of the water still tells its steering gear the flow it will meet)
       pointU(v, vb, wb, _c, _u);
       // a rudder in the slipstream of a screw just ahead of it (pushing ahead): it steers her at low speed
       if (f.kind === 'rudder') for (const sc of S.scr) {
@@ -792,12 +846,27 @@ const Ship = (() => {
       lx /= ll; ly /= ll; lz /= ll;
       _f.x = qs * (CL * lx - CD * hx); _f.y = qs * (CL * ly - CD * hy); _f.z = qs * (CL * lz - CD * hz);
       o.F = Math.hypot(_f.x, _f.y, _f.z);
-      push(v, _c, _f);
+      if (s > 0) push(v, _c, _f);
       // past its load a foil strains; past FOIL.brk × it, it breaks off (queued as a wing's rip is)
       if (f.load && !o.strut) {
         const k = (o.ride ? 2 * o.F : o.F) / (f.load * 1000); // (a ride foil's half carries half its load)
         p.strain = k;
         if (k > FO.brk && Array.isArray(v.rip) && !v.rip.includes(p)) v.rip.push(p);
+        // [WP10b] a rudder's steering gear: the angles (°) that keep its load under FOIL.gear × its rating in this flow (its
+        // q·U²·area: it doesn't turn with it), whole in the water whatever share of it is (a rudder lifted by her heel or
+        // the swell and dipping back in as she rolls upright meets the whole load at once: an Arley heeled 28° combing a
+        // torpedo's track tore her weather rudder off so), from its angle of attack now (from the chord, or going astern
+        // the reversed chord's) and the most its table lets it meet (gearAt): turning the rudder by d turns its angle of
+        // attack by −σ·d (σ: its own frame's handedness). Every copy's window, met together (sh.gw: Ship.pre keeps
+        // the rudder inside them)
+        if (f.kind === 'rudder') {
+          const lim = gearAt(gearTab(ar)[back ? 1 : 0], (FO.gear * f.load * 1000) / (q * U2 * area));
+          if (lim < 90) {
+            const A = ((back ? al - Math.sign(al) * Math.PI : al) * 180) / Math.PI, sg = o.ex.x * o.ey.y - o.ex.y * o.ey.x < 0 ? -1 : 1, d = p.rud || 0;
+            const j = 2 * o.ri, a0 = d + sg * (A - lim), a1 = d + sg * (A + lim), lo = Math.max(gw[j], Math.min(a0, a1)), hi = Math.min(gw[j + 1], Math.max(a0, a1));
+            if (lo <= hi) { gw[j] = lo; gw[j + 1] = hi; } else gw[j] = gw[j + 1] = (lo + hi) / 2; // (copies that can't agree: between them)
+          }
+        }
       }
     }
   }
@@ -4626,8 +4695,9 @@ const Ship = (() => {
   // (top left on a desktop and a phone alike, and zoomed with the HUD: nothing new to fit round the thumbs). Three lines:
   // the telegraph's eight rungs (astern on the left, Stop, ahead to Flank on the right) with the rung one lit and its
   // order; the rudder bar (±HUD.RUD°: the commanded angle a hollow mark, the rudders' own angle the fill) and its angle;
-  // and the helm's mode, HOLD and the heading it holds, or HAND (hand steering). Speed in knots and the heading are the
-  // flight data's own rows (Flight.updateHUD). Built once, on the first ship; each piece written only when it changes
+  // and the helm's mode, HOLD and the heading it holds, or HAND (hand steering); [WP10b] the angle amber with 'limit' while
+  // the steering gear holds a rudder short (FOIL.gear). Speed in knots and the heading are the flight data's own rows
+  // (Flight.updateHUD). Built once, on the first ship; each piece written only when it changes
   // (a key of what it shows), from Flight.updateHUD's tick (12 a second) and at once when the telegraph is rung.
   // The helm's state it reads (ship.js core's, Flight's inputs): sh.tel (-3..4), sh.rud (the commanded rudder, ° to
   // starboard), each rudder part's p.rud (its angle now, °; none yet: the command), v.sas ('hold' | 'manual') and sh.hold
@@ -4663,7 +4733,8 @@ const Ship = (() => {
     for (const p of sh.rudders) if (Number.isFinite(p.rud) && !p.broken) { act += p.rud; n++; }
     const cmd = Number.isFinite(sh.rud) ? clamp(sh.rud, -R, R) : 0, now = n ? clamp(act / n, -R, R) : cmd;
     const hand = v.sas === 'manual', hold = !hand && Number.isFinite(sh.hold) ? String(Math.round(bearing(v, sh.hold)) % 360).padStart(3, '0') : '';
-    const key = `${tel}|${Math.round(cmd)}|${Math.round(now)}|${hand}|${hold}|${sh.rudders.length}`;
+    const lim = n > 0 && sh.gearT > 0; // ([WP10b] the steering gear holding a rudder short of the helm: Ship.pre)
+    const key = `${tel}|${Math.round(cmd)}|${Math.round(now)}|${hand}|${hold}|${sh.rudders.length}|${lim}`;
     if (E.hidden) E.hidden = false;
     if (key === HUD.key) return;
     HUD.key = key;
@@ -4677,7 +4748,11 @@ const Ship = (() => {
     HUD.fill.style.left = `${Math.min(50, pc(now)).toFixed(1)}%`; HUD.fill.style.width = `${Math.abs(pc(now) - 50).toFixed(1)}%`;
     HUD.cmd.style.left = `${pc(cmd).toFixed(1)}%`;
     const a = Math.round(now);
-    HUD.ang.textContent = !sh.rudders.length ? 'no rudder' : a === 0 ? '0°' : `${Math.abs(a)}° ${a > 0 ? 'stbd' : 'port'}`;
+    // ([WP10b] while her steering gear gives the rudder all the load it can take and no more, its angle amber with 'limit'
+    // in place of its side (the bar's fill shows the side, stopping short of the helm's mark): a warning, never a toast; the
+    // line keeps its width, so the bar doesn't shrink)
+    HUD.ang.textContent = !sh.rudders.length ? 'no rudder' : lim ? `${Math.abs(a)}° limit` : a === 0 ? '0°' : `${Math.abs(a)}° ${a > 0 ? 'stbd' : 'port'}`;
+    HUD.ang.classList.toggle('lim', lim); HUD.ang.title = lim ? `Steering gear at its limit: ${Math.abs(a)}° ${a > 0 ? 'starboard' : 'port'}, all the rudder takes at this speed` : '';
   }
   // the ship's controls, from the bindings (Flight.shipHelp's list: README's Ships block and the manual's)
   function help(F) { return F && typeof F.shipHelp === 'function' ? F.shipHelp() : ''; }
@@ -5186,7 +5261,9 @@ const Ship = (() => {
   // ([WP10b] the room one of her side lying stopped gets eases off at NBATTLE.ease °/s once she is past her, as the
   // rest of it comes at once: a big ship's rudder can't take a sudden swing at speed (an Olivar at 24 kn, back on her
   // course 53° in one step as the Arley she had steered round fell out of the ±80° she looks over, tore hers off: WP6's
-  // rudders give at FOIL.brk × their load, an Olivar's and an Arley's at full throw at Flank; swung at 8°/s, 1.1 ×))
+  // rudders give at FOIL.brk × their load, an Olivar's and an Arley's at full throw at Flank; swung at 8°/s, 1.1 ×;
+  // [WP10b] since then her steering gear holds every rudder at FOIL.gear × its load (Ship.pre), so none tears off: the
+  // ease stays, her course swung round steadily rather than all at once))
   // ([WP10b] finish2: and her way taken off for a hull lying stopped on her track ahead (of either side, or given up), a.way
   // the telegraph's cap (null: none): Slow while she would be on it within NBATTLE.way[0] s, astern within way[1] s or
   // way[2] m of it. Her helm can't always turn her clear: a big ship's turning circle is several of her lengths, and at
