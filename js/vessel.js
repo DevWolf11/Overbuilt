@@ -279,7 +279,7 @@ class Vessel {
     this.recompute(true);
   }
 
-  get control() { return findControlPart(this.parts); }
+  get control() { const C = this.shipLoops(); return findControlPart(C ? C.ctl : this.parts); } // [WP10b] (a ship: among her control parts alone, the same part)
   // The part a craft keeps when it splits (splitComponents, Flight.ripParts): its control part, else (the big update) a
   // knocked-out pilot still aboard, an old cockpit or cab at 0, so the limp hulk falls on as one with it; else none
   get keepPart() {
@@ -369,7 +369,32 @@ class Vessel {
   invIWorld(v, o = v3()) { qunrot(this.q, v.x, v.y, v.z, o); this.mulInvI(o, o); return qrot(this.q, o.x, o.y, o.z, o); }
   bodyAV(o = v3()) { return qunrot(this.q, this.av.x, this.av.y, this.av.z, o); }
 
+  // [WP10b] A ship's lists for the loops over every part that physicsStep runs each step and that do nothing for nearly
+  // all of hers (reaction wheels, props and rotors, chutes, the control parts the helm is found among, her parts' heat
+  // at sea): null for every other craft (only kind 'ship' with her ship.js groups has them), so theirs run as ever. Made
+  // from this.parts in its own order, so each loop meets the very parts it met over the whole array, in the same order,
+  // and sums the same, bit for bit; made again whenever the parts or their joints change (rebuildGroups, which splits
+  // and breakage call) or this.parts is not the array, or the length, they were made from. cool: at the last step's
+  // heat every part was at AMBIENT_T exactly and none burned (updateHeat). (At sea a ship's 20-43 parts went through
+  // these loops every step for nothing: a fifth of a computer's ship's physics under the LOD, where her water's forces
+  // are held three steps in four)
+  shipLoops() {
+    if (!this.sh || this.kind !== 'ship') return null;
+    const P = this.parts;
+    let C = this._shl;
+    if (C && C.parts === P && C.n === P.length) return C;
+    C = this._shl = { parts: P, n: P.length, rw: 0, air: [], chutes: [], ctl: [], cool: false };
+    for (const p of P) {
+      if (p.def.torque) C.rw += p.def.torque; // (physicsStep's sum, in its order)
+      if (p.def.air && p.def.air.kind !== 'jet') C.air.push(p); // (spinRotors')
+      if (p.def.chute) C.chutes.push(p);
+      if (p.def.control) C.ctl.push(p); // (findControlPart's)
+    }
+    return C;
+  }
+
   rebuildGroups() {
+    if (this._shl) this._shl = null; // [WP10b] (a ship's lists made again: shipLoops)
     this.groups = fuelGroups(this.parts, this.adj);
     this.byId = new Map(this.parts.map((p) => [p.id, p]));
     // the ground update's parts: running gear (tracks, armoured wheels), turret groups and aimed parts, armour
@@ -635,7 +660,8 @@ class Vessel {
   // Props, rotors and tail rotors wind up and down; wheels spin from their ground speed in ground().
   spinRotors(dt) {
     let main = 0;
-    for (const p of this.parts) {
+    const C = this.shipLoops(); // [WP10b] (a ship: her props and rotors alone, in order; most have none)
+    for (const p of C ? C.air : this.parts) {
       const a = p.def.air;
       if (!a || a.kind === 'jet') continue;
       const want = (p.firing || 0) * (a.kind === 'rotor' ? 28 : 45);
@@ -1191,7 +1217,8 @@ class Vessel {
     // Control: reaction wheels, gimbals and rotors steer towards a target angular velocity. Control
     // surfaces get a command too; the wings below turn it into lift this same step.
     let rw = 0;
-    for (const p of this.parts) if (p.def.torque) rw += p.def.torque;
+    const SL = this.shipLoops(); // [WP10b] (a ship: the same sum, made with her parts)
+    if (SL) rw = SL.rw; else for (const p of this.parts) if (p.def.torque) rw += p.def.torque;
     const A = v3(rw + eng.gimbal + eng.rotorTorque, rw + (this.kind === 'drone' ? 1 : this.tailRotors.length ? 0.6 : 0.15) * eng.rotorTorque, rw + eng.gimbal + eng.gimbalZ + eng.rotorTorque); // (a drone yaws by its motors' speeds)
     if (this.wheelsDown) { A.x *= 0.5; A.y *= 0.5; A.z *= 0.5; }
     if (this.righting) { const g = this.mass * 14 * Math.max(1, this.width); A.x += g; A.y += g; A.z += g; }
@@ -1272,8 +1299,8 @@ class Vessel {
         this.brakeOut += ((this.brake ? 1 : 0) - this.brakeOut) * Math.min(1, dt * 5);
         for (const p of this.airbrakes) { cdA += p.def.airbrake * this.brakeOut; p.deflect = this.brakeOut * 1.1; }
       }
-      const above = alt - this.groundHeight();
-      for (const p of this.parts) {
+      const above = alt - this.groundHeight(), CL = this.shipLoops(); // [WP10b] (a ship: her chutes alone, in order; none of the stock ones has one)
+      for (const p of CL ? CL.chutes : this.parts) {
         if (!p.def.chute || p.deployed <= 0 || p.used) continue;
         if (p.def.brakeChute) { // a drag chute: just drag, opens at once, collapses when the craft stops
           if (p.deployed < 1) p.deployed = Math.min(1, p.deployed + dt * 2);
@@ -1483,6 +1510,11 @@ class Vessel {
   updateHeat(dt, rho, v, vb, sim) {
     // compression heating only matters well above the speed of sound (jets don't glow; reentries do)
     const flux = rho > 0 ? rho * v * v * v * smoothstep(500, 1400, v) : 0;
+    // [WP10b] a ship under 500 m/s (no flux) with every part at AMBIENT_T after the last step's heat (shipLoops' cool): the
+    // loop below would leave each part's temperature as it is (T + (0 - 0·0.08)·dt), burn none and find the worst 0.
+    // (Only this method changes a vessel's parts' temperatures; a part new or restored comes with a new parts array)
+    const SL = this.shipLoops();
+    if (SL && SL.cool && flux === 0 && Number.isFinite(dt)) { this.maxHeat = 0; this.heatFlux = flux; return false; }
     let front = -Infinity;
     if (flux > 2e6) {
       const lx = vb.x / v, ly = vb.y / v, sz = vb.z / v, lz = Math.abs(sz);
@@ -1510,6 +1542,9 @@ class Vessel {
       sim.breakParts(this, burned, 'heat');
       return true;
     }
+    // [WP10b] (a ship: cool when every part came out of this at AMBIENT_T exactly, with no flux; none warmer than it if
+    // the worst is 0, so this looks only while it could be so, and stops at the first part that isn't)
+    if (SL && SL === this._shl) SL.cool = flux === 0 && worst === 0 && Number.isFinite(dt) && this.parts.every((p) => p.temp === AMBIENT_T);
     return false;
   }
 
