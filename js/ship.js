@@ -5304,7 +5304,12 @@ const Ship = (() => {
     if (a.nb) { // [WP10b] S1: the offset for the hulls lying stopped, at NBATTLE.ease °/s either way
       const NB = SHIP.NBATTLE, now = clockOf(F), S0 = Number.isFinite(a.offS) && now - a.offSAt < 1 && now >= a.offSAt ? a.offS : 0, m = (NB.ease * DEG) / AIC.think;
       if (!nS) a.stSide = 0;
-      a.offS = S0 + clamp((nS ? stopOff(v, a, hdg, nS, u, psi) : 0) - S0, -m, m); a.offSAt = now;
+      // (her side changed: the offset starts from her bow, never sweeping her ordered heading back across the hull from
+      // the side it was on: an allied Vizby whose heading had drifted to port while she backed, her side switched to port,
+      // was ordered 116° to starboard of her bow, across your stopped ship, for 20 s, and lay against your side for two
+      // minutes)
+      const sd0 = a.stSide, k = nS ? stopOff(v, a, hdg, nS, u, psi) : 0, B0 = sd0 && a.stSide && a.stSide !== sd0 ? clamp(wrapAngle(psi - hdg) - off, -90 * DEG, 90 * DEG) : S0;
+      a.offS = B0 + clamp(k - B0, -m, m); a.offSAt = now;
       const h = hdg + clamp(off + a.offS, -90 * DEG, 90 * DEG);
       if (!nS) a.stEdge = 0;
       a.way = nS ? wayOf(v, a, F, psi, hdg + clamp(off + a.stEdge, -90 * DEG, 90 * DEG), u, nS) : ((a.wayA = false), null);

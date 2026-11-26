@@ -538,6 +538,46 @@ R(`var passScene = (S) => { const out = { hits: 0, gap: Infinity, helmRev: 0, of
     o.every((r) => r.hits === 0 && r.gap > 15), o);
 }
 
+// 4o. [WP10b] S1: when the side she passes a hull lying stopped on changes, her ordered heading starts from her bow and
+// never sweeps back across the hull (review: in the seeded $120k battle, seed 21, an allied Vizby picked starboard of your
+// ship stopped ahead, backed while her column slowed, her heading drifted to port across your hull's middle, her side
+// switched to port, and the offset ran back from +74° at 8°/s: she was ordered 116° to starboard of her bow, across your
+// ship, for 20 s, went astern too late and lay against your side for two minutes). As there at 618 s: a Vizby heading 226°
+// at 6 m/s for zone A (270°), her side's Arley adrift on her starboard bow (its ends 174 m ahead 51 m off and 334 m ahead 18
+// m off), her side starboard with its offset at +74°. One helm: the side port, her ordered heading within 10° of her bow;
+// 40 s on: never ordered over 70° off her bow, the hulls over 30 m apart, never astern, no hits
+{
+  const o = J(`(() => { const D = Math.PI / 180, out = {}, ad = SHIP.NBATTLE.adrift, dmg = Combat.damage;
+    const keel = (v) => { const B = v.bounds, c = v.com || { y: 0 }; return [v.toWorld(B.minX, c.y, 0), v.toWorld(B.maxX, c.y, 0), Math.max(Math.abs(B.minZ || 0), Math.abs(B.maxZ || 0))]; };
+    const segD = (a0, a1, b0, b1) => { let best = Infinity; for (let i = 0; i <= 40; i++) { const t = i / 40, P = { x: a0.x + (a1.x - a0.x) * t, y: a0.y + (a1.y - a0.y) * t, z: a0.z + (a1.z - a0.z) * t }; const dx = b1.x - b0.x, dy = b1.y - b0.y, dz = b1.z - b0.z, L = dx * dx + dy * dy + dz * dz, u = Math.max(0, Math.min(1, ((P.x - b0.x) * dx + (P.y - b0.y) * dy + (P.z - b0.z) * dz) / L)); best = Math.min(best, Math.hypot(P.x - b0.x - dx * u, P.y - b0.y - dy * u, P.z - b0.z - dz * u)); } return best; };
+    const sideOf = (q) => (q && q.ai && q.ai.nb ? q.ai.side : q && q._nb ? 0 : -1);
+    try {
+      SHIP.NBATTLE.adrift = 1e6;
+      fresh(21); Math.random = mulberry32(21); var F = world(); Ship.practice({ F, money: 120000, design: null, seed: 21 }); go(F, 2); F.active.parts.forEach((p) => { p.hp = 1e9; });
+      const B = Ship.battle; B.ordT = 1e12;
+      const put = (v, e, z, yaw, sp) => { v.placeOnSurface(EARTH, siteAngle(EARTH, e), 0, z, yaw); Ship.launch(v, { e, z, yaw }); const q = v.ai; if (q) { q.path = null; q.wayTo = null; q.avoid = null; q.away = null; q.lead = null; q.tgt = null; q.seen = false; }
+        const Fw = qrot(v.q, v.sh.ax.x, v.sh.ax.y, v.sh.ax.z); v.vx = Fw.x * sp; v.vy = Fw.y * sp; v.vz = Fw.z * sp; v.parts.forEach((p) => { p.hp = 1e9; }); };
+      const zone = (id) => { const z = B.obj.zones.find((q) => q.id === id); return { zone: z.id, e: z.e, z: z.z, r: z.r }; };
+      const pool = ships(1).slice(), take = (k) => pool.splice(pool.findIndex((v) => v.ai.key === k), 1)[0], v = take('vizby'), h = take('arley');
+      let k = 0; for (const q of ships()) if (q !== v && q !== h) { q.ai.role = 'passive'; q.ai.lead = null; put(q, 14700 + 260 * k, 6850 - (k % 2) * 140, 0, 0); k++; }
+      put(F.active, 14700, 2700, 0, 0);
+      put(h, 20793, 3952, -124 * D, 0); F.breakParts(h, h.sh.rudders.slice());
+      v.ai.role = 'passive'; go(F, 1, () => { put(v, 21000, 3800, -136 * D, 6); }); // (the Arley's helm finds herself adrift)
+      const a = v.ai, S = v.sh; a.role = 'fight'; a.goal = zone('A'); a.hold = false;
+      a.stSide = 1; a.stEdge = 6 * D; a.offS = 74 * D; a.offSAt = F.time; a.way = null; a.wayA = false;
+      Ship._ai.helm(v, F, F.time);
+      out.side = a.stSide; out.off = Math.round(wrapAngle(S.hold - Ship.heading(v, S)) / D);
+      let gap = Infinity, hits = 0, maxOff = 0, astern = 0;
+      Combat.damage = function (q, p, amt, cause, sim, by) { if (by && q !== by && sideOf(q) >= 0 && sideOf(q) === sideOf(by)) hits++; return dmg.apply(this, arguments); };
+      go(F, 40, (F, f) => { if (f % 6) return; const A = keel(v), Q = keel(h); gap = Math.min(gap, segD(A[0], A[1], Q[0], Q[1]) - A[2] - Q[2]);
+        maxOff = Math.max(maxOff, Math.abs(wrapAngle(S.hold - Ship.heading(v, S)))); if (S.tel < 0) astern += 0.1; });
+      Object.assign(out, { gap: +gap.toFixed(1), hits, maxOff: Math.round(maxOff / D), astern: Math.round(astern) });
+    } finally { Combat.damage = dmg; SHIP.NBATTLE.adrift = ad; }
+    return JSON.stringify(out); })()`);
+  t(`her side changed: her ordered heading starts from her bow (side ${o.side}, ${o.off}° off her bow), never sweeping back across the hull (at most ${o.maxOff}° off her bow in 40 s), ${o.gap} m between the hulls, ${o.astern} s astern, ${o.hits} hits`,
+    o.side === -1 && Math.abs(o.off) <= 10 && o.maxOff <= 70 && o.gap > 30 && o.astern === 0 && o.hits === 0, o);
+}
+
 // ================================================================ ships lost and back
 // 5. An enemy ship you sink: her side loses 30 + her price / $2,500 tickets, she is your kill, the feed says it; she
 // comes back NBATTLE.back s later at her side's start, out of your side's sight where it can be
