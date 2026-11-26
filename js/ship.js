@@ -204,7 +204,8 @@ const SHIP = {
     // her helm hard over, or while she can't turn clear in time (her turn's advance: `turn` × her length × the sine of
     // the turn, `lag` × her length more); astern only then and within way[2] m and way[1] s of her way, backing
     // `wayH` × her length further, and never with a hull within way[2] m of her stern's track
-    gapT: 3, lead: 8, side: 20, wayM: 20, wayN: 2, turn: 1, lag: 0.5, wayH: 0.5 },
+    gapT: 3, lead: 8, side: 20, wayM: 20, wayN: 2, turn: 1, lag: 0.5, wayH: 0.5,
+    shoal: 3 }, // ([WP10b] S1: a wreck standing within her draft and `shoal` m of the surface is met as a hull lying stopped)
   // ---- waves (§5.1): at Moderate, [amplitude m, period s, direction ° from the swell's heading, phase rad]
   SEA: { calm: { a: 0.3, t: 0.75 }, moderate: { a: 1.0, t: 1.0 }, rough: { a: 2.5, t: 1.36 } }, // amplitude and period factors
   WAVES: [[0.28, 5.5, 0, 0.0], [0.18, 4.4, 25, 1.7], [0.12, 6.6, -20, 4.1], [0.07, 3.3, 50, 2.6]],
@@ -5289,7 +5290,7 @@ const Ship = (() => {
     let off = 0, psi = 0, u = 0, nS = 0;
     if (a.nb) { psi = heading(v, v.sh); const Fw = qrot(v.q, v.sh.ax.x, v.sh.ax.y, v.sh.ax.z, _wf); u = v.vx * Fw.x + v.vy * Fw.y + v.vz * Fw.z; } // [WP10b] finish2
     for (const o of F.vessels) {
-      if (o === v || o.dead || o.wreck || !o.hydro || !o.parts.length || (o.sh && !o.afloat)) continue;
+      if (o === v || o.dead || (o.wreck && !(a.nb && shoal(o, v))) || !o.hydro || !o.parts.length || (o.sh && !o.afloat && !o.wreck)) continue;
       const mate = o === a.lead || (o.ai && o.ai.lead === v) || (!!a.nb && !!o.ai && o.ai.nb === a.nb && o.ai.side === a.side); // ([WP10b] a Naval Practice battle's: any ship of her side)
       if (mate && !a.nb) continue; // (her column's own keep their places)
       const st = !!a.nb && !o.isDebris && (o.fate || still(o)), close = mate && !st; // [WP10b] (a mate under way: close quarters; one lying stopped: the room any hull gets)
@@ -5318,6 +5319,16 @@ const Ship = (() => {
     }
     return hdg + clamp(off, -90 * DEG, 90 * DEG);
   }
+  // [WP10b] S1: a wreck (frozen where she lies) that stands within her draft and NBATTLE.shoal m of the surface: met as a
+  // hull lying stopped (review: in a seeded $75k battle a Vizby given up settled on an 18.7 m bed by the bow, her stern
+  // 11 m out of the water; wrecks were passed over as if deep, and her side's Osca ran into her at 15.8 m/s, 7,615 of
+  // damage each way). Its top (its bounds' highest corner over the sea) is found once, the first time it is asked
+  const shoal = (o, v) => {
+    if (o.wTop == null) { const B = o.bounds, b = o.body || EARTH, lv = o.sh && o.sh.level > -Infinity ? o.sh.level : 0; let t = -Infinity;
+      if (B) for (const x of [B.minX, B.maxX]) for (const y of [B.minY, B.maxY]) for (const z of [B.minZ, B.maxZ]) { const P = o.toWorld(x, y, z); t = Math.max(t, Math.hypot(P.x, P.y, P.z) - b.radius - lv); }
+      o.wTop = t; }
+    return o.wTop > -((v.draft || 3) + SHIP.NBATTLE.shoal);
+  };
   // [WP10b] S1: her half beam, and her bow and stern from her centre along her axis (m)
   const beamOf = (S) => (S.bb && Number.isFinite(S.bb.z0) ? Math.max(-S.bb.z0, S.bb.z1, 0) : 0);
   const axOf = (v) => (v.com ? v.com.x * v.sh.ax.x + v.com.y * v.sh.ax.y : 0);
@@ -5407,7 +5418,7 @@ const Ship = (() => {
   function asternClear(v, F, psi) {
     const NB = SHIP.NBATTLE, st = sternOf(v), wv = beamOf(v.sh) + NB.wayM, back = wrapAngle(psi + Math.PI);
     for (const o of F.vessels) {
-      if (o === v || o.dead || o.wreck || !o.hydro || !o.parts.length || (o.sh && !o.afloat) || hdist(o, v) > st + (o.reach || 0) + NB.way[2] + 50) continue;
+      if (o === v || o.dead || (o.wreck && !shoal(o, v)) || !o.hydro || !o.parts.length || (o.sh && !o.afloat && !o.wreck) || hdist(o, v) > st + (o.reach || 0) + NB.way[2] + 50) continue;
       keelEN(v, o, _kA, 0);
       const g = gapOn(_kA, back, 6, wv, st); // (astern: her heading turned about, her stern for a bow)
       if (g != null && g < NB.way[2]) return false;
