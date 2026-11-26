@@ -1055,7 +1055,9 @@ of the bearings the hulls ahead block, overlapping ones merged, so two hulks wit
 between. She keeps to the side her bow is on, never crossing the hull to the other edge (past an edge, that edge's;
 between them, the other only when `side` 20° nearer her heading, never while her way is off for one), and the offset
 moves at `ease` 8°/s either way. Her way comes off only for a hull whose keel line lies within both half
-beams and `wayM` 20 m of her track ahead of her bow: Slow within `wayN` 2 lengths or `way[0]` 40 s, her helm hard over;
+beams and `wayM` 20 m of her track ahead of her bow: Slow within `wayN` 2 lengths or `way[0]` 40 s, her helm hard over
+(and while her own helm wants Stop with her still under way, Slow astern: stopped engines barely steer her, waterjets not
+at all);
 astern only while she can't turn clear in time (her length × `turn` × the sine of the turn and `lag` 0.5 length more)
 and within `way[2]` 60 m and `way[1]` 20 s of her way, Half astern then Slow astern, backing `wayH` half a length
 further; with a hull within `way[2]` of her stern's track, Stop instead.

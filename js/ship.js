@@ -5308,6 +5308,7 @@ const Ship = (() => {
       const h = hdg + clamp(off + a.offS, -90 * DEG, 90 * DEG);
       if (!nS) a.stEdge = 0;
       a.way = nS ? wayOf(v, a, F, psi, hdg + clamp(off + a.stEdge, -90 * DEG, 90 * DEG), u, nS) : ((a.wayA = false), null);
+      a.wayU = u; // (her way along her heading, m/s: helm's)
       return h;
     }
     return hdg + clamp(off, -90 * DEG, 90 * DEG);
@@ -5460,7 +5461,11 @@ const Ship = (() => {
     hdg = avoidShips(v, F, hdg, a.state === 'column' ? AIC.column / 2 : AIC.avoid);
     const A = a.avoid && now < a.avoid.until ? a.avoid : null;
     if (A) { hdg = a.want + A.off; if (A.slow) tel = Math.min(tel, a.state === 'comb' && !a.nb ? 4 : 1); } // ([WP10b] a Naval Practice battle's ship slows for the shallows even combing a torpedo's track)
-    if (a.nb && a.way != null) tel = Math.min(tel, a.way); // [WP10b] finish2 (a hull lying stopped on her track ahead: her way off)
+    if (a.nb && a.way != null) tel = a.way === 1 && tel === 0 && a.state !== 'hold' && a.wayU > 1 ? (asternClear(v, F, psi) ? -1 : 0) : Math.min(tel, a.way); // [WP10b] finish2 (a hull lying stopped on her track ahead: her way off)
+    // ([WP10b] S1: her helm stopping her engines while she is still under way toward such a hull: Slow astern, to take her
+    // way off before it rather than coast, as a ship with her engines stopped answers her helm little and one on
+    // waterjets not at all: an allied Vizby in column, her engines stopped as she closed on her lead, coasted at 7 m/s
+    // onto your ship's quarter with her helm hard over and her heading still swinging the other way)
     order(v, hdg, tel, F);
   }
   // [WP10b] open water (her draft and 3 m more under her) 300 and 600 m along heading h, in her battle's area

@@ -414,7 +414,8 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
 // 1/10 s: hits from her own side, the hulls' gap (between their reaches, or within 150 m of them their keels' segments less
 // their half beams), her helm's order past 20° either way swung over to the other side (reversals), her stopped hulls'
 // offset (a.offS) swung over past 10°, her telegraph ahead <-> astern, s astern; when she is past them all (her centre her
-// reach and 8 m beyond the far one along her way). S.swAt: at that many s her goal becomes zone S.goal2 (4m)
+// reach and 8 m beyond the far one along her way). S.swAt: at that many s her goal becomes zone S.goal2 (4m); S.lead: the
+// hulk (its index) she follows in column (4n)
 R(`var passScene = (S) => { const out = { hits: 0, gap: Infinity, helmRev: 0, offRev: 0, telRev: 0, astern: 0, past: null, rud: 0, rud0: 0 }, ad = SHIP.NBATTLE.adrift, dmg = Combat.damage;
   const keel = (v) => { const B = v.bounds, c = v.com || { y: 0 }; return [v.toWorld(B.minX, c.y, 0), v.toWorld(B.maxX, c.y, 0), Math.max(Math.abs(B.minZ || 0), Math.abs(B.maxZ || 0))]; };
   const segD = (a0, a1, b0, b1) => { let best = Infinity; for (let i = 0; i <= 40; i++) { const t = i / 40, P = { x: a0.x + (a1.x - a0.x) * t, y: a0.y + (a1.y - a0.y) * t, z: a0.z + (a1.z - a0.z) * t }; const dx = b1.x - b0.x, dy = b1.y - b0.y, dz = b1.z - b0.z, L = dx * dx + dy * dy + dz * dz, u = Math.max(0, Math.min(1, ((P.x - b0.x) * dx + (P.y - b0.y) * dy + (P.z - b0.z) * dz) / L)); best = Math.min(best, Math.hypot(P.x - b0.x - dx * u, P.y - b0.y - dy * u, P.z - b0.z - dz * u)); } return best; };
@@ -432,6 +433,7 @@ R(`var passScene = (S) => { const out = { hits: 0, gap: Infinity, helmRev: 0, of
     put(F.active, 14700, 2700, 0, 0);
     put(v, S.ram[1], S.ram[2], S.ram[3] * D, S.ram[4]); v.ai.goal = zone(S.ram[5]); v.ai.hold = false;
     S.hulks.forEach((h, i) => { const o = H[i]; put(o, h[1], h[2], h[3] * D, 0); if (h[4] === 'adrift') F.breakParts(o, o.sh.rudders.slice()); else { o.ai.goal = zone(h[5]); o.ai.hold = false; } });
+    if (S.lead != null) v.ai.lead = H[S.lead];
     const hz = S.hulks.filter((h) => h[4] === 'hold').map((h) => B.obj.zones.find((q) => q.id === h[5])), E0 = S.ram[1], far = Math.min(...S.hulks.map((h) => h[1]));
     out.rud0 = v.sh.rudders.length;
     Combat.damage = function (o, p, amt, cause, sim, by) { if (by && o !== by && sideOf(o) >= 0 && sideOf(o) === sideOf(by)) out.hits++; return dmg.apply(this, arguments); };
@@ -520,6 +522,20 @@ R(`var passScene = (S) => { const out = { hits: 0, gap: Infinity, helmRev: 0, of
   const o = J(`(() => JSON.stringify([35, 40, 45].map((sw) => passScene({ seed: 21, secs: 100, ram: ['vizby', 21700, 3800, 180, 11, 'A'], hulks: [['arley', 20800, 3860, 0, 'adrift']], swAt: sw, goal2: 'C' }))))()`);
   t(`her course swung across a hull lying stopped: she keeps to the side her bow is on, ${o.map((r, i) => `turned for C ${35 + 5 * i} s on: ${r.hits} hits, ${r.gap} m between the hulls, ${r.astern} s astern, the offset swung over ${r.offRev} times`).join('; ')}`,
     o.every((r) => r.sw && r.hits === 0 && r.gap > 30 && r.astern === 0 && r.telRev === 0 && r.offRev === 0), o);
+}
+
+// 4n. [WP10b] S1: a ship whose helm stops her engines while she is still under way toward a hull lying stopped on her
+// track backs her way off, Slow astern, rather than coast onto it with her helm over (review: an allied Vizby in column,
+// her engines stopped as she closed on her lead, coasted at 7 m/s onto your ship's quarter: a ship with her engines
+// stopped answers her helm little, and one on waterjets not at all). A ship at 7 m/s in column astern of her lead lying
+// stopped on its track (adrift): a Vizby 300 m astern of an Arley and 30 m off its track, an Arley 400 m astern of a Vizby
+// on it. No hits, the hulls over 15 m apart (on a526494, coasting: 3.4 m and 0.7 m)
+{
+  const o = J(`(() => JSON.stringify([
+    passScene({ seed: 21, secs: 120, ram: ['vizby', 21700, 3770, 180, 7, 'A'], hulks: [['arley', 21400, 3800, 180, 'adrift']], lead: 0 }),
+    passScene({ seed: 21, secs: 120, ram: ['arley', 21800, 3800, 180, 7, 'A'], hulks: [['vizby', 21400, 3800, 180, 'adrift']], lead: 0 })]))()`);
+  t(`a ship whose helm stops her engines short of a hull lying stopped on her way backs her way off: ${o.map((r, i) => `${['a Vizby 300 m astern of her lead', 'an Arley 400 m astern of hers'][i]}: ${r.hits} hits, ${r.gap} m between the hulls, ${r.astern} s astern`).join('; ')}`,
+    o.every((r) => r.hits === 0 && r.gap > 15), o);
 }
 
 // ================================================================ ships lost and back
