@@ -3731,6 +3731,7 @@ const Builder = {
     // an aircraft's X-ray (or a set's peek): the bodies holding radar sets go see-through over them
     const hosts = PartPaint.xray && !this.xrayArmour() ? new Set(this.parts.filter((p) => innerRadar(p.def)).map((p) => p.att)) : null;
     const d = this.drag;
+    PartPaint.ship = shipPaintOf(this.parts); // [WP16a] (a ship's model context, for her parts' 2D art: null without a ship part)
     try {
       // back to front (the view looks from +z): parts on the far side are drawn first and fade into the
       // blueprint; wings and pods go over the hull they pass through
@@ -3771,7 +3772,7 @@ const Builder = {
         if (g1 && (Math.abs(g1.x - gp.x) > 0.01 || Math.abs(g1.y - gp.y) > 0.01)) { ctx.globalAlpha = 0.35; drawPart(ctx, { ...gp, ...g1 }, lw); }
         ctx.globalAlpha = 1;
       }
-    } finally { PartPaint.xray = null; PartPaint.armour = false; }
+    } finally { PartPaint.xray = null; PartPaint.armour = false; PartPaint.ship = null; } // [WP16a] (PartPaint.ship cleared)
     if (this.kind === 'ship') this.drawWaterline(ctx, lw); // (the ships update: where she floats)
     this.arcLabels = null;
     if (this.tg) this.drawArcs(ctx, lw, XY);

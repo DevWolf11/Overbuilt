@@ -2563,10 +2563,12 @@ function skinOf(p) { return p.skin || ownSkin(p.def); }
 // With flat = true, parts are painted without fake cylinder shading (used for 3D textures,
 // where real lighting does the shading). skin: the SKINS entry of the part being drawn, if any
 // (set by drawPart only).
-const PartPaint = { flat: false, skin: null, camoAt: null, xray: null, armour: false }; // camoAt: [x, y], where a part drawn at the origin really is (a 3D texture), so its camouflage lines up with its neighbours'
+const PartPaint = { flat: false, skin: null, camoAt: null, xray: null, armour: false, ship: null }; // camoAt: [x, y], where a part drawn at the origin really is (a 3D texture), so its camouflage lines up with its neighbours'
 // xray: the builder's X-ray (the design's parts, or true): armour drawn as an outline over a faint fill, what is inside
 // (inner parts, built-in crew and stores) on top; armour: its armour view (plate edges coloured by thickness). The
 // builder sets both around its blueprint only (ground update parts: gvDraw at the end of this file).
+// ship [WP16a]: while the builder's blueprint or World's 2D view draws a design with a ship part, its model context
+// (shipPaintOf: the vessel's { stealth, aegis, no, name }, parts, and of(p) for a part's { nb, bay, egg }); null otherwise
 function darkGradient0(ctx, l, r) { // stealth grey
   if (PartPaint.flat) return '#4b5058';
   const g = ctx.createLinearGradient(l, 0, r, 0);
@@ -7218,4 +7220,101 @@ function nvKitEnd(ctx, p, lw, end) {
   const d = p.def, h = d.h, D = d.depth || d.w;
   if (d.style === 'nvVls') { ctx.fillStyle = '#3a3f45'; ctx.fillRect(-D / 2, -h / 2, D, h); }
   void lw; void end;
+}
+// ==== ships: model context [WP16a] ====
+// What a ship part's 3D model and 2D art may depend on besides its own def and paint (docs/ships/WP16.md §5): looks only,
+// never saved, sent or read by the sim. The vessel's fields (shipCtx): stealth (a part with def.stealth aboard), aegis (two
+// or more Vertical Launchers and no Helicopter Hangar: an area-defence ship, whose bridge wears array faces), no (her hull
+// number: WP16b's shipNumber(parts, salt) once it exists, else null) and name (her design's name as her transom carries it:
+// shipName). A part's own (shipPartCtx): nb (which of its four walls another part's box butts), bay (the Deckhouse nearest
+// amidships carries the boats) and egg (the forward-most Fire-Control Radar of a ship that is neither aegis nor stealth
+// wears a white egg radome). Parts3D keys a model by only the fields its style lists in CTX_USE (never no or name: text is
+// drawn by per-vessel label patches), and VesselMesh keeps each part's context per part object, so a split's halves keep
+// theirs and build nothing. The builder's and World's 2D draws set PartPaint.ship (shipPaintOf) while they draw a design
+// with a ship part, so the 2D art can follow the same context; a part drawn on its own (the tray, a 3D texture) sees null.
+const SHIP_NB = { fore: 1, aft: 2, port: 4, stbd: 8 }; // (nb's bits: the part's own +x, -x, -z and +z walls)
+// A design's name as a ship's transom carries it: capitals, digits, spaces and hyphens only, the first two words, at most
+// 14 characters ('' when nothing is left). Text from a peer goes through here before it becomes geometry, never into HTML.
+function shipName(s) {
+  if (typeof s !== 'string') return '';
+  const w = s.slice(0, 200).toUpperCase().replace(/[^A-Z0-9 -]+/g, ' ').trim().split(/\s+/).filter(Boolean).slice(0, 2).join(' ');
+  return w.slice(0, 14).trim();
+}
+// The vessel's context { stealth, aegis, no, name }. salt: what sets her number apart from another of her design (WP16b's
+// shipNumber: the owner's room id, or an AI ship's order of first sight; 0 solo); name: her design's name (shipName'd).
+function shipCtx(parts, salt, name) {
+  let stealth = false, vls = 0, hangar = false;
+  for (const p of parts) {
+    const d = p && p.def;
+    if (!d) continue;
+    if (d.stealth) stealth = true;
+    if (d.ship && d.style === 'nvVls') vls++;
+    if (d.hangar) hangar = true;
+  }
+  const no = typeof shipNumber === 'function' ? shipNumber(parts, salt || 0) : null; // (WP16b's, when it is in)
+  return { stealth, aegis: vls >= 2 && !hangar, no: no == null ? null : no, name: shipName(name) || null };
+}
+// A part's box in part space: [x0, x1, y0, y1, z0, z1] (its side-view rectangle, turned, through its depth)
+function shipBox(p) { const R = partRect(p), z = partZ(p), D = partDepth(p) / 2; return [R.l, R.r, R.b, R.t, z - D, z + D]; }
+// A ship part's own context, given the vessel's (vctx, shipCtx's; worked out when not given): { nb, bay, egg }.
+//   nb: 4 bits (SHIP_NB) in the part's own frame, its quarter turn undone (a ground-update part's flip changes nothing in 3D,
+//     so it isn't undone): a wall is butted when another part's box (not a hull's, nor an inner part's) reaches it from
+//     outside, within 0.3 m of it, over at least half its area. Hulls and inner parts: 0.
+//   bay: 1 for the Deckhouse (style house) whose centre is nearest the middle of her hulls' length (the first on a tie).
+//   egg: 1 for the forward-most Fire-Control Radar (tradar, track) when she is neither aegis nor stealth.
+function shipPartCtx(p, parts, vctx) {
+  const d = p.def, V = vctx || shipCtx(parts), out = { nb: 0, bay: 0, egg: 0 };
+  if (!d || !d.ship) return out;
+  if (!d.shull && !d.inner) {
+    const A = shipBox(p), r = (p.rot || 0) & 3, others = [];
+    for (const q of parts) if (q !== p && q.def && !q.def.shull && !q.def.inner) others.push(shipBox(q));
+    // a wall: its axis (0 x, 1 y, 2 z) and side (+1, -1); butted by a box whose near side is within 0.3 m outside it and
+    // whose far side is past it, overlapping at least half the face's area over the other two axes
+    const wall = (ax, s) => {
+      const F = s > 0 ? A[ax * 2 + 1] : A[ax * 2], o = [0, 1, 2].filter((k) => k !== ax), area = (A[o[0] * 2 + 1] - A[o[0] * 2]) * (A[o[1] * 2 + 1] - A[o[1] * 2]);
+      if (!(area > 1e-6)) return false;
+      for (const B of others) {
+        const near = s > 0 ? B[ax * 2] - F : F - B[ax * 2 + 1], far = s > 0 ? B[ax * 2 + 1] - F : F - B[ax * 2];
+        if (near > 0.3 || far <= 1e-6) continue;
+        let ov = 1;
+        for (const k of o) ov *= Math.max(0, Math.min(A[k * 2 + 1], B[k * 2 + 1]) - Math.max(A[k * 2], B[k * 2]));
+        if (ov >= 0.5 * area - 1e-9) return true;
+      }
+      return false;
+    };
+    const fx = [[0, 1], [1, 1], [0, -1], [1, -1]][r]; // (the part's own +x runs along part space's +x, +y, -x, -y for a turn of 0..3: partPt)
+    if (wall(fx[0], fx[1])) out.nb |= SHIP_NB.fore;
+    if (wall(fx[0], -fx[1])) out.nb |= SHIP_NB.aft;
+    if (wall(2, -1)) out.nb |= SHIP_NB.port;
+    if (wall(2, 1)) out.nb |= SHIP_NB.stbd;
+  }
+  if (d.style === 'house') {
+    let x0 = Infinity, x1 = -Infinity, hull = false;
+    for (const q of parts) if (q.def && q.def.shull) hull = true;
+    for (const q of parts) if (q.def && (!hull || q.def.shull)) { const R = partRect(q); x0 = Math.min(x0, R.l); x1 = Math.max(x1, R.r); }
+    const mid = (x0 + x1) / 2;
+    let best = null, bd = Infinity;
+    for (const q of parts) if (q.def && q.def.ship && q.def.style === 'house') { const e = Math.abs(q.x - mid); if (e < bd - 1e-9) { bd = e; best = q; } }
+    out.bay = best === p ? 1 : 0;
+  }
+  if (d.shape === 'tradar' && d.style === 'track' && !V.aegis && !V.stealth) {
+    let best = null;
+    for (const q of parts) if (q.def && q.def.ship && q.def.shape === 'tradar' && q.def.style === 'track' && (!best || q.x > best.x + 1e-9)) best = q;
+    out.egg = best === p ? 1 : 0;
+  }
+  return out;
+}
+// PartPaint.ship for a 2D draw of a whole design: the vessel's context, its parts and of(p) (a part's own, worked out once
+// until the layout changes); null for a design with no ship part. Cached per parts array by a layout signature.
+const SHIP_PAINT = new WeakMap();
+function shipPaintOf(parts) {
+  if (!Array.isArray(parts) || !parts.some((p) => p && p.def && p.def.ship)) return null;
+  let sig = parts.length;
+  for (const p of parts) if (p && p.def) sig += p.x * 7.13 + p.y * 3.31 + (p.rot || 0) * 1.7 + partZ(p) * 5.17 + (p.def.w + p.def.h * 1.37) * 0.011 + (p.def.ship ? 0.61 : 0.29);
+  const c = SHIP_PAINT.get(parts);
+  if (c && c.sig === sig) return c.val;
+  const V = shipCtx(parts), own = new Map(), ps = parts.filter((p) => p && p.def);
+  const val = { ...V, parts, of: (p) => { let o = own.get(p); if (!o) own.set(p, (o = shipPartCtx(p, ps, V))); return o; } };
+  SHIP_PAINT.set(parts, { sig, val });
+  return val;
 }

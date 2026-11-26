@@ -78,6 +78,10 @@ const Parts3D = (() => {
     antifoul: { color: '#7a2a22', roughness: 0.8, metalness: 0.05 },
     shipGrey: { color: SH_HAZE, roughness: 0.7, metalness: 0.2 }, // [WP5] (masts and struts in haze grey, or their paint)
     ribTube: { color: '#3b4046', roughness: 0.85, metalness: 0.02 }, // [WP5] (a RIB's hypalon tubes)
+    // [WP16a] the ships' detailed models (the models' contract): every colour in the vertices (shipVC: the shipHull kind's
+    // program), or on a camouflage skin a painted surface's colours times the pattern in metres (shipCamo: shipHullCamo's)
+    shipVC: { vertexColors: true, roughness: 0.62, metalness: 0.18 },
+    shipCamo: { vertexColors: true, roughness: 0.62, metalness: 0.18, camo: true },
   };
   const LATHE = LATHE_SHAPES; // (parts.js: the clash test shapes parts the way these recipes build them)
   const LATHE_KIND = { probe: 'gold', probeL: 'gold', engine: 'metal', spike: 'metal', ion: 'metal', shield: 'shield', sep: 'sep', tcast: 'plate', tring: 'plate', radarset: 'metal' };
@@ -668,7 +672,10 @@ const Parts3D = (() => {
   }
 
   // A model node: pieces [geometry, material kind] (merged per kind) and offset or animated sub-nodes.
+  // [WP16a] A ship piece carries a third and a fourth element, its class and flags ([geo, kind, cls, flags]: the models'
+  // contract, shipNode): then each kind's pieces are merged in class order with their runs. Without them: as ever.
   function node(list, subs, extra) {
+    if (list.some((e) => e[2] != null || e[3] != null)) return Object.assign(shipNode(list, { pieces: [], subs: subs || [] }), extra);
     const by = new Map(), n = { pieces: [], subs: subs || [] };
     for (const [g, k] of list) { if (!by.has(k)) by.set(k, []); by.get(k).push(g); }
     for (const [k, gs] of by) n.pieces.push([merge(gs), k]);
@@ -769,6 +776,812 @@ const Parts3D = (() => {
       gvTexs.set(key, t);
     }
     return t;
+  }
+
+  // ==== ships: models' contract (WP16a) ====
+  // The rules every ship part's model keeps and the tools WP16b (hulls), WP16c (superstructure, drive, kit) and WP16d (naval
+  // weapons and sensors) build with (docs/ships/WP16.md §3.1a, §5, §6.2, §7, §8's "Interfaces fixed by a1").
+  //
+  // Pieces. A ship recipe's node entries are [geo, kind, cls, flags]:
+  //   kind   'shipVC' (every colour in its vertices: paint, wear, markings; the shipHull kind's program), 'shipCamo' (a
+  //          painted surface on a camouflage skin: its vertex colours times the pattern, laid on in metres; shipHullCamo's
+  //          program) or 'glass'. SG picks shipVC or shipCamo by itself (paint goes through SC.paint(S)).
+  //   cls    'midOnly' (drawn at T2 only, swapped at T1 for its 'near' twin over the very same planes: a hull's plain loft,
+  //          the helideck's plain top; it casts the shadow), 'mid' (the main shapes: T2 up, casts), 'near' (details of 0.2 m
+  //          and more: T1 up) or 'fine' (rails, rungs, wires: T0). A ship piece given no class is 'mid'.
+  //   flags  { tall, noPick }: tall marks a thin rod (Ø ≤ 6 cm, ≤ 6 m long, a head ≤ 0.4 m: whips, staffs, a RIB's arch)
+  //          allowed outside its part's box and above the deck: never picked or hit (tall implies noPick), never casting.
+  // node() merges a node's pieces per kind and flags into one indexed geometry whose index runs [midOnly | mid | near |
+  // fine]: geo.userData.runs = { midOnly, mid, near, fine, tail: [start, count] in index entries, own: true }. tail: a hull
+  // near loft's label-region triangles (a piece marks them with geo.userData.tail, the index entries at the end of its
+  // index), gathered at the end of the near run so a drawRange can stop before them; a kind whose near run has a tail gets
+  // its fine pieces in a geometry of their own, so every tier is a single range. model() gives every other piece of a ship
+  // part runs too (all of it mid, own: false), so every ship mesh has them.
+  //
+  // Drawing. A ship mesh draws userData.range ([mid | near | fine]: the hangar's; WP16a's tiers change it in flight) and
+  // its shadow pass userData.shRange ([midOnly | mid]), put on its (shared, cached) geometry just before each draw
+  // (onBeforeRender, onBeforeShadow: render3d's city stand-ins' pattern) and back to the whole after it, so a raycast sees
+  // every triangle; only a mesh with own runs has these hooks. A mesh with no midOnly or mid run, or a tall one, never
+  // casts (instance, fade). X-ray draws [mid] only and hides glass and tall pieces (shipXray). A node hidden only for its
+  // tier carries userData.tierHidden, which the bake ignores (it walks the rigs whatever the tier), and the bake takes a
+  // ship mesh's [mid | near | fine], never a midOnly twin under its near one.
+  //
+  // Rules (test/ship-models.test.js checks them on every part whose row in its package's caps block isn't marked old):
+  // every piece classed and of an allowed kind; every midOnly with a near twin over the same planes; nothing proud or
+  // recessed by less than 3 cm; fine rods ≥ 4 cm across (stanchions 6 cm); no two triangles of one drawn set coplanar and
+  // overlapping; cut-in strips of strong contrast (ΔL* > 15) ≥ 0.8 m wide in mid, ≥ 0.3 m in near, weak ones ≥ 0.3 m,
+  // seams as tone steps; only tall rods outside the box; a building's roof at its box top and each side and top face
+  // ≥ 85 % covered by mid surface within 0.5 m (coverage), recesses ≤ 2.4 m; deterministic (no Math.random); no
+  // DoubleSide, flatShading, alphaTest, InstancedMesh, texture or custom shader; every recipe gated on d.ship.
+  //
+  // Context. model(d, flip, skin, ctx) caches a ship part's model per its paint (its colours are in its vertices) and per
+  // the context fields its style lists in CTX_USE, and calls its recipe as BUILD[r](d, false, skin, ctx), ctx holding only
+  // those fields (frozen; {} when it lists none; a part drawn on its own gets the context of a ship of that one part).
+  // A package adds its rows in its own region: Object.assign(CTX_USE, { <type | style | shape>: [fields] or (d) => fields })
+  // (looked up by the part's type, then its style, then its shape), fields from stealth, aegis, nb, bay, egg (never no or
+  // name: text is drawn by per-vessel label patches). VesselMesh works out every ship part's context once (parts.js
+  // shipCtx, shipPartCtx) and keeps it per part object (SHIP_CTX), so a split's halves build nothing new.
+  //
+  // Far. far(d, skin, ctx): a part's T3 silhouette (shipVC, no model built): FAR's row for it (by type, style, shape: a
+  // package's, (d, S, ctx) => a BufferGeometry, { top: { h, rgb } } or null for nothing seen far) else the box in the
+  // skin's paint, its top band h deep in rgb when the row gives one.
+  //
+  // Dressing. shipDress(vm, parts) (WP16b's region) and superDress(vm, parts) (WP16c's) are called by VesselMesh whenever
+  // its layout signature changes (as pylons() is), the old dressing dropped first; they hang pieces on a rig with
+  // dressRig(vm, rig, pieces), in the vessel group's frame.
+  const SHIP_CLS = ['midOnly', 'mid', 'near', 'fine'];
+  const SHIP_KINDS = new Set(['shipVC', 'shipCamo', 'glass']); // (what a ship piece may be made of: the test checks)
+  const CTX_USE = {};
+  const CTX_FIELDS = { stealth: (v) => !!v, aegis: (v) => !!v, nb: (v) => (Number.isFinite(v) ? v & 15 : 0), bay: (v) => (v ? 1 : 0), egg: (v) => (v ? 1 : 0) };
+  const CTX_NONE = Object.freeze({});
+  const SHIP_CTX = new WeakMap(); // (a ship part object -> its context: the vessel's fields and its own; looks only)
+  const ALONE = new Map();
+  const lookUp = (T, d) => (hasOwn(T, d.type) ? T[d.type] : d.style && hasOwn(T, d.style) ? T[d.style] : hasOwn(T, d.shape) ? T[d.shape] : null);
+  // the context fields a ship part's model depends on (sorted; null: none)
+  function ctxUse(d) {
+    if (!d || !d.ship) return null;
+    const u = lookUp(CTX_USE, d), f = typeof u === 'function' ? u(d) : u;
+    if (!Array.isArray(f)) return null;
+    const out = [...new Set(f.filter((k) => hasOwn(CTX_FIELDS, k)))].sort();
+    return out.length ? out : null;
+  }
+  // a part on its own: the context of a ship of that one part, at the origin (the tray, a ghost, a lone buildPart)
+  function ctxAlone(d) {
+    let c = ALONE.get(d);
+    if (!c) { const q = { def: d, type: d.type, x: 0, y: 0, z: 0, rot: 0, flip: false }, V = shipCtx([q]); c = Object.freeze({ ...V, ...shipPartCtx(q, [q], V) }); ALONE.set(d, c); }
+    return c;
+  }
+  // the fields a model uses, cleaned (ctx: the part's context, or its context alone), and the key they make
+  function ctxPick(d, ctx) {
+    const F = ctxUse(d);
+    if (!F) return { ctx: CTX_NONE, key: '' };
+    const c = ctx || ctxAlone(d), o = {}, key = [];
+    for (const k of F) { const v = CTX_FIELDS[k](c[k]); o[k] = v; key.push(k + '=' + +v); }
+    return { ctx: Object.freeze(o), key: key.join(',') };
+  }
+  // a ship part's paint for its model: its skin, else the look it comes in (null: its own colours)
+  const shipSkin = (skin, d) => cleanSkin(skin, d) || (d.look && hasOwn(SKINS, d.look) ? d.look : null);
+  function shipModel(d, skin, ctx) {
+    const r = recipe(d), s = shipSkin(skin, d), C = ctxPick(d, ctx), key = d.type + (s ? '|s:' + s : '') + (C.key ? '|c:' + C.key : '');
+    let m = models.get(key);
+    if (!m) { m = BUILD[r](d, false, s, C.ctx); m.anim = m.anim || {}; shipRuns(m); models.set(key, m); }
+    return m;
+  }
+  // every piece of a ship model gets its runs: one built before the contract (no class) is all mid, its index made
+  function defaultRuns(g) {
+    if (!g.index) {
+      const n = g.attributes.position.count, I = new (n > 65535 ? Uint32Array : Uint16Array)(n);
+      for (let i = 0; i < n; i++) I[i] = i;
+      g.setIndex(new THREE.BufferAttribute(I, 1));
+    }
+    const n = g.index.count;
+    g.userData.runs = { midOnly: [0, 0], mid: [0, n], near: [n, 0], fine: [n, 0], tail: [n, 0], own: false };
+  }
+  function shipRuns(n) {
+    for (const pc of n.pieces) if (!pc[0].userData.runs) defaultRuns(pc[0]);
+    for (const s of n.subs) shipRuns(s);
+  }
+  // runs R's classes a..b as one range [start, count] (they lie in that order); noTail: b's near run without its tail
+  function runSpan(R, a, b, noTail) {
+    const s = R[a][0], e = noTail && b === 'near' ? R.tail[0] : R[b][0] + R[b][1];
+    return [s, Math.max(0, e - s)];
+  }
+  // node()'s ship branch: per kind and flags, the pieces' triangles in class order (mergeRuns)
+  function shipNode(list, n) {
+    const by = new Map();
+    for (const e of list) {
+      const g = e[0], k = e[1], c = e[2] || 'mid', f = e[3] || null;
+      if (!SHIP_CLS.includes(c)) throw new Error(`Parts3D: a ship piece's class must be one of ${SHIP_CLS.join(', ')} (got ${c})`);
+      const fl = f && f.tall ? { tall: true, noPick: true } : f && f.noPick ? { noPick: true } : null, fk = k + (fl ? (fl.tall ? '|tall' : '|noPick') : '');
+      if (!by.has(fk)) by.set(fk, { k, fl, E: [] });
+      by.get(fk).E.push({ g, cls: c });
+    }
+    for (const { k, fl, E } of by.values()) {
+      const fine = E.filter((e) => e.cls === 'fine');
+      if (fine.length && E.some((e) => e.cls === 'near' && e.g.userData.tail > 0)) { n.pieces.push([mergeRuns(E.filter((e) => e.cls !== 'fine')), k, fl]); n.pieces.push([mergeRuns(fine), k, fl]); }
+      else n.pieces.push([mergeRuns(E), k, fl]);
+    }
+    return n;
+  }
+  // pieces [{ g, cls }] of one kind into one indexed geometry, the triangles in class order, a near piece's tail (its last
+  // g.userData.tail index entries) moved to the end of the near run; the pieces are disposed (as merge's are)
+  function mergeRuns(E) {
+    let nv = 0, ni = 0;
+    for (const e of E) { if (!e.g.attributes.normal) e.g.computeVertexNormals(); nv += e.g.attributes.position.count; ni += e.g.index ? e.g.index.count : e.g.attributes.position.count; }
+    const hasCol = E.some((e) => e.g.attributes.color), pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), col = hasCol ? new Float32Array(nv * 3).fill(1) : null;
+    const idx = new (nv > 65535 ? Uint32Array : Uint16Array)(ni), base = [];
+    let o = 0;
+    for (const e of E) {
+      const a = e.g.attributes;
+      pos.set(a.position.array, o * 3); nor.set(a.normal.array, o * 3);
+      if (a.uv) uv.set(a.uv.array, o * 2);
+      if (col && a.color) col.set(a.color.array, o * 3);
+      base.push(o);
+      o += a.position.count;
+    }
+    let k = 0;
+    const put = (e, i, from, to) => { const I = e.g.index, b = base[i]; for (let j = from; j < to; j++) idx[k++] = (I ? I.array[j] : j) + b; };
+    const cnt = (e) => (e.g.index ? e.g.index.count : e.g.attributes.position.count), tailOf = (e) => (e.cls === 'near' ? Math.min(cnt(e), Math.max(0, (e.g.userData.tail | 0) - ((e.g.userData.tail | 0) % 3))) : 0);
+    const runs = { own: true };
+    let t0 = 0;
+    for (const c of SHIP_CLS) {
+      const s0 = k;
+      E.forEach((e, i) => { if (e.cls === c) put(e, i, 0, cnt(e) - tailOf(e)); });
+      t0 = k;
+      if (c === 'near') E.forEach((e, i) => { if (e.cls === c) put(e, i, cnt(e) - tailOf(e), cnt(e)); });
+      runs[c] = [s0, k - s0];
+      if (c === 'near') runs.tail = [t0, k - t0];
+    }
+    for (const e of E) e.g.dispose();
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    if (col) g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g.userData.runs = runs;
+    return g;
+  }
+  // a ship mesh's ranges and flags (instance, dressRig); its draws' ranges set on its geometry just around each draw
+  function shipMesh(mesh, R, fl) {
+    const U = mesh.userData;
+    U.runs = R; U.range = runSpan(R, 'mid', 'fine'); U.shRange = runSpan(R, 'midOnly', 'mid');
+    if (fl && (fl.tall || fl.noPick)) { U.noPick = true; mesh.raycast = noop; }
+    if (fl && fl.tall) U.tall = true;
+    if (!shipCasts(mesh)) mesh.castShadow = false;
+    if (R.own) { mesh.onBeforeRender = rangeOn; mesh.onAfterRender = rangeOff; mesh.onBeforeShadow = shadowOn; mesh.onAfterShadow = rangeOff; }
+  }
+  // whether a mesh may cast (any non-ship mesh may: fade's rule as ever)
+  function shipCasts(mesh) { const U = mesh.userData; return !U.runs || (U.shRange[1] > 0 && !U.tall); }
+  function rangeOn() { const R = this.userData.range, D = this.geometry.drawRange; D.start = R[0]; D.count = R[1]; }
+  function shadowOn() { const R = this.userData.shRange, D = this.geometry.drawRange; D.start = R[0]; D.count = R[1]; }
+  function rangeOff() { const D = this.geometry.drawRange; D.start = 0; D.count = Infinity; }
+  // X-ray on a ship part (xrayRig): its classed meshes draw their mid run only, its glass and tall rods go
+  function shipXray(rig, on) {
+    for (const L of [rig.meshes, rig.dressMeshes]) if (L) for (const mesh of L) {
+      const U = mesh.userData, R = U.runs;
+      if (!R || !R.own) continue;
+      U.range = on ? runSpan(R, 'mid', 'mid') : runSpan(R, 'mid', 'fine');
+      if (U.tall || (mesh.material && mesh.material.userData.glass)) mesh.visible = !on;
+    }
+  }
+
+  // ---- colours (§3.4), linear rgb from sRGB as three's Color has them. A colour made from SC.paint(S) stays paint
+  // (SC.k, SC.mix, SC.foot and wear keep the mark): on a camouflage skin SG puts it in shipCamo, where it multiplies the
+  // pattern. The paint of a part with no skin and no look of its own is haze grey (as a hull's loft and shipGrey are).
+  const s2l = (c) => (c < 0.04045 ? c * 0.0773993808 : Math.pow(c * 0.9478672986 + 0.0521327014, 2.4));
+  const hexLin = (hex) => { const n = Math.floor(parseInt(String(hex).slice(1), 16)); return [s2l(((n >> 16) & 255) / 255), s2l(((n >> 8) & 255) / 255), s2l((n & 255) / 255)]; };
+  const paintTag = (c, from) => { if (from && from.paint) c.paint = true; return c; };
+  const SC = {
+    WEAR: 0.5, // (the one wear factor: rust and soot at full strength × it)
+    lin: hexLin,
+    paint: (S) => paintTag(S && S.camo ? [1, 1, 1] : hexLin(S ? S.base : SH_HAZE), { paint: true }),
+    k: (c, f) => paintTag([c[0] * f, c[1] * f, c[2] * f], c), // (a tone of it)
+    mix: (a, b, t) => paintTag([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t], a),
+    foot: (c, up) => SC.k(c, 1 - 0.06 * clamp(1 - up / 0.4, 0, 1)), // (a wall's foot 6 % darker, fading out over 0.4 m: up, the height above it)
+    haze: hexLin(SH_HAZE), deck: hexLin(SH_DECK).map((c) => c * 0.8), boot: hexLin(SH_BOOT), red: hexLin(SH_RED),
+    winBack: hexLin('#1c2529'), steelDark: hexLin(PAL.steelDark), rubber: hexLin('#26282b'), white: hexLin('#e6e8e6'), orange: hexLin('#d8642a'),
+    yellow: hexLin('#d9b82c'), navRed: hexLin('#c0302a'), navGreen: hexLin('#2f9b4a'), lamp: hexLin('#f3efe0'), bronze: hexLin('#b08d57'),
+    rust: hexLin('#7b4a2e'), soot: hexLin('#2b2b2d'), salt: hexLin('#c9cdcf'), numWhite: hexLin('#f0ecee'), numShadow: hexLin('#1e1e20'),
+    lowVis: hexLin('#3a3f44'), enamel: hexLin('#c4c8c2'),
+  };
+  SC.nonSkid = SC.deck.map((c) => c * 0.86); SC.waterway = SC.deck.map((c) => c * 1.08);
+  // a hash of a point to the centimetre, in [0, 1): deterministic variety (no Math.random anywhere in a model)
+  function hash3(x, y, z) {
+    let h = Math.imul(Math.round(x * 100) | 0, 73856093) ^ Math.imul(Math.round(y * 100) | 0, 19349663) ^ Math.imul(Math.round(z * 100) | 0, 83492791);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+  // a plate's own tone (touched-up paint): rgb within ±3 % (× k), by a hash of the point given (pass the plate's middle, so
+  // every piece of one plate takes the same tone); keeps the paint mark
+  function wear(rgb, x, y, z, k = 1) { return SC.k(rgb, 1 + 0.03 * k * (2 * hash3(x, y, z) - 1)); }
+
+  // ---- SG(S): an indexed, vertex-coloured geometry builder for ship pieces (S: the part's SKINS entry, or null).
+  // Colours: linear rgb arrays (SC), or a function (x, y, z, nx, ny, nz) => rgb of a vertex's place and normal in part
+  // space (gradients: a wall's foot, soot up a funnel). Paint (SC.paint(S) and what is made from it) on a camouflage skin
+  // goes to a shipCamo geometry, everything else to shipVC (a triangle goes where its first vertex does).
+  // Frame: local (u, v, w) -> O + u U + v V + w W (orthonormal, right-handed): frame(O, U, V, W); place(O, yaw) for a deck
+  // fitting (x along its yaw about +y, y up); wall(O, n) for a wall fitting (x along the wall, y up, z out along its outward
+  // horizontal normal n); frame() back to part space. Each primitive is a region of its own (its vertices are shared only
+  // inside it: a smooth surface shares, a faceted one doesn't):
+  //   box(x0, x1, y0, y1, z0, z1, rgb, skip)  axis-aligned in the frame; skip: the faces left out, e.g. '-y+z'
+  //   prism(pts, y0, y1, rgb, o)    a convex outline [[x, z], ...] from y0 up to y1: flat walls, caps (o.caps [bottom, top])
+  //   slab(pts, z0, z1, rgb, o)     a convex outline [[x, y], ...] (a side view) from z0 to z1: flat walls (o.open: edges
+  //                                 left out, edge k from point k to k+1), its sides (o.sides [back, front])
+  //   cyl(a, c, r0, r1, rgb, o)     a frustum from point a (radius r0) to c (r1): o.seg (8), o.smooth (seg >= 8), o.caps
+  //                                 [at a, at c] (both), o.phase (radians: where the first edge is)
+  //   rod(a, c, r, rgb, seg)        one radius, capped, seg (6) sides (faceted below 8)
+  //   lathe(prof, rgb, o)           a profile [[r, y], ...] (upwards) turned about the frame's y axis: o.seg (16), o.crease
+  //                                 (0.6 rad: a sharper turn is a hard edge), o.caps (an end with r > 0 closed: default)
+  //   quad(a, b, c, d, rgb), tri(a, b, c, rgb)   flat, counter-clockwise seen from the front
+  //   add(geo, rgb)                 a three BufferGeometry in the frame (its own colours when rgb is null and it has them)
+  // Low level: region() starts one; v(p, n, rgb) adds a vertex (local) and returns its index; t(a, b, c) a triangle of the
+  // current region's vertices as wound.
+  // Out: pieces(cls, flags, kind) -> [[geo, 'shipVC' | 'shipCamo', cls, flags], ...] (empty ones left out; kind: every
+  // triangle in one geometry of that kind, glass for instance), and the builder emptied, so one SG makes a part's pieces
+  // class by class; take() -> { vc, camo } (BufferGeometry or null) and emptied; tris() the triangles so far. A geometry
+  // has position, normal, color (linear), uv (metres / CAMO_M along the face's main axis: the camouflage's) and an index.
+  function SG(S) {
+    const camo = !!(S && S.camo);
+    let P, N, C, Tg, I, r0, F = null;
+    const reset = () => { P = []; N = []; C = []; Tg = []; I = []; r0 = 0; };
+    reset();
+    const g = {};
+    const xp = (p) => (F ? [F[0] + p[0] * F[3] + p[1] * F[6] + p[2] * F[9], F[1] + p[0] * F[4] + p[1] * F[7] + p[2] * F[10], F[2] + p[0] * F[5] + p[1] * F[8] + p[2] * F[11]] : [p[0], p[1], p[2]]);
+    const xn = (n) => (F ? [n[0] * F[3] + n[1] * F[6] + n[2] * F[9], n[0] * F[4] + n[1] * F[7] + n[2] * F[10], n[0] * F[5] + n[1] * F[8] + n[2] * F[11]] : [n[0], n[1], n[2]]);
+    const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const unit = (a) => { const L = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / L, a[1] / L, a[2] / L]; };
+    g.frame = (O, U, V, W) => { F = O ? [O[0], O[1], O[2], U[0], U[1], U[2], V[0], V[1], V[2], W[0], W[1], W[2]] : null; return g; };
+    g.place = (O, yaw = 0) => { const c = Math.cos(yaw), s = Math.sin(yaw); return g.frame(O, [c, 0, -s], [0, 1, 0], [s, 0, c]); };
+    g.wall = (O, n) => { const w = unit([n[0], 0, n[2]]); return g.frame(O, [w[2], 0, -w[0]], [0, 1, 0], w); };
+    g.region = () => { r0 = P.length / 3; return g; };
+    g.v = (p, n, rgb) => {
+      const q = xp(p), m = unit(xn(n)), c = typeof rgb === 'function' ? rgb(q[0], q[1], q[2], m[0], m[1], m[2]) : rgb || SC.white;
+      P.push(q[0], q[1], q[2]); N.push(m[0], m[1], m[2]); C.push(c[0], c[1], c[2]); Tg.push(camo && c.paint ? 1 : 0);
+      return P.length / 3 - 1;
+    };
+    g.t = (a, b, c) => {
+      if (a < r0 || b < r0 || c < r0) throw new Error('SG: a triangle reaches into an earlier region');
+      I.push(a, b, c);
+      return g;
+    };
+    // a triangle turned to face `want` (a direction in the frame)
+    const tw = (a, b, c, want) => {
+      const A = [P[a * 3], P[a * 3 + 1], P[a * 3 + 2]], n = cross(sub([P[b * 3], P[b * 3 + 1], P[b * 3 + 2]], A), sub([P[c * 3], P[c * 3 + 1], P[c * 3 + 2]], A)), w = xn(want);
+      if (n[0] * n[0] + n[1] * n[1] + n[2] * n[2] < 1e-18) return;
+      if (n[0] * w[0] + n[1] * w[1] + n[2] * w[2] < 0) I.push(a, c, b); else I.push(a, b, c);
+    };
+    // a flat convex polygon (local points) facing n
+    const flat = (pts, n, rgb) => {
+      g.region();
+      const ix = pts.map((p) => g.v(p, n, rgb));
+      for (let k = 1; k + 1 < ix.length; k++) tw(ix[0], ix[k], ix[k + 1], n);
+    };
+    g.tri = (a, b, c, rgb) => { flat([a, b, c], cross(sub(b, a), sub(c, a)), rgb); return g; };
+    g.quad = (a, b, c, d, rgb) => { flat([a, b, c, d], cross(sub(b, a), sub(d, a)), rgb); return g; };
+    g.tw = (a, b, c, want) => { if (a < r0 || b < r0 || c < r0) throw new Error('SG: a triangle reaches into an earlier region'); tw(a, b, c, want); return g; };
+    g.box = (x0, x1, y0, y1, z0, z1, rgb, skip = '') => {
+      if (x0 > x1) [x0, x1] = [x1, x0];
+      if (y0 > y1) [y0, y1] = [y1, y0];
+      if (z0 > z1) [z0, z1] = [z1, z0];
+      if (!skip.includes('+x')) flat([[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]], [1, 0, 0], rgb);
+      if (!skip.includes('-x')) flat([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], [-1, 0, 0], rgb);
+      if (!skip.includes('+y')) flat([[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]], [0, 1, 0], rgb);
+      if (!skip.includes('-y')) flat([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], [0, -1, 0], rgb);
+      if (!skip.includes('+z')) flat([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [0, 0, 1], rgb);
+      if (!skip.includes('-z')) flat([[x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0]], [0, 0, -1], rgb);
+      return g;
+    };
+    // an outline's walls between two levels along an axis, each facing out from the outline's middle
+    const walls = (pts, at, a0, a1, rgb, open) => {
+      const m = pts.length;
+      let cx = 0, cy = 0;
+      for (const p of pts) { cx += p[0] / m; cy += p[1] / m; }
+      for (let k = 0; k < m; k++) {
+        if (open && open.includes(k)) continue;
+        const [x0, y0] = pts[k], [x1, y1] = pts[(k + 1) % m], L = Math.hypot(x1 - x0, y1 - y0);
+        if (L < 1e-7) continue;
+        let nx = (y1 - y0) / L, ny = -(x1 - x0) / L;
+        if (nx * ((x0 + x1) / 2 - cx) + ny * ((y0 + y1) / 2 - cy) < 0) { nx = -nx; ny = -ny; }
+        flat([at(x0, y0, a0), at(x1, y1, a0), at(x1, y1, a1), at(x0, y0, a1)], at(nx, ny, 0, true), rgb);
+      }
+    };
+    g.prism = (pts, y0, y1, rgb, o = {}) => { // (x, z) outline, y up
+      const at = (x, z, y, dir) => (dir ? [x, 0, z] : [x, y, z]), caps = o.caps || [true, true];
+      walls(pts, at, y0, y1, rgb);
+      if (caps[0]) flat(pts.map(([x, z]) => [x, y0, z]), [0, -1, 0], rgb);
+      if (caps[1]) flat(pts.map(([x, z]) => [x, y1, z]), [0, 1, 0], rgb);
+      return g;
+    };
+    g.slab = (pts, z0, z1, rgb, o = {}) => { // (x, y) outline, z across
+      const at = (x, y, z, dir) => (dir ? [x, y, 0] : [x, y, z]), sides = o.sides || [true, true];
+      walls(pts, at, z0, z1, rgb, o.open);
+      if (sides[0]) flat(pts.map(([x, y]) => [x, y, z0]), [0, 0, -1], rgb);
+      if (sides[1]) flat(pts.map(([x, y]) => [x, y, z1]), [0, 0, 1], rgb);
+      return g;
+    };
+    g.cyl = (a, c, r0c, r1c, rgb, o = {}) => {
+      const d = sub(c, a), L = Math.hypot(d[0], d[1], d[2]);
+      if (L < 1e-7) return g;
+      const ax = [d[0] / L, d[1] / L, d[2] / L], seg = Math.max(3, o.seg || 8), smooth = o.smooth != null ? o.smooth : seg >= 8, caps = o.caps || [true, true], ph = o.phase || 0;
+      const e1 = unit(Math.abs(ax[1]) < 0.9 ? cross(ax, [0, 1, 0]) : cross(ax, [1, 0, 0])), e2 = cross(ax, e1), sl = (r0c - r1c) / L;
+      const ring = (p, r, t) => [p[0] + r * (Math.cos(t) * e1[0] + Math.sin(t) * e2[0]), p[1] + r * (Math.cos(t) * e1[1] + Math.sin(t) * e2[1]), p[2] + r * (Math.cos(t) * e1[2] + Math.sin(t) * e2[2])];
+      const rad = (t) => [Math.cos(t) * e1[0] + Math.sin(t) * e2[0] + sl * ax[0], Math.cos(t) * e1[1] + Math.sin(t) * e2[1] + sl * ax[1], Math.cos(t) * e1[2] + Math.sin(t) * e2[2] + sl * ax[2]];
+      const th = (k) => ph + (k / seg) * TAU;
+      if (smooth) {
+        g.region();
+        const A = [], B = [];
+        for (let k = 0; k < seg; k++) { A.push(g.v(ring(a, r0c, th(k)), rad(th(k)), rgb)); B.push(g.v(ring(c, r1c, th(k)), rad(th(k)), rgb)); }
+        for (let k = 0; k < seg; k++) { const k1 = (k + 1) % seg, w = rad(th(k + 0.5)); tw(A[k], A[k1], B[k1], w); tw(A[k], B[k1], B[k], w); }
+      } else for (let k = 0; k < seg; k++) flat([ring(a, r0c, th(k)), ring(a, r0c, th(k + 1)), ring(c, r1c, th(k + 1)), ring(c, r1c, th(k))], rad(th(k + 0.5)), rgb);
+      if (caps[0] && r0c > 1e-6) flat(Array.from({ length: seg }, (_, k) => ring(a, r0c, th(k))), [-ax[0], -ax[1], -ax[2]], rgb);
+      if (caps[1] && r1c > 1e-6) flat(Array.from({ length: seg }, (_, k) => ring(c, r1c, th(k))), ax, rgb);
+      return g;
+    };
+    g.rod = (a, c, r, rgb, seg = 6) => g.cyl(a, c, r, r, rgb, { seg, smooth: seg >= 8 });
+    const unit2 = (a, b) => { const x = a[0] + b[0], y = a[1] + b[1], L = Math.hypot(x, y) || 1; return [x / L, y / L]; };
+    g.lathe = (prof, rgb, o = {}) => {
+      const seg = Math.max(3, o.seg || 16), crease = o.crease != null ? o.crease : 0.6, caps = o.caps || [true, true], m = prof.length;
+      if (m < 2) return g;
+      const sn = []; // each segment's outward normal in (r, y)
+      for (let i = 0; i + 1 < m; i++) { const dr = prof[i + 1][0] - prof[i][0], dy = prof[i + 1][1] - prof[i][1], L = Math.hypot(dr, dy) || 1; sn.push([dy / L, -dr / L]); }
+      const ang = (a, b) => Math.acos(clamp(a[0] * b[0] + a[1] * b[1], -1, 1));
+      g.region();
+      let prev = null;
+      for (let i = 0; i + 1 < m; i++) { // a band per segment, its rings shared with the next where the turn is smooth
+        const ringAt = (j, nrm) => { const out = []; for (let k = 0; k < seg; k++) { const t = (k / seg) * TAU, c = Math.cos(t), s = Math.sin(t); out.push(g.v([prof[j][0] * c, prof[j][1], prof[j][0] * s], [nrm[0] * c, nrm[1], nrm[0] * s], rgb)); } return out; };
+        const nA = i > 0 && ang(sn[i - 1], sn[i]) < crease ? unit2(sn[i - 1], sn[i]) : sn[i], nB = i + 2 < m && ang(sn[i], sn[i + 1]) < crease ? unit2(sn[i], sn[i + 1]) : sn[i];
+        const A = prev && i > 0 && ang(sn[i - 1], sn[i]) < crease ? prev : ringAt(i, nA), B = ringAt(i + 1, nB);
+        for (let k = 0; k < seg; k++) {
+          const k1 = (k + 1) % seg, t = ((k + 0.5) / seg) * TAU, w = [sn[i][0] * Math.cos(t), sn[i][1], sn[i][0] * Math.sin(t)];
+          tw(A[k], A[k1], B[k1], w); tw(A[k], B[k1], B[k], w);
+        }
+        prev = B;
+      }
+      const ring = (j) => Array.from({ length: seg }, (_, k) => { const t = (k / seg) * TAU; return [prof[j][0] * Math.cos(t), prof[j][1], prof[j][0] * Math.sin(t)]; });
+      if (caps[0] && prof[0][0] > 1e-6) flat(ring(0), [0, prof[1][1] >= prof[0][1] ? -1 : 1, 0], rgb);
+      if (caps[1] && prof[m - 1][0] > 1e-6) flat(ring(m - 1), [0, prof[m - 1][1] >= prof[m - 2][1] ? 1 : -1, 0], rgb);
+      return g;
+    };
+    g.add = (geo, rgb) => {
+      const A = geo.attributes.position, Cc = geo.attributes.color, Ix = geo.index;
+      if (!geo.attributes.normal) geo.computeVertexNormals();
+      const NN = geo.attributes.normal;
+      g.region();
+      const b = P.length / 3, i0 = I.length;
+      for (let i = 0; i < A.count; i++) g.v([A.getX(i), A.getY(i), A.getZ(i)], [NN.getX(i), NN.getY(i), NN.getZ(i)], rgb || (Cc ? [Cc.getX(i), Cc.getY(i), Cc.getZ(i)] : SC.white));
+      if (Ix) for (let j = 0; j + 2 < Ix.count; j += 3) I.push(b + Ix.getX(j), b + Ix.getX(j + 1), b + Ix.getX(j + 2));
+      else for (let j = 0; j + 2 < A.count; j += 3) I.push(b + j, b + j + 1, b + j + 2);
+      const det = F ? F[3] * (F[7] * F[11] - F[8] * F[10]) - F[4] * (F[6] * F[11] - F[8] * F[9]) + F[5] * (F[6] * F[10] - F[7] * F[9]) : 1;
+      if (det < 0) for (let j = i0; j < I.length; j += 3) { const q = I[j + 1]; I[j + 1] = I[j + 2]; I[j + 2] = q; } // (a mirroring frame: turned back)
+      return g;
+    };
+    g.tris = () => I.length / 3;
+    // the triangles of one target (0 vc, 1 camo; all: every one) as a geometry, or null
+    const build = (which, all) => {
+      const map = new Int32Array(P.length / 3).fill(-1), pos = [], nor = [], col = [], uv = [], idx = [];
+      for (let j = 0; j < I.length; j += 3) {
+        if (!all && Tg[I[j]] !== which) continue;
+        for (let q = 0; q < 3; q++) {
+          const i = I[j + q];
+          if (map[i] < 0) {
+            map[i] = pos.length / 3;
+            const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], nx = N[i * 3], ny = N[i * 3 + 1], nz = N[i * 3 + 2], ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
+            pos.push(x, y, z); nor.push(nx, ny, nz); col.push(C[i * 3], C[i * 3 + 1], C[i * 3 + 2]);
+            if (az >= ax && az >= ay) uv.push(x / CAMO_M, y / CAMO_M); else if (ay >= ax) uv.push(x / CAMO_M, z / CAMO_M); else uv.push(z / CAMO_M, y / CAMO_M);
+          }
+          idx.push(map[i]);
+        }
+      }
+      if (!idx.length) return null;
+      const out = new THREE.BufferGeometry(), n = pos.length / 3;
+      out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      out.setIndex(new THREE.BufferAttribute(new (n > 65535 ? Uint32Array : Uint16Array)(idx), 1));
+      return out;
+    };
+    g.take = (all) => { const o = all ? { vc: build(0, true), camo: null } : { vc: build(0), camo: build(1) }; reset(); return o; };
+    g.pieces = (cls = 'mid', flags = null, kind = null) => {
+      if (!SHIP_CLS.includes(cls)) throw new Error('SG: a class must be one of ' + SHIP_CLS.join(', '));
+      const T = g.take(!!kind), out = [];
+      if (kind) { if (T.vc) out.push([T.vc, kind, cls, flags]); return out; }
+      if (T.vc) out.push([T.vc, 'shipVC', cls, flags]);
+      if (T.camo) out.push([T.camo, 'shipCamo', cls, flags]);
+      return out;
+    };
+    return g;
+  }
+
+  // ---- cutColour(geo, polys, rgb, proj, sel): a piece's own triangles cut along convex polygons and coloured inside them
+  // (Sutherland-Hodgman, as the boot-top's bands are cut), so a marking lies in the surface itself: never an overlay. Each
+  // polygon is a list of [u, v] in the projection proj gives the triangles it may cut: 'side+' and 'side-' (facing +z or
+  // -z: u = x, v = y; a glyph on the port side reads from outside only if the caller mirrors it), 'plan' (facing up: u = x,
+  // v = z), 'plan-' (facing down), 'end' (facing fore or aft: u = z, v = y), 'end+', 'end-'; sel(n, c), when given, picks
+  // the triangles instead (n its unit normal, c its middle). rgb: the colour inside (an array), a function (p, n, old) =>
+  // rgb, or null to cut the inside away (a hole for a recess). Every piece stays in its triangle's plane (the surface is
+  // unchanged: for a hull, still shullTris'); a piece inside has vertices of its own (the colour's edge is sharp), the
+  // triangles no polygon touches keep theirs; the order of the triangles is kept, so a near loft's label-region tail
+  // (geo.userData.tail) is kept, as the index entries its triangles became. Returns a new indexed geometry (geo is left).
+  function cutColour(geo, polys, rgb, proj, sel) {
+    const A = geo.attributes, np = A.position.count, I0 = geo.index ? geo.index.array : null, n0 = I0 ? geo.index.count : np;
+    const take = (name, k) => { const a = A[name]; if (!a) return null; const out = new Array(np * k); for (let i = 0; i < np; i++) for (let q = 0; q < k; q++) out[i * k + q] = a.getComponent(i, q); return out; };
+    const pos = take('position', 3), nor = take('normal', 3), col = take('color', 3) || new Array(np * 3).fill(1), uv = take('uv', 2);
+    const PJ = { 'side+': [0, 1], 'side-': [0, 1], plan: [0, 2], 'plan-': [0, 2], end: [2, 1], 'end+': [2, 1], 'end-': [2, 1] }[proj];
+    if (!PJ && !sel) throw new Error('cutColour: proj is one of side+, side-, plan, plan-, end, end+, end-');
+    const pick = (n) => (proj === 'side+' ? n[2] > 1e-4 : proj === 'side-' ? n[2] < -1e-4 : proj === 'plan' ? n[1] > 1e-4 : proj === 'plan-' ? n[1] < -1e-4
+      : Math.abs(n[0]) >= Math.abs(n[1]) && Math.abs(n[0]) >= Math.abs(n[2]) && (proj === 'end' || (proj === 'end+' ? n[0] > 0 : n[0] < 0)));
+    const PJ2 = PJ || [0, 1];
+    // vertices made by cutting: lerp of a and b (indices) at t
+    const mk = (a, b, t) => {
+      const i = pos.length / 3, L = (arr, k) => { if (!arr) return; for (let q = 0; q < k; q++) arr.push(arr[a * k + q] + (arr[b * k + q] - arr[a * k + q]) * t); };
+      L(pos, 3); L(col, 3); L(uv, 2);
+      if (nor) { L(nor, 3); const x = nor[i * 3], y = nor[i * 3 + 1], z = nor[i * 3 + 2], l = Math.hypot(x, y, z) || 1; nor[i * 3] = x / l; nor[i * 3 + 1] = y / l; nor[i * 3 + 2] = z / l; }
+      return i;
+    };
+    const copy = (a) => mk(a, a, 0);
+    const uvOf = (i) => [pos[i * 3 + PJ2[0]], pos[i * 3 + PJ2[1]]];
+    let tris = [];
+    for (let j = 0; j + 2 < n0; j += 3) tris.push([I0 ? I0[j] : j, I0 ? I0[j + 1] : j + 1, I0 ? I0[j + 2] : j + 2, j < n0 - (geo.userData.tail | 0) ? 0 : 1]);
+    for (const poly0 of polys) {
+      if (!poly0 || poly0.length < 3) continue;
+      let ar = 0;
+      for (let k = 0; k < poly0.length; k++) { const a = poly0[k], b = poly0[(k + 1) % poly0.length]; ar += a[0] * b[1] - b[0] * a[1]; }
+      const poly = ar < 0 ? [...poly0].reverse() : poly0;
+      let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+      for (const [u, v] of poly) { u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+      const out = [];
+      for (const T of tris) {
+        const [a, b, c, tail] = T, pa = [pos[a * 3], pos[a * 3 + 1], pos[a * 3 + 2]], pb = [pos[b * 3], pos[b * 3 + 1], pos[b * 3 + 2]], pc = [pos[c * 3], pos[c * 3 + 1], pos[c * 3 + 2]];
+        const e1 = [pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]], e2 = [pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2]];
+        let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+        const nl = Math.hypot(n[0], n[1], n[2]);
+        if (nl < 1e-14) { out.push(T); continue; }
+        n = [n[0] / nl, n[1] / nl, n[2] / nl];
+        const cen = [(pa[0] + pb[0] + pc[0]) / 3, (pa[1] + pb[1] + pc[1]) / 3, (pa[2] + pb[2] + pc[2]) / 3];
+        if (!(sel ? sel(n, cen) : pick(n))) { out.push(T); continue; }
+        const q = [uvOf(a), uvOf(b), uvOf(c)];
+        if (Math.max(q[0][0], q[1][0], q[2][0]) < u0 || Math.min(q[0][0], q[1][0], q[2][0]) > u1 || Math.max(q[0][1], q[1][1], q[2][1]) < v0 || Math.min(q[0][1], q[1][1], q[2][1]) > v1) { out.push(T); continue; }
+        // split by each edge of the polygon: what lies outside an edge is kept as it was, the rest goes on to the next edge
+        let rest = [a, b, c];
+        const outside = [];
+        for (let k = 0; k < poly.length && rest.length >= 3; k++) {
+          const P0 = poly[k], P1 = poly[(k + 1) % poly.length], ex = P1[0] - P0[0], ey = P1[1] - P0[1];
+          const side = (i) => { const [u, v] = uvOf(i); return ex * (v - P0[1]) - ey * (u - P0[0]); }; // (>= 0: inside, the polygon wound anticlockwise)
+          const inn = [], ou = [];
+          for (let m = 0; m < rest.length; m++) {
+            const i = rest[m], i2 = rest[(m + 1) % rest.length], s1 = side(i), s2 = side(i2);
+            if (s1 >= 0) inn.push(i); else ou.push(i);
+            if ((s1 >= 0) !== (s2 >= 0)) { const x = mk(i, i2, s1 / (s1 - s2)); inn.push(x); ou.push(x); }
+          }
+          if (ou.length >= 3) outside.push(ou);
+          rest = inn;
+        }
+        if (rest.length < 3) { out.push(T); continue; } // (all of it outside: as it was)
+        // the piece inside, on vertices of its own (a cut point is shared with the outside pieces: copied too)
+        const cp = (outside.length ? rest : [a, b, c]).map(copy);
+        for (const ou of outside) for (let m = 1; m + 1 < ou.length; m++) out.push([ou[0], ou[m], ou[m + 1], tail]);
+        for (let m = 1; m + 1 < cp.length; m++) out.push([cp[0], cp[m], cp[m + 1], tail, 1]);
+      }
+      // colour (or drop) what is inside this polygon: each of its vertices once
+      tris = [];
+      const done = new Set();
+      for (const T of out) {
+        if (T[4] !== 1) { tris.push(T); continue; }
+        if (rgb === null) continue;
+        for (let q = 0; q < 3; q++) {
+          const i = T[q];
+          if (done.has(i)) continue;
+          done.add(i);
+          const p = [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]], c = typeof rgb === 'function' ? rgb(p, nor ? [nor[i * 3], nor[i * 3 + 1], nor[i * 3 + 2]] : null, [col[i * 3], col[i * 3 + 1], col[i * 3 + 2]]) : rgb;
+          col[i * 3] = c[0]; col[i * 3 + 1] = c[1]; col[i * 3 + 2] = c[2];
+        }
+        tris.push([T[0], T[1], T[2], T[3]]);
+      }
+    }
+    // the triangles left, with the vertices they use (in their order); drop slivers
+    const map = new Int32Array(pos.length / 3).fill(-1), P2 = [], N2 = [], C2 = [], U2 = [], idx = [];
+    let tail = 0;
+    for (const [a, b, c, t] of tris) {
+      const ux = pos[b * 3] - pos[a * 3], uy = pos[b * 3 + 1] - pos[a * 3 + 1], uz = pos[b * 3 + 2] - pos[a * 3 + 2], vx = pos[c * 3] - pos[a * 3], vy = pos[c * 3 + 1] - pos[a * 3 + 1], vz = pos[c * 3 + 2] - pos[a * 3 + 2];
+      if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) < 1e-12) continue;
+      for (const i of [a, b, c]) {
+        if (map[i] < 0) {
+          map[i] = P2.length / 3;
+          P2.push(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); C2.push(col[i * 3], col[i * 3 + 1], col[i * 3 + 2]);
+          if (nor) N2.push(nor[i * 3], nor[i * 3 + 1], nor[i * 3 + 2]);
+          if (uv) U2.push(uv[i * 2], uv[i * 2 + 1]);
+        }
+        idx.push(map[i]);
+      }
+      if (t) tail += 3;
+    }
+    const g = new THREE.BufferGeometry(), n = P2.length / 3;
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P2, 3));
+    if (nor) g.setAttribute('normal', new THREE.Float32BufferAttribute(N2, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(C2, 3));
+    if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(U2, 2));
+    g.setIndex(new THREE.BufferAttribute(new (n > 65535 ? Uint32Array : Uint16Array)(idx), 1));
+    if (!nor) g.computeVertexNormals();
+    if (geo.userData.tail) g.userData.tail = tail;
+    return g;
+  }
+
+  // ---- far(d, skin, ctx): a part's T3 silhouette, in its own frame (a shipVC geometry, flat paint: no camouflage that
+  // far; null for a part never seen there: inside a hull, or a FAR row's null). FAR rows are the packages' (by type, style,
+  // shape): (d, S, ctx) => a BufferGeometry, { top: { h, rgb } } (the default box with its top h metres in rgb: a funnel's
+  // black cap), or null. Cached per type, paint and context.
+  const FAR = {}, fars = new Map();
+  function far(d, skin, ctx) {
+    if (!d || d.inner) return null;
+    const s = d.ship ? shipSkin(skin, d) : cleanSkin(skin, d), C = ctxPick(d, ctx), key = d.type + '|' + (s || '') + '|' + C.key;
+    if (fars.has(key)) return fars.get(key);
+    const S = skinFor(s, d), f = d.ship ? lookUp(FAR, d) : null, r = typeof f === 'function' ? f(d, S, C.ctx) : undefined;
+    let out = null;
+    if (r && r.isBufferGeometry) out = r;
+    else if (r !== null) {
+      const g = SG(null), w = d.w / 2, h = d.h / 2, D = (d.depth || d.w) / 2, base = S ? hexLin(S.base) : hexLin(SH_HAZE), top = r && r.top && r.top.h > 0 ? Math.min(r.top.h, d.h) : 0;
+      if (top) { g.box(-w, w, -h, h - top, -D, D, base, '+y'); g.box(-w, w, h - top, h, -D, D, r.top.rgb, '-y'); } else g.box(-w, w, -h, h, -D, D, base);
+      out = g.take().vc;
+      out.userData.runs = { midOnly: [0, 0], mid: [0, out.index.count], near: [out.index.count, 0], fine: [out.index.count, 0], tail: [out.index.count, 0], own: true };
+    }
+    fars.set(key, out);
+    return out;
+  }
+
+  // ---- FIT: the fittings' library (§3.1, §3.2; thicknesses §3.1a). Each returns classed pieces [geo, kind, cls, flags] in
+  // the caller's frame (part space, or the vessel's for dressing), built with SG. Common options: o.S (the SKINS entry:
+  // painted fittings take its paint), o.at ([x, y, z]: where it stands: a deck fitting's foot, a wall fitting's foot or
+  // middle on the wall's surface), o.yaw (a deck fitting's turn about +y: its local x), o.n (a wall fitting's outward
+  // horizontal normal [nx, 0, nz]). A recessed fitting (porthole, windowBand) also returns pieces.hole = [{ proj, poly }]:
+  // the opening, for the caller to cut out of its wall with cutColour(geo, [poly], null, proj).
+  const FIT = {
+    // a deck-edge rail: pts the foot line ([[x, y, z], ...] along the deck edge); o.h (1.0 m), o.n lifelines (3), o.step
+    // (1.5 m between stanchions); stanchions 4-sided 6 cm, lifelines Ø 4 cm (fine)
+    railRun(pts, o = {}) {
+      const g = SG(o.S), h = o.h || 1.0, n = o.n || 3, step = o.step || 1.5, paint = SC.paint(o.S || null), st = [];
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const a = pts[i], b = pts[i + 1], L = Math.hypot(b[0] - a[0], b[2] - a[2]), k = Math.max(1, Math.round(L / step));
+        for (let j = i ? 1 : 0; j <= k; j++) st.push([a[0] + ((b[0] - a[0]) * j) / k, a[1] + ((b[1] - a[1]) * j) / k, a[2] + ((b[2] - a[2]) * j) / k, Math.atan2(-(b[2] - a[2]), b[0] - a[0])]);
+      }
+      for (const [x, y, z, yaw] of st) g.place([x, y, z], yaw).box(-0.03, 0.03, 0, h, -0.03, 0.03, paint, '-y').frame();
+      for (let i = 0; i + 1 < pts.length; i++) for (let k = 1; k <= n; k++) { const a = pts[i], b = pts[i + 1], y = (h * k) / n - (k === n ? 0.03 : 0); g.cyl([a[0], a[1] + y, a[2]], [b[0], b[1] + y, b[2]], 0.02, 0.02, paint, { seg: 6, smooth: false, caps: [false, false] }); }
+      return g.pieces(o.cls || 'fine');
+    },
+    // a hatch on a deck or roof (o.at its middle on the surface, o.yaw): its coaming 8 cm tall and lid (near), dogs (fine)
+    hatch(w, d, o = {}) {
+      const g = SG(o.S), paint = SC.paint(o.S || null), x = w / 2, z = d / 2;
+      g.place(o.at || [0, 0, 0], o.yaw || 0).box(-x, x, 0, 0.08, -z, z, paint, '-y').box(-x + 0.03, x - 0.03, 0.08, 0.12, -z + 0.03, z - 0.03, SC.k(paint, 0.93), '-y');
+      const out = g.pieces('near');
+      g.place(o.at || [0, 0, 0], o.yaw || 0);
+      for (const [u, s] of [[-x * 0.5, 1], [x * 0.5, 1], [-x * 0.5, -1], [x * 0.5, -1]]) g.box(u - 0.03, u + 0.03, 0.02, 0.07, s * z, s * (z + 0.04), SC.steelDark, s > 0 ? '-z' : '+z');
+      return out.concat(g.pieces('fine'));
+    },
+    // a watertight door on a wall (o.at the middle of its foot on the wall's surface, o.n): its frame 6 cm proud and its
+    // panel 3 cm (near), six dogs and a handle (fine)
+    door(w, h, o = {}) {
+      const g = SG(o.S), paint = SC.paint(o.S || null), x = w / 2, f = 0.07;
+      g.wall(o.at || [0, 0, 0], o.n || [0, 0, 1]);
+      g.box(-x, x, h - f, h, 0, 0.06, paint, '-z').box(-x, x, 0, f, 0, 0.06, paint, '-z').box(-x, -x + f, f, h - f, 0, 0.06, paint, '-z+y-y').box(x - f, x, f, h - f, 0, 0.06, paint, '-z+y-y');
+      g.box(-x + f, x - f, f, h - f, 0, 0.03, SC.k(paint, 0.95), '-z+y-y+x-x');
+      const out = g.pieces('near');
+      g.wall(o.at || [0, 0, 0], o.n || [0, 0, 1]);
+      for (const [u, v] of [[-x + f + 0.04, h * 0.2], [-x + f + 0.04, h * 0.5], [-x + f + 0.04, h * 0.8], [x - f - 0.04, h * 0.2], [x - f - 0.04, h * 0.5], [x - f - 0.04, h * 0.8]]) g.box(u - 0.02, u + 0.02, v - 0.04, v + 0.04, 0.03, 0.07, SC.steelDark, '-z');
+      g.box(x - f - 0.22, x - f - 0.09, h * 0.5 - 0.02, h * 0.5 + 0.02, 0.03, 0.07, SC.steelDark, '-z'); // (its handle)
+      return out.concat(g.pieces('fine'));
+    },
+    // a porthole Ø 2r (0.4 m) recessed 3 cm into a wall (o.at its middle on the wall's surface, o.n): the recess's sides
+    // and its dark back (near); .hole: the opening to cut from the wall
+    porthole(r = 0.2, o = {}) {
+      const g = SG(o.S), at = o.at || [0, 0, 0], n = o.n || [0, 0, 1], seg = 12, side = SC.k(SC.paint(o.S || null), 0.9);
+      g.wall(at, n);
+      g.region();
+      const A = [], B = [];
+      for (let k = 0; k < seg; k++) { const t = (k / seg) * TAU, c = Math.cos(t), s = Math.sin(t); A.push(g.v([r * c, r * s, 0], [-c, -s, 0], side)); B.push(g.v([r * c, r * s, -0.03], [-c, -s, 0], side)); }
+      for (let k = 0; k < seg; k++) { const k1 = (k + 1) % seg, t = ((k + 0.5) / seg) * TAU, c = -Math.cos(t), s = -Math.sin(t); g.tw(A[k], B[k], B[k1], [c, s, 0]); g.tw(A[k], B[k1], A[k1], [c, s, 0]); }
+      g.region();
+      const C = []; for (let k = 0; k < seg; k++) { const t = (k / seg) * TAU; C.push(g.v([r * Math.cos(t), r * Math.sin(t), -0.03], [0, 0, 1], SC.winBack)); }
+      for (let k = 1; k + 1 < seg; k++) g.tw(C[0], C[k], C[k + 1], [0, 0, 1]);
+      const out = g.pieces('near');
+      out.hole = [fitHole(at, n, Array.from({ length: seg }, (_, k) => { const t = (k / seg) * TAU; return [r * Math.cos(t), r * Math.sin(t)]; }))];
+      return out;
+    },
+    // a band of windows in a wall: pts [[u0, v0], [u1, v1]] its corners in the wall's frame (o.at the frame's origin on the
+    // wall's surface, o.n), o.depth (5 cm) its recess, o.panes (4); the recess's sides and dark back (mid: it reads at every
+    // tier), glass 3 cm in front of the back (near, glass), mullions between the panes (near); o.visor (m, default 0): a
+    // sun visor above it, as far out (mid; keep it inside the part's box). .hole: the band, to cut from the wall
+    windowBand(pts, o = {}) {
+      const g = SG(o.S), at = o.at || [0, 0, 0], n = o.n || [0, 0, 1], dp = Math.max(0.05, o.depth || 0.05), np = Math.max(1, o.panes || 4), paint = SC.paint(o.S || null);
+      const [u0, v0] = pts[0], [u1, v1] = pts[1];
+      g.wall(at, n);
+      g.quad([u0, v0, 0], [u0, v0, -dp], [u0, v1, -dp], [u0, v1, 0], SC.k(paint, 0.85)).quad([u1, v0, 0], [u1, v1, 0], [u1, v1, -dp], [u1, v0, -dp], SC.k(paint, 0.85));
+      g.quad([u0, v0, 0], [u1, v0, 0], [u1, v0, -dp], [u0, v0, -dp], SC.k(paint, 0.8)).quad([u0, v1, 0], [u0, v1, -dp], [u1, v1, -dp], [u1, v1, 0], SC.k(paint, 0.7));
+      g.quad([u0, v0, -dp], [u1, v0, -dp], [u1, v1, -dp], [u0, v1, -dp], SC.winBack);
+      if (o.visor > 0) g.box(u0 - 0.1, u1 + 0.1, v1 + 0.04, v1 + 0.1, 0, o.visor, paint, '-z');
+      const out = g.pieces('mid');
+      g.wall(at, n);
+      const W = (u1 - u0) / np, m = 0.03;
+      for (let k = 1; k < np; k++) g.box(u0 + k * W - m, u0 + k * W + m, v0, v1, -dp, -0.005, SC.k(paint, 0.8), '-z');
+      out.push(...g.pieces('near'));
+      g.wall(at, n);
+      for (let k = 0; k < np; k++) g.quad([u0 + k * W + (k ? m : 0), v0, 0.03 - dp], [u0 + (k + 1) * W - (k + 1 < np ? m : 0), v0, 0.03 - dp], [u0 + (k + 1) * W - (k + 1 < np ? m : 0), v1, 0.03 - dp], [u0 + k * W + (k ? m : 0), v1, 0.03 - dp], SC.white);
+      out.push(...g.pieces('near', null, 'glass'));
+      out.hole = [fitHole(at, n, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]])];
+      return out;
+    },
+    // a ladder h tall (o.at its foot, on the deck at the wall's foot; o.n the wall's outward normal: it stands 0.15 m off
+    // it; o.to: its top, for an inclined one between levels, h then unused; o.w its width, 0.45 m): two stringers Ø 5 cm and
+    // rungs Ø 4 cm every 0.3 m (fine)
+    ladder(h, o = {}) {
+      const g = SG(o.S), paint = SC.paint(o.S || null), at = o.at || [0, 0, 0], n = unit3(o.n || [0, 0, 1]), w = (o.w || 0.45) / 2, off = o.to ? 0 : 0.15;
+      const side = [n[2], 0, -n[0]], a = [at[0] + n[0] * off, at[1], at[2] + n[2] * off], c = o.to ? o.to : [a[0], a[1] + h, a[2]], L = Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]), k = Math.max(1, Math.floor(L / 0.3));
+      for (const s of [-1, 1]) g.rod([a[0] + side[0] * w * s, a[1], a[2] + side[2] * w * s], [c[0] + side[0] * w * s, c[1], c[2] + side[2] * w * s], 0.025, paint, 6);
+      for (let i = 1; i <= k; i++) { const t = (i * 0.3) / L; if (t > 1) break; const p = [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t, a[2] + (c[2] - a[2]) * t]; g.rod([p[0] - side[0] * w, p[1], p[2] - side[2] * w], [p[0] + side[0] * w, p[1], p[2] + side[2] * w], 0.02, paint, 6); }
+      return g.pieces('fine');
+    },
+    // a vent (near): 'mushroom' (on a deck: a stalk and its cap), 'gooseneck' (a pipe turned down), 'louvre' (a box on a
+    // wall, o.w × o.h (0.8 × 0.6 m), its slats 4 cm proud; o.n)
+    vent(kind, o = {}) {
+      const g = SG(o.S), paint = SC.paint(o.S || null), at = o.at || [0, 0, 0];
+      if (kind === 'louvre') {
+        const w = (o.w || 0.8) / 2, h = o.h || 0.6;
+        g.wall(at, o.n || [0, 0, 1]).box(-w, w, 0, h, 0, 0.12, SC.k(paint, 0.95), '-z');
+        for (let y = 0.08; y < h - 0.05; y += 0.12) g.box(-w + 0.05, w - 0.05, y, y + 0.04, 0.12, 0.16, SC.k(paint, 0.85), '-z');
+      } else if (kind === 'gooseneck') { // (an inverted J: up, across, down; each pipe's open end inside the next)
+        g.place(at, o.yaw || 0).cyl([0, 0, 0], [0, 0.7, 0], 0.1, 0.1, paint, { seg: 10, caps: [false, true] }).cyl([0, 0.6, 0], [0.3, 0.6, 0], 0.1, 0.1, paint, { seg: 10, caps: [false, false] });
+        g.cyl([0.3, 0.45, 0], [0.3, 0.7, 0], 0.1, 0.1, paint, { seg: 10, caps: [true, true], phase: Math.PI / 10 });
+      } else g.place(at, o.yaw || 0).cyl([0, 0, 0], [0, 0.45, 0], 0.12, 0.12, paint, { seg: 10, caps: [false, false] }).lathe([[0.27, 0.45], [0.27, 0.55], [0.18, 0.64], [0.001, 0.68]], paint, { seg: 14 });
+      return g.pieces('near');
+    },
+    // a navigation light (fine): colour 'red', 'green', 'white' (or an rgb); a dark housing and its lens on its +x face
+    navLight(colour, o = {}) {
+      const g = SG(null), c = Array.isArray(colour) ? colour : colour === 'red' ? SC.navRed : colour === 'green' ? SC.navGreen : SC.lamp;
+      g.place(o.at || [0, 0, 0], o.yaw || 0).box(-0.08, 0.06, 0, 0.18, -0.07, 0.07, SC.steelDark, '-y').box(0.06, 0.1, 0.04, 0.15, -0.05, 0.05, c, '-x');
+      return g.pieces('fine');
+    },
+    // a whip antenna (fine, tall: never picked or hit, never casting, allowed above a box): len (4-6 m, at most 6), Ø 5 cm
+    // at its foot to 3 cm at its tip, six-sided
+    whip(len, o = {}) {
+      const g = SG(null), at = o.at || [0, 0, 0], L = Math.min(6, len || 5);
+      g.cyl(at, [at[0], at[1] + L, at[2]], 0.025, 0.015, o.rgb || SC.white, { seg: 6, smooth: false });
+      return g.pieces('fine', { tall: true });
+    },
+    // a searchlight (near): r its drum's radius (0.25 m); a pedestal, a yoke and the drum, its lens on the drum's +x end
+    searchlight(r = 0.25, o = {}) {
+      const g = SG(o.S), paint = SC.paint(o.S || null), yc = 0.62 + r, yoke = SC.k(paint, 0.9);
+      g.place(o.at || [0, 0, 0], o.yaw || 0).cyl([0, 0, 0], [0, 0.55, 0], 0.06, 0.06, paint, { seg: 8, caps: [false, false] }).box(-0.06, 0.06, 0.55, 0.6, -r - 0.07, r + 0.07, yoke, '-y');
+      for (const s of [-1, 1]) g.box(-0.05, 0.05, 0.6, yc + 0.06, s * (r + 0.01), s * (r + 0.07), yoke, '-y');
+      g.cyl([0, yc, -r - 0.01], [0, yc, r + 0.01], 0.03, 0.03, SC.steelDark, { seg: 8, caps: [false, false] }); // (its trunnions)
+      g.cyl([-r * 0.8, yc, 0], [r * 0.6, yc, 0], r, r, paint, { seg: 12 }).cyl([r * 0.6, yc, 0], [r * 0.6 + 0.04, yc, 0], r * 0.82, r * 0.82, SC.lamp, { seg: 12, caps: [false, true] });
+      return g.pieces('near');
+    },
+    // a life-raft canister in its cradle (mid; its straps fine): o.at its middle, o.yaw its axis; white, an orange band
+    raft(o = {}) {
+      const g = SG(null), at = o.at || [0, 0, 0], r = 0.3, L = 0.75;
+      g.place(at, o.yaw || 0);
+      g.cyl([-L, 0, 0], [-0.12, 0, 0], r, r, SC.white, { seg: 12, caps: [true, false] }).cyl([-0.12, 0, 0], [0.12, 0, 0], r, r, SC.orange, { seg: 12, caps: [false, false] }).cyl([0.12, 0, 0], [L, 0, 0], r, r, SC.white, { seg: 12, caps: [false, true] });
+      for (const x of [-0.45, 0.45]) g.box(x - 0.05, x + 0.05, -r - 0.08, -r * 0.55, -r * 0.75, r * 0.75, SC.steelDark);
+      const out = g.pieces('mid');
+      g.place(at, o.yaw || 0);
+      for (const x of [-0.3, 0.3]) g.cyl([x - 0.025, 0, 0], [x + 0.025, 0, 0], r + 0.03, r + 0.03, SC.steelDark, { seg: 12 });
+      return out.concat(g.pieces('fine'));
+    },
+    // double bitts (near): a base plate and two posts Ø 0.28 m, 0.45 m tall, 0.6 m apart along its yaw, capped
+    bitts(o = {}) {
+      const g = SG(null);
+      g.place(o.at || [0, 0, 0], o.yaw || 0).box(-0.55, 0.55, 0, 0.06, -0.22, 0.22, SC.steelDark, '-y');
+      for (const x of [-0.3, 0.3]) g.cyl([x, 0.06, 0], [x, 0.45, 0], 0.14, 0.14, SC.steelDark, { seg: 12, caps: [false, false] }).cyl([x, 0.45, 0], [x, 0.5, 0], 0.18, 0.18, SC.steelDark, { seg: 12 });
+      return g.pieces('near');
+    },
+    // a closed fairlead (near): a frame round an opening, on the deck edge (o.yaw: its opening along the local x)
+    chock(o = {}) {
+      const g = SG(null);
+      g.place(o.at || [0, 0, 0], o.yaw || 0).box(-0.1, 0.1, 0, 0.3, -0.3, -0.18, SC.steelDark, '-y').box(-0.1, 0.1, 0, 0.3, 0.18, 0.3, SC.steelDark, '-y').box(-0.1, 0.1, 0.24, 0.3, -0.18, 0.18, SC.steelDark, '+z-z').box(-0.1, 0.1, 0, 0.06, -0.18, 0.18, SC.steelDark, '-y+z-z');
+      return g.pieces('near');
+    },
+    // a cleat (fine): a base and a horn bar 0.35 m long
+    cleat(o = {}) {
+      const g = SG(null);
+      g.place(o.at || [0, 0, 0], o.yaw || 0).box(-0.08, 0.08, 0, 0.06, -0.04, 0.04, SC.steelDark, '-y').box(-0.175, 0.175, 0.06, 0.11, -0.03, 0.03, SC.steelDark);
+      return g.pieces('fine');
+    },
+  };
+  // an opening in a wall (wall frame at O, outward normal n; pts [[u, v]] in it) as cutColour wants it
+  function fitHole(O, n, pts) {
+    const w = unit3([n[0], 0, n[2]]), U = [w[2], 0, -w[0]], side = Math.abs(w[2]) >= Math.abs(w[0]);
+    const poly = pts.map(([u, v]) => { const x = O[0] + u * U[0], y = O[1] + v, z = O[2] + u * U[2]; return side ? [x, y] : [z, y]; });
+    return { proj: side ? (w[2] > 0 ? 'side+' : 'side-') : w[0] > 0 ? 'end+' : 'end-', poly };
+  }
+
+  // ---- walkModel(m, fn): every piece of a model at rest, fn(geo, kind, flags, M) with M (THREE.Matrix4) its node's place
+  // in the part's frame (subs at their pos and rot, as instance() puts them). coverage(d, ctx, skin): a building's box
+  // faces covered by its drawn surface (§3.1a "Hits"): for its walls and roof (fore +x, aft -x, port -z, stbd +z, top +y:
+  // the part's own frame), on a 0.25 m raster, the share of cells whose nearest surface inward of the T2 set (the midOnly
+  // and mid runs; tall rods left out) lies within 0.5 m of the face (cover), the deepest a cell's surface lies past that
+  // (recess, m; Infinity where a cell meets nothing), and the top of that surface (roof, m, against the box top d.h / 2).
+  function walkModel(m, fn, M0) {
+    const M = M0 || new THREE.Matrix4();
+    for (const [g, k, fl] of m.pieces) fn(g, k, fl || null, M);
+    for (const s of m.subs) {
+      const L = new THREE.Matrix4().compose(new THREE.Vector3(...(s.pos || [0, 0, 0])), new THREE.Quaternion().setFromEuler(new THREE.Euler(...(s.rot || [0, 0, 0]))), new THREE.Vector3(1, 1, 1));
+      walkModel(s, fn, new THREE.Matrix4().multiplyMatrices(M, L));
+    }
+  }
+  function coverage(d, ctx, skin) {
+    const m = model(d, false, skin, ctx), T = [], v = new THREE.Vector3();
+    let roof = -Infinity;
+    walkModel(m, (g, k, fl, M) => {
+      if (fl && fl.tall) return;
+      const R = g.userData.runs || { midOnly: [0, 0], mid: [0, g.index ? g.index.count : g.attributes.position.count] }, [s, c] = runSpan(R, 'midOnly', 'mid'), P = g.attributes.position, I = g.index;
+      for (let j = s; j + 2 < s + c; j += 3) {
+        const t = [];
+        for (let q = 0; q < 3; q++) { v.fromBufferAttribute(P, I ? I.getX(j + q) : j + q).applyMatrix4(M); t.push(v.x, v.y, v.z); roof = Math.max(roof, v.y); }
+        T.push(t);
+      }
+    });
+    const D = d.depth || d.w, B = [[-d.w / 2, d.w / 2], [-d.h / 2, d.h / 2], [-D / 2, D / 2]], out = { roof, top0: d.h / 2 };
+    for (const [name, ax, s] of [['fore', 0, 1], ['aft', 0, -1], ['port', 2, -1], ['stbd', 2, 1], ['top', 1, 1]]) {
+      const [a, b] = [0, 1, 2].filter((k) => k !== ax), F = B[ax][s > 0 ? 1 : 0], st = 0.25;
+      const nu = Math.max(1, Math.round((B[a][1] - B[a][0]) / st)), nv = Math.max(1, Math.round((B[b][1] - B[b][0]) / st)), du = (B[a][1] - B[a][0]) / nu, dv = (B[b][1] - B[b][0]) / nv;
+      const best = new Float64Array(nu * nv).fill(Infinity);
+      for (const t of T) {
+        const u = [t[a], t[3 + a], t[6 + a]], w = [t[b], t[3 + b], t[6 + b]], z = [t[ax], t[3 + ax], t[6 + ax]];
+        const den = (w[1] - w[2]) * (u[0] - u[2]) + (u[2] - u[1]) * (w[0] - w[2]);
+        if (Math.abs(den) < 1e-12) continue; // (edge on to the face: seen as nothing from it)
+        const i0 = Math.max(0, Math.floor((Math.min(...u) - B[a][0]) / du - 0.5)), i1 = Math.min(nu - 1, Math.ceil((Math.max(...u) - B[a][0]) / du - 0.5));
+        const j0 = Math.max(0, Math.floor((Math.min(...w) - B[b][0]) / dv - 0.5)), j1 = Math.min(nv - 1, Math.ceil((Math.max(...w) - B[b][0]) / dv - 0.5));
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+          const pu = B[a][0] + (i + 0.5) * du, pw = B[b][0] + (j + 0.5) * dv;
+          const l0 = ((w[1] - w[2]) * (pu - u[2]) + (u[2] - u[1]) * (pw - w[2])) / den, l1 = ((w[2] - w[0]) * (pu - u[2]) + (u[0] - u[2]) * (pw - w[2])) / den, l2 = 1 - l0 - l1;
+          if (l0 < -1e-9 || l1 < -1e-9 || l2 < -1e-9) continue;
+          const depth = Math.max(0, s > 0 ? F - (l0 * z[0] + l1 * z[1] + l2 * z[2]) : l0 * z[0] + l1 * z[1] + l2 * z[2] - F);
+          if (depth < best[i * nv + j]) best[i * nv + j] = depth;
+        }
+      }
+      let cov = 0, rec = 0;
+      for (const x of best) { if (x <= 0.5) cov++; else rec = Math.max(rec, x); }
+      out[name] = { cover: cov / best.length, recess: rec };
+    }
+    return out;
+  }
+
+  // ---- dressing: what shipDress and superDress hang on a rig. dressRig(vm, rig, pieces): pieces [geo, kind, cls, flags]
+  // in the vessel group's frame (part space), merged per kind and flags with their runs (as a model's are), in rig.dress (a
+  // Group in vm.group, as rig.pylons is) under the rig's own materials, so paint, char, tint, see-through and glow reach it
+  // (a camouflage laid on in the vessel's frame, not shifted by the part's place). The geometries are the dressing's own:
+  // dropDress frees them, and so do freeRig, prune, bake and dispose with the rig. Never picked; the bake walks it.
+  function dressRig(vm, rig, pieces) {
+    if (!pieces || !pieces.length) return null;
+    const n = shipNode(pieces.map((e) => [e[0], e[1], e[2] || 'mid', e[3] || null]), { pieces: [], subs: [] });
+    let G = rig.dress;
+    if (!G) { G = rig.dress = new THREE.Group(); G.userData.part = rig.part; G.userData.dress = true; vm.group.add(G); rig.dressMeshes = []; }
+    const m0 = rig.matList.find((q) => q.isMeshStandardMaterial);
+    for (const [g, kind, fl] of n.pieces) {
+      const key = kind === 'shipCamo' ? 'shipCamo@vessel' : kind;
+      let m = rig.mats[key];
+      if (!m) {
+        m = rig.mats[key] = makeMat(kind, rig.part.def, rig.part.flip, rig.part.skin, kind === 'shipCamo' ? null : rig.part);
+        if (m0 && m.isMeshStandardMaterial) { m.emissive.copy(m0.emissive); m.emissiveIntensity = m0.emissiveIntensity; }
+        if (rig.charred && m.isMeshStandardMaterial) { m.userData.env0 = m.envMapIntensity; m.userData.c0.multiplyScalar(0.35); m.color.copy(m.userData.c0); m.envMapIntensity = 0.2; }
+        rig.matList.push(m);
+      }
+      const mesh = new THREE.Mesh(g, m);
+      mesh.castShadow = !rig.small; mesh.receiveShadow = true; mesh.raycast = noop;
+      mesh.userData.part = rig.part; mesh.userData.dress = true;
+      shipMesh(mesh, g.userData.runs, fl);
+      rig.dressMeshes.push(mesh);
+      G.add(mesh);
+    }
+    fade(rig);
+    if (rig.xray) shipXray(rig, true);
+    return G;
+  }
+  function dropDress(rig) {
+    if (!rig.dress) return;
+    rig.dress.removeFromParent();
+    rig.dress.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+    rig.dress = null; rig.dressMeshes = null;
   }
 
   // ------------------------------------------------------------------ the ships update's hulls and kit [WP2]
@@ -1047,6 +1860,25 @@ const Parts3D = (() => {
     if (rig.shRamp) { const a = p.ramp ? Math.min(1, (rig.rampA || 0) + dt / 2) : Math.max(0, (rig.rampA || 0) - dt / 2); if (a !== rig.rampA) { rig.rampA = a; rig.shRamp.rotation.z = -a * 1.2; } } // [WP5] (p.ramp: Ship's beached flag)
     for (const g of [rig.shOut, rig.shJet]) if (g) { const a = Number.isFinite(p.rud) ? clamp(p.rud, -60, 60) : 0; g.rotation.y = (a * Math.PI) / 180; } // [WP5] (an outboard and a waterjet's nozzle swing with the helm)
   }
+
+  // ==== ships: hull dressing (WP16b) ====
+  // WP16b's region: the hulls' dressing placed per vessel (shipDress), the shafts and A-brackets to the screws, the label
+  // patches' cut, the far hull (its FAR row) and its CTX_USE rows (Object.assign(CTX_USE, { ... }) here, not in a1's region).
+  // shipDress(vm, parts): VesselMesh calls it whenever its layout signature changes (parts added, lost, moved or turned:
+  // as pylons() is), every rig's old dressing dropped first; it hangs each hull part's dressing on its rig with
+  // dressRig(vm, rig, pieces), in the vessel group's frame (vm.items: part -> rig). a1: a stub, nothing hung.
+  function shipDress(vm, parts) { void vm; void parts; }
+
+  // ==== ships: superstructure, drive, kit (WP16c) ====
+  // WP16c's region: superDress and its helpers, the FAR rows of its parts (the funnel's and the masts' black tops) and its
+  // CTX_USE rows (Object.assign(CTX_USE, { ... })). superDress(vm, parts): called right after shipDress, as it is: roof-edge
+  // rails, inclined ladders between levels, roof whips, culled by every other part's box, hung with dressRig on the rigs
+  // they belong to. a1: a stub, nothing hung.
+  function superDress(vm, parts) { void vm; void parts; }
+
+  // ==== ships: naval weapons (WP16d) ====
+  // WP16d's region: its helpers for navalKit and the d.ship branches of BUILD.tankGun, radarAnt, extrude and lathe, the
+  // FAR rows of its parts and its CTX_USE rows (Object.assign(CTX_USE, { ... })). a1: empty.
 
   // ------------------------------------------------------------------ models by recipe
   const y0 = (h, f) => -h / 2 + h * f; // a height up a part, as a fraction
@@ -1626,7 +2458,7 @@ const Parts3D = (() => {
 
     // Kit: smoke dischargers and slat cages are built; the rest (engines, seats, racks, sights, bricks, skirts, plates)
     // are plated boxes painted with their views.
-    kit(d) {
+    kit(d, flip, skin, ctx) { // ([WP16a] skin and ctx: a ship part's, model()'s, passed on to its recipe)
       const w = d.w, h = d.h, D = d.depth || w, st = d.style, b = -h / 2;
       if (st === 'smoke') {
         const list = [box(w, h * 0.3, D, 0, b + h * 0.15, 0)];
@@ -1650,8 +2482,8 @@ const Parts3D = (() => {
         list.push([merge(dark), 'steelDark']);
         return node(list);
       }
-      if (SH_KIT.has(st)) return shipKit(d); // [WP2] (the ships update's wheelhouse, propeller and rudder)
-      if (NV_KIT.has(st)) return navalKit(d); // [WP9] (its naval weapons)
+      if (SH_KIT.has(st)) return shipKit(d, skin, ctx); // [WP2] (the ships update's wheelhouse, propeller and rudder)
+      if (NV_KIT.has(st)) return navalKit(d, skin, ctx); // [WP9] (its naval weapons)
       return node([[plated(d), 'plate']]);
     },
     // [WP2] a ship's hull segment, lofted from its rings (shipHullGeo); a skin is baked into its colours (SKIN_GEO)
@@ -2054,8 +2886,11 @@ const Parts3D = (() => {
   }
 
   // skin: only wings take it into their geometry; everything else is painted by its materials.
-  function model(d, flip, skin) {
+  // [WP16a] A ship part's model is the models' contract's (shipModel: per paint and context, its pieces' runs); ctx: its
+  // context (VesselMesh's; none: the context of a ship of that one part).
+  function model(d, flip, skin, ctx) {
     if (d.gv) flip = false; // (the ground update's shapes are the same either way round)
+    if (d.ship) return shipModel(d, skin, ctx);
     const r = recipe(d), s = SKIN_GEO.has(r) ? cleanSkin(skin, d) : null, key = d.type + (flip ? '|f' : '') + (s ? '|s:' + s : '');
     let m = models.get(key);
     if (!m) { m = BUILD[r](d, flip, s); m.anim = m.anim || {}; models.set(key, m); }
@@ -2070,8 +2905,8 @@ const Parts3D = (() => {
     const [W, H] = texSize(d), cv = document.createElement('canvas'), S = skinFor(skin, d), top = d.shape === 'us4body'; // (a lofted body's texture also has its plan view, on the right)
     const plan = gvPlanned(d); // (a plated part's: its plan and end views below and beside its side view, see plated())
     cv.width = top || plan ? W * 2 : W; cv.height = plan ? H * 2 : H;
-    const ctx = cv.getContext('2d'), kx = W / d.w, ky = H / d.h, p = dummy(d, flip, S ? skin : null), flat = PartPaint.flat, ca = PartPaint.camoAt, xr = PartPaint.xray, av = PartPaint.armour;
-    PartPaint.flat = true; PartPaint.camoAt = at || null; PartPaint.xray = null; PartPaint.armour = false;
+    const ctx = cv.getContext('2d'), kx = W / d.w, ky = H / d.h, p = dummy(d, flip, S ? skin : null), flat = PartPaint.flat, ca = PartPaint.camoAt, xr = PartPaint.xray, av = PartPaint.armour, sh = PartPaint.ship;
+    PartPaint.flat = true; PartPaint.camoAt = at || null; PartPaint.xray = null; PartPaint.armour = false; PartPaint.ship = null; // ([WP16a] a texture is the part's own: never a vessel's context)
     try {
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * TAU;
@@ -2082,7 +2917,7 @@ const Parts3D = (() => {
       drawPart(ctx, p, 0.9 / Math.min(kx, ky));
       if (top) { ctx.setTransform(W / (d.depth || d.w), 0, 0, -ky, W * 1.5, H / 2); drawPartTop(ctx, p); }
       if (plan) { ctx.setTransform(1, 0, 0, 1, 0, 0); drawPartViews(ctx, p, W, H); }
-    } finally { PartPaint.flat = flat; PartPaint.camoAt = ca; PartPaint.xray = xr; PartPaint.armour = av; }
+    } finally { PartPaint.flat = flat; PartPaint.camoAt = ca; PartPaint.xray = xr; PartPaint.armour = av; PartPaint.ship = sh; }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'destination-over';
     ctx.fillStyle = S ? S.base : '#a7b0ba'; ctx.fillRect(0, 0, cv.width, H);
@@ -2293,12 +3128,13 @@ void main() {
 
   // ------------------------------------------------------------------ part instances
   function instance(n, obj, rig) {
-    for (const [g, kind] of n.pieces) {
+    for (const [g, kind, fl] of n.pieces) {
       let m = rig.mats[kind];
       if (!m) { m = rig.mats[kind] = makeMat(kind, rig.part.def, rig.part.flip, rig.part.skin, rig.part); if (kind === 'disc') rig.disc = m; else rig.matList.push(m); }
       const mesh = new THREE.Mesh(g, m);
       if (kind === 'disc') mesh.raycast = noop;
       else { mesh.castShadow = !rig.small; mesh.receiveShadow = true; mesh.userData.part = rig.part; rig.meshes.push(mesh); } // (small fittings cast none)
+      if (g.userData.runs) shipMesh(mesh, g.userData.runs, fl); // [WP16a] (a ship piece: what it draws, its shadow's range, its flags)
       obj.add(mesh);
     }
     for (const s of n.subs) {
@@ -2321,13 +3157,15 @@ void main() {
   // puts it where it is now, so moving it, in depth too, needs no rebuild.
   // radial: a rocket's legs and fins stand in fours around the stack, so each gets a twin turned 90° about
   // the stack's axis (the physics adds the same copies to the hull).
-  function buildPart(p, builder, radial) {
+  // ctx [WP16a]: a ship part's model context (VesselMesh's; none: the part's own, as a ship of that one part)
+  function buildPart(p, builder, radial, ctx) {
     need(); ensureShared();
-    const d = p.def, m = model(d, !!p.flip, p.skin), root = new THREE.Group();
+    const d = p.def, m = model(d, !!p.flip, p.skin, ctx), root = new THREE.Group();
     const rig = { part: p, root, anim: m.anim, mats: {}, matList: [], meshes: [], spins: [], droops: [], axis: 'y', disc: null, pivot: null, lid: null,
       nozzle: null, plume: null, plumes: [], canopy: null, heat: 0, fire: 0, rate: 0, last: null, fspin: 0, seen: 0, opacity: 1, tint: '',
       holders: null, zm: ZMIRROR.has(recipe(d)) || d.shape === 'bubble' };
     if (d.gv) gvRig(rig, builder); // (the ground update's: what moves, and how)
+    if (d.ship) { rig.ship = true; rig.ctxKey = ctxPick(d, ctx).key; rig.dress = null; rig.dressMeshes = null; } // [WP16a] (its model's context key; its dressing, dressRig's)
     const holders = rig.holders = d.twinZ ? [-1, 1].map((s) => {
       const g = new THREE.Group();
       g.userData.side = s;
@@ -2486,6 +3324,7 @@ void main() {
   function freeRig(rig) {
     rig.root.removeFromParent();
     dropPylons(rig);
+    dropDress(rig); // [WP16a] (a ship part's dressing goes with it)
     if (rig.cutGeos) for (const g of rig.cutGeos) g.dispose(); // (a cut wing's own halves, cutRig)
     if (rig.twin) rig.twin.removeFromParent();
     for (const m of rig.matList) { if (m.userData.own && m.map) m.map.dispose(); m.dispose(); } // (a belt's or wheels' own copy of their texture)
@@ -2657,7 +3496,8 @@ void main() {
       m.opacity = (m.userData.op || 1) * a;
       m.depthWrite = a >= 1;
     }
-    for (const mesh of rig.meshes) mesh.castShadow = a >= 1 && !rig.small;
+    for (const mesh of rig.meshes) mesh.castShadow = a >= 1 && !rig.small && shipCasts(mesh); // ([WP16a] a ship mesh casts only with a midOnly or mid run, never a tall rod: shipCasts; any other as ever)
+    if (rig.dressMeshes) for (const mesh of rig.dressMeshes) mesh.castShadow = a >= 1 && !rig.small && shipCasts(mesh); // [WP16a] (its dressing too)
   }
   // (the big update: an aircraft's radar set takes X-ray's cyan, and the body holding one, rig.rhost, goes see-through;
   // every other part from before as it was)
@@ -2669,6 +3509,7 @@ void main() {
     rig.xray = on;
     if (d.inner) { const c = shared.color.set(d.gv ? GV_MOD[gvModKind(d)] : '#4fd2ff'); for (const m of rig.matList) if (m.isMeshStandardMaterial) m.color.copy(on ? c : m.userData.c0); }
     fade(rig);
+    if (rig.ship) shipXray(rig, on); // [WP16a] (a ship part's classed meshes: their mid run only, no glass, no tall rods)
     if (on && d.mods && parts) modsMesh(rig, parts);
     if (rig.modsMesh) rig.modsMesh.visible = on;
   }
@@ -2860,7 +3701,7 @@ void main() {
   // world never enters. Hidden ones (a retracted wheel, a fired store, an inner part, a plume) are left out.
   function bakeList(rig, out) {
     const walk = (o, M, radial, side) => {
-      if (!o.visible) return;
+      if (!o.visible && !o.userData.tierHidden) return; // ([WP16a] a node hidden only for its tier is baked all the same: the bake walks the rigs whatever the tier)
       if (o.matrixAutoUpdate) o.updateMatrix();
       const W = new THREE.Matrix4().multiplyMatrices(M, o.matrix), s = o.userData.side || side;
       if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && o.geometry && o.geometry.attributes && o.geometry.attributes.position) {
@@ -2873,6 +3714,7 @@ void main() {
     walk(rig.root, I, false, 0);
     if (rig.twin) walk(rig.twin, I, true, 0);
     if (rig.pylons) walk(rig.pylons, I, false, 0);
+    if (rig.dress) walk(rig.dress, I, false, 0); // [WP16a] (a ship part's dressing, in the vessel's frame as pylons are)
   }
   // A textured mesh's picture at each of its vertices (rgb, flat): the mean over the triangles that meet there (each the
   // mean of its own patch of the picture: four samples from the level whose texels are about a quarter of the patch wide,
@@ -2913,7 +3755,8 @@ void main() {
     let nv = 0, ni = 0;
     for (const it of list) {
       const g = it.o.geometry, P = g.attributes.position, I = g.index, mats = it.o.material;
-      const n0 = I ? I.count : P.count, r0 = Math.max(0, g.drawRange.start || 0), r1 = Math.min(n0, r0 + (isFinite(g.drawRange.count) ? g.drawRange.count : n0));
+      const SR = it.o.userData.runs && it.o.userData.runs.own ? runSpan(it.o.userData.runs, 'mid', 'fine') : null; // [WP16a] (a classed ship mesh: its hangar range, never a midOnly twin under its near one)
+      const n0 = I ? I.count : P.count, r0 = SR ? SR[0] : Math.max(0, g.drawRange.start || 0), r1 = SR ? SR[0] + SR[1] : Math.min(n0, r0 + (isFinite(g.drawRange.count) ? g.drawRange.count : n0));
       if (Array.isArray(mats)) { // (per group: its own material)
         const tris = [];
         for (const gr of g.groups.length ? g.groups : [{ start: 0, count: n0, materialIndex: 0 }]) {
@@ -3005,6 +3848,11 @@ void main() {
     for (let q = v0 * 3; q < v1 * 3; q += 3) { const l = Math.hypot(nor[q], nor[q + 1], nor[q + 2]) || 1; nor[q] /= l; nor[q + 1] /= l; nor[q + 2] /= l; }
   }
 
+  // ==== ships: merge and LOD (WP16a) ====
+  // WP16a's second step (a2) fills this region: a kind-ship vessel's ship layer in flight (VesselMesh(parts, { ship: true,
+  // name, salt })): its static pieces merged per material by class, the tiers by pixels per metre (each mesh's
+  // userData.range, set through the models' contract's hooks), the far-only stub, the label patches. a1: empty.
+
   class VesselMesh {
     constructor(parts, opts) {
       need(); ensureShared();
@@ -3018,8 +3866,70 @@ void main() {
       this.pool = [];
       this.stamp = 0;
       this.env = api.envMap;
+      // [WP16a] a ship's: opts.ship (WP16a's ship layer, in flight), her design's name and her number's salt (shipCtx)
+      this.ship = !!(opts && opts.ship);
+      this.sname = (opts && opts.name) || null;
+      this.salt = (opts && opts.salt) || 0;
+      this.sparts = parts;
+      this.shipCtxs(parts, this.builder);
       for (const p of parts) this.add(p);
       this.pylons(parts);
+      this.dress(parts); // [WP16a]
+    }
+
+    // [WP16a] Every ship part's model context (parts.js shipCtx and shipPartCtx: the vessel's fields and the part's own),
+    // worked out once per part object and kept (SHIP_CTX): a vessel made by a split, whose parts are the same objects,
+    // builds nothing new and keeps her number. fresh (the hangar, which makes a new VesselMesh on every edit): afresh.
+    shipCtxs(parts, fresh) {
+      let n = 0, V = null;
+      for (const p of parts) {
+        if (!p.def || !p.def.ship) continue;
+        n++;
+        if (!fresh && SHIP_CTX.has(p)) continue;
+        if (!V) V = shipCtx(parts, this.salt, this.sname);
+        SHIP_CTX.set(p, Object.freeze({ ...V, ...shipPartCtx(p, parts, V) }));
+      }
+      this.shipN = n;
+    }
+    ctxOf(p) {
+      if (!SHIP_CTX.has(p)) this.shipCtxs(this.sparts && this.sparts.includes(p) ? this.sparts : [...(this.sparts || []), p]);
+      return SHIP_CTX.get(p);
+    }
+    // [WP16a] The dressing hooks (WP16b's shipDress, WP16c's superDress) whenever the layout changes, as pylons() is: parts
+    // added, lost, moved, turned or painted (every rig's old dressing dropped first). In the hangar a move can change a
+    // part's context (a wall butted, the boats' deckhouse, the egg): it is worked out afresh there, and a part whose model's
+    // key changed is built again. Nothing for a vessel with no ship part.
+    dress(parts) {
+      if (!this.shipN || this.baked) return;
+      let sig = parts.length;
+      for (const p of parts) sig += p.x * 7.13 + p.y * 3.31 + (p.rot || 0) * 1.7 + (p.flip ? 0.5 : 0) + partZ(p) * 5.17 + (p.skin ? 0.61 + SKIN_IDS.indexOf(p.skin) * 0.037 : 0);
+      if (sig === this.dressSig) return;
+      const again = this.dressSig !== undefined;
+      this.dressSig = sig;
+      if (this.builder && again && this.reCtx(parts)) { this.pylonSig = null; this.pylons(parts); }
+      for (const rig of this.list) dropDress(rig);
+      shipDress(this, parts);
+      superDress(this, parts);
+    }
+    // (the hangar) contexts afresh; a rig whose model's key moved is built again in its place. True if any was.
+    reCtx(parts) {
+      this.shipCtxs(parts, true);
+      let n = 0;
+      for (const rig of [...this.list]) if (rig.ship && ctxPick(rig.part.def, SHIP_CTX.get(rig.part)).key !== rig.ctxKey) { this.reRig(rig); n++; }
+      return n > 0;
+    }
+    reRig(rig) {
+      const p = rig.part, i = this.list.indexOf(rig), op = rig.opacity, seen = rig.seen;
+      freeRig(rig);
+      this.items.delete(p);
+      this.list.splice(i, 1);
+      const r = this.add(p);
+      this.list.splice(this.list.indexOf(r), 1);
+      this.list.splice(i, 0, r);
+      r.seen = seen;
+      if (op !== 1) { r.opacity = op; fade(r); }
+      this.pickables = this.list.flatMap((q) => q.meshes);
+      return r;
     }
 
     // (Re)build pylons when the layout changes: parts added, lost, moved (in depth too), attached elsewhere
@@ -3037,7 +3947,7 @@ void main() {
     }
 
     add(p) {
-      const obj = buildPart(p, this.builder, this.radial), rig = obj.userData.rig;
+      const obj = buildPart(p, this.builder, this.radial, p.def && p.def.ship ? this.ctxOf(p) : undefined), rig = obj.userData.rig; // ([WP16a] a ship part with its context)
       if (this.xray) xrayRig(rig, true, null);
       if (this.wreck) char(rig, true);
       this.items.set(p, rig);
@@ -3093,6 +4003,7 @@ void main() {
       this.pickables.length = 0;
       this.exhaust.length = 0;
       this.pylonSig = null; // (pylons built afresh if it is ever taken apart again)
+      this.dressSig = undefined; // [WP16a] (and a ship's dressing)
       this.baked = mesh;
       this.bakeAt = at;
       this.group.add(mesh);
@@ -3116,6 +4027,7 @@ void main() {
       o = o || {};
       const parts = v.parts, dt = o.dt > 0 ? Math.min(o.dt, 0.25) : 0, time = o.time || 0, rho = o.rho > 0 ? o.rho : 0, high = o.quality !== 'low' && o.quality !== false;
       const stamp = ++this.stamp;
+      this.sparts = parts; // [WP16a] (a ship part first seen here takes its context from these)
       this.cmd = v.cmd || null; // (the controls, for vectoring nozzles: none in the builder)
       gvState(this, v, this.builder ? api.tgOf : null);
       let rotor = 0;
@@ -3127,6 +4039,7 @@ void main() {
       }
       if (this.list.length > parts.length) this.prune(stamp);
       this.pylons(parts);
+      this.dress(parts); // [WP16a] (a ship's dressing: nothing without a ship part)
       if (this.builder) this.setXray(api.xray); // (returns at once when nothing changed; a set's host found once its rig is built)
       if (this.xray) for (const r of this.list) if (r.part.def.mods) modsMesh(r, parts);
       if (api.envMap !== this.env) {
@@ -3318,6 +4231,9 @@ void main() {
     place,
     tint,
     freeGhost: freeRig,
+    // [WP16a] the models' contract's internals, for the tests (test/ship-models.test.js, browser/ship-models.mjs) only
+    _ship: { model, recipe, ctxUse, ctxPick, ctxAlone, ctxOf: (p) => SHIP_CTX.get(p) || null, runs: runSpan, coverage, walk: walkModel, SG, SC, FIT, cutColour,
+      wear, far, CTX_USE, FAR, CLS: SHIP_CLS, KINDS: SHIP_KINDS, models, dressRig, dropDress, shipDress: () => shipDress, superDress: () => superDress },
   };
   return api;
 })();
