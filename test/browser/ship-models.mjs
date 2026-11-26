@@ -33,6 +33,9 @@ import { launch, serve, watch, openGame, checks } from '../lib/browser.mjs';
 const args = process.argv.slice(2), opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : null; };
 const SHIPS = ['zodiak', 'higgens', 'cyclon', 'pegazus', 'osca', 'vizby', 'olivar', 'arley'];
 const SEA = { e: -1344, z: 3967, yaw: 0.5 }, T_NOON = 70500;
+// how long one picture may take: a 1280 × 720 frame in software WebGL on a machine other runs share took over 4 minutes
+// once (the run died 9 pictures in); a slow picture is the same picture, so wait for it
+const SHOT_MS = 900000;
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 // ---------------------------------------------------------------------------------------------------- page helpers
@@ -196,7 +199,7 @@ if (args[0] === '--compare') {
     if (sheets && !r.size) {
       await page.setViewportSize({ width: Math.min(4000, r.w * 2 + 10), height: r.h + 30 });
       await page.setContent(`<body style="margin:0;background:#222;color:#eee;font:14px sans-serif"><div>${f}: A | B (${(r.share * 100).toFixed(4)} % differ)</div><img src="${da}"> <img src="${db}"></body>`);
-      await page.screenshot({ path: path.join(sheets, 'ab-' + f) });
+      await page.screenshot({ path: path.join(sheets, 'ab-' + f), timeout: SHOT_MS });
     }
   }
   console.log(rows.join('\n'));
@@ -212,7 +215,7 @@ if (args[0] === '--shots') {
   const srv = await serve(), b = await launch(), errs = [], TSV = path.join(OUT, 'shots.tsv');
   if (!fs.existsSync(TSV)) fs.writeFileSync(TSV, 'name\ttiers\n');
   const side = (name, info) => fs.appendFileSync(TSV, `${name}\t${JSON.stringify(info)}\n`);
-  const shot = async (page, name, info) => { await page.screenshot({ path: path.join(OUT, name + '.png'), timeout: 240000 }); side(name, info === undefined ? await page.evaluate(() => (typeof Flight !== 'undefined' && Flight.running ? __sea.tiers() : { from: 'hangar', tier: 'mid|near|fine' })) : info); log(name); };
+  const shot = async (page, name, info) => { await page.screenshot({ path: path.join(OUT, name + '.png'), timeout: SHOT_MS }); side(name, info === undefined ? await page.evaluate(() => (typeof Flight !== 'undefined' && Flight.running ? __sea.tiers() : { from: 'hangar', tier: 'mid|near|fine' })) : info); log(name); };
   try {
     // ---- the hangar: each ship three-quarter from the bow and from the stern, and her superstructure close
     if (only.includes('hangar')) {
@@ -241,7 +244,7 @@ if (args[0] === '--shots') {
       for (const keys of Object.values(tabs)) for (const k of keys) {
         if (want && !want.includes(k)) continue;
         const info = await page.evaluate((k) => __hg.part(k, 0.7, 0.3, 1), k);
-        const buf = await page.screenshot({ type: 'png', timeout: 240000 });
+        const buf = await page.screenshot({ type: 'png', timeout: SHOT_MS });
         fs.writeFileSync(path.join(OUT, `part-${k}.png`), buf); side(`part-${k}`, { from: 'hangar' }); log(`part-${k}`);
         thumbs[k] = { ...info, src: 'data:image/png;base64,' + buf.toString('base64') };
       }
