@@ -206,6 +206,17 @@ Ship.setSea('moderate'); var pg = build(pgRows(), 'ship', { e: -2300, z: -1500, 
     for (const q of v.sh.fl) if (q.f.kind === 'rudder' && !q.p.broken && v.byId.has(q.p.id)) o.pk3 = Math.max(o.pk3, q.F / (q.f.load * 1000)); }); o.cue /= 120; })`);
   t(`the Arley at Half (${zg.kn.toFixed(1)} kn) in S-turns, her helm reversed every 2 s: the 'limit' cue up only while the gear holds a rudder short (${zg.cue.toFixed(2)} s of 30), the load at most ${zg.pk3.toFixed(2)}`,
     zg.cue < 1.5 && zg.pk3 < 0.95, zg);
+  // ([WP10b] final round) a fast boat leaping a wave: her rudders' steering gear still reads the flow while her hull is clear
+  // of the water, so they land within what they can take (a player's Cyclon with two turbines, about 78 kn at Flank in a
+  // Rough sea on the heading hold, flies off a crest at 13.5 s: the window had been wide open in the air, the helm put the
+  // rudders 9° over and both tore off as she landed at 14.4 s)
+  const lp = R(`(() => { Ship.setSea('rough'); const v = build(tpl('cyclon').map((r) => (r.type === 'dieselM' ? { ...r, type: 'turbine' } : r)), 'ship', { e: 0, z: -40000, yaw: 0 }), F = fsim(v), S = v.sh;
+    v.sas = 'hold'; S.tel = 4; S.pow = 1; const R0 = S.rudders.filter((p) => p.def.foil).length, o = { air: 0, open: 0, pk: 0, kn: 0 };
+    tick(F, 15, (t) => { o.kn = Math.max(o.kn, kn(v)); if (t > 1 && !(S.fsub > 0)) { o.air++; for (let j = 0; j < S.rudders.length; j++) if (S.rudders[j].def.foil && !(S.gw[2 * j] > -90 && S.gw[2 * j + 1] < 90)) o.open++; }
+      for (const q of S.fl) if (q.f.kind === 'rudder' && !q.p.broken && v.byId.has(q.p.id)) o.pk = Math.max(o.pk, q.F / (q.f.load * 1000)); });
+    o.rudders = R0 + '->' + S.rudders.filter((p) => p.def.foil && !p.broken && v.byId.has(p.id)).length; o.air /= 120; Ship.setSea('calm'); return o; })()`);
+  t(`a player's boat leaping a wave (the Cyclon with two turbines, ${lp.kn.toFixed(0)} kn at Flank in a Rough sea): ${lp.air.toFixed(2)} s clear of the water, her steering gear holding the rudders all the while (an open window ${lp.open} steps), both aboard as she lands (${lp.rudders}), the load at most ${lp.pk.toFixed(2)}`,
+    lp.air > 0.3 && lp.open === 0 && lp.rudders === '2->2' && lp.pk < 1.2, lp);
 }
 
 // ================================================================ §contact

@@ -813,10 +813,16 @@ const Ship = (() => {
     S.T = Tsum;
     const gw = S.gw; // ([WP10b] the steering gear's windows, from this step's flow below)
     for (let i = 0; i < gw.length; i += 2) { gw[i] = -Infinity; gw[i + 1] = Infinity; }
-    if (!wet && !S.ride) return; // ([WP6] a hydrofoil flies with her hull clear of the water: her foils still in it)
+    // ([WP6] a hydrofoil flies with her hull clear of the water: her foils still in it. [WP10b] Any other hull clear of it,
+    // a fast boat leaping a wave: her foils do nothing, but her rudders' steering gear still reads the flow they will land
+    // in (air), so they come down within what they can take: a two-turbine Cyclon at 78 kn in a Rough sea, the gear's window
+    // open while she flew, had her helm put the rudders 9° over and both tore off as she landed)
+    const air = !wet && !S.ride;
+    if (air && !S.rudders.length) return;
     const FO = SHIP.FOIL, as = (FO.stall * Math.PI) / 180, post = (FO.post * Math.PI) / 180;
     for (const o of S.fl) {
       const p = o.p, f = o.f;
+      if (air && (f.kind !== 'rudder' || !f.load || o.strut)) continue; // ([WP10b] (in the air only a rudder's gear))
       o.F = 0;
       if (p.broken || !v.byId.has(p.id)) continue;
       _c.x = o.x; _c.y = o.y; _c.z = o.z;
@@ -866,9 +872,11 @@ const Ship = (() => {
       let lx = nx - dn * hx, ly = ny - dn * hy, lz = nz - dn * hz;
       const ll = Math.hypot(lx, ly, lz) || 1;
       lx /= ll; ly /= ll; lz /= ll;
-      _f.x = qs * (CL * lx - CD * hx); _f.y = qs * (CL * ly - CD * hy); _f.z = qs * (CL * lz - CD * hz);
-      o.F = Math.hypot(_f.x, _f.y, _f.z);
-      if (s > 0) push(v, _c, _f);
+      if (!air) { // ([WP10b] (in the air: no force, no strain))
+        _f.x = qs * (CL * lx - CD * hx); _f.y = qs * (CL * ly - CD * hy); _f.z = qs * (CL * lz - CD * hz);
+        o.F = Math.hypot(_f.x, _f.y, _f.z);
+        if (s > 0) push(v, _c, _f);
+      }
       // past its load a foil strains; past FOIL.brk × it, it breaks off (queued as a wing's rip is)
       if (f.load && !o.strut) {
         const k = (o.ride ? 2 * o.F : o.F) / (f.load * 1000); // (a ride foil's half carries half its load)

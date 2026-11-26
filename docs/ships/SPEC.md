@@ -268,6 +268,9 @@ no faster than twice their spool and goes at once: a helmsman back at the helm a
 had, in one step, slammed the slipstream onto the held rudders of an Arley at Flank hard over and torn both off. A screw
 lost to damage hands its share of that power to the screws left at the same rate (`sh.shK`), never all at once: an Arley
 at Flank hard over that lost one had the other's thrust double, in one step, onto the rudder behind it, and it tore off.
+A hull clear of the water (a fast boat leaping a wave) still works out its rudders' windows, from the flow they will land
+in (no force and no strain while she flies), so they come down within what they can take: a player's two-turbine Cyclon
+at 78 kn in a Rough sea, the window wide open in the air, had her helm put both rudders 9° over and lost them on landing.
 Phase 2: a hydrofoil (`foil.kind: 'foil'`) and its struts cavitate: past the cavitation number's inception (σ = (p_atm +
 ρ·g·depth − p_v)/q under `FOIL.sig` 0.5) their drag gains `FOIL.cav`·(sig/σ − 1) (`cav` 0.13): a subcavitating foil's
 limit, so the Pegazus tops out at 48.6 kn on 20 MW (83 kn without it). The builder's top speed flies her too: below
