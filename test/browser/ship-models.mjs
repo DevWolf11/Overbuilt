@@ -24,8 +24,12 @@
 // ROOT=<another checkout> serves that checkout's game (the "before" pictures from a commit this script didn't exist in).
 // Times on Flight.time, never the wall clock: every picture is drawn with the flight paused at noon (the sea's waves on
 // Flight.time, its ripples held: they drift only on frames drawn unpaused), her own camera's after half a second of her
-// flight in fixed steps, so two runs of the same game give the same pictures (within --compare's 0.01 %) and a package's
-// "before" and "after" differ only where its models do. No console errors (App.frame swallows them).
+// flight in fixed steps, so the ships themselves come out the same on every run. The hangar's pictures and the parts' match
+// within --compare's 0.01 % (two runs of one tree: 0.0063 % at most). The sea's, the phones' and the pairs' still vary a
+// little with how loaded the machine is (0-4.5 % of their pixels between two runs hours apart), never on a ship's hull or
+// superstructure: the far shore's detail at the horizon, funnel smoke, the HUD's minimap and crew label (her own camera)
+// and a turning radar's angle (warm() draws as many frames as the background work needs). So read a FAIL there with
+// --sheets (WP16a a1's base and head: every differing pixel was one of those). No console errors (App.frame swallows them).
 import fs from 'node:fs';
 import path from 'node:path';
 import { launch, serve, watch, openGame, checks } from '../lib/browser.mjs';
