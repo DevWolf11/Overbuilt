@@ -263,7 +263,9 @@ the angle amber with "limit" while it holds one short (`sh.gearT`: 0.6 s after).
 still break a rudder as ever, and a load past `brk` (a sudden flow the gear can't follow) still rips it. So that her
 own propulsion never makes such a flow, the shaft power her engines can give (`sh.Pa`, an outboard's `sh.ownA`) comes back
 no faster than twice their spool and goes at once: a helmsman back at the helm after one was lost (none: no power, §8.8)
-had, in one step, slammed the slipstream onto the held rudders of an Arley at Flank hard over and torn both off.
+had, in one step, slammed the slipstream onto the held rudders of an Arley at Flank hard over and torn both off. A screw
+lost to damage hands its share of that power to the screws left at the same rate (`sh.shK`), never all at once: an Arley
+at Flank hard over that lost one had the other's thrust double, in one step, onto the rudder behind it, and it tore off.
 Phase 2: a hydrofoil (`foil.kind: 'foil'`) and its struts cavitate: past the cavitation number's inception (σ = (p_atm +
 ρ·g·depth − p_v)/q under `FOIL.sig` 0.5) their drag gains `FOIL.cav`·(sig/σ − 1) (`cav` 0.13): a subcavitating foil's
 limit, so the Pegazus tops out at 48.6 kn on 20 MW (83 kn without it). The builder's top speed flies her too: below

@@ -190,6 +190,16 @@ Ship.setSea('moderate'); var pg = build(pgRows(), 'ship', { e: -2300, z: -1500, 
   const w = R(`gearRun(tpl('arley'), 1, 5000, 'hand', 20)`);
   t(`the Arley at Slow (${w.kn.toFixed(1)} kn) hard over: the gear never acts (its cue up ${w.lim.toFixed(1)} s), her rudders go all the way over (${w.ang.toFixed(1)}°: 35), the load ${w.pk.toFixed(2)}`,
     w.lim === 0 && w.ang > 34.9 && w.pk < 0.9 && w.rudders === '2->2', w);
+  // ([WP10b] final round) a screw shot away while the gear holds both rudders at Flank: the pool's share each screw left
+  // gets comes up at Pa's rate (sh.shK), so the rudder behind the one left isn't slammed by a doubled slipstream (it tore
+  // off in that very step, at 1.65-1.70 of its rating)
+  const sl = R(`gearRun(tpl('arley'), 4, 5600, 'hand', 10, (v, F, o) => { const sc = v.sh.thrust.find((p) => p.def.screw); let n = 0;
+    while (n < 30 && v.byId.has(sc.id) && !sc.broken) { n++; Combat.damage(v, sc, 2000, 'shot', F, null); tick(F, 1 / 120); }
+    o.lost = !v.byId.has(sc.id) || !!sc.broken; o.pk2 = 0;
+    tick(F, 5, () => { for (const q of v.sh.fl) if (q.f.kind === 'rudder' && !q.p.broken && v.byId.has(q.p.id)) o.pk2 = Math.max(o.pk2, q.F / (q.f.load * 1000)); });
+    o.kept = v.sh.rudders.filter((p) => !p.broken && v.byId.has(p.id)).length; })`);
+  t(`...one of her screws shot away at Flank, hard over with the gear holding both rudders: the screw left takes up the power over the spool, not in a step (both rudders aboard: ${sl.kept}, the load at most ${sl.pk2.toFixed(2)})`,
+    sl.lost && sl.kept === 2 && sl.pk2 <= 0.95, sl);
 }
 
 // ================================================================ §contact

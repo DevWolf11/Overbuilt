@@ -324,7 +324,9 @@ const Ship = (() => {
       ax, ay, kM, kI, scr, fl, pow: was ? was.pow : 0, dem: was ? was.dem : 0, T: 0, lake: was ? was.lake : false,
       // [WP10b] Pa: the shaft power the engines can give now (W), ownA: each own-engined thruster's (by its place in
       // thrust); gw: each rudder's steering-gear window (°, lo and hi by its place in rudders: propel's, Ship.pre's)
-      Pa: was ? was.Pa : NaN, ownA: new Float64Array(thrust.length).fill(NaN), gw: gearWin(rudders.length),
+      // live: the screws on the pool last step, shK: the share of it each one left gets now (1: all; a screw lost, it comes
+      // up at Pa's rate: propel, Ship.pre)
+      Pa: was ? was.Pa : NaN, ownA: new Float64Array(thrust.length).fill(NaN), gw: gearWin(rudders.length), live: was ? was.live : 0, shK: was ? was.shK : 1,
       tk: 0, tkT: 0, tkN: 0, man: false, gearT: 0, gm: was ? was.gm : 1, gmT: 0, Tbar: was ? was.Tbar : 0, Vol: 0, Awp: 0, cb: v3(),
       wx: NaN, wy: 0, wz: 0, U: v3(), E: v3(), N: v3(), Ub: v3(), Eb: v3(), Nb: v3(), e0: 0, n0: 0,
       ra: new Float64Array(n), rly: new Float64Array(n), rlz: new Float64Array(n), rb: new Float64Array(n), rg: new Float64Array(n), rk: new Float64Array(n),
@@ -481,6 +483,10 @@ const Ship = (() => {
     // it off (an Arley at Flank hard over, her helmsman back after 2-4 s: both rudders). Steady, it is the power itself
     let P = shaftPower(v, S);
     S.Pa = !(S.Pa < P) || !(sp > 0) ? P : Math.min(P, S.Pa + (2 * P * dt) / sp);
+    // (and a screw lost, the pool's share each screw left gets comes up at that rate too, never all at once: an Arley at
+    // Flank hard over, her steering gear holding both rudders at its limit, lost one screw and in that step the other's
+    // thrust doubled onto the rudder behind it and tore it off: propel's S.shK)
+    if (S.shK < 1) S.shK = sp > 0 ? Math.min(1, S.shK + (2 * dt) / sp) : 1;
     for (let i = 0; i < S.thrust.length; i++) { const p = S.thrust[i]; if (!p.def.engine) continue; P = ownPower(v, p); const a = S.ownA[i], s1 = p.def.engine.spool || SHIP.SPOOL; S.ownA[i] = !(a < P) ? P : Math.min(P, a + (2 * P * dt) / s1); }
     // each rudder follows the helm at rudRate, within its own throw
     // ([WP10b] and within what its steering gear can hold: propel's window from the last step, the angles that keep its
@@ -758,7 +764,9 @@ const Ship = (() => {
     const rho = SHIP.RHO, q = 0.5 * rho, SC = SHIP.SCREW, J = SHIP.JET, dem = S.pow;
     let live = 0, intake = NaN;
     for (const s of S.scr) if (!s.own && !s.p.broken && v.byId.has(s.p.id)) live++;
-    const each = live ? ((S.Pa === S.Pa ? S.Pa : shaftPower(v, S)) * Math.abs(dem)) / live : 0, dir = dem >= 0 ? 1 : -1; // ([WP10b] Pa: Ship.pre's)
+    if (live > 0 && live < S.live) S.shK = (S.shK < 1 ? S.shK : 1) * (live / S.live); // ([WP10b] a screw lost: each one left keeps the power it had, its share of the pool coming up at Pa's rate in Ship.pre)
+    S.live = live;
+    const each = live ? (((S.Pa === S.Pa ? S.Pa : shaftPower(v, S)) * Math.abs(dem)) / live) * (S.shK < 1 ? S.shK : 1) : 0, dir = dem >= 0 ? 1 : -1; // ([WP10b] Pa: Ship.pre's)
     let Tsum = 0;
     for (const s of S.scr) {
       const p = s.p, jet = s.kind === 'jet';
