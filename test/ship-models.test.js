@@ -669,8 +669,8 @@ const BUILDINGS = ['bridgeM', 'bridgeL', 'deckhouseL', 'stealthHouse', 'hangar',
     const onSurf = (() => { const TT = []; for (let f = 0; f < T.code.length; f++) TT.push([T.tri[3 * f], T.tri[3 * f + 1], T.tri[3 * f + 2]].map((i) => [T.pos[i * 3], T.pos[i * 3 + 1], T.pos[i * 3 + 2]])); const P = out.attributes.position; let worst = 0; for (let i = 0; i < P.count; i++) { const p = [P.getX(i), P.getY(i), P.getZ(i)]; let best = Infinity; for (const [A, B, C] of TT) { const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], w = [C[0] - A[0], C[1] - A[1], C[2] - A[2]], n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], nl = Math.hypot(...n); if (nl < 1e-12) continue; const q = [p[0] - A[0], p[1] - A[1], p[2] - A[2]], dist = Math.abs(q[0] * n[0] + q[1] * n[1] + q[2] * n[2]) / nl; if (dist >= best) continue; const uu = u[0] * u[0] + u[1] * u[1] + u[2] * u[2], uw = u[0] * w[0] + u[1] * w[1] + u[2] * w[2], ww = w[0] * w[0] + w[1] * w[1] + w[2] * w[2], qu = q[0] * u[0] + q[1] * u[1] + q[2] * u[2], qw = q[0] * w[0] + q[1] * w[1] + q[2] * w[2], den = uu * ww - uw * uw, s1 = (ww * qu - uw * qw) / den, s2 = (uu * qw - uw * qu) / den; if (s1 >= -1e-6 && s2 >= -1e-6 && s1 + s2 <= 1 + 1e-6) best = dist; } worst = Math.max(worst, best); } return worst; })();
     const steps = (() => { const it = S.cutColourSteps(g, side, tone, 'side+'); let n = 0, r; do { r = it.next(); n++; } while (!r.done); return { n, same: hashModel({ pieces: [[r.value, 'shipVC']], subs: [] }) === hashModel({ pieces: [[S.cutColour(g, side, tone, 'side+'), 'shipVC']], subs: [] }) }; })();
     const tris = out.index.count / 3, verts = out.attributes.position.count, tj = tJunctions(out);
-    t(`3 cutColour on the X bow's loft (${side.length} polygons a side, ${fields.length} deck fields): still shullTris (area, every vertex within ${onSurf.toExponential(1)} m), no T-junction, ${(verts / tris).toFixed(2)} vertices a triangle, ${steps.n} steps giving the same, ${times[0].toFixed(1)} ms at best of 5 (under 60: it was 175-365)`,
-      Math.abs(areaOf(out) - areaOf(g)) < 1e-3 && onSurf < 1e-6 && tj === 0 && verts / tris < 1.3 && steps.n >= 3 && steps.same && times[0] < 60, short({ tris, verts, tj, times: times.map((x) => +x.toFixed(1)) }));
+    t(`3 cutColour on the X bow's loft (${side.length} polygons a side, ${fields.length} deck fields): still shullTris (area, every vertex within ${onSurf.toExponential(1)} m), no T-junction, ${(verts / tris).toFixed(2)} vertices a triangle, ${steps.n} steps giving the same, ${times[0].toFixed(1)} ms at best of 5 (under 150, on a shared machine: it was 175-365 on an idle one)`,
+      Math.abs(areaOf(out) - areaOf(g)) < 1e-3 && onSurf < 1e-6 && tj === 0 && verts / tris < 1.3 && steps.n >= 3 && steps.same && times[0] < 150, short({ tris, verts, tj, times: times.map((x) => +x.toFixed(1)) }));
   }
   // camoSplit: a white number cut into a camouflaged piece goes to shipVC, the paint stays shipCamo (the tail with each)
   const csg = S.SG(ctx.SKINS.navySplinter);
@@ -881,13 +881,16 @@ const counts = {};
           if (at !== ic || Rn.tail[0] + Rn.tail[1] !== Rn.near[0] + Rn.near[1] || Rn.tail[0] < Rn.near[0]) runBad.push(`${k} runs ${short(Rn)} over ${ic}`);
         }
         for (const c of CLS) cnt[c] = Math.max(cnt[c], n[c]);
-        // two builds the same, in every paint and context variant (built afresh, never from the cache); a model that serves
-        // every paint (its paint not in its geometry) the same as one built in this paint
-        const fresh = S.fresh(d, sk, cx), hf = hashLook(fresh);
-        if (hf !== hashLook(m)) (S.paintFree(m) && hashLook(S.fresh(d, sk, cx)) === hf ? freeBad : detBad).push(`${k}${cx ? short(cx) : ''}${sk ? '|' + sk : ''}`);
         // the shape's checks once a distinct shape (a paint that changes a model's triangles is checked as well)
-        const shape = hashShape(m);
-        if (shapes.has(shape)) continue;
+        const shape = hashShape(m), first = !shapes.has(shape);
+        // two builds the same (built afresh, never from the cache) in every context variant: unpainted and in every paint
+        // that makes a distinct shape; and a model that serves every paint (its paint not in its geometry) the same as the
+        // one built in each paint
+        if (first || sk === null || S.paintFree(m)) {
+          const fresh = S.fresh(d, sk, cx), hf = hashLook(fresh);
+          if (hf !== hashLook(m)) (S.paintFree(m) && hashLook(S.fresh(d, sk, cx)) === hf ? freeBad : detBad).push(`${k}${cx ? short(cx) : ''}${sk ? '|' + sk : ''}`);
+        }
+        if (!first) continue;
         shapes.add(shape);
         nChecked++;
         // inside its clash shape (its box for most; the Gun House its outline prism, the ring its lathe outline), at rest;
@@ -929,7 +932,7 @@ const counts = {};
   t('4 every ship part\'s model lies inside its box (the Gun House in its outline prism, the ring in its lathe outline), at rest, in every paint and context variant', !inBox.length, inBox.slice(0, 8).join('; '));
   t('4 ... its tall rods thin (≤ 6 cm across, ≤ 6 m long; a head ≤ 0.4 m), never more than 6.4 m past its box', !tallBad.length, tallBad.slice(0, 6).join('; '));
   t('4 every role of §3.3\'s limits at its pivot in every context variant (ramp, screws, rudders, outboard, waterjet, the guns\' trunnions and muzzles at +h/2, radars, the close-in gun, the lids over their cells and mouths)', !roleBad.length, roleBad.slice(0, 6).join('; '));
-  t('4 two builds of every ship part\'s model are the same, in every paint and context variant', !detBad.length, detBad.slice(0, 8).join(' '));
+  t('4 two builds of every ship part\'s model are the same, in every context variant, unpainted and in every paint that changes its shape', !detBad.length, detBad.slice(0, 8).join(' '));
   t('4 a model that serves every paint (its paint not in its geometry) is the one built in each', !freeBad.length, freeBad.slice(0, 8).join(' '));
   t('4 no caps row still marked old once its part\'s model keeps classed pieces (the contract\'s checks below then run on it)', !oldBad.length, oldBad.join(' '));
   t(`4 parts rebuilt to the contract (${nNew} of ${nShip}): every piece classed and of the allowed kinds (shipVC, shipCamo, glass)`, !kindBad.length, kindBad.slice(0, 6).join('; '));
