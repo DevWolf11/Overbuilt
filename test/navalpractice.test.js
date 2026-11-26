@@ -613,6 +613,56 @@ R(`var passScene = (S) => { const out = { hits: 0, gap: Infinity, helmRev: 0, of
     o[0].hits === 0 && o[0].gap > 30 && o[0].past != null && o[1].hits === 0 && o[1].maxOff === 0 && o[1].top < -10 && o[1].past != null, o);
 }
 
+// 4q. [WP10b] final: from rest close behind a hull lying stopped across her bow she backs at most once and gets round it
+// on one side (review: an Arley from rest 240 m behind an Olivar adrift across her bow, her course to zone B 20-25° off
+// her bow, went ahead and astern six times in five minutes, 113 s astern, her side flipping: wayOf held her unable to
+// turn for the whole turn to her course though 8° cleared the hulk's near end, she backed only until that turn fitted,
+// and stopOff picked her side afresh each time her course came clear). An Arley from rest 240 m behind her side's Olivar
+// adrift across her bow, an Olivar 240 m behind her side's Arley: no hits, the hulls apart, at most two telegraph
+// reversals (astern once), past within three minutes (on 759159b: 6 and 4 reversals, past at 291 and 252 s)
+{
+  const o = J(`(() => JSON.stringify([
+    passScene({ seed: 21, secs: 170, ram: ['arley', 23000, 4400, 180, 0, 'B'], hulks: [['olivar', 22760, 4400, 90, 'adrift']] }),
+    passScene({ seed: 21, secs: 190, ram: ['olivar', 23000, 4400, 180, 0, 'B'], hulks: [['arley', 22760, 4400, 90, 'adrift']] })]))()`);
+  const who = ['the Arley 240 m behind an Olivar', 'the Olivar 240 m behind an Arley'];
+  t(`from rest close behind a hull lying stopped across her bow she backs once at most and gets round: ${o.map((r, i) => `${who[i]}: ${r.telRev} telegraph reversals (${r.astern} s astern), past at ${r.past} s, ${r.gap} m between the hulls, ${r.hits} hits`).join('; ')}`,
+    o.every((r) => r.hits === 0 && r.gap > 10 && r.telRev <= 2 && r.past != null && r.past < 180), o);
+}
+
+// 4r. [WP10b] final: a ship following her column at speed never runs onto your ship lying stopped across her way (review:
+// an allied Vizby on waterjets in column at 10 m/s, her lead Olivar 7 m/s ahead, your Arley stopped across her way 370 m
+// ahead: her way capped at Slow she still made 7-8 m/s and turned at 2-3°/s, a circle three times the one wayOf allowed
+// her length; she went astern 85 m off, too late, and struck you at 2.3 m/s, 2,590 of damage each way; 24 of 44 such
+// runs struck, every one at 12 m/s). Now her way comes off while she can still stop short of it, unless she is turning
+// clear of it at her own rate (lateFor). The Vizby at 10 and 12 m/s, your ship 370 m ahead 50 m off her track: no hits,
+// the hulls apart
+R(`var colRam = (S) => { const out = { hits: 0, gap: Infinity, astern: 0 }, dmg = Combat.damage, D = Math.PI / 180;
+  const keel = (v) => { const B = v.bounds, c = v.com || { y: 0 }; return [v.toWorld(B.minX, c.y, 0), v.toWorld(B.maxX, c.y, 0), Math.max(Math.abs(B.minZ || 0), Math.abs(B.maxZ || 0))]; };
+  const segD = (a0, a1, b0, b1) => { let best = Infinity; for (let i = 0; i <= 40; i++) { const t = i / 40, P = { x: a0.x + (a1.x - a0.x) * t, y: a0.y + (a1.y - a0.y) * t, z: a0.z + (a1.z - a0.z) * t }; const dx = b1.x - b0.x, dy = b1.y - b0.y, dz = b1.z - b0.z, L = dx * dx + dy * dy + dz * dz, u = Math.max(0, Math.min(1, ((P.x - b0.x) * dx + (P.y - b0.y) * dy + (P.z - b0.z) * dz) / L)); best = Math.min(best, Math.hypot(P.x - b0.x - dx * u, P.y - b0.y - dy * u, P.z - b0.z - dz * u)); } return best; };
+  const sideOf = (o) => (o && o.ai && o.ai.nb ? o.ai.side : o && o._nb ? 0 : -1), ad = SHIP.NBATTLE.adrift;
+  try {
+    SHIP.NBATTLE.adrift = 1e6;
+    fresh(21); Math.random = mulberry32(21); var F = world(); Ship.practice({ F, money: 120000, design: null, seed: 21 }); go(F, 2); F.active.parts.forEach((p) => { p.hp = 1e9; });
+    const B = Ship.battle; B.ordT = 1e12;
+    const put = (v, e, z, yaw, sp) => { v.placeOnSurface(EARTH, siteAngle(EARTH, e), 0, z, yaw); Ship.launch(v, { e, z, yaw }); const q = v.ai; if (q) { q.path = null; q.wayTo = null; q.avoid = null; q.away = null; q.lead = null; q.tgt = null; q.seen = false; }
+      const Fw = qrot(v.q, v.sh.ax.x, v.sh.ax.y, v.sh.ax.z); v.vx = Fw.x * sp; v.vy = Fw.y * sp; v.vz = Fw.z * sp; v.parts.forEach((p) => { p.hp = 1e9; }); };
+    const zone = (id) => { const z = B.obj.zones.find((q) => q.id === id); return { zone: z.id, e: z.e, z: z.z, r: z.r }; };
+    const pool = ships(0).slice(), take = (k) => pool.splice(pool.findIndex((v) => v.ai.key === k), 1)[0], v = take('vizby'), L = take('olivar'), me = F.active;
+    let k = 0; for (const o of ships()) if (o !== v && o !== L) { o.ai.role = 'passive'; o.ai.lead = null; put(o, 14700 + 260 * k, 6850 - (k % 2) * 140, 0, 0); k++; }
+    put(L, 16800, 4650, -5 * D, 7); L.ai.goal = zone('C'); L.ai.hold = false;
+    put(v, 16150, 4530, -5 * D, S.v); v.ai.goal = zone('C'); v.ai.hold = false; v.ai.lead = L;
+    put(me, S.e, S.z, 90 * D, 0);
+    Combat.damage = function (o, p, amt, cause, sim, by) { if (by && o !== by && sideOf(o) >= 0 && sideOf(o) === sideOf(by)) out.hits++; return dmg.apply(this, arguments); };
+    go(F, S.secs, (F, f) => { me.sh.tel = 0; me.throttle = 0; if (f % 6) return; const A = keel(v), Q = keel(me); out.gap = Math.min(out.gap, +(segD(A[0], A[1], Q[0], Q[1]) - A[2] - Q[2]).toFixed(1)); if (v.sh.tel < 0) out.astern += 0.1; });
+    out.astern = Math.round(out.astern);
+  } finally { Combat.damage = dmg; SHIP.NBATTLE.adrift = ad; }
+  return out; };`);
+{
+  const o = J(`JSON.stringify([colRam({ v: 10, e: 16520, z: 4580, secs: 80 }), colRam({ v: 12, e: 16500, z: 4570, secs: 80 })])`);
+  t(`a ship following her column at speed never runs onto your ship stopped across her way: a Vizby at ${[10, 12].map((s, i) => `${s} m/s: ${o[i].hits} hits, ${o[i].gap} m between the hulls, ${o[i].astern} s astern`).join('; ')}`,
+    o.every((r) => r.hits === 0 && r.gap > 10), o);
+}
+
 // ================================================================ ships lost and back
 // 5. An enemy ship you sink: her side loses 30 + her price / $2,500 tickets, she is your kill, the feed says it; she
 // comes back NBATTLE.back s later at her side's start, out of your side's sight where it can be
