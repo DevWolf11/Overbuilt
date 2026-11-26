@@ -328,6 +328,17 @@ const BUILDINGS = ['bridgeM', 'bridgeL', 'deckhouseL', 'stealthHouse', 'hangar',
   A.ps[7].x += 0.5;
   t('2 PartPaint.ship: worked out again when a part moves', ctx.shipPaintOf(A.ps) !== PP);
   A.ps[7].x -= 0.5;
+  // a mirrored pair spread apart in depth, one +z and the other -z (a sum of the places would stay where it was: the
+  // Arley's four such pairs of ship parts, every one)
+  const mirrored = A.ps.filter((p) => p.def.ship && ctx.partZ(p) > 0).map((p) => [p, A.ps.find((q) => q !== p && q.type === p.type && q.x === p.x && q.y === p.y && Math.abs(ctx.partZ(q) + ctx.partZ(p)) < 1e-9)]).filter((e) => e[1]);
+  const spread = mirrored.map(([p, q]) => {
+    const z0 = p.z, z1 = q.z, P0 = ctx.shipPaintOf(A.ps);
+    p.z = ctx.partZ(p) + 0.5; q.z = ctx.partZ(q) - 0.5;
+    const P1 = ctx.shipPaintOf(A.ps);
+    p.z = z0; q.z = z1;
+    return P1 !== P0 && ctx.shipPaintOf(A.ps) !== P1;
+  });
+  t('2 PartPaint.ship: worked out again when a mirrored pair spreads apart in depth (and when it comes back)', spread.length >= 4 && spread.every(Boolean), short({ pairs: spread.length, spread }));
   const PN = ctx.shipPaintOf(A.ps, 'Arley Berk Destroyer'), PN2 = ctx.shipPaintOf(A.ps, 'Arley Berk Destroyer'), PX = ctx.shipPaintOf(A.ps, '<b>x</b>'), P0 = ctx.shipPaintOf(A.ps);
   t('2 PartPaint.ship: the design\'s name as her transom carries it (shipName\'d), worked out again when it changes', PN.name === 'ARLEY BERK' && PN === PN2 && PX.name === 'B X' && P0.name === null && P0 !== PN,
     short([PN.name, PX.name, P0.name]));
@@ -690,6 +701,14 @@ function strictIssues(d, ps, cx, sk, building) {
   hull.x -= 0.5;
   t('6 a layout change drops every rig\'s dressing and calls shipDress and superDress (once a change, nothing for an unchanged layout)', rigH.dress === null && S.dressCalls() === calls0 + 1 && (vmC.sync({ parts: C }, so), S.dressCalls() === calls0 + 2) && (vmC.sync({ parts: C }, so), S.dressCalls() === calls0 + 2),
     short({ calls: S.dressCalls() - calls0 }));
+  // the Cyclon's mirrored screws spread apart in depth (one +z, the other -z: what a sum of the places would miss), then back
+  const scr = C.filter((p) => p.type === 'screwM'), zs = scr.map((p) => p.z), calls1 = S.dressCalls();
+  scr.forEach((p) => { p.z = ctx.partZ(p) + (ctx.partZ(p) > 0 ? 0.5 : -0.5); });
+  vmC.sync({ parts: C }, so);
+  const callsSpread = S.dressCalls() - calls1;
+  scr.forEach((p, i) => { p.z = zs[i]; });
+  vmC.sync({ parts: C }, so);
+  t('6 ...and when a mirrored pair spreads apart in depth, and comes back (the layout compared exactly)', scr.length === 2 && callsSpread === 1 && S.dressCalls() - calls1 === 2, short({ n: scr.length, callsSpread, calls: S.dressCalls() - calls1 }));
   vmC.dispose();
   const vmJ = new P3.VesselMesh(parts('fs16'), {}), jetN = vmJ.shipN;
   vmJ.dispose(); vmA.dispose();

@@ -7304,19 +7304,42 @@ function shipPartCtx(p, parts, vctx) {
   }
   return out;
 }
+// Whether a design's layout differs from the one o[key] last saw, keeping the new one there (a flat array; none yet counts
+// as a change): each part object in order, its def, place, turn, depth, flip and paint. Exact, so a mirrored pair spread
+// apart in depth (one part +z, its mirror -z) or two parts trading places still counts, where a sum of them would stay
+// put; nothing allocated while the layout is as it was. VesselMesh.dress's (the dressing hooks, the hangar's contexts) and
+// shipPaintOf's.
+const SHIP_LAY = 8; // (entries per part)
+function shipLayout(o, key, parts) {
+  const L = o[key], n = parts.length * SHIP_LAY;
+  let same = Array.isArray(L) && L.length === n;
+  for (let i = 0, j = 0; same && i < parts.length; i++, j += SHIP_LAY) {
+    const p = parts[i], d = p && p.def;
+    same = L[j] === p && L[j + 1] === d && (!d || (L[j + 2] === p.x && L[j + 3] === p.y && L[j + 4] === (p.rot || 0) && L[j + 5] === partZ(p) && L[j + 6] === !!p.flip && L[j + 7] === (p.skin || '')));
+  }
+  if (same) return false;
+  const A = Array.isArray(L) ? L : (o[key] = []);
+  A.length = n;
+  for (let i = 0, j = 0; i < parts.length; i++, j += SHIP_LAY) {
+    const p = parts[i], d = p && p.def;
+    A[j] = p; A[j + 1] = d;
+    if (d) { A[j + 2] = p.x; A[j + 3] = p.y; A[j + 4] = p.rot || 0; A[j + 5] = partZ(p); A[j + 6] = !!p.flip; A[j + 7] = p.skin || ''; } else A.fill(null, j + 2, j + SHIP_LAY);
+  }
+  return true;
+}
 // PartPaint.ship for a 2D draw of a whole design: the vessel's context, its parts and of(p) (a part's own, worked out once
 // until the layout changes); null for a design with no ship part. name: the design's (the builder's Builder.name, World's
 // v.name: shipName'd into .name, as her transom carries it in 3D); salt: her number's (0: solo, the builder). Cached per
-// parts array by a layout signature, the name and the salt.
+// parts array, until its layout (shipLayout), the name or the salt changes.
 const SHIP_PAINT = new WeakMap();
 function shipPaintOf(parts, name, salt) {
   if (!Array.isArray(parts) || !parts.some((p) => p && p.def && p.def.ship)) return null;
-  let sig = parts.length;
-  for (const p of parts) if (p && p.def) sig += p.x * 7.13 + p.y * 3.31 + (p.rot || 0) * 1.7 + partZ(p) * 5.17 + (p.def.w + p.def.h * 1.37) * 0.011 + (p.def.ship ? 0.61 : 0.29);
-  const nm = typeof name === 'string' ? name : '', sl = salt || 0, c = SHIP_PAINT.get(parts);
-  if (c && c.sig === sig && c.name === nm && c.salt === sl) return c.val;
+  const nm = typeof name === 'string' ? name : '', sl = salt || 0;
+  let c = SHIP_PAINT.get(parts);
+  if (!c) SHIP_PAINT.set(parts, (c = { lay: null, name: null, salt: null, val: null }));
+  if (!shipLayout(c, 'lay', parts) && c.name === nm && c.salt === sl && c.val) return c.val;
   const V = shipCtx(parts, sl, nm), own = new Map(), ps = parts.filter((p) => p && p.def);
-  const val = { ...V, parts, of: (p) => { let o = own.get(p); if (!o) own.set(p, (o = shipPartCtx(p, ps, V))); return o; } };
-  SHIP_PAINT.set(parts, { sig, name: nm, salt: sl, val });
-  return val;
+  c.name = nm; c.salt = sl;
+  c.val = { ...V, parts, of: (p) => { let o = own.get(p); if (!o) own.set(p, (o = shipPartCtx(p, ps, V))); return o; } };
+  return c.val;
 }

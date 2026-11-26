@@ -3899,14 +3899,12 @@ void main() {
     // [WP16a] The dressing hooks (WP16b's shipDress, WP16c's superDress) whenever the layout changes, as pylons() is: parts
     // added, lost, moved, turned or painted (every rig's old dressing dropped first). In the hangar a move can change a
     // part's context (a wall butted, the boats' deckhouse, the egg): it is worked out afresh there, and a part whose model's
-    // key changed is built again. Nothing for a vessel with no ship part.
+    // key changed is built again. Nothing for a vessel with no ship part. The layout is compared exactly (shipLayout), not
+    // by a sum as pylons() does: a mirrored pair spread apart in depth (one +z, the other -z) leaves a sum where it was.
     dress(parts) {
       if (!this.shipN || this.baked) return;
-      let sig = parts.length;
-      for (const p of parts) sig += p.x * 7.13 + p.y * 3.31 + (p.rot || 0) * 1.7 + (p.flip ? 0.5 : 0) + partZ(p) * 5.17 + (p.skin ? 0.61 + SKIN_IDS.indexOf(p.skin) * 0.037 : 0);
-      if (sig === this.dressSig) return;
-      const again = this.dressSig !== undefined;
-      this.dressSig = sig;
+      const again = this.dressSnap != null;
+      if (!shipLayout(this, 'dressSnap', parts)) return;
       if (this.builder && again && this.reCtx(parts)) { this.pylonSig = null; this.pylons(parts); }
       for (const rig of this.list) dropDress(rig);
       DRESS.calls++;
@@ -4005,7 +4003,7 @@ void main() {
       this.pickables.length = 0;
       this.exhaust.length = 0;
       this.pylonSig = null; // (pylons built afresh if it is ever taken apart again)
-      this.dressSig = undefined; // [WP16a] (and a ship's dressing)
+      this.dressSnap = null; // [WP16a] (and a ship's dressing)
       this.baked = mesh;
       this.bakeAt = at;
       this.group.add(mesh);
