@@ -835,6 +835,7 @@ const Parts3D = (() => {
   const CTX_FIELDS = { stealth: (v) => !!v, aegis: (v) => !!v, nb: (v) => (Number.isFinite(v) ? v & 15 : 0), bay: (v) => (v ? 1 : 0), egg: (v) => (v ? 1 : 0) };
   const CTX_NONE = Object.freeze({});
   const SHIP_CTX = new WeakMap(); // (a ship part object -> its context: the vessel's fields and its own; looks only)
+  const DRESS = { calls: 0 }; // (how often VesselMesh has called the dressing hooks: for the tests)
   const ALONE = new Map();
   const lookUp = (T, d) => (hasOwn(T, d.type) ? T[d.type] : d.style && hasOwn(T, d.style) ? T[d.style] : hasOwn(T, d.shape) ? T[d.shape] : null);
   // the context fields a ship part's model depends on (sorted; null: none)
@@ -1346,7 +1347,7 @@ const Parts3D = (() => {
         for (let j = i ? 1 : 0; j <= k; j++) st.push([a[0] + ((b[0] - a[0]) * j) / k, a[1] + ((b[1] - a[1]) * j) / k, a[2] + ((b[2] - a[2]) * j) / k, Math.atan2(-(b[2] - a[2]), b[0] - a[0])]);
       }
       for (const [x, y, z, yaw] of st) g.place([x, y, z], yaw).box(-0.03, 0.03, 0, h, -0.03, 0.03, paint, '-y').frame();
-      for (let i = 0; i + 1 < pts.length; i++) for (let k = 1; k <= n; k++) { const a = pts[i], b = pts[i + 1], y = (h * k) / n - (k === n ? 0.03 : 0); g.cyl([a[0], a[1] + y, a[2]], [b[0], b[1] + y, b[2]], 0.02, 0.02, paint, { seg: 6, smooth: false, caps: [false, false] }); }
+      for (let i = 0; i + 1 < pts.length; i++) for (let k = 1; k <= n; k++) { const a = pts[i], b = pts[i + 1], y = (h * k) / n - (k === n ? 0.05 : 0); g.cyl([a[0], a[1] + y, a[2]], [b[0], b[1] + y, b[2]], 0.02, 0.02, paint, { seg: 6, smooth: false, caps: [false, false] }); }
       return g.pieces(o.cls || 'fine');
     },
     // a hatch on a deck or roof (o.at its middle on the surface, o.yaw): its coaming 8 cm tall and lid (near), dogs (fine)
@@ -1417,7 +1418,8 @@ const Parts3D = (() => {
       const g = SG(o.S), paint = SC.paint(o.S || null), at = o.at || [0, 0, 0], n = unit3(o.n || [0, 0, 1]), w = (o.w || 0.45) / 2, off = o.to ? 0 : 0.15;
       const side = [n[2], 0, -n[0]], a = [at[0] + n[0] * off, at[1], at[2] + n[2] * off], c = o.to ? o.to : [a[0], a[1] + h, a[2]], L = Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]), k = Math.max(1, Math.floor(L / 0.3));
       for (const s of [-1, 1]) g.rod([a[0] + side[0] * w * s, a[1], a[2] + side[2] * w * s], [c[0] + side[0] * w * s, c[1], c[2] + side[2] * w * s], 0.025, paint, 6);
-      for (let i = 1; i <= k; i++) { const t = (i * 0.3) / L; if (t > 1) break; const p = [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t, a[2] + (c[2] - a[2]) * t]; g.rod([p[0] - side[0] * w, p[1], p[2] - side[2] * w], [p[0] + side[0] * w, p[1], p[2] + side[2] * w], 0.02, paint, 6); }
+      for (let i = 1; i <= k; i++) { const t = (i * 0.3) / L; if (i * 0.3 > L - 0.12) break; // (the top rung under the stringers' tops)
+        const p = [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t, a[2] + (c[2] - a[2]) * t]; g.cyl([p[0] - side[0] * w, p[1], p[2] - side[2] * w], [p[0] + side[0] * w, p[1], p[2] + side[2] * w], 0.02, 0.02, paint, { seg: 6, smooth: false, caps: [false, false] }); } // (a rung's ends inside the stringers: no caps)
       return g.pieces('fine');
     },
     // a vent (near): 'mushroom' (on a deck: a stalk and its cap), 'gooseneck' (a pipe turned down), 'louvre' (a box on a
@@ -1428,9 +1430,8 @@ const Parts3D = (() => {
         const w = (o.w || 0.8) / 2, h = o.h || 0.6;
         g.wall(at, o.n || [0, 0, 1]).box(-w, w, 0, h, 0, 0.12, SC.k(paint, 0.95), '-z');
         for (let y = 0.08; y < h - 0.05; y += 0.12) g.box(-w + 0.05, w - 0.05, y, y + 0.04, 0.12, 0.16, SC.k(paint, 0.85), '-z');
-      } else if (kind === 'gooseneck') { // (an inverted J: up, across, down; each pipe's open end inside the next)
-        g.place(at, o.yaw || 0).cyl([0, 0, 0], [0, 0.7, 0], 0.1, 0.1, paint, { seg: 10, caps: [false, true] }).cyl([0, 0.6, 0], [0.3, 0.6, 0], 0.1, 0.1, paint, { seg: 10, caps: [false, false] });
-        g.cyl([0.3, 0.45, 0], [0.3, 0.7, 0], 0.1, 0.1, paint, { seg: 10, caps: [true, true], phase: Math.PI / 10 });
+      } else if (kind === 'gooseneck') { // (an inverted J of square pipe 0.16 m: up, across and down, every hidden face left out)
+        g.place(at, o.yaw || 0).box(-0.08, 0.08, 0, 0.6, -0.08, 0.08, paint, '-y+y').box(-0.08, 0.36, 0.6, 0.76, -0.08, 0.08, paint, '').box(0.2, 0.36, 0.4, 0.6, -0.08, 0.08, paint, '+y');
       } else g.place(at, o.yaw || 0).cyl([0, 0, 0], [0, 0.45, 0], 0.12, 0.12, paint, { seg: 10, caps: [false, false] }).lathe([[0.27, 0.45], [0.27, 0.55], [0.18, 0.64], [0.001, 0.68]], paint, { seg: 14 });
       return g.pieces('near');
     },
@@ -1464,7 +1465,7 @@ const Parts3D = (() => {
       for (const x of [-0.45, 0.45]) g.box(x - 0.05, x + 0.05, -r - 0.08, -r * 0.55, -r * 0.75, r * 0.75, SC.steelDark);
       const out = g.pieces('mid');
       g.place(at, o.yaw || 0);
-      for (const x of [-0.3, 0.3]) g.cyl([x - 0.025, 0, 0], [x + 0.025, 0, 0], r + 0.03, r + 0.03, SC.steelDark, { seg: 12 });
+      for (const x of [-0.3, 0.3]) g.cyl([x - 0.025, 0, 0], [x + 0.025, 0, 0], r + 0.035, r + 0.035, SC.steelDark, { seg: 12 }); // (3.4 cm proud: relief of 3 cm at least)
       return out.concat(g.pieces('fine'));
     },
     // double bitts (near): a base plate and two posts Ø 0.28 m, 0.45 m tall, 0.6 m apart along its yaw, capped
@@ -3908,6 +3909,7 @@ void main() {
       this.dressSig = sig;
       if (this.builder && again && this.reCtx(parts)) { this.pylonSig = null; this.pylons(parts); }
       for (const rig of this.list) dropDress(rig);
+      DRESS.calls++;
       shipDress(this, parts);
       superDress(this, parts);
     }
@@ -4232,8 +4234,8 @@ void main() {
     tint,
     freeGhost: freeRig,
     // [WP16a] the models' contract's internals, for the tests (test/ship-models.test.js, browser/ship-models.mjs) only
-    _ship: { model, recipe, ctxUse, ctxPick, ctxAlone, ctxOf: (p) => SHIP_CTX.get(p) || null, runs: runSpan, coverage, walk: walkModel, SG, SC, FIT, cutColour,
-      wear, far, CTX_USE, FAR, CLS: SHIP_CLS, KINDS: SHIP_KINDS, models, dressRig, dropDress, shipDress: () => shipDress, superDress: () => superDress },
+    _ship: { model, recipe, node, BUILD, ctxUse, ctxPick, ctxAlone, ctxOf: (p) => SHIP_CTX.get(p) || null, runs: runSpan, coverage, walk: walkModel, SG, SC, FIT, cutColour,
+      wear, far, CTX_USE, FAR, CLS: SHIP_CLS, KINDS: SHIP_KINDS, models, dressRig, dropDress, bakeList, dressCalls: () => DRESS.calls },
   };
   return api;
 })();
