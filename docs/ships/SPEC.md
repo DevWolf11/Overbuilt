@@ -259,7 +259,9 @@ rating (`gearTab`: the foil loop's own √(C_L² + C_D²), its running most to 9
 back toward the flow (as a ram stalls; as a plane's g-limiter holds 0.9 of its rating). At normal speeds the window is
 wider than the throw; at Flank the Olivar's and the Arley's Large Rudders (which tore off past 1.5 within seconds of full
 helm, by hand or a held-heading step of more than about 31-45°) get the most they can take, a little wider turn. The helm line shows
-the angle amber with "limit" while it holds one short (`sh.gearT`: 0.6 s after). Shots, blasts, collisions and flooding
+the angle amber with "limit" while it holds one short (`sh.gearT`: 0.6 s after, while the rudder stays within a degree of
+that edge): at its window's edge, or past it and being given back; a rudder still swinging over at `rudRate` toward an order
+past the edge is not held yet, so S-turns at Half never light it. Shots, blasts, collisions and flooding
 still break a rudder as ever, and a load past `brk` (a sudden flow the gear can't follow) still rips it. So that her
 own propulsion never makes such a flow, the shaft power her engines can give (`sh.Pa`, an outboard's `sh.ownA`) comes back
 no faster than twice their spool and goes at once: a helmsman back at the helm after one was lost (none: no power, §8.8)

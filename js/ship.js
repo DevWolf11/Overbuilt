@@ -497,16 +497,20 @@ const Ship = (() => {
     // short: gearT)
     const rr = SHIP.rudRate * dt;
     const fb = S.ride && S.ride.on ? SHIP.RIDE.steer : 1; // ([WP6] foilborne: a share of the throw, her banked turn does the rest)
-    let held = false;
+    let held = false, near = false;
     for (let i = 0; i < S.rudders.length; i++) {
       const p = S.rudders[i], m = (p.def.foil ? p.def.foil.max || 35 : p.def.steer || (p.def.jet && p.def.jet.steer) || 30) * fb, now = Number.isFinite(p.rud) ? p.rud : 0;
       const lo = S.gw[2 * i], hi = S.gw[2 * i + 1]; // [WP10b]
       let want = clamp(S.rud, -m, m), r = rr;
-      if (want < lo || want > hi) { const w = clamp(clamp(want, lo, hi), -m, m); if (Math.abs(w - want) > 0.5) held = true; want = w; } // [WP10b]
-      if (now < lo || now > hi) r = 2 * rr; // ([WP10b] its load past the gear's hold: it gives the rudder back twice as fast as it drives it)
+      const out = now < lo || now > hi;
+      if (out) r = 2 * rr; // ([WP10b] its load past the gear's hold: it gives the rudder back twice as fast as it drives it)
+      // ([WP10b] the cue only while the gear holds it short: at the window's edge (reached this step) or giving it back; a
+      // rudder still swinging over at rudRate toward a helm order past the edge is not held yet (S-turns at Half lit it all
+      // the time, at a tenth of the load))
+      if (want < lo || want > hi) { const w = clamp(clamp(want, lo, hi), -m, m), d = Math.abs(w - now); if (Math.abs(w - want) > 0.5) { if (out || d <= r) held = true; else if (d <= 1) near = true; } want = w; } // [WP10b]
       p.rud = now + clamp(want - now, -r, r);
     }
-    S.gearT = held ? SHIP.FOIL.gearT : S.gearT > 0 ? Math.max(0, S.gearT - dt) : 0; // [WP10b]
+    S.gearT = held ? SHIP.FOIL.gearT : near && S.gearT > 0 ? Math.max(0, S.gearT - dt) : 0; // ([WP10b] gearT s after, while it stays within a degree of that edge: not while it swings away)
     if (S.ride) rideStep(v, S, dt, sim); // [WP6]
   }
   // the shaft power the working engines give (W): a damaged one less (Combat.engineK, as Gear's), none with no one at the helm

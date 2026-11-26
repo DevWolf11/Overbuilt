@@ -200,6 +200,12 @@ Ship.setSea('moderate'); var pg = build(pgRows(), 'ship', { e: -2300, z: -1500, 
     o.kept = v.sh.rudders.filter((p) => !p.broken && v.byId.has(p.id)).length; })`);
   t(`...one of her screws shot away at Flank, hard over with the gear holding both rudders: the screw left takes up the power over the spool, not in a step (both rudders aboard: ${sl.kept}, the load at most ${sl.pk2.toFixed(2)})`,
     sl.lost && sl.kept === 2 && sl.pk2 <= 0.95, sl);
+  // ([WP10b] final round) S-turns at Half (the helm reversed every 2 s, the gear never needed): the 'limit' cue stays down
+  // (it was up 60 s of 60, on the clamped order, while the rudder swung free at a tenth of its load)
+  const zg = R(`gearRun(tpl('arley'), 2, 6200, 'hand', 0, (v, F, o) => { o.cue = 0; o.pk3 = 0; tick(F, 30, (t, i) => { v.ctl.h = Math.floor(i / 240) % 2 ? 1 : -1; if (v.sh.gearT > 0) o.cue++;
+    for (const q of v.sh.fl) if (q.f.kind === 'rudder' && !q.p.broken && v.byId.has(q.p.id)) o.pk3 = Math.max(o.pk3, q.F / (q.f.load * 1000)); }); o.cue /= 120; })`);
+  t(`the Arley at Half (${zg.kn.toFixed(1)} kn) in S-turns, her helm reversed every 2 s: the 'limit' cue up only while the gear holds a rudder short (${zg.cue.toFixed(2)} s of 30), the load at most ${zg.pk3.toFixed(2)}`,
+    zg.cue < 1.5 && zg.pk3 < 0.95, zg);
 }
 
 // ================================================================ §contact
