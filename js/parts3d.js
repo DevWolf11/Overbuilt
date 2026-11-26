@@ -846,7 +846,7 @@ const Parts3D = (() => {
   const CTX_USE = {};
   const CTX_FIELDS = { stealth: (v) => !!v, aegis: (v) => !!v, nb: (v) => (Number.isFinite(v) ? v & 15 : 0), bay: (v) => (v ? 1 : 0), egg: (v) => (v ? 1 : 0) };
   const CTX_NONE = Object.freeze({});
-  const DRESS = { calls: 0 }; // (how often VesselMesh has called the dressing hooks: for the tests)
+  const DRESS = { calls: 0, test: null }; // (how often VesselMesh has called the dressing hooks, and a hook of the tests' own: for the tests)
   // (tests and the ship-model pictures only: fields laid over every ship part's context, null in play)
   const CTX_FORCE = { on: null };
   const ALONE = new Map();
@@ -1686,7 +1686,7 @@ const Parts3D = (() => {
       g.place(o.at || [0, 0, 0], o.yaw || 0).box(-x, x, 0, 0.08, -z, z, paint, '-y').box(-x + 0.03, x - 0.03, 0.08, 0.12, -z + 0.03, z - 0.03, SC.k(paint, 0.93), '-y');
       const out = g.pieces('near');
       g.place(o.at || [0, 0, 0], o.yaw || 0);
-      for (const [u, s] of [[-x * 0.5, 1], [x * 0.5, 1], [-x * 0.5, -1], [x * 0.5, -1]]) g.box(u - 0.03, u + 0.03, 0.02, 0.07, s * z, s * (z + 0.04), SC.steelDark, s > 0 ? '-z' : '+z');
+      for (const [u, s] of [[-x * 0.5, 1], [x * 0.5, 1], [-x * 0.5, -1], [x * 0.5, -1]]) g.box(u - 0.03, u + 0.03, 0.02, 0.08, s * z, s * (z + 0.04), SC.steelDark, s > 0 ? '-z' : '+z'); // (their tops flush with the coaming's: no step under 3 cm)
       return out.concat(g.pieces('fine'));
     },
     // a watertight door on a wall (o.at the middle of its foot on the wall's surface, o.n): its frame 6 cm proud and its
@@ -1733,7 +1733,7 @@ const Parts3D = (() => {
       const out = g.pieces('mid');
       g.wall(at, n);
       const W = (u1 - u0) / np, m = 0.03;
-      for (let k = 1; k < np; k++) g.box(u0 + k * W - m, u0 + k * W + m, v0, v1, -dp, -0.005, SC.k(paint, 0.8), '-z');
+      for (let k = 1; k < np; k++) g.box(u0 + k * W - m, u0 + k * W + m, v0, v1, -dp, 0, SC.k(paint, 0.8), '-z'); // (flush with the wall's face: no step under 3 cm)
       out.push(...g.pieces('near'));
       g.wall(at, n);
       for (let k = 0; k < np; k++) g.quad([u0 + k * W + (k ? m : 0), v0, 0.03 - dp], [u0 + (k + 1) * W - (k + 1 < np ? m : 0), v0, 0.03 - dp], [u0 + (k + 1) * W - (k + 1 < np ? m : 0), v1, 0.03 - dp], [u0 + k * W + (k ? m : 0), v1, 0.03 - dp], SC.white);
@@ -1768,7 +1768,7 @@ const Parts3D = (() => {
     // a navigation light (fine): colour 'red', 'green', 'white' (or an rgb); a dark housing and its lens on its +x face
     navLight(colour, o = {}) {
       const g = SG(null), c = Array.isArray(colour) ? colour : colour === 'red' ? SC.navRed : colour === 'green' ? SC.navGreen : SC.lamp;
-      g.place(o.at || [0, 0, 0], o.yaw || 0).box(-0.08, 0.06, 0, 0.18, -0.07, 0.07, SC.steelDark, '-y').box(0.06, 0.1, 0.04, 0.15, -0.05, 0.05, c, '-x');
+      g.place(o.at || [0, 0, 0], o.yaw || 0).box(-0.08, 0.06, 0, 0.18, -0.07, 0.07, SC.steelDark, '-y').box(0.06, 0.1, 0.03, 0.15, -0.07, 0.07, c, '-x'); // (the lens flush with the housing's sides, 3 cm under its top)
       return g.pieces('fine');
     },
     // a whip antenna (fine, tall: never picked or hit, never casting, allowed above a box): len (4-6 m, at most 6), Ø 5 cm
@@ -1782,7 +1782,7 @@ const Parts3D = (() => {
     searchlight(r = 0.25, o = {}) {
       const g = SG(o.S), paint = SC.paint(o.S || null), yc = 0.62 + r, yoke = SC.k(paint, 0.9);
       g.place(o.at || [0, 0, 0], o.yaw || 0).cyl([0, 0, 0], [0, 0.55, 0], 0.06, 0.06, paint, { seg: 8, caps: [false, false] }).box(-0.06, 0.06, 0.55, 0.6, -r - 0.07, r + 0.07, yoke, '-y');
-      for (const s of [-1, 1]) g.box(-0.05, 0.05, 0.6, yc + 0.06, s * (r + 0.01), s * (r + 0.07), yoke, '-y');
+      for (const s of [-1, 1]) g.box(-0.06, 0.06, 0.6, yc + 0.06, s * (r + 0.01), s * (r + 0.07), yoke, '-y'); // (its arms flush with the yoke's foot)
       g.cyl([0, yc, -r - 0.01], [0, yc, r + 0.01], 0.03, 0.03, SC.steelDark, { seg: 8, caps: [false, false] }); // (its trunnions)
       g.cyl([-r * 0.8, yc, 0], [r * 0.6, yc, 0], r, r, paint, { seg: 12 }).cyl([r * 0.6, yc, 0], [r * 0.6 + 0.04, yc, 0], r * 0.82, r * 0.82, SC.lamp, { seg: 12, caps: [false, true] });
       return g.pieces('near');
@@ -1814,7 +1814,7 @@ const Parts3D = (() => {
     // a cleat (fine): a base and a horn bar 0.35 m long
     cleat(o = {}) {
       const g = SG(null);
-      g.place(o.at || [0, 0, 0], o.yaw || 0).box(-0.08, 0.08, 0, 0.06, -0.04, 0.04, SC.steelDark, '-y').box(-0.175, 0.175, 0.06, 0.11, -0.03, 0.03, SC.steelDark);
+      g.place(o.at || [0, 0, 0], o.yaw || 0).box(-0.08, 0.08, 0, 0.06, -0.04, 0.04, SC.steelDark, '-y').box(-0.175, 0.175, 0.06, 0.11, -0.04, 0.04, SC.steelDark); // (the horn as wide as its base: no step under 3 cm)
       return g.pieces('fine');
     },
   };
@@ -1830,7 +1830,9 @@ const Parts3D = (() => {
   // faces covered by its drawn surface (§3.1a "Hits"): for its walls and roof (fore +x, aft -x, port -z, stbd +z, top +y:
   // the part's own frame), on a 0.25 m raster, the share of cells whose nearest surface inward of the T2 set (the midOnly
   // and mid runs; tall rods left out) lies within 0.5 m of the face (cover), the deepest a cell's surface lies past that
-  // (recess, m; Infinity where a cell meets nothing), and the top of that surface (roof, m, against the box top d.h / 2).
+  // where that surface faces the face (recess, m: the back of a pocket, a boat bay's 2.2 m; 0 when none), the share of
+  // cells that meet nothing or only a surface seen edge-on, a wall leaning in or a funnel's taper (open: within the 15 %
+  // the cover leaves, never a recess), and the top of that surface (roof, m, against the box top d.h / 2).
   function walkModel(m, fn, M0) {
     const M = M0 || new THREE.Matrix4();
     for (const [g, k, fl] of m.pieces) fn(g, k, fl || null, M);
@@ -1855,11 +1857,13 @@ const Parts3D = (() => {
     for (const [name, ax, s] of [['fore', 0, 1], ['aft', 0, -1], ['port', 2, -1], ['stbd', 2, 1], ['top', 1, 1]]) {
       const [a, b] = [0, 1, 2].filter((k) => k !== ax), F = B[ax][s > 0 ? 1 : 0], st = 0.25;
       const nu = Math.max(1, Math.round((B[a][1] - B[a][0]) / st)), nv = Math.max(1, Math.round((B[b][1] - B[b][0]) / st)), du = (B[a][1] - B[a][0]) / nu, dv = (B[b][1] - B[b][0]) / nv;
-      const best = new Float64Array(nu * nv).fill(Infinity);
+      const best = new Float64Array(nu * nv).fill(Infinity), facing = new Uint8Array(nu * nv);
       for (const t of T) {
         const u = [t[a], t[3 + a], t[6 + a]], w = [t[b], t[3 + b], t[6 + b]], z = [t[ax], t[3 + ax], t[6 + ax]];
         const den = (w[1] - w[2]) * (u[0] - u[2]) + (u[2] - u[1]) * (w[0] - w[2]);
         if (Math.abs(den) < 1e-12) continue; // (edge on to the face: seen as nothing from it)
+        // (whether it faces the face: its normal within 60° of the face's axis; a steeper one is a wall seen edge-on)
+        const e1 = [t[3] - t[0], t[4] - t[1], t[5] - t[2]], e2 = [t[6] - t[0], t[7] - t[1], t[8] - t[2]], nn = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]], faces = Math.abs(nn[ax]) >= 0.5 * Math.hypot(nn[0], nn[1], nn[2]) ? 1 : 0;
         const i0 = Math.max(0, Math.floor((Math.min(...u) - B[a][0]) / du - 0.5)), i1 = Math.min(nu - 1, Math.ceil((Math.max(...u) - B[a][0]) / du - 0.5));
         const j0 = Math.max(0, Math.floor((Math.min(...w) - B[b][0]) / dv - 0.5)), j1 = Math.min(nv - 1, Math.ceil((Math.max(...w) - B[b][0]) / dv - 0.5));
         for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
@@ -1867,12 +1871,12 @@ const Parts3D = (() => {
           const l0 = ((w[1] - w[2]) * (pu - u[2]) + (u[2] - u[1]) * (pw - w[2])) / den, l1 = ((w[2] - w[0]) * (pu - u[2]) + (u[0] - u[2]) * (pw - w[2])) / den, l2 = 1 - l0 - l1;
           if (l0 < -1e-9 || l1 < -1e-9 || l2 < -1e-9) continue;
           const depth = Math.max(0, s > 0 ? F - (l0 * z[0] + l1 * z[1] + l2 * z[2]) : l0 * z[0] + l1 * z[1] + l2 * z[2] - F);
-          if (depth < best[i * nv + j]) best[i * nv + j] = depth;
+          if (depth < best[i * nv + j]) { best[i * nv + j] = depth; facing[i * nv + j] = faces; }
         }
       }
-      let cov = 0, rec = 0;
-      for (const x of best) { if (x <= 0.5) cov++; else rec = Math.max(rec, x); }
-      out[name] = { cover: cov / best.length, recess: rec };
+      let cov = 0, rec = 0, open = 0;
+      for (let k = 0; k < best.length; k++) { const x = best[k]; if (x <= 0.5) cov++; else if (x < Infinity && facing[k]) rec = Math.max(rec, x); else open++; }
+      out[name] = { cover: cov / best.length, recess: rec, open: open / best.length };
     }
     return out;
   }
@@ -1899,7 +1903,7 @@ const Parts3D = (() => {
       }
       const mesh = new THREE.Mesh(g, m);
       mesh.castShadow = !rig.small; mesh.receiveShadow = true; mesh.raycast = noop;
-      mesh.userData.part = rig.part; mesh.userData.dress = true;
+      mesh.userData.part = rig.part; mesh.userData.dress = true; mesh.userData.kind = kind;
       shipMesh(mesh, g.userData.runs, fl);
       rig.dressMeshes.push(mesh);
       G.add(mesh);
@@ -4258,6 +4262,7 @@ void main() {
       if (isSteps(a)) yield* a;
       const b = superDress(this, parts);
       if (isSteps(b)) yield* b;
+      if (DRESS.test) { const c = DRESS.test(this, parts); if (isSteps(c)) yield* c; } // (the tests' own hook, after both)
     }
     // (the hangar) contexts afresh; a rig whose model's key moved (only a part whose style has a CTX_USE row can) is built
     // again in its place. True if any was.
@@ -4586,7 +4591,7 @@ void main() {
     // (and for a2, which builds in background jobs: modelSteps, drain, isSteps, far, ctxOf, shipCasts, runs)
     _ship: { model, modelSteps, drain, isSteps, recipe, node, BUILD, ctxUse, ctxPick, ctxAlone, ctxOf: (p) => shipCtxOf(p), CTX_FORCE, runs: runSpan, coverage, walk: walkModel, SG, SC, FIT,
       paintFree: (m) => PAINT_FREE.has(m), cutColour, cutColourSteps, camoSplit, convexParts, wear, far, CTX_USE, FAR, CLS: SHIP_CLS, KINDS: SHIP_KINDS, models, dressRig, dropDress, bakeList, shipCasts, ghostCtx,
-      shipDress: (vm, parts) => shipDress(vm, parts), superDress: (vm, parts) => superDress(vm, parts), dressCalls: () => DRESS.calls,
+      shipDress: (vm, parts) => shipDress(vm, parts), superDress: (vm, parts) => superDress(vm, parts), dressCalls: () => DRESS.calls, dressTest: (f) => { DRESS.test = f || null; },
       // a model built afresh, never cached (the tests: two builds the same; a paint-free model the same in every paint)
       fresh: (d, skin, ctx) => { const C = ctxPick(d, ctx), m = drain(BUILD[recipe(d)](d, false, shipSkin(skin, d), C.ctx)); m.anim = m.anim || {}; shipRuns(m); return m; } },
   };

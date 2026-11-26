@@ -2,9 +2,11 @@
 // models' contract", checked part by part in Node by test/ship-models.test.js).
 //   node test/browser/ship-models.mjs                 the checks (a few minutes):
 //     1  the hangar: every stock ship built (Builder, Render3D's hangar view) with no console error; her VesselMesh's every
-//        ship mesh carrying its runs, no range hooks on today's unclassed meshes; the context worked out (the Arley aegis,
-//        her after deckhouse carrying the boats, the Olivar's forward fire-control radar the egg); X-ray on and off
-//     2  the blueprint: drawing a ship, the 2D art sees PartPaint.ship (her context and name), null after it and for a jet
+//        ship mesh carrying its runs, the range hooks on exactly the classed ones (none today; a package's once it lands);
+//        the context worked out (the Arley aegis, her after deckhouse carrying the boats, the Olivar's forward fire-control
+//        radar the egg); X-ray on and off
+//     2  the blueprint and World's 2D view: drawing a ship, the 2D art sees PartPaint.ship (her context and name), null
+//        after it (a part's art throwing too) and for a jet drawn next
 //     3  an old jet (FS-16) and tank (TK-34): their meshes' geometry hashed before any ship was built and after every one
 //        was (their models built afresh): identical
 //     4  at sea: the Arley on a Calm sea, drawn by her own camera: no error, her VesselMesh with her context
@@ -12,6 +14,9 @@
 //     WP16 §9's pictures, the same for every package: High unless named, Calm, noon, the render bench's open sea (e -1344,
 //     z 3967, yaw 0.5), a desktop at 1280 × 720 (device scale 1) and phones at 390 × 844, DPR 1.75 (the game's High cap):
 //       part-<key>.png (each ship part alone in the hangar, three-quarter from the bow, 960 × 540) and sheet-<tab>.png;
+//       with --ctx, each part also in the contexts given (its model's CTX_USE fields only, a set at most once a part):
+//       --ctx 'stealth;egg=0;aegis,nb=15' (sets split by ';', fields by ',', a bare field true) or --ctx all (every
+//       variant of its row: true and false for stealth, aegis, bay, egg; nb 0 and 15): part-<key>@<fields>.png
 //       hangar-<k>-{bow,stern,zoom}; sea-<k>-{30,200,1500,chase,weapons,bridge,aft,game,chase-low};
 //       phone-<k>-{game,chase,chase-low}; pair-<k>-{merged,rigs} (a paused frame, the sea's clock held, with the ship layer
 //       merged and not: once WP16a's step 2 has its switch, Render3D.shipMerge; until then pair-<k>-rigs alone)
@@ -19,8 +24,9 @@
 //     step 2 reports them; until then estimated: k = CSS px per metre at her nearest point, kd = k × the pixel ratio,
 //     §6.1's thresholds, marked est)
 //   node test/browser/ship-models.mjs --compare <dirA> <dirB> [--sheets <dir>] [--max 0.0001]
-//     every picture of dirA also in dirB: the share of its pixels differing by more than 2/255 (fails past --max);
-//     --sheets writes each pair side by side (A left, B right)
+//     every picture of dirA also in dirB: the share of its pixels differing by more than 2/255 (fails past --max; a
+//     picture of A missing in B fails too: a --shots run that died part way, a renamed shot); --sheets writes each pair
+//     side by side (A left, B right)
 // ROOT=<another checkout> serves that checkout's game (the "before" pictures from a commit this script didn't exist in).
 // Times on Flight.time, never the wall clock: every picture is drawn with the flight paused at noon (the sea's waves on
 // Flight.time, its ripples held: they drift only on frames drawn unpaused), her own camera's after half a second of her
@@ -71,15 +77,27 @@ const HELPERS = () => {
       }
       this.allIn(); this.frames(quick ? 1 : 10);
     },
-    part(k, yaw, pitch, zoom) { // (parts2.mjs) one part alone, settled with big steps
+    part(k, yaw, pitch, zoom, cx) { // (parts2.mjs) one part alone, settled with big steps; cx: the context its model is built in (WP16a's --ctx: Parts3D._ship.CTX_FORCE, the hangar's own build)
       const d = PARTS[k], rot = d.aim && d.weapon ? 3 : 0;
+      Parts3D._ship.CTX_FORCE.on = cx || null;
       Builder.loadDesign({ name: k, kind: 'ship', parts: [{ type: k, x: 0, y: 0, rot, flip: false }] });
       Builder.xray = false; this.clean();
       Builder.fitView(); Builder.cam.scale *= zoom || 1; this.allIn();
       Render3D.resetCamera(true); Render3D.orbitBy((0.5 - yaw) / 0.006, (pitch - 0.16) / 0.006);
       for (let i = 0; i < 4; i++) Render3D.renderBuilder(Builder, 0.6, true);
       this.allIn(); Render3D.renderBuilder(Builder, 0.016, true);
-      return { name: d.name, w: d.w, h: d.h, depth: d.depth, shape: d.shape, style: d.style || '' };
+      Parts3D._ship.CTX_FORCE.on = null;
+      return { name: d.name, w: d.w, h: d.h, depth: d.depth, shape: d.shape, style: d.style || '', use: Parts3D._ship.ctxUse(d) };
+    },
+    // the context sets a part is shot in (--ctx): only the fields its model's CTX_USE row lists, each set once
+    ctxSets(k, spec) {
+      const F = Parts3D._ship.ctxUse(PARTS[k]) || [], out = [], seen = new Set();
+      if (!F.length) return out;
+      let sets = [];
+      if (spec === 'all') { sets = [{}]; for (const f of F) sets = sets.flatMap((o) => (f === 'nb' ? [0, 15] : f === 'bay' || f === 'egg' ? [0, 1] : [false, true]).map((v) => ({ ...o, [f]: v }))); }
+      else sets = spec.split(';').map((s) => Object.fromEntries(s.split(',').filter(Boolean).map((f) => { const [n, v] = f.split('='); return [n.trim(), v == null ? true : v === 'true' ? true : v === 'false' ? false : +v]; })));
+      for (const s of sets) { const o = Object.fromEntries(Object.entries(s).filter(([f]) => F.includes(f))); if (!Object.keys(o).length) continue; const lab = Object.entries(o).map(([f, v]) => f + (v === true ? '' : v === false ? '0' : v)).join(','); if (seen.has(lab)) continue; seen.add(lab); out.push({ cx: o, lab }); }
+      return out;
     },
   };
   window.__sea = {
@@ -186,7 +204,7 @@ if (args[0] === '--compare') {
   const b = await launch(), page = await (await b.newContext({ viewport: { width: 800, height: 600 } })).newPage(), rows = [];
   let bad = 0;
   for (const f of fs.readdirSync(A).filter((x) => x.endsWith('.png')).sort()) {
-    if (!fs.existsSync(path.join(B, f))) { rows.push(`${f}\tmissing in B`); continue; }
+    if (!fs.existsSync(path.join(B, f))) { rows.push(`${f}\tmissing in B`); bad++; continue; } // (a picture that isn't there doesn't match)
     const da = 'data:image/png;base64,' + fs.readFileSync(path.join(A, f)).toString('base64'), db = 'data:image/png;base64,' + fs.readFileSync(path.join(B, f)).toString('base64');
     const r = await page.evaluate(async ([da, db]) => {
       const load = (s) => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = s; });
@@ -207,7 +225,7 @@ if (args[0] === '--compare') {
     }
   }
   console.log(rows.join('\n'));
-  console.log(bad ? `FAIL ${bad} pictures differ by more than ${(max * 100).toFixed(4)} % of their pixels` : `ok   every picture within ${(max * 100).toFixed(4)} %`);
+  console.log(bad ? `FAIL ${bad} pictures missing in B or differing by more than ${(max * 100).toFixed(4)} % of their pixels` : `ok   every picture within ${(max * 100).toFixed(4)} %`);
   await b.close();
   process.exit(bad ? 1 : 0);
 }
@@ -251,6 +269,10 @@ if (args[0] === '--shots') {
         const buf = await page.screenshot({ type: 'png', timeout: SHOT_MS });
         fs.writeFileSync(path.join(OUT, `part-${k}.png`), buf); side(`part-${k}`, { from: 'hangar' }); log(`part-${k}`);
         thumbs[k] = { ...info, src: 'data:image/png;base64,' + buf.toString('base64') };
+        if (opt('--ctx')) for (const { cx, lab } of await page.evaluate(([k, spec]) => __hg.ctxSets(k, spec), [k, opt('--ctx')])) { // (the part in each context asked for)
+          await page.evaluate(([k, cx]) => __hg.part(k, 0.7, 0.3, 1, cx), [k, cx]);
+          fs.writeFileSync(path.join(OUT, `part-${k}@${lab}.png`), await page.screenshot({ type: 'png', timeout: SHOT_MS })); side(`part-${k}@${lab}`, { from: 'hangar', ctx: cx }); log(`part-${k}@${lab}`);
+        }
       }
       const sheet = await ctx.newPage();
       for (const [tab, keys] of Object.entries(tabs)) {
@@ -360,10 +382,10 @@ try {
     const r = await page.evaluate((key) => {
       __hg.load(key, true); __hg.view(0.75, 0.32, 1, null, true);
       const parts = Builder.parts, vm = new Parts3D.VesselMesh(parts, { builder: true }), S = Parts3D._ship;
-      let meshes = 0, runs = 0, hooks = 0, ship = 0;
-      vm.group.traverse((o) => { if (!o.isMesh) return; meshes++; if (!o.userData.part || !o.userData.part.def.ship) return; ship++; if (o.userData.runs) runs++; if (Object.prototype.hasOwnProperty.call(o, 'onBeforeRender')) hooks++; });
+      let meshes = 0, runs = 0, hooks = 0, ship = 0, classed = 0, hookBad = 0;
+      vm.group.traverse((o) => { if (!o.isMesh) return; meshes++; if (!o.userData.part || !o.userData.part.def.ship) return; ship++; const own = !!(o.userData.runs && o.userData.runs.own), hooked = Object.prototype.hasOwnProperty.call(o, 'onBeforeRender'); if (o.userData.runs) runs++; if (own) classed++; if (hooked) hooks++; if (hooked !== own) hookBad++; });
       const c = (type, f) => parts.filter((p) => p.type === type).map((p) => [p.x, (S.ctxOf(p) || {})[f]]);
-      const out = { key, meshes, ship, runs, hooks, aegis: parts.some((p) => p.def.ship && S.ctxOf(p) && S.ctxOf(p).aegis), bay: c('deckhouseL', 'bay'), egg: c('nRadarFC', 'egg') };
+      const out = { key, meshes, ship, runs, hooks, classed, hookBad, aegis: parts.some((p) => p.def.ship && S.ctxOf(p) && S.ctxOf(p).aegis), bay: c('deckhouseL', 'bay'), egg: c('nRadarFC', 'egg') };
       Builder.xray = true; __hg.frames(2); Builder.xray = false; __hg.frames(2); // (X-ray on and off in the hangar's own VesselMesh)
       vm.setXray(true); vm.setXray(false);
       vm.dispose();
@@ -371,8 +393,8 @@ try {
     }, key);
     hangar.push(r);
   }
-  ok('1 the hangar: every stock ship built and drawn, every ship part\'s mesh with its runs, no range hooks on today\'s (unclassed) meshes; X-ray on and off',
-    hangar.length === 8 && hangar.every((r) => r.ship > 0 && r.runs === r.ship && r.hooks === 0), hangar.map((r) => `${r.key} ${r.meshes}/${r.runs}`).join(' '));
+  ok('1 the hangar: every stock ship built and drawn, every ship part\'s mesh with its runs, the range hooks on exactly the classed ones; X-ray on and off',
+    hangar.length === 8 && hangar.every((r) => r.ship > 0 && r.runs === r.ship && r.hookBad === 0 && r.hooks === r.classed), hangar.map((r) => `${r.key} ${r.meshes}/${r.runs}/${r.hooks}`).join(' '));
   const H = Object.fromEntries(hangar.map((r) => [r.key, r]));
   ok('1 the context in the hangar: the Arley aegis (her after deckhouse at x -12 carrying the boats), the Olivar not (the boats at x 0, her forward fire-control radar the egg)',
     H.arley.aegis && !H.olivar.aegis && JSON.stringify(H.arley.bay) === '[[28,0],[-12,1]]' && JSON.stringify(H.olivar.bay) === '[[14,0],[0,1]]' && JSON.stringify(H.olivar.egg) === '[[26.25,0],[27.5,1]]', JSON.stringify([H.arley, H.olivar]).slice(0, 600));
@@ -383,10 +405,22 @@ try {
     drawPart = function (ctx, p, lw) { seen.push(PartPaint.ship ? (PartPaint.ship.aegis ? 'aegis' : 'ship') + (PartPaint.ship.parts === Builder.parts ? '' : '?') + (PartPaint.ship.name && PartPaint.ship.name === shipName(Builder.name) ? '' : ' name ' + PartPaint.ship.name) : 'null'); return orig.apply(this, arguments); };
     try {
       for (const key of ['arley', 'fs16']) { seen.length = 0; Builder.loadTemplate(key); Builder.render(c2, 800, 500, 1); out[key] = [...new Set(seen)]; out[key + 'After'] = PartPaint.ship; }
+      // World's 2D vessel draw (the 2D flight view): the Arley, then the same with a part's art throwing (App.frame would
+      // swallow it), then a jet
+      const F = { time: 0, canvas: cv, scale: 1 }, ves = (key) => { const t = TEMPLATES[key], ps = partsFromDesign(templateRows(t)); return { body: { parent: null }, x: 0, y: 0, rot: 0, com: { x: 0, y: 0 }, bounds: { minX: -80, maxX: 80, minY: -10, maxY: 20 }, heatFlux: 0, parts: ps, name: t.name, width: 20 }; };
+      const named = (v) => (PartPaint.ship ? (PartPaint.ship.aegis ? 'aegis' : 'ship') + (PartPaint.ship.parts === v.parts ? '' : '?') + (PartPaint.ship.name === shipName(v.name) ? '' : ' name ' + PartPaint.ship.name) : 'null');
+      for (const [key, boom] of [['arley', false], ['arley', true], ['fs16', false]]) {
+        const v = ves(key), seen2 = [], tag = key + (boom ? 'Boom' : '');
+        drawPart = function (ctx, p, lw) { seen2.push(named(v)); if (boom && p.type === 'funnel') throw new Error('a broken art'); return orig.apply(this, arguments); };
+        try { World.drawVessel(c2, v, { x: 0, y: 0 }, [1, 0, 0, 1, 0, 0], 1, F); } catch (e) { out[tag + 'Threw'] = true; }
+        out['world' + tag] = [...new Set(seen2)]; out['world' + tag + 'After'] = PartPaint.ship;
+      }
     } finally { drawPart = orig; }
     return out;
   });
   ok('2 the blueprint: a ship\'s parts drawn with PartPaint.ship set (the Arley: aegis, her parts, her design\'s name), null after it and for a jet', JSON.stringify(bp.arley) === '["aegis"]' && bp.arleyAfter === null && JSON.stringify(bp.fs16) === '["null"]' && bp.fs16After === null, JSON.stringify(bp));
+  ok('2 World\'s 2D view: the Arley\'s parts drawn with PartPaint.ship set (aegis, her parts, her name), null after it, after a part\'s art throws, and for a jet drawn next',
+    JSON.stringify(bp.worldarley) === '["aegis"]' && bp.worldarleyAfter === null && bp.arleyBoomThrew && bp.worldarleyBoomAfter === null && JSON.stringify(bp.worldfs16) === '["null"]' && bp.worldfs16After === null, JSON.stringify(bp).slice(0, 600));
   // 3 (after): the jet and tank again, every ship built
   const old1 = await hashOld();
   ok('3 an old jet (FS-16) and tank (TK-34): their meshes\' geometry the same before any ship was built and after every one was', JSON.stringify(old0) === JSON.stringify(old1) && old0.fs16.n > 20 && old0.tk34.n > 10, JSON.stringify({ old0, old1 }));
