@@ -7559,16 +7559,19 @@ void main() {
   }
   // The part being placed (and its mirror twin), in the paint it will take: see-through, blue where it
   // fits, red where it can't go. Its depth goes with the pointer (place()); a new paint is a new ghost.
-  function syncGhosts(list, radial) {
+  function syncGhosts(list, radial, parts) {
+    // [WP16a] (a ship part's ghost in the context it will have once dropped: among the design's parts and its mirror twin)
+    const gp = parts && list.some((w) => PARTS[w.type] && PARTS[w.type].ship) ? list.map((w) => ({ def: PARTS[w.type], type: w.type, x: w.x, y: w.y, z: w.z, rot: w.rot || 0, flip: !!w.flip })) : null;
+    const others = (i) => (gp ? parts.concat(gp.filter((q, j) => j !== i)) : null);
     for (let i = 0; i < Math.max(list.length, bv.ghosts.length); i++) {
       const want = list[i], g = bv.ghosts[i];
-      const key = want ? `${want.type},${want.rot || 0},${want.flip ? 1 : 0},${radial ? 1 : 0},${want.skin || ''}` : '';
+      const key = want ? `${want.type},${want.rot || 0},${want.flip ? 1 : 0},${radial ? 1 : 0},${want.skin || ''}` + (gp && Parts3D.ghostKey ? ',' + Parts3D.ghostKey(gp[i], others(i)) : '') : ''; // ([WP16a] the ghost's context key)
       if (g && g.key !== key) { Parts3D.freeGhost(g.rig); bv.ghosts[i] = null; }
       if (!want) continue;
       let G = bv.ghosts[i];
       if (!G) {
         const p = { def: PARTS[want.type], type: want.type, x: want.x, y: want.y, z: want.z, att: null, skin: want.skin || null, rot: want.rot || 0, flip: !!want.flip, deployed: 0 };
-        const rig = Parts3D.ghost(p, radial);
+        const rig = Parts3D.ghost(p, radial, others(i)); // ([WP16a] others: where it will stand)
         S.design.add(rig.root); if (rig.twin) S.design.add(rig.twin);
         G = bv.ghosts[i] = { key, rig };
       }
@@ -7632,7 +7635,7 @@ void main() {
       for (const [p, t] of want) bd.vm.setTint(p, t[0], t[1], t[2], t[3]);
       bv.want = bv.tinted; bv.tinted = want;
     }
-    syncGhosts(have && B.ghosts && B.drag ? B.ghosts() : NO_GHOSTS, radial);
+    syncGhosts(have && B.ghosts && B.drag ? B.ghosts() : NO_GHOSTS, radial, B.parts); // ([WP16a] the design: a ship part's ghost in its context)
     // rotate by the kind's launch attitude and rest the lowest point on the floor
     const L = bv.frozen || (bv.last = builderLayout(B, LAYOUT));
     if (!bv.tgt) bv.tgt = { lift: L.lift, tx: L.tx, ty: L.ty, size: L.size };

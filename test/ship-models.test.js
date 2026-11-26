@@ -529,8 +529,8 @@ function strictIssues(d, ps, cx, sk, building) {
       const m = model(d, false, sk, cx), ps = pieces(m), n = { midOnly: 0, mid: 0, near: 0, fine: 0 };
       nModels++;
       for (const pc of ps) {
-        const Rn = runsOf(pc.g), ic = pc.g.index ? pc.g.index.count : -1;
-        if (!Rn || ic < 0) { runBad.push(`${k} no runs or no index`); continue; }
+        const Rn = runsOf(pc.g), ic = pc.g.index ? pc.g.index.count : Rn && !Rn.own ? pc.g.attributes.position.count : -1;
+        if (!Rn || ic < 0) { runBad.push(`${k} no runs, or classed runs with no index`); continue; }
         let at = 0;
         for (const c of CLS) { if (Rn[c][0] !== at) runBad.push(`${k} ${c} starts at ${Rn[c][0]}, not ${at}`); at += Rn[c][1]; n[c] += Rn[c][1] / 3; }
         if (at !== ic || Rn.tail[0] + Rn.tail[1] !== Rn.near[0] + Rn.near[1] || Rn.tail[0] < Rn.near[0]) runBad.push(`${k} runs ${short(Rn)} over ${ic}`);

@@ -963,9 +963,8 @@ const World = {
     }
     for (const p of v.parts) p.fuelFrac = p.def.fuel ? p.fuel / (p.def.fuel * 1000) : null;
     for (const p of v.parts) if (p.def.chute) drawCanopy(ctx, p, lw);
-    PartPaint.ship = shipPaintOf(v.parts, v.name); // [WP16a] (a ship's model context and name, for her parts' 2D art: null without a ship part)
-    for (const p of sideOrder(v.parts)) drawPart(ctx, p, lw); // the far side first
-    PartPaint.ship = null; // [WP16a]
+    PartPaint.ship = shipPaintOf(v.parts, v.name, v.shipSalt); // [WP16a] (a ship's kept model context and name, for her parts' 2D art: null without a ship part)
+    try { for (const p of sideOrder(v.parts)) drawPart(ctx, p, lw); } finally { PartPaint.ship = null; } // the far side first ([WP16a] PartPaint.ship cleared, a broken art or not)
     if (F.flash && v === F.active) {
       const age = (performance.now() - F.flash.t) / 500;
       const p = v.byId.get(F.flash.id);
