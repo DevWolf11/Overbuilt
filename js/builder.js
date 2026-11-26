@@ -3731,7 +3731,7 @@ const Builder = {
     // an aircraft's X-ray (or a set's peek): the bodies holding radar sets go see-through over them
     const hosts = PartPaint.xray && !this.xrayArmour() ? new Set(this.parts.filter((p) => innerRadar(p.def)).map((p) => p.att)) : null;
     const d = this.drag;
-    PartPaint.ship = shipPaintOf(this.parts); // [WP16a] (a ship's model context, for her parts' 2D art: null without a ship part)
+    PartPaint.ship = shipPaintOf(this.parts, this.name); // [WP16a] (a ship's model context and name, for her parts' 2D art: null without a ship part)
     try {
       // back to front (the view looks from +z): parts on the far side are drawn first and fade into the
       // blueprint; wings and pods go over the hull they pass through

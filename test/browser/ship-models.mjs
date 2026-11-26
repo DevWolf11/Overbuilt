@@ -4,7 +4,7 @@
 //     1  the hangar: every stock ship built (Builder, Render3D's hangar view) with no console error; her VesselMesh's every
 //        ship mesh carrying its runs, no range hooks on today's unclassed meshes; the context worked out (the Arley aegis,
 //        her after deckhouse carrying the boats, the Olivar's forward fire-control radar the egg); X-ray on and off
-//     2  the blueprint: drawing a ship, the 2D art sees PartPaint.ship (her context), null after it and for a jet
+//     2  the blueprint: drawing a ship, the 2D art sees PartPaint.ship (her context and name), null after it and for a jet
 //     3  an old jet (FS-16) and tank (TK-34): their meshes' geometry hashed before any ship was built and after every one
 //        was (their models built afresh): identical
 //     4  at sea: the Arley on a Calm sea, drawn by her own camera: no error, her VesselMesh with her context
@@ -22,7 +22,10 @@
 //     every picture of dirA also in dirB: the share of its pixels differing by more than 2/255 (fails past --max);
 //     --sheets writes each pair side by side (A left, B right)
 // ROOT=<another checkout> serves that checkout's game (the "before" pictures from a commit this script didn't exist in).
-// Times on Flight.time; no console errors (App.frame swallows them).
+// Times on Flight.time, never the wall clock: every picture is drawn with the flight paused at noon (the sea's waves on
+// Flight.time, its ripples held: they drift only on frames drawn unpaused), her own camera's after half a second of her
+// flight in fixed steps, so two runs of the same game give the same pictures (within --compare's 0.01 %) and a package's
+// "before" and "after" differ only where its models do. No console errors (App.frame swallows them).
 import fs from 'node:fs';
 import path from 'node:path';
 import { launch, serve, watch, openGame, checks } from '../lib/browser.mjs';
@@ -111,6 +114,15 @@ const HELPERS = () => {
     },
     free() { Flight.impactCam = null; document.body.classList.remove('impactcam'); },
     draw(n = 6) { for (let i = 0; i < n; i++) { Flight.updateCamera(); Render3D.renderFlight(Flight, 1 / 60, true); } },
+    // her own camera as she launched: the flight run n steps of 1/60 s (the same steps on every run, never the wall
+    // clock), each frame drawn paused: the water's ripples drift only on frames drawn unpaused (render3d: S.waterT), so
+    // every sea picture of a run, whatever ships it takes and in whatever order, has the ripples where the first has them
+    play(n = 30) {
+      Render3D.skipDraw = true;
+      try { for (let i = 0; i < n; i++) { Flight.paused = false; Flight.update(1 / 60); Flight.paused = true; Flight.updateCamera(); Render3D.renderFlight(Flight, 1 / 60, true); } }
+      finally { Flight.paused = true; Render3D.skipDraw = false; }
+      this.draw(2);
+    },
     // every ship's tier in this picture: Render3D.info().ships (WP16a's step 2) or an estimate (est): k, CSS px per metre at
     // her nearest point, from how many pixels a metre at her middle spans and her size (§6.1); kd = k × the pixel ratio
     tiers() {
@@ -279,10 +291,9 @@ if (args[0] === '--shots') {
         await page.evaluate(() => Settings.set('quality', 'low'));
         await at(`sea-${key}-chase-low`, c, 150, 18, 1.5 * L);
         await page.evaluate(() => Settings.set('quality', 'high'));
-        // her own camera with the HUD, as she launched (an armed ship: her guns' camera)
-        await page.evaluate(() => { __sea.free(); __sea.hud(true); Flight.paused = false; });
-        await page.waitForTimeout(2500);
-        await page.evaluate(() => { Flight.paused = true; });
+        // her own camera with the HUD, as she launched (an armed ship: her guns' camera): half a second of her flight in
+        // fixed steps (__sea.play), then the page's own paused frames draw the HUD over it
+        await page.evaluate(() => { __sea.free(); __sea.hud(true); __sea.play(30); });
         await page.waitForTimeout(600);
         await shot(page, `sea-${key}-game`);
         await page.evaluate(() => __sea.hud(false));
@@ -297,9 +308,7 @@ if (args[0] === '--shots') {
       for (const key of ships) {
         await page.evaluate(([k, p, T]) => __sea.start(k, p, T), [key, SEA, T_NOON]);
         await page.evaluate(() => __sea.warm(40));
-        await page.evaluate(() => { __sea.free(); __sea.hud(true); Flight.paused = false; });
-        await page.waitForTimeout(2500);
-        await page.evaluate(() => { Flight.paused = true; });
+        await page.evaluate(() => { __sea.free(); __sea.hud(true); __sea.play(30); });
         await page.waitForTimeout(600);
         await shot(page, `phone-${key}-game`);
         const geo = await page.evaluate(() => { const v = Flight.active; return { ...__sea.size(v), com: [v.com.x, v.com.y, v.com.z || 0] }; });
@@ -364,13 +373,13 @@ try {
   const bp = await page.evaluate(() => {
     const out = {}, cv = document.createElement('canvas'); cv.width = 800; cv.height = 500;
     const c2 = cv.getContext('2d'), orig = drawPart, seen = [];
-    drawPart = function (ctx, p, lw) { seen.push(PartPaint.ship ? (PartPaint.ship.aegis ? 'aegis' : 'ship') + (PartPaint.ship.parts === Builder.parts ? '' : '?') : 'null'); return orig.apply(this, arguments); };
+    drawPart = function (ctx, p, lw) { seen.push(PartPaint.ship ? (PartPaint.ship.aegis ? 'aegis' : 'ship') + (PartPaint.ship.parts === Builder.parts ? '' : '?') + (PartPaint.ship.name && PartPaint.ship.name === shipName(Builder.name) ? '' : ' name ' + PartPaint.ship.name) : 'null'); return orig.apply(this, arguments); };
     try {
       for (const key of ['arley', 'fs16']) { seen.length = 0; Builder.loadTemplate(key); Builder.render(c2, 800, 500, 1); out[key] = [...new Set(seen)]; out[key + 'After'] = PartPaint.ship; }
     } finally { drawPart = orig; }
     return out;
   });
-  ok('2 the blueprint: a ship\'s parts drawn with PartPaint.ship set (the Arley: aegis, her parts), null after it and for a jet', JSON.stringify(bp.arley) === '["aegis"]' && bp.arleyAfter === null && JSON.stringify(bp.fs16) === '["null"]' && bp.fs16After === null, JSON.stringify(bp));
+  ok('2 the blueprint: a ship\'s parts drawn with PartPaint.ship set (the Arley: aegis, her parts, her design\'s name), null after it and for a jet', JSON.stringify(bp.arley) === '["aegis"]' && bp.arleyAfter === null && JSON.stringify(bp.fs16) === '["null"]' && bp.fs16After === null, JSON.stringify(bp));
   // 3 (after): the jet and tank again, every ship built
   const old1 = await hashOld();
   ok('3 an old jet (FS-16) and tank (TK-34): their meshes\' geometry the same before any ship was built and after every one was', JSON.stringify(old0) === JSON.stringify(old1) && old0.fs16.n > 20 && old0.tk34.n > 10, JSON.stringify({ old0, old1 }));

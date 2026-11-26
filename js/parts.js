@@ -7305,16 +7305,18 @@ function shipPartCtx(p, parts, vctx) {
   return out;
 }
 // PartPaint.ship for a 2D draw of a whole design: the vessel's context, its parts and of(p) (a part's own, worked out once
-// until the layout changes); null for a design with no ship part. Cached per parts array by a layout signature.
+// until the layout changes); null for a design with no ship part. name: the design's (the builder's Builder.name, World's
+// v.name: shipName'd into .name, as her transom carries it in 3D); salt: her number's (0: solo, the builder). Cached per
+// parts array by a layout signature, the name and the salt.
 const SHIP_PAINT = new WeakMap();
-function shipPaintOf(parts) {
+function shipPaintOf(parts, name, salt) {
   if (!Array.isArray(parts) || !parts.some((p) => p && p.def && p.def.ship)) return null;
   let sig = parts.length;
   for (const p of parts) if (p && p.def) sig += p.x * 7.13 + p.y * 3.31 + (p.rot || 0) * 1.7 + partZ(p) * 5.17 + (p.def.w + p.def.h * 1.37) * 0.011 + (p.def.ship ? 0.61 : 0.29);
-  const c = SHIP_PAINT.get(parts);
-  if (c && c.sig === sig) return c.val;
-  const V = shipCtx(parts), own = new Map(), ps = parts.filter((p) => p && p.def);
+  const nm = typeof name === 'string' ? name : '', sl = salt || 0, c = SHIP_PAINT.get(parts);
+  if (c && c.sig === sig && c.name === nm && c.salt === sl) return c.val;
+  const V = shipCtx(parts, sl, nm), own = new Map(), ps = parts.filter((p) => p && p.def);
   const val = { ...V, parts, of: (p) => { let o = own.get(p); if (!o) own.set(p, (o = shipPartCtx(p, ps, V))); return o; } };
-  SHIP_PAINT.set(parts, { sig, val });
+  SHIP_PAINT.set(parts, { sig, name: nm, salt: sl, val });
   return val;
 }

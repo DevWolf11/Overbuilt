@@ -328,6 +328,9 @@ const BUILDINGS = ['bridgeM', 'bridgeL', 'deckhouseL', 'stealthHouse', 'hangar',
   A.ps[7].x += 0.5;
   t('2 PartPaint.ship: worked out again when a part moves', ctx.shipPaintOf(A.ps) !== PP);
   A.ps[7].x -= 0.5;
+  const PN = ctx.shipPaintOf(A.ps, 'Arley Berk Destroyer'), PN2 = ctx.shipPaintOf(A.ps, 'Arley Berk Destroyer'), PX = ctx.shipPaintOf(A.ps, '<b>x</b>'), P0 = ctx.shipPaintOf(A.ps);
+  t('2 PartPaint.ship: the design\'s name as her transom carries it (shipName\'d), worked out again when it changes', PN.name === 'ARLEY BERK' && PN === PN2 && PX.name === 'B X' && P0.name === null && P0 !== PN,
+    short([PN.name, PX.name, P0.name]));
   // CTX_USE: a row by type, style or shape, its fields sorted and cleaned; the key holds only those
   const CU = S.CTX_USE;
   CU.house = ['nb', 'bay', 'name', 'no', 'bogus'];
