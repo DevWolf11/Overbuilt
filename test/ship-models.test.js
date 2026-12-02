@@ -19,8 +19,8 @@
 //      the ring in its lathe outline; tall rods exempt, each checked a thin rod or a small head), its roles at their pivots
 //      (§3.3's limits: the guns' muzzle at +h/2, the lids over their cells), its runs in order, two builds identical, one
 //      model for every paint only where its paint isn't in its geometry; and once its row in its package's caps block
-//      below is no longer marked old (its recipe rebuilt to the contract; a part whose model has classed pieces must drop
-//      old): every piece classed and of an allowed kind, every midOnly over the same footprint as its near twin, no
+//      below is no longer marked old (its recipe rebuilt to the contract; a part whose model has classed pieces, or pieces
+//      of the contract's paint kinds shipVC and shipCamo, must drop old): every piece classed and of an allowed kind, every midOnly over the same footprint as its near twin, no
 //      coplanar overlap and no step under 3 cm (proud, or a recess's back) in a drawn set, a building's faces covered
 //   5  the caps: every part within its row, the dressing (shipDress, superDress on the Arley) within its rows and kept
 //      to the contract, each package's block within its share of the Arley's §6.3 tiers and the whole within them
@@ -329,7 +329,7 @@ function tallIssues(ps, d) {
 // as its models land, and drops `old` from a row once that part's recipe keeps the models' contract (classed pieces of the
 // allowed kinds, no coplanar overlap, no step under 3 cm, a building's faces covered): until then section 4 checks it only
 // for what today's models keep (its box, roles, runs, determinism), and a row left old once the part's model has classed
-// pieces fails. box: where a part's model may reach past its box at rest, where today's does (a search radar's feed boom:
+// pieces, or pieces of the contract's paint kinds (shipVC, shipCamo: SG's, which no model before the contract makes), fails. box: where a part's model may reach past its box at rest, where today's does (a search radar's feed boom:
 // [[x0, x1], [y0, y1], [z0, z1]] in its frame, rounded out 1 cm), an allowance to drop, never to grow (the rule is 1.5 cm
 // everywhere else). dress / superDress: the Arley's dressing (her whole vessel's, by class, measured on her VesselMesh). A
 // block's rows (the Arley's parts and its dressing) sum to within its share of §6.3 (ALLOC). Filled with today's counts
@@ -929,7 +929,7 @@ const counts = {};
     if (!d.ship) continue;
     const row = CAPS[k], strict = row && !row.old, cnt = { midOnly: 0, mid: 0, near: 0, fine: 0 };
     if (strict) nNew++;
-    let classed = false;
+    let rebuilt = false; // (a piece classed, or of the contract's paint kinds: SG's, which no recipe before it makes)
     // (a shape is checked once per part: the same triangles, nodes and flags in another context variant or paint give the
     // same answers, so a deckhouse's 128 variants cost what its distinct shapes do)
     const shapes = new Set();
@@ -939,8 +939,8 @@ const counts = {};
         nModels++;
         for (const pc of ps) {
           const Rn = runsOf(pc.g), ic = pc.g.index ? pc.g.index.count : Rn && !Rn.own ? pc.g.attributes.position.count : -1;
+          if ((Rn && Rn.own) || pc.kind === 'shipVC' || pc.kind === 'shipCamo') rebuilt = true;
           if (!Rn || ic < 0) { runBad.push(`${k} no runs, or classed runs with no index`); continue; }
-          if (Rn.own) classed = true;
           let at = 0;
           for (const c of CLS) { if (Rn[c][0] !== at) runBad.push(`${k} ${c} starts at ${Rn[c][0]}, not ${at}`); at += Rn[c][1]; n[c] += Rn[c][1] / 3; }
           if (at !== ic || Rn.tail[0] + Rn.tail[1] !== Rn.near[0] + Rn.near[1] || Rn.tail[0] < Rn.near[0]) runBad.push(`${k} runs ${short(Rn)} over ${ic}`);
@@ -989,8 +989,9 @@ const counts = {};
         for (const [name, list] of Object.entries({ kind: kindBad, twin: twinBad, coplanar, relief, cover: coverBad })) for (const x of iss[name]) list.push(`${k}${cx ? short(cx) : ''}${sk ? '|' + sk : ''} ${x}`);
       }
     }
-    // a row still marked old once the part's model keeps classed pieces: drop old (the contract's checks are owed)
-    if (row && row.old && classed) oldBad.push(k);
+    // a row still marked old once the part's model keeps classed pieces or the contract's paint kinds: drop old (the
+    // contract's checks are owed: a recipe rebuilt with SG but its classes left off is held to them all the same)
+    if (row && row.old && rebuilt) oldBad.push(k);
     counts[k] = cnt;
   }
   const nShip = Object.values(PARTS).filter((d) => d.ship).length;
@@ -1000,7 +1001,7 @@ const counts = {};
   t('4 every role of §3.3\'s limits at its pivot in every context variant (ramp, screws, rudders, outboard, waterjet, the guns\' trunnions and muzzles at +h/2, radars, the close-in gun, the lids over their cells and mouths)', !roleBad.length, roleBad.slice(0, 6).join('; '));
   t('4 two builds of every ship part\'s model are the same, in every context variant, unpainted and in every paint that changes its shape', !detBad.length, detBad.slice(0, 8).join(' '));
   t('4 a model that serves every paint (its paint not in its geometry) is the one built in each', !freeBad.length, freeBad.slice(0, 8).join(' '));
-  t('4 no caps row still marked old once its part\'s model keeps classed pieces (the contract\'s checks below then run on it)', !oldBad.length, oldBad.join(' '));
+  t('4 no caps row still marked old once its part\'s model keeps classed pieces or pieces of the contract\'s paint kinds, shipVC and shipCamo (the contract\'s checks below then run on it)', !oldBad.length, oldBad.join(' '));
   t(`4 parts rebuilt to the contract (${nNew} of ${nShip}): every piece classed and of the allowed kinds (shipVC, shipCamo, glass)`, !kindBad.length, kindBad.slice(0, 6).join('; '));
   t('4 ... every midOnly piece over the same footprint as its near twin', !twinBad.length, twinBad.slice(0, 4).join('; '));
   t('4 ... no two triangles of a drawn set (T2, T1, T0) coplanar and overlapping', !coplanar.length, coplanar.slice(0, 4).join('; '));
