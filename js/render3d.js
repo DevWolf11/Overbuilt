@@ -8103,6 +8103,11 @@ void main() {
     return true;
   }
 
+  // [WP16a a2] tests: Render3D.shipMerge false draws every ship by her rigs alone, not her merged layers (the same picture);
+  // shipTint: each ship tinted by her tier (T0 red, T1 green, T2 blue, T3 yellow: the tiers' pictures). Accessors on api
+  // (Object.assign would copy their values once)
+  Object.defineProperty(api, 'shipMerge', { enumerable: true, get: () => typeof Parts3D === 'undefined' || Parts3D.shipMerge, set: (on) => { if (typeof Parts3D !== 'undefined') Parts3D.shipMerge = on; } });
+  Object.defineProperty(api, 'shipTint', { enumerable: true, get: () => typeof Parts3D !== 'undefined' && !!Parts3D.shipTint, set: (on) => { if (typeof Parts3D !== 'undefined') Parts3D.shipTint = on; } });
   // [WP16a a2] every ship layer's vessel drawn: her name, tier, draws, shadow draws, triangles, layers built and bytes
   // (Parts3D's VesselMesh.shipInfo); null when none
   function shipInfo() {
@@ -8143,12 +8148,6 @@ void main() {
       swellFlat: false, // [WP15] (the swell's grid with its heights flat and its shading on: drawn as the ocean round it, edge and all)
     },
     shadowAll: false, // tests: the city buildings cast their own shadows whole (the shadow stand-ins' byte-identity check)
-    // [WP16a a2] tests: false draws every ship by her rigs alone, not her merged layers (the same picture); shipTint: each
-    // ship tinted by her tier (T0 red, T1 green, T2 blue, T3 yellow: the tiers' pictures)
-    get shipMerge() { return typeof Parts3D === 'undefined' || Parts3D.shipMerge; },
-    set shipMerge(on) { if (typeof Parts3D !== 'undefined') Parts3D.shipMerge = on; },
-    get shipTint() { return typeof Parts3D !== 'undefined' && Parts3D.shipTint; },
-    set shipTint(on) { if (typeof Parts3D !== 'undefined') Parts3D.shipTint = on; },
     propsCastOff: false, // measuring only: the props cast no shadow
     // tests only: a snapshot of the renderer's insides, made on call (never read by the game)
     gfx() {
