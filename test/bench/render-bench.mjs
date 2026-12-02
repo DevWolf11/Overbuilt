@@ -93,11 +93,23 @@ const SCENES = {
   // scenes, named with --scenes only. [WP10 review] They stand before the warm-up (pre: built, the camera settled), and
   // her guns' camera is laid on the Vizby: the fleet in the picture, not her stern; targets Off: no range of either kind about)
   fleet: { key: 'arley', ship: true, place: { e: 9500, z: 0, yaw: 0 }, time: 'noon', what: 'Hostile wave 3 across the Arley\'s foredeck: two computer\'s ships 1-1.4 km off her beam, firing, the sim stepped', wet: true, seaState: 'moderate', pre: 'fleet', sim: true, targets: 'off' },
+  // ([WP16a] the ships' detailed models, WP16 §6.5 and SPEC §15: named with --scenes only, the SHIPS group. The Arley
+  // sailing at 25 kn in a Moderate sea (as shipnear sails: 12 s first), seen 1 km off her beam (ship1k: SPEC §15's far
+  // ship), from her chase at 1.5 her length (shipbig: the own ship close), by her own follow camera in a phone held
+  // upright (phonechase: run with --profiles phone175, 390 × 844 at DPR 1.75, the game's High cap); and in the hangar,
+  // turning on the turntable (hangarship: phone High). Each row logs every ship's tier (Render3D.info().ships, where the
+  // tree has it) and the canvas's draws with every ship hidden (base0: water.mjs's vm.group.visible)
+  ship1k: { key: 'arley', ship: true, place: { e: SEA.e, z: SEA.z, yaw: 0.5 }, time: 'noon', what: 'the Arley at 25 kn, Moderate, 1 km off her beam: a far ship', wet: true, seaState: 'moderate', load: 'sail25', cam: 'beam1k' },
+  shipbig: { key: 'arley', ship: true, place: { e: SEA.e, z: SEA.z, yaw: 0.5 }, time: 'noon', what: 'the Arley\'s chase at 1.5 her length, 25 kn, Moderate: the own ship close', wet: true, seaState: 'moderate', load: 'sail25', cam: 'chase15' },
+  phonechase: { key: 'arley', ship: true, place: { e: SEA.e, z: SEA.z, yaw: 0.5 }, time: 'noon', what: 'the Arley by her own follow camera (a phone upright: --profiles phone175), 25 kn, Moderate', wet: true, seaState: 'moderate', load: 'sail25', cam: 'follow' },
+  hangarship: { key: 'arley', hangar: true, glass: true, what: 'the Arley turning on the hangar\'s turntable (phone High)', orbit: true },
 };
+const SHIPS = ['ship1k', 'shipbig', 'phonechase', 'hangarship', 'shipnear', 'fleet']; // ([WP16a] the ship models' rows of WP16 §6.5)
 const QUIET = ['runway', 'lowland', 'sea', 'alt10k', 'highland', 'dusk', 'clouds1k', 'clouds2k', 'cloudsdusk'], BUSY = ['battle', 'dogfight', 'cuas'], SIM = ['rangefight', 'wrecks8', 'fleet'], COMBO = ['combo'];
 const PROFILES = {
   phone: { context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }, throttle: 4 },
   desktop: { context: { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 }, throttle: 1 },
+  phone175: { context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1.75, hasTouch: true, isMobile: true }, throttle: 4 }, // ([WP16a] the game's High cap on a phone: WP16's phone views)
 };
 
 // ---------------------------------------------------------------------------------------------------------- arguments
@@ -108,7 +120,7 @@ const A_DIR = opt('base', null) ? path.resolve(opt('base')) : null, B_DIR = ROOT
 const PROF = opt('profiles', 'phone,desktop').split(','), QUAL = opt('quality', 'high,low').split(',');
 const FRAMES = +opt('frames', 2), ROUNDS = +opt('rounds', 16), FOV = +opt('fov', 100), CPU_FRAMES = 12;
 const SAVE = opt('save', null), SHOTS = opt('shots', null);
-const WET = ['coast', 'slipway', 'lake', 'sea300', 'sea3k', 'seaRough', 'shipnear', 'fleet']; // (the water's depth's scenes and the ships update's sea: named with --scenes only)
+const WET = ['coast', 'slipway', 'lake', 'sea300', 'sea3k', 'seaRough', 'shipnear', 'fleet', 'ship1k', 'shipbig', 'phonechase', 'hangarship']; // (the water's depth's scenes and the ships update's sea and models: named with --scenes only)
 let LIST = opt('scenes', Object.keys(SCENES).filter((k) => !SCENES[k].drone && !SIM.includes(k) && !WET.includes(k)).join(',')).split(',');
 for (const k of [...PROF.filter((p) => !PROFILES[p]), ...LIST.filter((s) => !SCENES[s]), ...QUAL.filter((q) => !['high', 'low'].includes(q))]) throw new Error('unknown profile, scene or quality: ' + k);
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
@@ -244,8 +256,8 @@ async function warm(T, name, min) {
   const S = SCENES[name];
   await T.ev(FRAME);
   return T.ev(async ([S, min]) => {
-    if (S.hangar) { // (the hangar always draws; a first frame makes it the builder's view, then the turntable stops and the camera eases into place)
-      window.__frame(0.1, 1); Render3D.orbitBy(0, 0);
+    if (S.hangar) { // (the hangar always draws; a first frame makes it the builder's view, then the turntable stops and the camera eases into place; [WP16a] orbit: it keeps turning)
+      window.__frame(0.1, 1); if (!S.orbit) Render3D.orbitBy(0, 0);
       for (let i = 0; i < 40; i++) window.__frame(0.1, 1);
       return { frames: 41 };
     }
@@ -340,17 +352,18 @@ const LOAD = `window.__load = (kind) => {
     if (typeof Death !== 'undefined' && typeof Death.ignite === 'function') Death.ignite(e1, eng, 1, v, Flight);
     for (const e of [e1, e2]) Combat.damage(e, e.control, 1e6, 'shot', Flight, v);
     tracers(40, 30, 300, 0, 2);
-  } else if (kind === 'sail') {
-    // (the ships update) she sails 12 s at 40 kn on her heading, her design waterline at sea level, the render stepped as
+  } else if (kind === 'sail' || kind === 'sail25') {
+    // (the ships update) she sails 12 s at 40 kn ([WP16a] sail25: 25 kn) on her heading, her design waterline at sea level, the render stepped as
     // the game steps it (the wake laid, spray thrown, the grid recentred), then the chase camera settles behind her
     const mid = v.parts.find((q) => q.def.hull && q.def.shull) || v.parts[0], w = v.toWorld(mid.x, mid.y + (mid.def.shull ? mid.def.shull.wl : 0), 0), alt = Math.hypot(w.x, w.y, w.z) - b.radius;
     v.x -= up.x * alt; v.y -= up.y * alt; v.z -= up.z * alt; v.splashed = true;
-    const sp = 20.6, fx = v.axis(1, 0, 0), dt = 1 / 30; v.vx = fx.x * sp; v.vy = fx.y * sp; v.vz = fx.z * sp; v.av = { x: 0, y: 0, z: 0 };
+    const sp = kind === 'sail25' ? 12.86 : 20.6, fx = v.axis(1, 0, 0), dt = 1 / 30; v.vx = fx.x * sp; v.vy = fx.y * sp; v.vz = fx.z * sp; v.av = { x: 0, y: 0, z: 0 };
     for (const q of v.parts) { if (q.def.screw) q.rpm = 280; if (q.def.foil) q.rud = 0; }
     const sk = Render3D.skipDraw; Render3D.skipDraw = true;
     for (let i = 0; i < 12 * 30; i++) { v.x += v.vx * dt; v.y += v.vy * dt; v.z += v.vz * dt; Flight.time += dt; Flight.emitParticles(dt); FX.update(dt, Flight); Flight.updateCamera(); Render3D.renderFlight(Flight, dt, true); }
     Render3D.skipDraw = sk;
-    return { fx: FX.list.length, swell: Render3D.swellInfo ? Render3D.swellInfo() : null };
+    if (kind === 'sail25') window.__shipCam(window.__scene.cam); // ([WP16a] the scene's camera on her)
+    return { fx: FX.list.length, swell: Render3D.swellInfo ? Render3D.swellInfo() : null, cam: window.__scene.cam || null };
   } else if (kind === 'fleet') {
     // ([WP10]) Hostile wave 3 as the range sends it (skill 0.3): a Vizby 1 km off her starboard beam and an Osca 1.4 km
     // off and 300 m further ahead, coming at her, the Osca following the Vizby (on a tree without the computer's ships: none)
@@ -401,6 +414,17 @@ const LOAD = `window.__load = (kind) => {
   FX.update(0.4, Flight);
   return { fx: FX.list.length, shots: Combat.shots.length };
 };`;
+// [WP16a] a ship scene's camera, held from here on (Flight.impactCam, as ship-models.mjs's __sea.cam): beam1k 1 km off her
+// starboard beam, 3° up; chase15 astern and to port at 1.5 her length, 18° up (ship-models' sea-<k>-chase); follow: her
+// own follow camera (the guns' camera off)
+const SHIPCAM = `window.__shipCam = (kind) => {
+  const v = Flight.active, B = v.bounds, L = Math.max(B.maxX - B.minX, 8), c = v.com, r = Math.hypot(v.x, v.y, v.z);
+  if (kind === 'follow') { Flight.impactCam = null; if (Flight.setGroundAim) Flight.setGroundAim(false); return; }
+  const [az, el, dist] = kind === 'beam1k' ? [90, 3, 1000] : [150, 18, 1.5 * L], a = az * Math.PI / 180, e = el * Math.PI / 180;
+  const at = v.toWorld(c.x + Math.cos(a) * Math.cos(e) * dist, c.y, (c.z || 0) + Math.sin(a) * Math.cos(e) * dist), lk = v.toWorld(c.x, c.y, c.z || 0), up = Math.sin(e) * dist;
+  at.x += (v.x / r) * up; at.y += (v.y / r) * up; at.z += (v.z / r) * up;
+  Flight.impactCam = { at: { x: at.x, y: at.y, z: at.z }, look: { x: lk.x, y: lk.y, z: lk.z }, until: 1e15, t0: 0 };
+};`;
 // What the scene stands for, checked on every tree (fails loudly otherwise)
 async function cond(T, name) {
   const S = SCENES[name];
@@ -409,7 +433,7 @@ async function cond(T, name) {
       const vm = new Parts3D.VesselMesh(Builder.parts, { builder: true }); let glass = 0;
       vm.group.traverse((o) => { const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; for (const m of ms) if (m.userData && m.userData.glass) glass++; });
       vm.dispose();
-      return { ok: glass === 0, glass };
+      return { ok: glass === 0 || !!S.glass, glass }; // ([WP16a] hangarship: a ship's bridge has glass)
     }
     const E = window.__env(), v = Flight.active, out = { elev: +E.elev.toFixed(3), day: +E.day.toFixed(3), sunset: +E.sunset.toFixed(3) };
     const cam = Render3D.aimRay(); // (where the camera is and looks: the same on both trees, or their pictures can't match)
@@ -457,6 +481,21 @@ async function snapshot(T, want) {
         est += (Math.PI * r * r) / (innerWidth * innerHeight);
       }
     }
+    // ([WP16a] a ship scene: every ship's tier, draws and triangles as the tree reports them, and the canvas's draws with
+    // every ship hidden, the same frame: base0)
+    let ships = null, base0 = null;
+    if (App.scene !== 'build' && Flight.vessels.some((o) => o.parts && o.parts.some((p) => p.def.ship))) {
+      ships = I.ships || null;
+      const hid = [];
+      for (const o of Flight.vessels) { const m = Render3D.meshOf && Render3D.meshOf(o); if (m && m.group.visible && o.parts.some((p) => p.def.ship)) { m.group.visible = false; hid.push(m); } }
+      window.__pass = {}; window.__frame(1 / 60, 1); base0 = window.__pass; window.__pass = null;
+      for (const m of hid) m.group.visible = true;
+    } else if (App.scene === 'build' && Builder.parts.some((p) => p.def.ship)) { // (the hangar: the meshes her VesselMesh makes, a throwaway one as cond's)
+      const vm = new Parts3D.VesselMesh(Builder.parts, { builder: true }); let meshes = 0;
+      vm.group.traverse((o) => { if (o.isMesh) meshes++; });
+      vm.dispose();
+      ships = [{ hangar: true, parts: Builder.parts.length, meshes }];
+    }
     window.__frame(1 / 60, 1);
     const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, buf = new Uint8Array(w * h * 4);
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
@@ -468,7 +507,7 @@ async function snapshot(T, want) {
       passes, calls: I.calls, triangles: I.triangles, textures: I.memory.textures, geometries: I.memory.geometries, pixelRatio: I.pixelRatio,
       programs: I.programs != null ? I.programs : null, glPrograms: window.__glProg, proxies: I.proxies || null, patched: I.patched || null,
       fx: typeof FX !== 'undefined' ? FX.list.length : 0, fillEst: +est.toFixed(3), fill: Render3D.bench && Render3D.bench.fill > 0 ? +Render3D.bench.fill.toFixed(3) : +est.toFixed(3),
-      hash: (hs >>> 0).toString(16), w, h, b64,
+      hash: (hs >>> 0).toString(16), w, h, b64, ships, base0,
     };
     return out;
   }, want);
@@ -596,7 +635,7 @@ for (const prof of PROF) for (const q of QUAL) for (const name of LIST) {
   const T = await Promise.all(trees.map(([tag, dir, url]) => openTree(browser, dir, url, prof, q, `${prof}/${q}/${name}/${tag}`, errs)));
   const st = await Promise.all(T.map((t) => startScene(t, name)));
   if (st.some((s) => s.skip)) { console.log(`${name} ${prof} ${q}: skipped (${st.find((s) => s.skip).skip})`); for (const t of T) await t.ctx.close(); continue; }
-  for (const t of T) await t.ev(LOAD);
+  for (const t of T) { await t.ev(LOAD); await t.ev(SHIPCAM); await t.ev((S) => { window.__scene = S; }, S); }
   const pre = [];
   if (S.pre) for (const t of T) pre.push(await t.ev((k) => window.__load(k), S.pre)); // (what stands before the warm-up)
   // warm up, side by side (each tree says when it has built everything)
@@ -682,7 +721,7 @@ if (A_DIR && (flag('check') || flag('same'))) {
     if (flag('same')) budget(`${id}: pixels identical${r.scene === 'hangar' ? '' : ' (to within 0.01%: a few far depth ties, as the base against itself)'}`, r.pixels.same || (r.scene !== 'hangar' && r.pixels.near), r.pixels);
     if (!flag('check')) continue;
     if (r.scene === 'hangar') { budget(`${id}: hangar pixels identical`, r.pixels.same, r.pixels); continue; }
-    if (SIM.includes(r.scene)) continue; // (reported, not judged: each tree plays its own rules)
+    if (SIM.includes(r.scene) || SHIPS.includes(r.scene)) continue; // (reported, not judged: each tree plays its own rules; [WP16a] the ships' rows: below)
     if (COMBO.includes(r.scene)) { budget(`${id}: gpuMs B/A ≤ 1.25`, r.ratio <= 1.25, r.ratio); continue; } // (plan §3.3, Phase 5)
     const lim = QUIET.includes(r.scene) ? (ph ? 1.05 : 1.08) : r.scene === 'town' ? (ph && !hi ? 1.05 : 1.0) : BUSY.includes(r.scene) ? (ph ? (hi ? 1.2 : 1.12) : 1.25) : null;
     if (lim) budget(`${id}: gpuMs B/A ≤ ${lim}`, r.ratio <= lim, r.ratio);
@@ -700,6 +739,20 @@ if (A_DIR && (flag('check') || flag('same'))) {
       budget(`${id}: updateParticles self ≤ 1.3× A (+0.3 ms: the sampling profiler's noise)`, up <= 1.3 * ua + 0.3, [ua, up]);
       budget(`${id}: shadowProxies + syncDecals ≤ 0.3 ms a frame`, (r.B.profile.shadowProxies || 0) + (r.B.profile.syncDecals || 0) <= 0.3, r.B.profile);
     }
+  }
+  // ([WP16a] the ship models' rows, WP16 §6.5: each ship's tier as the tree reports it, against §6.3's budgets; a tree
+  // without Render3D.info().ships is measured by the canvas alone)
+  if (flag('check')) for (const r of results) {
+    if (!SHIPS.includes(r.scene)) continue;
+    const id = `${r.scene} ${r.profile} ${r.quality}`, sh = (r.B.ships || []).filter((x) => !x.hangar), me = sh.find((x) => x.active) || sh[0];
+    const own = (o) => pv(o, 'canvas', 'draws') - (o.base0 ? pv(o.base0, 'canvas', 'draws') : 0);
+    console.log(`SHIPS ${id}: ${sh.map((x) => `${x.name} ${x.tier} k ${x.k} draws ${x.draws} shadow ${x.shadow} tris ${x.tris} bytes ${x.bytes}`).join('; ') || '(no ship layer on B)'} | ship draws A ${own(r.A)} B ${own(r.B)}`);
+    budget(`${id}: programs ≤ A`, r.B.glPrograms <= r.A.glPrograms, [r.A.glPrograms, r.B.glPrograms]);
+    if (r.scene === 'shipbig' || r.scene === 'phonechase') if (me) budget(`${id}: the Arley at ${me.tier}: ≤ 22 draws, ≤ 10 shadow draws, ≤ 92 k triangles (T1's row)`, me.tier !== 'T1' || (me.draws <= 22 && me.shadow <= 10 && me.tris <= 92000), me);
+    if (r.scene === 'fleet') { budget(`${id}: ship draws (canvas − base0) ≤ 0.4 × A's`, own(r.B) <= 0.4 * own(r.A), [own(r.A), own(r.B)]); budget(`${id}: shadow draws ≤ A`, pv(r.B, 'shadow', 'draws') <= pv(r.A, 'shadow', 'draws'), [pv(r.A, 'shadow', 'draws'), pv(r.B, 'shadow', 'draws')]); }
+    if (r.scene === 'ship1k' && me) { budget(`${id}: her draws ≤ 14 (T2) or 1 (T3)`, me.tier === 'T3' ? me.draws <= 1 : me.draws <= 14, me); budget(`${id}: frame draws ≤ A − 50`, pv(r.B, 'canvas', 'draws') <= pv(r.A, 'canvas', 'draws') - 50, [pv(r.A, 'canvas', 'draws'), pv(r.B, 'canvas', 'draws')]); }
+    if (r.scene === 'shipnear') budget(`${id}: canvas draws ≤ A`, pv(r.B, 'canvas', 'draws') <= pv(r.A, 'canvas', 'draws'), [pv(r.A, 'canvas', 'draws'), pv(r.B, 'canvas', 'draws')]);
+    if (r.scene === 'hangarship') { const m = (r.B.ships || [])[0] || {}; budget(`${id}: meshes ≤ 80, canvas draws ≤ 1.1 × A, shadow draws ≤ A`, (m.meshes || 0) <= 80 && pv(r.B, 'canvas', 'draws') <= 1.1 * pv(r.A, 'canvas', 'draws') && pv(r.B, 'shadow', 'draws') <= pv(r.A, 'shadow', 'draws'), { meshes: m.meshes, canvas: [pv(r.A, 'canvas', 'draws'), pv(r.B, 'canvas', 'draws')], shadow: [pv(r.A, 'shadow', 'draws'), pv(r.B, 'shadow', 'draws')] }); }
   }
   if (flag('check')) for (const prof of PROF) for (const q of QUAL) {
     const qs = QUIET.map((s) => get(s, prof, q)).filter(Boolean);

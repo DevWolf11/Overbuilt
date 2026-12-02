@@ -4453,43 +4453,67 @@ void main() {
   // uvOff } into one compact geometry whose buckets lie in the order given; the runs come back as each bucket's
   // [start, count] and each part's ranges (for collapsing); a generator (yields every few thousand triangles)
   const _nm = { m: null };
+  const SL_STEP = 4000; // (vertices or triangles a step: well under a millisecond; the loops plain functions, so they're compiled as such)
+  // a piece's vertices it takes, numbered in its map (from its first index entry a: the next to look at)
+  function slMap(pc, L, a, c, n) {
+    const IA = pc.g.index ? pc.g.index.array : null, map = pc.map, e = a + c - (c % 3);
+    for (let j = a; j < e; j++) { const v = IA ? IA[j] : j; if (map[v] < 0) map[v] = n++; }
+    return n;
+  }
+  // a piece's vertices v..e into the compact arrays (W: the merge's state); returns the bounds kept in W
+  function slVerts(pc, W, v, e) {
+    const P = pc.P, ps = pc.ps, N = pc.N, ns = pc.ns, C = pc.C, cs = pc.cs, U = pc.U, us = pc.us, du = pc.du, dv = pc.dv, M = pc.e, n = pc.n, map = pc.map;
+    const pos = W.pos, nor = W.nor, col = W.col, uv = W.uv, NK = W.NK, CK = W.CK, v0 = pc.v0, B = W.B;
+    for (; v < e; v++) {
+      const o = map[v];
+      if (o < 0) continue;
+      const w = (v0 + o) * 3, x = P[v * ps], y = P[v * ps + 1], z = P[v * ps + 2];
+      const X = M[0] * x + M[4] * y + M[8] * z + M[12], Y = M[1] * x + M[5] * y + M[9] * z + M[13], Z = M[2] * x + M[6] * y + M[10] * z + M[14];
+      pos[w] = X; pos[w + 1] = Y; pos[w + 2] = Z;
+      if (X < B[0]) B[0] = X; if (X > B[3]) B[3] = X; if (Y < B[1]) B[1] = Y; if (Y > B[4]) B[4] = Y; if (Z < B[2]) B[2] = Z; if (Z > B[5]) B[5] = Z;
+      if (N) {
+        const a = N[v * ns], b = N[v * ns + 1], c = N[v * ns + 2], nx = n[0] * a + n[3] * b + n[6] * c, ny = n[1] * a + n[4] * b + n[7] * c, nz = n[2] * a + n[5] * b + n[8] * c, l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+        nor[w] = Math.round((nx / l) * NK); nor[w + 1] = Math.round((ny / l) * NK); nor[w + 2] = Math.round((nz / l) * NK);
+      }
+      if (C) { const r = C[v * cs], g = C[v * cs + 1], b = C[v * cs + 2]; col[w] = Math.round((r < 0 ? 0 : r > 1 ? 1 : r) * CK); col[w + 1] = Math.round((g < 0 ? 0 : g > 1 ? 1 : g) * CK); col[w + 2] = Math.round((b < 0 ? 0 : b > 1 ? 1 : b) * CK); }
+      if (U) { const u2 = (v0 + o) * 2; uv[u2] = U[v * us] + du; uv[u2 + 1] = U[v * us + 1] + dv; }
+    }
+  }
+  // a piece's triangles of index entries a..a+c into idx from k (a mirrored piece's turned back over); returns k
+  function slTris(pc, idx, k, a, c) {
+    const IA = pc.g.index ? pc.g.index.array : null, map = pc.map, b0 = pc.v0, flip = pc.flip, e = a + c - (c % 3);
+    for (let j = a; j < e; j += 3) {
+      const i0 = IA ? IA[j] : j, i1 = IA ? IA[j + 1] : j + 1, i2 = IA ? IA[j + 2] : j + 2;
+      idx[k++] = b0 + map[i0]; idx[k++] = b0 + map[flip ? i2 : i1]; idx[k++] = b0 + map[flip ? i1 : i2];
+    }
+    return k;
+  }
   function* slMerge(pieces, nb, opts) {
     // vertex count: every source vertex a piece takes (remapped)
-    let nv = 0, ni = 0;
+    let nv = 0, ni = 0, work = 0;
     for (const pc of pieces) {
-      const g = pc.g, I = g.index, map = (pc.map = new Int32Array(g.attributes.position.count).fill(-1));
+      pc.map = new Int32Array(pc.g.attributes.position.count).fill(-1);
       let n = 0;
-      for (const L of pc.take) for (const [a, c] of L) { ni += c; for (let j = a; j < a + c; j++) { const v = I ? I.array[j] : j; if (map[v] < 0) map[v] = n++; } }
+      for (const L of pc.take) for (const [a, c] of L) { ni += c - (c % 3); n = slMap(pc, L, a, c, n); work += c; }
       pc.nv = n; nv += n;
+      if (work > SL_STEP * 4) { work = 0; yield; }
     }
     const vc = !!opts.color, uvOn = !!opts.uv, b8 = SL.bits === 8;
-    const pos = new Float32Array(nv * 3), nor = b8 ? new Int8Array(nv * 3) : new Int16Array(nv * 3), NK = b8 ? 127 : 32767;
-    const col = vc ? (b8 ? new Uint8Array(nv * 3) : new Uint16Array(nv * 3)) : null, CK = b8 ? 255 : 65535;
-    const uv = uvOn ? new Float32Array(nv * 2) : null, idx = new (nv > 65535 ? Uint32Array : Uint16Array)(ni);
+    const W = { pos: new Float32Array(nv * 3), nor: b8 ? new Int8Array(nv * 3) : new Int16Array(nv * 3), NK: b8 ? 127 : 32767, col: vc ? (b8 ? new Uint8Array(nv * 3) : new Uint16Array(nv * 3)) : null, CK: b8 ? 255 : 65535,
+      uv: uvOn ? new Float32Array(nv * 2) : null, B: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity] };
+    const idx = new (nv > 65535 ? Uint32Array : Uint16Array)(ni);
     if (!_nm.m) _nm.m = new THREE.Matrix3();
-    let v0 = 0, work = 0;
+    let v0 = 0;
     for (const pc of pieces) {
-      const g = pc.g, A = g.attributes, P = A.position, N = A.normal, C = A.color, U = A.uv, e = pc.M.elements, n = _nm.m.getNormalMatrix(pc.M).elements, map = pc.map;
+      const A = pc.g.attributes, Pa = bakeArr(A.position, 3), Na = bakeArr(A.normal, 3), Ca = W.col && A.color ? bakeArr(A.color, 3) : null, Ua = W.uv && A.uv ? bakeArr(A.uv, 2) : null;
+      pc.P = Pa.a; pc.ps = Pa.s; pc.N = Na && Na.a; pc.ns = Na && Na.s; pc.C = Ca && Ca.a; pc.cs = Ca && Ca.s; pc.U = Ua && Ua.a; pc.us = Ua && Ua.s;
+      pc.du = pc.uvOff ? pc.uvOff[0] : 0; pc.dv = pc.uvOff ? pc.uvOff[1] : 0; pc.e = pc.M.elements; pc.n = _nm.m.getNormalMatrix(pc.M).elements.slice(); pc.flip = pc.M.determinant() < 0;
       pc.v0 = v0;
-      for (let v = 0; v < map.length; v++) {
-        const o = map[v];
-        if (o < 0) continue;
-        const w = v0 + o, x = P.getX(v), y = P.getY(v), z = P.getZ(v);
-        pos[w * 3] = e[0] * x + e[4] * y + e[8] * z + e[12]; pos[w * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; pos[w * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
-        if (N) {
-          const a = N.getX(v), b = N.getY(v), c = N.getZ(v), nx = n[0] * a + n[3] * b + n[6] * c, ny = n[1] * a + n[4] * b + n[7] * c, nz = n[2] * a + n[5] * b + n[8] * c, l = Math.hypot(nx, ny, nz) || 1;
-          nor[w * 3] = Math.round((nx / l) * NK); nor[w * 3 + 1] = Math.round((ny / l) * NK); nor[w * 3 + 2] = Math.round((nz / l) * NK);
-        }
-        if (col) {
-          if (C) { col[w * 3] = Math.round(clamp(C.getX(v), 0, 1) * CK); col[w * 3 + 1] = Math.round(clamp(C.getY(v), 0, 1) * CK); col[w * 3 + 2] = Math.round(clamp(C.getZ(v), 0, 1) * CK); }
-        }
-        if (uv && U) { uv[w * 2] = U.getX(v) + (pc.uvOff ? pc.uvOff[0] : 0); uv[w * 2 + 1] = U.getY(v) + (pc.uvOff ? pc.uvOff[1] : 0); }
-      }
+      const nAll = pc.map.length;
+      for (let v = 0; v < nAll; v += SL_STEP) { slVerts(pc, W, v, Math.min(nAll, v + SL_STEP)); work += Math.min(SL_STEP, nAll - v); if (work > SL_STEP) { work = 0; yield; } }
       v0 += pc.nv;
-      work += pc.nv;
-      if (work > 6000) { work = 0; yield; }
     }
-    // the indices, bucket by bucket, each piece's in the order given (a mirrored piece's turned back over)
+    // the indices, bucket by bucket, each piece's in the order given
     const runs = [], parts = new Map();
     let k = 0;
     for (let b = 0; b < nb; b++) {
@@ -4497,26 +4521,23 @@ void main() {
       for (const pc of pieces) {
         const L = pc.take[b];
         if (!L || !L.length) continue;
-        const I = pc.g.index, map = pc.map, flip = pc.M.determinant() < 0, b0 = pc.v0, r0 = k;
-        for (const [a, c] of L) for (let j = a; j + 2 < a + c + 0.5; j += 3) {
-          const i0 = I ? I.array[j] : j, i1 = I ? I.array[j + 1] : j + 1, i2 = I ? I.array[j + 2] : j + 2;
-          idx[k++] = b0 + map[i0]; idx[k++] = b0 + map[flip ? i2 : i1]; idx[k++] = b0 + map[flip ? i1 : i2];
-          if (++work > 12000) { work = 0; yield; }
-        }
+        const r0 = k;
+        for (const [a, c] of L) for (let j = a; j < a + c; j += SL_STEP * 3) { const cc = Math.min(SL_STEP * 3, a + c - j); k = slTris(pc, idx, k, j, cc); work += cc / 3; if (work > SL_STEP) { work = 0; yield; } }
         if (pc.part && k > r0) { let L2 = parts.get(pc.part); if (!L2) parts.set(pc.part, (L2 = [])); L2.push([r0, k - r0]); }
         if (pc.tail && k > r0) pc.tailAt = [r0, k - r0];
       }
       runs.push([s0, k - s0]);
     }
-    for (const pc of pieces) pc.map = null;
-    const geo = new THREE.BufferGeometry();
+    for (const pc of pieces) { pc.map = pc.P = pc.N = pc.C = pc.U = null; }
+    const geo = new THREE.BufferGeometry(), { pos, nor, col, uv, B } = W;
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3, true));
     if (col) geo.setAttribute('color', new THREE.BufferAttribute(col, 3, true));
     if (uv) geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
-    geo.computeBoundingSphere();
-    geo.computeBoundingBox();
+    // (its bounds from the loop: the box, and a sphere round it, a little large but never too small for the culling)
+    if (nv) { geo.boundingBox = new THREE.Box3(new THREE.Vector3(B[0], B[1], B[2]), new THREE.Vector3(B[3], B[4], B[5])); geo.boundingSphere = new THREE.Sphere(new THREE.Vector3((B[0] + B[3]) / 2, (B[1] + B[4]) / 2, (B[2] + B[5]) / 2), Math.hypot(B[3] - B[0], B[4] - B[1], B[5] - B[2]) / 2); }
+    else { geo.boundingBox = new THREE.Box3(); geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0); }
     const bytes = pos.byteLength + nor.byteLength + (col ? col.byteLength : 0) + (uv ? uv.byteLength : 0) + idx.byteLength;
     geo.userData.slBytes = bytes;
     // (the vertex arrays let go once on the GPU: nothing reads them again; the index stays, for a lost part's collapse)
@@ -4562,10 +4583,10 @@ void main() {
     return { mv, caps };
   }
   function slEntries(vm) {
-    const out = [], tg = vm.tgOf || null;
+    const out = [], tg = vm.tgOf || null, under = slUnder(vm);
     for (const rig of vm.list) {
       const p = rig.part;
-      if (!rig.ship || p.def.inner) continue;
+      if (!rig.ship || p.def.inner || under.has(p)) continue; // (a part under water stays a rig: hidden below T1, whole)
       const ring = !!(tg && tg.get(p.id));
       if (!ring) {
         const { mv, caps } = slRoles(rig);
@@ -4641,7 +4662,7 @@ void main() {
   // ---- her layer's state
   function slNew(vm) {
     const S = { vm, tier: 3, k: 0, kd: 0, cam: null, high: true, jobs: {}, far: null, body: null, glass: null, caps: null, fine: null, labels: null, pend: [],
-      dress: 0, dressV: 0, lowAt: 0, dirty: true, sig: '', wreck: false, broken: false, under: null, fineOn: new Set() };
+      dress: 0, dressV: 0, lowSince: null, dirty: true, sig: '', wreck: false, broken: false, under: null, fineOn: new Set() };
     SL.all.add(vm);
     return S;
   }
@@ -4746,7 +4767,7 @@ void main() {
       const r = yield* slMerge(pieces, 1, { color: !!m.vertexColors, uv: !!m.map });
       if (gen !== (S.gen || 0) || S.vm.disposed) return;
       const mesh = slMesh(r.geo, m, 'fine');
-      out.meshes.push({ mesh, parts: r.parts, box: r.geo.boundingBox.clone(), on: false });
+      out.meshes.push({ mesh, parts: r.parts, box: r.geo.boundingBox.clone(), on: false, srcs: pieces.map((pc) => pc.src) });
       out.bytes += r.bytes;
       for (const pc of pieces) out.src.add(pc.src);
       vm.group.add(mesh);
@@ -4862,9 +4883,8 @@ void main() {
     if (S.broken) return;
     // the jobs her tier wants
     const t = S.tier, now = performance.now();
-    if (t <= 2) S.lowAt = 0; else if (!S.lowAt) S.lowAt = now;
-    if (t >= 2) { if (!S.lowSince) S.lowSince = now; } else S.lowSince = 0;
-    const freeNear = t >= 2 && S.lowSince && now - S.lowSince > SL.freeS * 1000;
+    if (t >= 2) { if (S.lowSince == null) S.lowSince = now; } else S.lowSince = null;
+    const freeNear = t >= 2 && S.lowSince != null && now - S.lowSince >= SL.freeS * 1000;
     if (!vm.baked) {
       const has = (k) => { for (let i = S.pend.length - 1; i >= 0; i--) if (S.pend[i].kind === k) return S.pend[i]; return S[k]; }; // (the newest: built and waiting, or shown)
       const B = has('body'), F = has('fine'), wantNear = t <= 1 || (!!B && B.near && !freeNear);
@@ -4875,7 +4895,7 @@ void main() {
       if (t === 0 && S.high && !S.jobs.fine && (!F || F.dressV !== S.dressV)) slQueue(vm, 'fine', slFineJob(vm));
       if (freeNear) { // (30 s at T2 or lower: the labels and fine chunks let go, the body built again without its near runs)
         if (S.labels) { slLabelsFree(S.labels); S.labels = null; S.dirty = true; }
-        if (S.fine) { slLayerFree(S.fine); S.fine = null; S.dirty = true; }
+        if (S.fine) { slLayerFree(S.fine); S.fine = null; S.fineOf = null; S.dirty = true; }
       }
     }
     // a built layer revealed (one a frame across every ship: its first draw uploads it)
@@ -4885,6 +4905,7 @@ void main() {
       const old = S[L.kind];
       if (L.kind === 'labels') slLabelsFree(old); else slLayerFree(old);
       S[L.kind] = L;
+      if (L.kind === 'fine') S.fineOf = null;
       S.dirty = true;
     }
   }
@@ -4902,7 +4923,7 @@ void main() {
     // the fine chunks by their own nearest distance
     if (S.fine && S.cam) for (const it of S.fine.meshes) {
       const B = it.box, c = S.cam, dx = Math.max(B.min.x - c.x, 0, c.x - B.max.x), dy = Math.max(B.min.y - c.y, 0, c.y - B.max.y), dz = Math.max(B.min.z - c.z, 0, c.z - B.max.z);
-      const kd = S.pxk / Math.max(1, Math.hypot(dx, dy, dz)), want = on && t <= 1 && S.high && (it.on ? kd >= 17 : kd >= 20);
+      const kd = S.pxk / Math.max(1, Math.hypot(dx, dy, dz)), want = t === 0 && S.high && (it.on ? kd >= 17 : kd >= 20); // (merged or not: her rigs' fine runs follow their chunk too)
       if (want !== it.on) { it.on = want; S.dirty = true; }
     }
     // the lids, as far as each launcher's missiles go
@@ -4931,27 +4952,29 @@ void main() {
       }
       U.range = [s, Math.max(0, e - s)];
       it.mesh.visible = U.range[1] > 0;
-      it.mesh.castShadow = L.kind === 'body' && t <= 2 && U.shRange[1] > 0;
+      it.mesh.castShadow = t <= 2 && U.shRange[1] > 0; // (glass too, while it has a mid run: as its rigs did; b, c and d's glass is near)
     }
-    if (S.fine) for (const it of S.fine.meshes) it.mesh.visible = it.on;
+    if (S.fine) for (const it of S.fine.meshes) it.mesh.visible = on && it.on;
+    const fineOf = S.fine ? S.fineOf || (S.fineOf = new Map(S.fine.meshes.flatMap((it) => it.srcs.map((m) => [m, it])))) : null;
     // every rig: what its tier wants less what a layer holds (hidden: merged); tier-hidden roots at T3 and under water at T2
     const cover = new Map();
     if (on) for (const L of [S.body, S.glass, S.caps, S.fine]) if (L) for (const m of L.src) { let c = cover.get(m); if (!c) cover.set(m, (c = new Set())); for (const k of L.cls) c.add(k); }
-    const under = slUnder(vm), thr = t <= 1 ? 1 : 2;
+    const under = slUnder(vm), thr = t <= 1 ? 1 : 2, wantM = TIER_WANT[Math.min(t, 2)]; // (at T3 a rig keeps its T2 state, hidden by its root: the bake walks it so)
     for (const rig of vm.list) {
       const ship = !!rig.ship, hideRoot = farOn || (t === 2 && ship && under.has(rig.part));
       rig.root.visible = !hideRoot;
       rig.root.userData.tierHidden = hideRoot;
-      if (rig.dress) { rig.dress.visible = !farOn; rig.dress.userData.tierHidden = farOn; }
+      if (rig.dress) { rig.dress.visible = !hideRoot; rig.dress.userData.tierHidden = hideRoot; }
       if (rig.twin) rig.twin.visible = !hideRoot;
       let all = true;
       for (const L2 of [rig.meshes, rig.dressMeshes]) if (L2) for (const mesh of L2) {
         const U = mesh.userData, R = U.runs, c = cover.get(mesh);
         if (!ship) { if (!mesh.isMesh) continue; all = false; continue; } // (an old part aboard: as it draws today)
-        let d = want;
-        if (c) d = want.filter((k) => !c.has(k));
+        let d = wantM;
+        if (c) d = wantM.filter((k) => !c.has(k));
         if (showTail.has(rig.part)) d = d.filter((k) => k !== 'tail');
-        const merged = !!c && d.length < want.length;
+        if (fineOf && t === 0) { const ch = fineOf.get(mesh); if (ch && !ch.on) d = d.filter((k) => k !== 'fine'); } // (T0 a chunk at a time)
+        const merged = !!c && d.length < wantM.length;
         U.merged = merged;
         if (R && R.own) {
           const has = (k) => d.includes(k), cls = ['midOnly', 'mid', 'near', 'fine'].filter((k) => has(k) || (k === 'near' && has('tail')));
@@ -4961,19 +4984,25 @@ void main() {
           mesh.visible = rg[1] > 0;
         } else mesh.visible = d.includes('mid') || d.includes('midOnly');
         if (mesh.visible) all = false;
-        // shadows: a static source as fade's rule has it while the body doesn't hold its mid; a moving one by its size
-        const moving = !c && !U.dress && !slStaticMesh(vm, rig, mesh);
-        let cast = !rig.small && shipCasts(mesh) && mesh.visible && !(c && c.has('mid'));
-        if (moving && cast) { const g = mesh.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); cast = g.boundingSphere.radius >= thr && !under.has(rig.part); }
+        // shadows: a static source as fade's rule has it while the body doesn't hold its mid; a launcher's lid never (its
+        // layer never does); a moving one by its size, never under water
+        const kind = U.dress ? 'static' : slKindOf(vm, rig, mesh);
+        let cast = kind !== 'cap' && !rig.small && shipCasts(mesh) && mesh.visible && !(c && c.has('mid'));
+        if (kind === 'moving' && cast) { const g = mesh.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); cast = g.boundingSphere.radius >= thr && !under.has(rig.part); }
         mesh.castShadow = cast;
       }
       rig.slAll = ship && all && on;
     }
   }
-  // whether a rig's mesh is one of its static ones (slEntries'), worked out once a rig
-  function slStaticMesh(vm, rig, mesh) {
-    if (!rig.slStatic) { rig.slStatic = new Set(); if (vm.tgOf && vm.tgOf.get(rig.part.id)) return false; const { mv } = slRoles(rig); const walk = (o, mov) => { const m2 = mov || (o !== rig.root && mv.has(o)); if (o.isMesh && !m2) rig.slStatic.add(o); for (const ch of o.children) walk(ch, m2); }; walk(rig.root, false); }
-    return rig.slStatic.has(mesh);
+  // what a rig's mesh is to the layer: 'static' (under no moving node, its part on no turret ring: slEntries'), 'cap' (a
+  // launcher's lid) or 'moving'; worked out once a rig
+  function slKindOf(vm, rig, mesh) {
+    if (!rig.slK) {
+      const K = (rig.slK = new Map()), ring = !!(vm.tgOf && vm.tgOf.get(rig.part.id)), { mv, caps } = slRoles(rig);
+      const walk = (o, st) => { const s2 = st === 'moving' || (o !== rig.root && mv.has(o)) ? 'moving' : caps.has(o) ? 'cap' : st; if (o.isMesh) K.set(o, s2); for (const ch of o.children) walk(ch, s2); };
+      walk(rig.root, ring ? 'moving' : 'static');
+    }
+    return rig.slK.get(mesh) || 'moving';
   }
   // her parts under water (their box's top below her hulls' design waterline): hidden below T1
   function slUnder(vm) {
