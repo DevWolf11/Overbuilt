@@ -20,8 +20,9 @@
 //      (§3.3's limits: the guns' muzzle at +h/2, the lids over their cells), its runs in order, two builds identical, one
 //      model for every paint only where its paint isn't in its geometry; and once its row in its package's caps block
 //      below is no longer marked old (its recipe rebuilt to the contract; a part whose model has classed pieces, or pieces
-//      of the contract's paint kinds shipVC and shipCamo, must drop old): every piece classed and of an allowed kind, every midOnly over the same footprint as its near twin, no
-//      coplanar overlap and no step under 3 cm (proud, or a recess's back) in a drawn set, a building's faces covered
+//      of the contract's paint kinds shipVC and shipCamo, must drop old): every piece classed and of an allowed kind,
+//      every midOnly over the same footprint as its near twin, no coplanar overlap and no step under 3 cm (proud, or a
+//      recess's back) in a drawn set, a building's faces covered
 //   5  the caps: every part within its row, the dressing (shipDress, superDress on the Arley) within its rows and kept
 //      to the contract, each package's block within its share of the Arley's §6.3 tiers and the whole within them
 //   6  VesselMesh: what holds for any ship part's model (range hooks on exactly the classed meshes, casting exactly as fade
@@ -329,7 +330,8 @@ function tallIssues(ps, d) {
 // as its models land, and drops `old` from a row once that part's recipe keeps the models' contract (classed pieces of the
 // allowed kinds, no coplanar overlap, no step under 3 cm, a building's faces covered): until then section 4 checks it only
 // for what today's models keep (its box, roles, runs, determinism), and a row left old once the part's model has classed
-// pieces, or pieces of the contract's paint kinds (shipVC, shipCamo: SG's, which no model before the contract makes), fails. box: where a part's model may reach past its box at rest, where today's does (a search radar's feed boom:
+// pieces, or pieces of the contract's paint kinds (shipVC, shipCamo: SG's, which no model before the contract makes),
+// fails. box: where a part's model may reach past its box at rest, where today's does (a search radar's feed boom:
 // [[x0, x1], [y0, y1], [z0, z1]] in its frame, rounded out 1 cm), an allowance to drop, never to grow (the rule is 1.5 cm
 // everywhere else). dress / superDress: the Arley's dressing (her whole vessel's, by class, measured on her VesselMesh). A
 // block's rows (the Arley's parts and its dressing) sum to within its share of §6.3 (ALLOC). Filled with today's counts
@@ -687,6 +689,55 @@ const BUILDINGS = ['bridgeM', 'bridgeL', 'deckhouseL', 'stealthHouse', 'hangar',
     }
     t(`3 cutColour where polygons share an edge or meet a triangle's edges and vertices (the review's 5 cases, 120 snapped glyph cuts on one quad and on a 1 m grid, 60 pairs sharing an edge through a node, either way round): the surface kept and covered, the colour exact, no T-junction`,
       bad.length === 0, short({ cases: cases.length, bad: bad.length, first: bad.slice(0, 3) }));
+    // the same on meshes as recipes make them, not only one lattice: the 4 m quad, 1 m and 0.5 m grids with each cell's
+    // diagonal either way at random, and a 1 m grid with its inner nodes moved up to 0.2 m; cut by polygons whose corners
+    // sit on the mesh's own vertices and its edges' middles (a fan of two triangles either side of an edge between two
+    // such places, a convex outline through 3-4 of them, three corners in a line included, a staircase beside a fan), 120
+    // meshes, either way round. The old cutEars lost up to half the wall (2 m²) in 2-5% of these cuts. (A moved grid's cut
+    // points are rounded to float32 in the output, up to ~1e-7 m² of its 16: its surface is checked to 1e-6 m².)
+    {
+      const cr = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]), pick = (L) => L[Math.floor(rnd() * L.length)];
+      const meshGeo = (kind) => {
+        const n = kind === 'quad' ? 2 : kind === 'g05' ? 9 : 5, s = 4 / (n - 1), g = S.SG(null), ix = [], at = [];
+        g.region();
+        for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const moved = kind === 'moved' && x > 0 && y > 0 && x < n - 1 && y < n - 1, p = [Math.fround(x * s + (moved ? (rnd() - 0.5) * 0.4 : 0)), Math.fround(y * s + (moved ? (rnd() - 0.5) * 0.4 : 0)), 0]; ix.push(g.v(p, [0, 0, 1], S.SC.white)); at.push(p); }
+        const sn = at.map((p) => [p[0], p[1]]);
+        for (let y = 0; y + 1 < n; y++) for (let x = 0; x + 1 < n; x++) {
+          const a = y * n + x, b = a + 1, c = a + n, d = c + 1, T = kind === 'quad' || rnd() < 0.5 ? [[a, b, d], [a, d, c]] : [[a, b, c], [b, d, c]];
+          for (const [i, j, k] of T) { g.t(ix[i], ix[j], ix[k]); for (const [u, w] of [[i, j], [j, k], [k, i]]) sn.push([(at[u][0] + at[w][0]) / 2, (at[u][1] + at[w][1]) / 2]); }
+        }
+        return { g: g.take().vc, sn };
+      };
+      const fan = (sn) => { for (let k = 0; k < 50; k++) { const a = pick(sn), b = pick(sn), c = pick(sn), d = pick(sn), s1 = cr(a, b, c), s2 = cr(a, b, d); if (Math.abs(s1) > 0.1 && Math.abs(s2) > 0.1 && s1 * s2 < 0) return [[a, b, c], [a, b, d]]; } return []; };
+      const hull = (sn) => {
+        for (let k = 0; k < 50; k++) {
+          const m = 3 + Math.floor(rnd() * 2), P = [];
+          for (let i = 0; i < m; i++) P.push(pick(sn));
+          const c = [P.reduce((s, p) => s + p[0], 0) / m, P.reduce((s, p) => s + p[1], 0) / m];
+          P.sort((p, q) => Math.atan2(p[1] - c[1], p[0] - c[0]) - Math.atan2(q[1] - c[1], q[0] - c[0]));
+          const U = P.filter((p, i) => !i || p[0] !== P[i - 1][0] || p[1] !== P[i - 1][1]);
+          if (U.length >= 3 && polyArea(U) > 0.05 && U.every((p, i) => cr(p, U[(i + 1) % U.length], U[(i + 2) % U.length]) >= -1e-12)) return U;
+        }
+        return null;
+      };
+      const kinds = ['quad', 'g1', 'g05', 'moved'], bad2 = [];
+      let n2 = 0;
+      for (let k = 0; k < 120; k++) {
+        const kind = kinds[k % 4], { g, sn } = meshGeo(kind), r = rnd();
+        let Ls = [], want = null;
+        if (r < 0.4) { Ls = fan(sn); want = Ls.length ? polyArea(Ls[0]) + polyArea(Ls[1]) : null; if (rnd() < 0.4) { const h = hull(sn); if (h) { Ls.push(h); want = null; } } }
+        else if (r < 0.8) { for (let i = 1 + Math.floor(rnd() * 3); i > 0; i--) { const h = hull(sn); if (h) Ls.push(h); } want = Ls.length === 1 ? polyArea(Ls[0]) : null; }
+        else Ls = [stairs(), ...fan(sn)];
+        if (!Ls.length) continue;
+        for (const order of [Ls, Ls.slice().reverse()]) {
+          n2++;
+          const c = S.cutColour(g, order, red, 'side+'), a = areaOf(c), miss = uncovered(c), ca = want == null ? null : colArea(c, red), tj = tJunctions(c);
+          if (Math.abs(a - 16) > 1e-6 || miss || (want != null && Math.abs(ca - want) > 1e-6) || tj) bad2.push({ k, kind, turned: order !== Ls, a: +a.toFixed(6), miss, ca: ca == null ? null : +ca.toFixed(6), want: want == null ? null : +want.toFixed(6), tj });
+        }
+      }
+      t(`3 ...and on the 4 m quad, 1 m and 0.5 m grids with their diagonals either way and a grid with its nodes moved, cut by polygons with corners on the mesh's vertices and its edges' middles (fans sharing an edge, convex outlines, three corners in a line), either way round (${n2} cuts): the surface kept and covered, the colour exact, no T-junction`,
+        n2 >= 200 && bad2.length === 0, short({ cuts: n2, bad: bad2.length, first: bad2.slice(0, 3) }));
+    }
   }
   // the X bow's hit surface (shullTris) cut as WP16b's near loft will be: §3.1's plates on both sides, scupper streaks, the
   // deck's fields; the surface is still shullTris (area, every vertex on it), no T-junction, about a vertex a triangle,
