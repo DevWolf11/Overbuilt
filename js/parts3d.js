@@ -4476,7 +4476,7 @@ void main() {
         const a = N[v * ns], b = N[v * ns + 1], c = N[v * ns + 2], nx = n[0] * a + n[3] * b + n[6] * c, ny = n[1] * a + n[4] * b + n[7] * c, nz = n[2] * a + n[5] * b + n[8] * c, l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
         nor[w] = Math.round((nx / l) * NK); nor[w + 1] = Math.round((ny / l) * NK); nor[w + 2] = Math.round((nz / l) * NK);
       }
-      if (C) { const r = C[v * cs], g = C[v * cs + 1], b = C[v * cs + 2]; col[w] = Math.round((r < 0 ? 0 : r > 1 ? 1 : r) * CK); col[w + 1] = Math.round((g < 0 ? 0 : g > 1 ? 1 : g) * CK); col[w + 2] = Math.round((b < 0 ? 0 : b > 1 ? 1 : b) * CK); }
+      if (C) { if (CK) { const r = C[v * cs], g = C[v * cs + 1], b = C[v * cs + 2]; col[w] = Math.round(r * CK); col[w + 1] = Math.round(g * CK); col[w + 2] = Math.round(b * CK); } else { col[w] = C[v * cs]; col[w + 1] = C[v * cs + 1]; col[w + 2] = C[v * cs + 2]; } }
       if (U) { const u2 = (v0 + o) * 2; uv[u2] = U[v * us] + du; uv[u2 + 1] = U[v * us + 1] + dv; }
     }
   }
@@ -4499,8 +4499,12 @@ void main() {
       pc.nv = n; nv += n;
       if (work > SL_STEP * 4) { work = 0; yield; }
     }
+    // (colours as Uint16 (Uint8) fractions, unless one is outside 0..1: a hull's topsides brighten to 1.04 of its paint
+    // towards the deck edge, which a fraction can't hold: then as they are, Float32)
+    let wide = false;
+    if (opts.color) for (const pc of pieces) { const C = pc.g.attributes.color; if (C && !wide) { const a = bakeArr(C, 3).a; for (let i = 0; i < a.length; i++) if (a[i] > 1 || a[i] < 0) { wide = true; break; } } }
     const vc = !!opts.color, uvOn = !!opts.uv, b8 = SL.bits === 8;
-    const W = { pos: new Float32Array(nv * 3), nor: b8 ? new Int8Array(nv * 3) : new Int16Array(nv * 3), NK: b8 ? 127 : 32767, col: vc ? (b8 ? new Uint8Array(nv * 3) : new Uint16Array(nv * 3)) : null, CK: b8 ? 255 : 65535,
+    const W = { pos: new Float32Array(nv * 3), nor: b8 ? new Int8Array(nv * 3) : new Int16Array(nv * 3), NK: b8 ? 127 : 32767, col: vc ? (wide ? new Float32Array(nv * 3) : b8 ? new Uint8Array(nv * 3) : new Uint16Array(nv * 3)) : null, CK: wide ? 0 : b8 ? 255 : 65535,
       uv: uvOn ? new Float32Array(nv * 2) : null, B: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity] };
     const idx = new (nv > 65535 ? Uint32Array : Uint16Array)(ni);
     if (!_nm.m) _nm.m = new THREE.Matrix3();
@@ -4533,7 +4537,7 @@ void main() {
     const geo = new THREE.BufferGeometry(), { pos, nor, col, uv, B } = W;
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3, true));
-    if (col) geo.setAttribute('color', new THREE.BufferAttribute(col, 3, true));
+    if (col) geo.setAttribute('color', new THREE.BufferAttribute(col, 3, !wide));
     if (uv) geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     // (its bounds from the loop: the box, and a sphere round it, a little large but never too small for the culling)

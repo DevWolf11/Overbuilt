@@ -1340,7 +1340,7 @@ const counts = {};
             const i = I ? I.getX(j + k2) : j + k2;
             v3a.fromBufferAttribute(P, i).applyMatrix4(M);
             // (colours as the layers keep them, 16 bits a channel; places to the mm, off the half-mm a designed size lands on)
-            const cs = C && m.vertexColors ? [C.getX(i), C.getY(i), C.getZ(i)].map((x) => Math.round((Math.round(Math.min(1, Math.max(0, x)) * 65535) / 65535) * 500)).join(',') : '';
+            const cs = C && m.vertexColors ? [C.getX(i), C.getY(i), C.getZ(i)].map((x) => Math.round((x >= 0 && x <= 1 ? Math.round(x * 65535) / 65535 : x) * 500)).join(',') : ''; // (outside 0..1 kept as it is: a hull's topsides at 1.04)
             t3.push(Math.round(v3a.x * 1000 + 0.3141) + ',' + Math.round(v3a.y * 1000 + 0.3141) + ',' + Math.round(v3a.z * 1000 + 0.3141) + ':' + cs);
           }
           if (t3[0] === t3[1] && t3[1] === t3[2]) continue;
