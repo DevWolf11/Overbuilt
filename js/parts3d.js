@@ -900,6 +900,7 @@ const Parts3D = (() => {
     if (!SKIN_GEO.has(r) && !paintIn(m)) { PAINT_FREE.add(m); models.set(k0, m); } else models.set(key, m);
     return m;
   }
+  // a ship part's model at once (modelSteps run to the end): what model() and the hangar use
   function shipModel(d, skin, ctx) { return drain(modelSteps(d, skin, ctx)); }
   const PAINT_FREE = new WeakSet(); // (the ship models that serve every paint)
   // whether a model holds paint in its vertices: a piece of the contract's shipVC or shipCamo kind anywhere in it
@@ -1245,7 +1246,8 @@ const Parts3D = (() => {
   // (geo.userData.camo: SG's shipCamo geometry) or with a paint colour cut in, userData.paintTri marks each triangle that is
   // paint (1) or not (0): camoSplit puts them in shipCamo and shipVC. Returns a new indexed geometry (geo is left).
   // Cost: linear in the triangles a polygon's box touches (a few ms for an X bow's loft cut into its §3.1 plates); as steps
-  // (see Slicing): cutColourSteps, which yields every 128 triangles.
+  // (see Slicing): cutColourSteps, which yields after every 192 input triangles cut and every 384 mended (1-2 ms a step
+  // on a desktop once warm; the X bow's side cut into its plates and scupper streaks: 2.2 ms its longest step).
   function cutColour(geo, polys, rgb, proj, sel) { return drain(cutColourSteps(geo, polys, rgb, proj, sel)); }
   // a polygon's convex pieces ([[u, v], ...] anticlockwise; none for a degenerate one): itself when convex, else its ear
   // clipping merged back into convex pieces (Hertel-Mehlhorn); throws for one that crosses itself
@@ -1303,6 +1305,8 @@ const Parts3D = (() => {
     }
     return parts.map((L) => L.map((i) => P[i]));
   }
+  // cutColour as steps (a generator: see Slicing), the same result as its return value; yield* it from a recipe that
+  // cuts, so a2's jobs can stop between steps when jobLate() says so
   function* cutColourSteps(geo, polys, rgb, proj, sel) {
     const st = cutBegin(geo, polys, rgb, proj, sel);
     while (st.t < st.nt) { cutRun(st, 192); if (st.t < st.nt) yield; }
