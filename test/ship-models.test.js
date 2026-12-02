@@ -98,7 +98,7 @@ function hashLook(m, attrs = ['position', 'normal', 'color', 'uv']) {
   walk(m);
   return H.get();
 }
-const hashShape = (m) => hashLook(m, ['position']);
+const hashShape = (m) => hashLook(m, ['position']) + JSON.stringify(pieces(m).map((pc) => pc.fl || 0)); // (the pieces' flags too: a tall rod is checked as one)
 const PART_RECIPE = R('PART_RECIPE'), LATHE_SHAPES = R('LATHE_SHAPES');
 const recipeOf = (d) => (d.body3d ? d.body3d : d.shape === 'sep' && d.side ? 'box' : PART_RECIPE[d.shape] || (LATHE_SHAPES.has(d.shape) ? 'lathe' : 'extrude'));
 
@@ -672,6 +672,26 @@ const BUILDINGS = ['bridgeM', 'bridgeL', 'deckhouseL', 'stealthHouse', 'hangar',
     t(`3 cutColour on the X bow's loft (${side.length} polygons a side, ${fields.length} deck fields): still shullTris (area, every vertex within ${onSurf.toExponential(1)} m), no T-junction, ${(verts / tris).toFixed(2)} vertices a triangle, ${steps.n} steps giving the same, ${times[0].toFixed(1)} ms at best of 5 (under 150, on a shared machine: it was 175-365 on an idle one)`,
       Math.abs(areaOf(out) - areaOf(g)) < 1e-3 && onSurf < 1e-6 && tj === 0 && verts / tris < 1.3 && steps.n >= 3 && steps.same && times[0] < 150, short({ tris, verts, tj, times: times.map((x) => +x.toFixed(1)) }));
   }
+  // a big flat wall (14 x 5 m as one quad, as SG.quad builds a deckhouse's side) cut into 280 tone cells, as WP16c's plate
+  // tones will be: each cell meets only the pieces near it (was every piece the cells before it made: 85 ms of CPU in one
+  // step), the work comes in steps (each about a millisecond's, whatever the triangles: one big triangle's is one step), the
+  // same geometry either way, its area and the cells' (17.5 m²) exact, no T-junction. Timed in CPU (process.cpuUsage), so
+  // a machine other runs share doesn't fail it.
+  {
+    const g0 = S.SG(null); g0.quad([-7, -2.5, 0], [7, -2.5, 0], [7, 2.5, 0], [-7, 2.5, 0], S.SC.white);
+    const wall = g0.take(true).vc, cells = [], dark = [0.1, 0.2, 0.3];
+    for (let u = -7; u < 7; u += 0.5) for (let v = -2.5; v < 2.5; v += 0.5) cells.push([[u, v], [u + 0.25, v], [u + 0.25, v + 0.25], [u, v + 0.25]]);
+    const cpu = () => { const c = process.cpuUsage(); return (c.user + c.system) / 1000; };
+    let best = Infinity, longest = Infinity, n = 0, out = null;
+    for (let i = 0; i < 5; i++) {
+      const it = S.cutColourSteps(wall, cells, dark, 'side+'); let r, w = 0, tot = 0; n = 0;
+      do { const c0 = cpu(); r = it.next(); const d = cpu() - c0; w = Math.max(w, d); tot += d; n++; } while (!r.done);
+      best = Math.min(best, tot); longest = Math.min(longest, w); out = r.value;
+    }
+    const same = hashModel({ pieces: [[out, 'shipVC']], subs: [] }) === hashModel({ pieces: [[S.cutColour(wall, cells, dark, 'side+'), 'shipVC']], subs: [] });
+    t(`3 cutColour on a big flat wall (one 14 x 5 m quad, ${cells.length} tone cells): its area and the cells' exact (${colArea(out, dark).toFixed(3)} m²), no T-junction, ${n} steps giving the same, ${best.toFixed(1)} ms of CPU at best of 5 (under 40: it took 85), its longest step ${longest.toFixed(1)} ms`,
+      Math.abs(areaOf(out) - 70) < 1e-6 && Math.abs(colArea(out, dark) - 17.5) < 1e-6 && tJunctions(out) === 0 && n >= 3 && same && best < 40, short({ tris: out.index.count / 3, best: +best.toFixed(1), longest: +longest.toFixed(1), n }));
+  }
   // camoSplit: a white number cut into a camouflaged piece goes to shipVC, the paint stays shipCamo (the tail with each)
   const csg = S.SG(ctx.SKINS.navySplinter);
   csg.quad([0, 0, 0], [4, 0, 0], [4, 2, 0], [0, 2, 0], S.SC.paint(ctx.SKINS.navySplinter)).quad([0, 0, 0], [0, 2, 0], [0, 2, -1], [0, 0, -1], S.SC.paint(ctx.SKINS.navySplinter));
@@ -867,8 +887,10 @@ const counts = {};
     const row = CAPS[k], strict = row && !row.old, cnt = { midOnly: 0, mid: 0, near: 0, fine: 0 };
     if (strict) nNew++;
     let classed = false;
+    // (a shape is checked once per part: the same triangles, nodes and flags in another context variant or paint give the
+    // same answers, so a deckhouse's 128 variants cost what its distinct shapes do)
+    const shapes = new Set();
     for (const cx of variants(d)) {
-      const shapes = new Set();
       for (const sk of SKINS4) {
         const m = model(d, false, sk, cx), ps = pieces(m), n = { midOnly: 0, mid: 0, near: 0, fine: 0 };
         nModels++;
@@ -881,7 +903,8 @@ const counts = {};
           if (at !== ic || Rn.tail[0] + Rn.tail[1] !== Rn.near[0] + Rn.near[1] || Rn.tail[0] < Rn.near[0]) runBad.push(`${k} runs ${short(Rn)} over ${ic}`);
         }
         for (const c of CLS) cnt[c] = Math.max(cnt[c], n[c]);
-        // the shape's checks once a distinct shape (a paint that changes a model's triangles is checked as well)
+        // the shape's checks once a distinct shape (a paint or a context variant that changes a model's triangles is
+        // checked as well)
         const shape = hashShape(m), first = !shapes.has(shape);
         // two builds the same (built afresh, never from the cache) in every context variant: unpainted and in every paint
         // that makes a distinct shape; and a model that serves every paint (its paint not in its geometry) the same as the

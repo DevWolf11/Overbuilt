@@ -1245,9 +1245,11 @@ const Parts3D = (() => {
   // loft's label-region tail, geo.userData.tail, is kept, as the index entries its triangles became). On a camouflage piece
   // (geo.userData.camo: SG's shipCamo geometry) or with a paint colour cut in, userData.paintTri marks each triangle that is
   // paint (1) or not (0): camoSplit puts them in shipCamo and shipVC. Returns a new indexed geometry (geo is left).
-  // Cost: linear in the triangles a polygon's box touches (a few ms for an X bow's loft cut into its §3.1 plates); as steps
-  // (see Slicing): cutColourSteps, which yields after every 192 input triangles cut and every 384 mended (1-2 ms a step
-  // on a desktop once warm; the X bow's side cut into its plates and scupper streaks: 2.2 ms its longest step).
+  // Cost: linear in the triangles a polygon's box touches, and within one triangle in the pieces near each polygon (an X
+  // bow's loft cut into its §3.1 plates and streaks, a side: 11 ms of CPU; a 14 x 5 m wall of one quad cut into 280 tone
+  // cells: 13 ms). As steps (see Slicing): cutColourSteps yields after about a millisecond's work (CUT_WORK: up to 192
+  // input triangles cut, 384 mended, fewer where they are busy), so its longest step is a couple of milliseconds; one big
+  // triangle cut by hundreds of polygons is a step of its own (that wall's: 4 ms), so build a wide face from a few quads.
   function cutColour(geo, polys, rgb, proj, sel) { return drain(cutColourSteps(geo, polys, rgb, proj, sel)); }
   // a polygon's convex pieces ([[u, v], ...] anticlockwise; none for a degenerate one): itself when convex, else its ear
   // clipping merged back into convex pieces (Hertel-Mehlhorn); throws for one that crosses itself
@@ -1309,11 +1311,15 @@ const Parts3D = (() => {
   // cuts, so a2's jobs can stop between steps when jobLate() says so
   function* cutColourSteps(geo, polys, rgb, proj, sel) {
     const st = cutBegin(geo, polys, rgb, proj, sel);
-    while (st.t < st.nt) { cutRun(st, 192); if (st.t < st.nt) yield; }
+    while (st.t < st.nt) { cutRun(st, 192); yield; }
     cutEdges(st);
-    while (st.r < st.nt) { cutMend(st, 384); if (st.r < st.nt) yield; }
+    while (st.r < st.nt) { yield; cutMend(st, 384); }
+    yield;
     return cutEnd(st);
   }
+  // how much of cutColour's work a step takes at most, past the triangle it is on (pieces met by a polygon, places mended):
+  // about a millisecond on a desktop, whatever the triangles are (many small ones on a loft, a few big ones on a wall)
+  const CUT_WORK = 1500;
   // (cutColour's state: the vertices as growable arrays, the input triangles, the polygons' convex pieces)
   function cutBegin(geo, polys, rgb, proj, sel) {
     const A = geo.attributes, np = A.position.count, I0 = geo.index ? geo.index.array : null, n0 = geo.index ? geo.index.count : np;
@@ -1359,6 +1365,13 @@ const Parts3D = (() => {
     return i;
   }
   const cutSrc = (st, i) => (i < st.np ? i : st.src[i - st.np]); // (a copy's source: the vertex at its place)
+  // a piece's box in the cut's projection (u0, u1, v0, v1 on the piece object), worked out once
+  function cutBox(st, pc) {
+    const pos = st.pos, PU = st.PU, PV = st.PV;
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (const i of pc.v) { const u = pos[i * 3 + PU], v = pos[i * 3 + PV]; if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v; }
+    pc.u0 = u0; pc.u1 = u1; pc.v0 = v0; pc.v1 = v1;
+  }
   // a polygon's 3D area along n: its size, for telling a piece from a sliver
   function cutArea(pos, L, nx, ny, nz) {
     let s = 0;
@@ -1371,7 +1384,9 @@ const Parts3D = (() => {
   // the polygons over up to `count` more input triangles: each picked triangle's pieces ({ v, paint, gone })
   function cutRun(st, count) {
     const { pos, col, nor, I0, PP, PU, PV, rgb, sel, proj, N, pieces } = st, end = Math.min(st.nt, st.t + count);
-    for (let t = st.t; t < end; t++) {
+    let t = st.t, work = 0;
+    for (; t < end; t++) {
+      if (work > CUT_WORK) break; // (a step's share of work done: the rest next step)
       const j = t * 3, a = I0 ? I0[j] : j, b = I0 ? I0[j + 1] : j + 1, c = I0 ? I0[j + 2] : j + 2;
       const ux = pos[b * 3] - pos[a * 3], uy = pos[b * 3 + 1] - pos[a * 3 + 1], uz = pos[b * 3 + 2] - pos[a * 3 + 2], wx = pos[c * 3] - pos[a * 3], wy = pos[c * 3 + 1] - pos[a * 3 + 1], wz = pos[c * 3 + 2] - pos[a * 3 + 2];
       let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
@@ -1402,8 +1417,13 @@ const Parts3D = (() => {
         if (Q.u1 < tu0 || Q.u0 > tu1 || Q.v1 < tv0 || Q.v0 > tv1) continue;
         if (!L) L = [{ v: [a, b, c], paint: st.inPaint, gone: false }];
         const out = [];
+        work += L.length;
         for (const pc of L) {
           if (pc.gone) { out.push(pc); continue; }
+          // (a piece wholly outside the polygon's box comes out as it was, with nothing cut: so a big flat wall cut into
+          // many cells meets each cell with the few pieces near it, not every piece the cells before it made)
+          if (pc.u0 === undefined) cutBox(st, pc);
+          if (pc.u1 < Q.u0 || pc.u0 > Q.u1 || pc.v1 < Q.v0 || pc.v0 > Q.v1) { out.push(pc); continue; }
           let rest = pc.v, outside = null;
           for (let k = 0; k < Q.pts.length && rest.length >= 3; k++) {
             const P0 = Q.pts[k], P1 = Q.pts[(k + 1) % Q.pts.length], ex = P1[0] - P0[0], ey = P1[1] - P0[1], cuts = Q.cuts[k], m = rest.length;
@@ -1448,7 +1468,7 @@ const Parts3D = (() => {
       }
       pieces[t] = L;
     }
-    st.t = end;
+    st.t = t;
   }
   // a place's key (to 10 µm) and an input edge's (its ends' places, either way round): so a neighbour across a crease,
   // its own vertices at the same places, finds the points cut on its edge
@@ -1494,7 +1514,9 @@ const Parts3D = (() => {
   // a convex piece with points along its sides: no sliver, no point left on another triangle's edge)
   function cutMend(st, count) {
     const { pos, pieces, N, outT, edgePts } = st, end = Math.min(st.nt, st.r + count), cand = [];
-    for (let t = st.r; t < end; t++) {
+    let t = st.r, work = 0;
+    for (; t < end; t++) {
+      if (work > CUT_WORK) break; // (a step's share of work done: the rest next step)
       const [a, b, c] = cutTri(st, t), tail = t >= st.nt - st.tailN / 3 ? 1 : 0;
       let L = pieces[t];
       let e0 = null, e1 = null, e2 = null;
@@ -1508,6 +1530,10 @@ const Parts3D = (() => {
       for (const A2 of [e0, e1, e2]) if (A2) for (let k = 0; k < A2.length; k++) cand.push(A2[k]);
       const seen = new Set();
       for (const pc of L) for (const i0 of pc.v) { const i = cutSrc(st, i0); if (i === a || i === b || i === c || seen.has(i)) continue; seen.add(i); cand.push(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); }
+      // (many places, as a big flat wall cut into many cells has: in a grid over the triangle's plane, so a side meets only
+      // the places near it; a few are met one by one)
+      const G = cand.length > 72 ? cutGrid(cand, nx, ny, nz) : null;
+      work += L.length + cand.length / 3;
       for (const pc of L) {
         if (pc.gone) continue;
         let W = pc.v;
@@ -1517,11 +1543,12 @@ const Parts3D = (() => {
             const p = pc.v[m], q = pc.v[(m + 1) % pc.v.length];
             W.push(p);
             let ins = null;
-            for (let k = 0; k < cand.length; k += 3) { const s = cutOn(pos, cand[k], cand[k + 1], cand[k + 2], p, q); if (s >= 0) (ins || (ins = [])).push(s, k); }
+            if (G) ins = cutNear(G, pos, cand, p, q);
+            else for (let k = 0; k < cand.length; k += 3) { const s = cutOn(pos, cand[k], cand[k + 1], cand[k + 2], p, q); if (s >= 0) (ins || (ins = [])).push(s, k); }
             if (!ins) continue;
             const order = [];
             for (let k = 0; k < ins.length; k += 2) order.push(k);
-            order.sort((x, y) => ins[x] - ins[y]);
+            order.sort((x, y) => ins[x] - ins[y] || ins[x + 1] - ins[y + 1]); // (along the side, then in the places' order)
             let last = -1;
             for (const k of order) { const s = ins[k], ci = ins[k + 1]; if (s - last < 1e-9) continue; last = s; W.push(cutMk(st, p, q, s, [cand[ci], cand[ci + 1], cand[ci + 2]])); }
           }
@@ -1530,7 +1557,31 @@ const Parts3D = (() => {
         cutEars(st, W, nx, ny, nz, tail, pc.paint);
       }
     }
-    st.r = end;
+    st.r = t;
+  }
+  // cutMend's places (cand: x, y, z flat) in a grid of about one place a cell over the plane a triangle's normal (nx, ny,
+  // nz) faces most (its largest axis dropped): { a1, a2, x0, y0, cw, gx, gy, head, next } (head: a cell's first place's
+  // index, next: the place after it in its cell, -1 ending)
+  function cutGrid(cand, nx, ny, nz) {
+    const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz), d = ax >= ay && ax >= az ? 0 : ay >= az ? 1 : 2, a1 = (d + 1) % 3, a2 = (d + 2) % 3, n = cand.length / 3;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (let k = 0; k < cand.length; k += 3) { const x = cand[k + a1], y = cand[k + a2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const side = Math.ceil(Math.sqrt(n)), cw = Math.max(x1 - x0, y1 - y0) / side || 1, gx = Math.floor((x1 - x0) / cw) + 1, gy = Math.floor((y1 - y0) / cw) + 1;
+    const head = new Int32Array(gx * gy).fill(-1), next = new Int32Array(n);
+    for (let j = n - 1; j >= 0; j--) { const c = Math.min(gx - 1, Math.floor((cand[j * 3 + a1] - x0) / cw)) * gy + Math.min(gy - 1, Math.floor((cand[j * 3 + a2] - y0) / cw)); next[j] = head[c]; head[c] = j; }
+    return { a1, a2, x0, y0, cw, gx, gy, head, next };
+  }
+  // the places of grid G strictly inside side p-q (cutOn's: within a micrometre of it): [s, k, ...] (s along the side, k
+  // the place's offset in cand) or null. A place cutOn takes lies within 1e-6 m of the side, so within the side's box in
+  // the grid's plane widened by that: only the cells under that box are looked at.
+  function cutNear(G, pos, cand, p, q) {
+    const { a1, a2, x0, y0, cw, gx, gy, head, next } = G, e = 2e-6;
+    const px = pos[p * 3 + a1], py = pos[p * 3 + a2], qx = pos[q * 3 + a1], qy = pos[q * 3 + a2];
+    const i0 = Math.max(0, Math.floor((Math.min(px, qx) - e - x0) / cw)), i1 = Math.min(gx - 1, Math.floor((Math.max(px, qx) + e - x0) / cw));
+    const j0 = Math.max(0, Math.floor((Math.min(py, qy) - e - y0) / cw)), j1 = Math.min(gy - 1, Math.floor((Math.max(py, qy) + e - y0) / cw));
+    let ins = null;
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (let h = head[i * gy + j]; h >= 0; h = next[h]) { const k = h * 3, s = cutOn(pos, cand[k], cand[k + 1], cand[k + 2], p, q); if (s >= 0) (ins || (ins = [])).push(s, k); }
+    return ins;
   }
   // a convex piece (corners W, some maybe along a side) into triangles: each time the corner with the largest ear whose
   // new edge has no other corner on it
