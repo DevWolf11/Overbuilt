@@ -1320,6 +1320,9 @@ const Parts3D = (() => {
   // how much of cutColour's work a step takes at most, past the triangle it is on (pieces met by a polygon, places mended):
   // about a millisecond on a desktop, whatever the triangles are (many small ones on a loft, a few big ones on a wall)
   const CUT_WORK = 1500;
+  // two of a piece's corners closer than this (squared metres: a nanometre) are one place to cutEars: the copies a cut
+  // makes of one point (one per line through it, lerped from different ends) differ by rounding alone, ~1e-14 m
+  const CUT_SAME = 1e-18;
   // (cutColour's state: the vertices as growable arrays, the input triangles, the polygons' convex pieces)
   function cutBegin(geo, polys, rgb, proj, sel) {
     const A = geo.attributes, np = A.position.count, I0 = geo.index ? geo.index.array : null, n0 = geo.index ? geo.index.count : np;
@@ -1584,9 +1587,18 @@ const Parts3D = (() => {
     return ins;
   }
   // a convex piece (corners W, some maybe along a side) into triangles: each time the corner with the largest ear whose
-  // new edge has no other corner on it
+  // new edge has no other corner on it. A corner may come in twice at one place (CUT_SAME: a polygon's corner on a
+  // triangle's edge or vertex, or two polygons' shared edge through one, is cut once per line through it, each cut a
+  // vertex of its own): it is taken once, else neither copy makes an ear (its neighbour is at its own place) and the one
+  // real ear left can be barred by a point on its new edge, losing the whole piece (a hole: a quarter of a square metre
+  // of a 4 m quad, for two polygons sharing an edge with corners on its diagonal). With each place taken once, what is
+  // left when no ear is free is a sliver of no area (at most 4e-17 m² over the review's fuzz of shared edges, snapped
+  // glyphs and a hull loft), dropped as cutEnd drops slivers.
   function cutEars(st, W0, nx, ny, nz, tail, paint) {
-    const pos = st.pos, W = W0.slice();
+    const pos = st.pos, W = [];
+    const same = (i, j) => { const dx = pos[i * 3] - pos[j * 3], dy = pos[i * 3 + 1] - pos[j * 3 + 1], dz = pos[i * 3 + 2] - pos[j * 3 + 2]; return dx * dx + dy * dy + dz * dz < CUT_SAME; };
+    for (const i of W0) if (!W.length || !same(W[W.length - 1], i)) W.push(i);
+    while (W.length > 1 && same(W[W.length - 1], W[0])) W.pop();
     const ar = (i, j, k) => { const A3 = i * 3, B3 = j * 3, C3 = k * 3, ux = pos[B3] - pos[A3], uy = pos[B3 + 1] - pos[A3 + 1], uz = pos[B3 + 2] - pos[A3 + 2], wx = pos[C3] - pos[A3], wy = pos[C3 + 1] - pos[A3 + 1], wz = pos[C3 + 2] - pos[A3 + 2]; return (uy * wz - uz * wy) * nx + (uz * wx - ux * wz) * ny + (ux * wy - uy * wx) * nz; };
     const okEar = (m) => {
       const pv = W[(m + W.length - 1) % W.length], nv = W[(m + 1) % W.length];

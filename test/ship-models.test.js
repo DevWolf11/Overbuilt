@@ -12,8 +12,9 @@
 //      turn, shipPartCtxs the same as shipPartCtx part for part, kept per part object (2D and 3D the same number, a split
 //      and a lost part changing nothing), its cost (none while no CTX_USE row asks), shipName, PartPaint.ship (shipPaintOf;
 //      World's 2D vessel draw, the hangar's design cards), CTX_USE's rows and the keys they make, the builder's ghost
-//   3  the contract's tools: node()'s classes, runs, tails and flags; SG; cutColour (concave outlines, no T-junction, its
-//      steps, its cost); camoSplit; wear; far; FIT; slicing (a recipe, a dressing hook as steps)
+//   3  the contract's tools: node()'s classes, runs, tails and flags; SG; cutColour (concave outlines, no T-junction, no
+//      hole where polygons share an edge or meet a triangle's edges and vertices, either way round, its steps, its cost);
+//      camoSplit; wear; far; FIT; slicing (a recipe, a dressing hook as steps)
 //   4  every ship part's model, in every paint and context variant: inside its box (the Gun House in its outline prism,
 //      the ring in its lathe outline; tall rods exempt, each checked a thin rod or a small head), its roles at their pivots
 //      (§3.3's limits: the guns' muzzle at +h/2, the lids over their cells), its runs in order, two builds identical, one
@@ -645,6 +646,48 @@ const BUILDINGS = ['bridgeM', 'bridgeL', 'deckhouseL', 'stealthHouse', 'hangar',
   t('3 cutColour: a concave outline (an L, a "7") colours exactly its area either way round, one crossing itself throws; no T-junction on a grid cut by them, by a small triangle inside one cell or a quad across many',
     Math.abs(colArea(cL, red) - 5) < 1e-6 && Math.abs(colArea(c7, red) - 1.44) < 1e-6 && /cross itself/.test(String(crossed)) && Math.abs(areaOf(cL) - 16) < 1e-9 && tJunctions(gridGeo) === 0 && tJunctions(cL) === 0 && tJunctions(c7) === 0 && tJunctions(tri) === 0 && tJunctions(skew) === 0,
     short({ L: colArea(cL, red), seven: colArea(c7, red), crossed, tj: [tJunctions(cL), tJunctions(c7), tJunctions(tri), tJunctions(skew)] }));
+  // cutColour where polygons share an edge, or their corners sit on a triangle's edges and vertices (as glyphs, safety
+  // lines and tone cells snapped to a lattice do): the surface kept and every point of it covered, in either order, the
+  // coloured area exact, no T-junction. A corner cut once per line through it is two vertices at one place; cutEars took
+  // them as two corners, found no free ear and lost the piece (v1-1: 0.25 m² of a 4 m quad, 13 of 200 snapped glyph cuts).
+  {
+    const quadGeo = (() => { const g = S.SG(null); g.quad([0, 0, 0], [4, 0, 0], [4, 4, 0], [0, 4, 0], S.SC.white); return g.take(true).vc; })(); // (its diagonal (0, 0)-(4, 4))
+    // the points of a jittered 64 x 64 lattice over [0, 4]² that no triangle of g covers (each wall faces +z: x, y; a point
+    // on an edge, within a nanometre, is covered: two triangles' rounding can each put it just outside)
+    const uncovered = (g) => {
+      const P = g.attributes.position, I = g.index, N = 64, bins = new Map(), bk = (i, j) => i * 64 + j;
+      for (let k = 0; k < I.count; k += 3) {
+        const T = [0, 1, 2].map((q) => [P.getX(I.getX(k + q)), P.getY(I.getX(k + q))]);
+        if (Math.abs((T[1][0] - T[0][0]) * (T[2][1] - T[0][1]) - (T[2][0] - T[0][0]) * (T[1][1] - T[0][1])) < 1e-14) continue;
+        const i0 = Math.max(0, Math.floor(Math.min(T[0][0], T[1][0], T[2][0]) * N / 4)), i1 = Math.min(N - 1, Math.floor(Math.max(T[0][0], T[1][0], T[2][0]) * N / 4)), j0 = Math.max(0, Math.floor(Math.min(T[0][1], T[1][1], T[2][1]) * N / 4)), j1 = Math.min(N - 1, Math.floor(Math.max(T[0][1], T[1][1], T[2][1]) * N / 4));
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) (bins.get(bk(i, j)) || bins.set(bk(i, j), []).get(bk(i, j))).push(T);
+      }
+      let miss = 0;
+      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+        const p = [(i + 0.37) * 4 / N, (j + 0.61) * 4 / N], c = (a, b) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+        if (!(bins.get(bk(i, j)) || []).some((T) => { const s1 = c(T[0], T[1]), s2 = c(T[1], T[2]), s3 = c(T[2], T[0]); return (s1 > -1e-9 && s2 > -1e-9 && s3 > -1e-9) || (s1 < 1e-9 && s2 < 1e-9 && s3 < 1e-9); })) miss++;
+      }
+      return miss;
+    };
+    const polyArea = (L) => { let a = 0; for (let k = 0; k < L.length; k++) { const p = L[k], q = L[(k + 1) % L.length]; a += p[0] * q[1] - q[0] * p[1]; } return Math.abs(a / 2); };
+    let seed = 555; const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296), q4 = (v) => Math.round(v * 4) / 4;
+    // a staircase ("skyline") outline on a 0.25 m lattice: columns of random heights on one base
+    const stairs = () => { const x0 = q4(0.25 + rnd()), y0 = q4(0.25 + rnd()), cols = 2 + Math.floor(rnd() * 4), w = 0.25 * (1 + Math.floor(rnd() * 3)), L = [[x0, y0], [x0 + cols * w, y0]]; for (let c = cols - 1; c >= 0; c--) { const h = q4(0.5 + rnd() * 2.2); L.push([x0 + (c + 1) * w, y0 + h], [x0 + c * w, y0 + h]); } return L.filter((p, k) => !k || p[0] !== L[k - 1][0] || p[1] !== L[k - 1][1]); };
+    // two convex polygons on either side of one edge through the grid's node (2, 2) at a random slope
+    const sharedPair = () => { const th = 0.3 + rnd(), ux = Math.cos(th), uy = Math.sin(th), nx = -uy, ny = ux, L0 = 0.9 + rnd() * 0.3, L1 = 0.9 + rnd() * 0.3, w = 0.5 + rnd() * 0.4, p0 = [2 - ux * L0, 2 - uy * L0], p1 = [2 + ux * L1, 2 + uy * L1], bv = rnd() < 0.5 ? [2.4 + rnd() * 0.3, 2] : [2 - nx * w + ux * 0.1, 2 - ny * w + uy * 0.1]; return [[p0, p1, [p1[0] + nx * w, p1[1] + ny * w], [p0[0] + nx * w * 0.8, p0[1] + ny * w * 0.8]], [p0, bv, p1]]; };
+    const P1 = [[0.5, 0.5], [2.5, 0.5], [2, 1], [1.5, 1]], P2 = [[0.5, 0.5], [1.5, 1], [1.5, 1.5], [1, 1.5]], stair = [[0.5, 0.5], [2.5, 0.5], [2.5, 2.25], [2, 2.25], [2, 1], [1.5, 1], [1.5, 1.5], [1, 1.5], [1, 2.75], [0.5, 2.75]];
+    const A = [[2.8442476130527963, 1.3866182049501292], [2.2721078220464186, 2.1976979049196377], [1.7575883897764009, 2.746066222005316], [1.6663261649130954, 2.2424282316732835]], B = [[2.8442476130527963, 1.3866182049501292], [1.6663261649130954, 2.2424282316732835], [1.5709930181503295, 2]];
+    const cases = [['P1, P2', quadGeo, [P1, P2], polyArea(P1) + polyArea(P2)], ['P2, P1', quadGeo, [P2, P1], polyArea(P1) + polyArea(P2)], ['stair', quadGeo, [stair], 2.75], ['A, B', gridGeo, [A, B], polyArea(A) + polyArea(B)], ['B, A', gridGeo, [B, A], polyArea(A) + polyArea(B)]];
+    for (let k = 0; k < 120; k++) { const Ls = [stairs()]; if (rnd() < 0.6) Ls.push(stairs()); if (rnd() < 0.4) Ls.push(stairs()); cases.push(['stairs ' + k, k % 2 ? gridGeo : quadGeo, Ls, Ls.length === 1 && Ls[0].every((p) => p[0] <= 4 && p[1] <= 4) ? polyArea(Ls[0]) : null]); } // (the colour checked on one outline inside the wall)
+    for (let k = 0; k < 60; k++) { const [a, b] = sharedPair(), want = polyArea(a) + polyArea(b); cases.push(['pair ' + k, gridGeo, [a, b], want], ['pair ' + k + ' turned', gridGeo, [b, a], want]); }
+    const bad = [];
+    for (const [name, g, Ls, want] of cases) {
+      const c = S.cutColour(g, Ls, red, 'side+'), a = areaOf(c), miss = uncovered(c), ca = want == null ? null : colArea(c, red), tj = tJunctions(c);
+      if (Math.abs(a - 16) > 1e-9 || miss || (want != null && Math.abs(ca - want) > 1e-6) || tj) bad.push({ name, a: +a.toFixed(6), miss, ca: ca == null ? null : +ca.toFixed(6), want: want == null ? null : +want.toFixed(6), tj });
+    }
+    t(`3 cutColour where polygons share an edge or meet a triangle's edges and vertices (the review's 5 cases, 120 snapped glyph cuts on one quad and on a 1 m grid, 60 pairs sharing an edge through a node, either way round): the surface kept and covered, the colour exact, no T-junction`,
+      bad.length === 0, short({ cases: cases.length, bad: bad.length, first: bad.slice(0, 3) }));
+  }
   // the X bow's hit surface (shullTris) cut as WP16b's near loft will be: §3.1's plates on both sides, scupper streaks, the
   // deck's fields; the surface is still shullTris (area, every vertex on it), no T-junction, about a vertex a triangle,
   // as steps (cutColourSteps: the same geometry, in slices), and quick (WP16 §4.2: an X bow's near loft in 12 ms)
