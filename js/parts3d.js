@@ -4712,7 +4712,7 @@ void main() {
         pieces.push({ g: e.mesh.geometry, M: e.M, take: [...take.slice(0, 5), tails[0], tails[1]], part: e.rig.part, uvOff: slUvOff(e), src: e.mesh, tail: near && !isGlass && tw.length > 0 });
       }
       const r = yield* slMerge(pieces, 7, { color: !!m.vertexColors, uv: !!m.map });
-      if (gen !== (S.gen || 0) || S.vm.disposed) return; // (a part lost or the ship gone meanwhile: built again)
+      if (gen !== (S.gen || 0) || S.vm.disposed) { slLayerFree(out); slLayerFree(glass); r.geo.dispose(); return; } // (a part lost or the ship gone meanwhile: built again, what it made let go)
       const mesh = slMesh(r.geo, m, isGlass ? 'glass' : 'body'), U = mesh.userData, R6 = r.runs;
       const st = (b) => R6[b][0], en = (b) => R6[b][0] + R6[b][1];
       U.slRuns = { midOnly: [st(0), en(1) - st(0)], mid: [st(2), en(3) - st(2)], shadow: [st(1), en(2) - st(1)], near: [st(4), R6[4][1]], tails: [[st(5), R6[5][1]], [st(6), R6[6][1]]], end: en(6) };
@@ -4723,7 +4723,6 @@ void main() {
       T.meshes.push({ mesh, parts: r.parts, tails: pieces.filter((pc) => pc.tailAt).map((pc) => ({ part: pc.part, at: pc.tailAt })) });
       T.bytes += r.bytes;
       for (const pc of pieces) T.src.add(pc.src);
-      vm.group.add(mesh);
       yield;
     }
     out.cls = near ? ['midOnly', 'mid', 'near', 'tail'] : ['midOnly', 'mid'];
@@ -4739,7 +4738,7 @@ void main() {
       L.sort((a, b) => a.cap - b.cap);
       const m = slMatOf(vm, L[0]), pieces = L.map((e) => { const R = slRuns(e), all = [R.midOnly, R.mid, R.near, R.tail, R.fine].filter((r) => r[1] > 0); return { g: e.mesh.geometry, M: e.M, take: [all], part: e.rig.part, src: e.mesh, cap: e.cap, uvOff: slUvOff(e) }; });
       const r = yield* slMerge(pieces, 1, { color: !!m.vertexColors, uv: !!m.map });
-      if (gen !== (S.gen || 0) || S.vm.disposed) return;
+      if (gen !== (S.gen || 0) || S.vm.disposed) { slLayerFree(out); r.geo.dispose(); return; }
       // each lid's end in index entries (lid k shown while k < ammo); the merge put them in this order
       const ends = [];
       let k = 0;
@@ -4750,7 +4749,6 @@ void main() {
       out.meshes.push({ mesh, parts: r.parts, launcher: L[0].rig.part });
       out.bytes += r.bytes;
       for (const pc of pieces) out.src.add(pc.src);
-      vm.group.add(mesh);
       yield;
     }
     out.cls = SHIP_CLS.concat('tail');
@@ -4766,12 +4764,11 @@ void main() {
     for (const L of by.values()) {
       const m = slMatOf(vm, L[0]), pieces = L.map((e) => ({ g: e.mesh.geometry, M: e.M, take: [[slRuns(e).fine]], part: e.rig.part, src: e.mesh, uvOff: slUvOff(e) }));
       const r = yield* slMerge(pieces, 1, { color: !!m.vertexColors, uv: !!m.map });
-      if (gen !== (S.gen || 0) || S.vm.disposed) return;
+      if (gen !== (S.gen || 0) || S.vm.disposed) { slLayerFree(out); r.geo.dispose(); return; }
       const mesh = slMesh(r.geo, m, 'fine');
       out.meshes.push({ mesh, parts: r.parts, box: r.geo.boundingBox.clone(), on: false, srcs: pieces.map((pc) => pc.src) });
       out.bytes += r.bytes;
       for (const pc of pieces) out.src.add(pc.src);
-      vm.group.add(mesh);
       yield;
     }
     out.cls = ['fine'];
@@ -4803,7 +4800,7 @@ void main() {
           SL.lru.set(key, it);
           slLruTrim();
         } else { SL.lru.delete(key); SL.lru.set(key, it); }
-        if (gen !== (S.gen || 0) || S.vm.disposed) return;
+        if (gen !== (S.gen || 0) || S.vm.disposed) { slLabelsFree(out); return; }
         const K = S.mats || (S.mats = new Map());
         let m = K.get('label');
         if (!m) { m = makeMat('shipVC', SL_DEF, false, null, null); m.userData.layer = true; K.set('label', m); if (S.wreck) slChar(m, true); }
@@ -4811,8 +4808,6 @@ void main() {
           const mesh = new THREE.Mesh(it.geo, m);
           mesh.matrixAutoUpdate = false; mesh.matrix.copy(M); mesh.castShadow = false; mesh.receiveShadow = true; mesh.raycast = noop; mesh.visible = false;
           mesh.userData.layer = 'label';
-          vm.group.add(mesh);
-          it.n++;
           out.meshes.push({ mesh, part: p, where, stroke: it.geo.userData.stroke > 0 ? it.geo.userData.stroke : where === 'fore' ? 0.3 : 0.15, lru: key, on: false });
         }
       }
@@ -4825,7 +4820,7 @@ void main() {
   }
   function slLabelsFree(L) {
     if (!L) return;
-    for (const it of L.meshes) { it.mesh.removeFromParent(); const e = SL.lru.get(it.lru); if (e) e.n = Math.max(0, e.n - 1); }
+    for (const it of L.meshes) { if (it.mesh.parent) { const e = SL.lru.get(it.lru); if (e) e.n = Math.max(0, e.n - 1); } it.mesh.removeFromParent(); }
     L.meshes.length = 0;
     slLruTrim();
   }
@@ -4905,6 +4900,7 @@ void main() {
       SL.reveal++; SL.stats.reveals++;
       const old = S[L.kind];
       if (L.kind === 'labels') slLabelsFree(old); else slLayerFree(old);
+      for (const it of L.meshes) { vm.group.add(it.mesh); if (L.kind === 'labels') { const e = SL.lru.get(it.lru); if (e) e.n++; } } // (a job's meshes join her group only now: a job dropped half way leaves nothing behind)
       S[L.kind] = L;
       if (L.kind === 'fine') S.fineOf = null;
       S.dirty = true;
@@ -5133,7 +5129,7 @@ void main() {
       if (!L) return;
       this.hl = L;
       const on = new Set();
-      for (const it of L.meshes) { it.mesh.visible = true; on.add(it.part); }
+      for (const it of L.meshes) { this.group.add(it.mesh); const e = SL.lru.get(it.lru); if (e) e.n++; it.mesh.visible = true; on.add(it.part); }
       for (const rig of this.list) if (on.has(rig.part)) for (const m of rig.meshes) { const R = m.userData.runs; if (R && R.own && R.tail && R.tail[1] > 0) m.userData.range = runSpan(R, 'mid', 'near', true); }
     }
     // [WP16a a2] what her ship layer draws and costs (Render3D.info().ships); null for any other vessel

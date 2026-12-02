@@ -637,17 +637,19 @@ try {
     const wk = [];
     for (const [tier, dist] of [['T3', 4000], ['T1', 250]]) {
       await D.page.evaluate(([k, p, T]) => __sea.start(k, p, T), ['arley', SEA, T_NOON]);
-      await D.page.evaluate((dist) => { __sea.warm(30); __sea.hud(false); const v = Flight.active, c = v.com; __sea.cam([c.x, c.y, c.z || 0], 150, 18, dist); __sl.settle(); v.wreck = true; __sl.frame(true); window.__w0 = performance.now(); }, dist);
-      await D.page.waitForTimeout(6800);
+      await D.page.evaluate((dist) => { __sea.warm(30); __sea.hud(false); const v = Flight.active, c = v.com; __sea.cam([c.x, c.y, c.z || 0], 150, 18, dist); __sl.settle(); v.wreck = true; __sl.frame(true); }, dist);
+      // (the bake as render3d makes it, timed: once her textures' small copies are read back, bakeReady)
+      await D.page.waitForFunction(() => { __sl.frame(true); return !!(__sl.vm() || {}).baked || __sl.vm().bakeReady(); }, null, { timeout: 120000, polling: 200 });
       wk.push(await D.page.evaluate((tier) => {
-        for (let i = 0; i < 6 && !(__sl.vm() || {}).baked; i++) __sl.frame(true);
-        const vm = __sl.vm(), me = (Render3D.info().ships || []).find((x) => x.active) || {}, B = vm.baked, at = vm.bakeAt || [], types = [...new Set(at.map((r) => r.part.type))];
+        const vm = __sl.vm(), t0 = performance.now(), okB = vm.baked ? null : vm.bake(), ms = performance.now() - t0;
+        __sl.frame(true);
+        const me = (Render3D.info().ships || []).find((x) => x.active) || {}, B = vm.baked, at = vm.bakeAt || [], types = [...new Set(at.map((r) => r.part.type))];
         let meshes = 0; vm.group.traverse((o) => { if (o.isMesh && o.userData.baked) meshes++; });
-        return { tier, got: me.tier, baked: !!B, meshes, kept: !!vm.sl.body && vm.sl.body.meshes.every((it) => !!it.mesh.parent), types, shown: !!B && B.visible };
+        return { tier, got: me.tier, baked: !!B, ms: okB ? +ms.toFixed(1) : null, meshes, kept: !!vm.sl.body && vm.sl.body.meshes.every((it) => !!it.mesh.parent), types, shown: !!B && B.visible };
       }, tier));
       await D.page.evaluate(() => { Flight.active.wreck = false; });
     }
-    ok(`5 a wreck baked at T3 and at T1: one mesh of her rigs (her guns and radars in it), her layers kept (${wk.map((w) => w.tier + ': ' + w.types.length + ' kinds of part').join(', ')})`, wk.every((w) => w.baked && w.meshes === 1 && w.kept && w.types.includes('nGun127') && w.types.includes('nRadarAir') && w.got === w.tier) && !wk[0].shown && wk[1].shown, JSON.stringify(wk));
+    ok(`5 a wreck baked at T3 and at T1: one mesh of her rigs (her guns and radars in it), her layers kept (${wk.map((w) => w.tier + ': ' + w.types.length + ' kinds of part, ' + w.ms + ' ms').join(', ')}; ≤ 15 ms)`, wk.every((w) => w.baked && w.meshes === 1 && w.kept && w.types.includes('nGun127') && w.types.includes('nRadarAir') && w.got === w.tier && (w.ms == null || w.ms <= 15)) && !wk[0].shown && wk[1].shown, JSON.stringify(wk));
     await D.ctx.close();
     // 5g a cold page: the load's prewarm (every model the flight can bring, ms) and the hangar's rebuild of a cached Arley;
     // then the stub on a 4× slowed CPU: an Olivar whose models aren't built arriving 600 m off (Ship.aiSpawn), her far
