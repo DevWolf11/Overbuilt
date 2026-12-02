@@ -4645,11 +4645,13 @@ void main() {
     const t0 = performance.now();
     SL.due = t0 + (ms == null ? SL.ms : ms);
     SL.q.sort((a, b) => (b.vm.sl.k || 0) - (a.vm.sl.k || 0) || (a.kind === 'far' ? -1 : 0));
+    const L = (SL.stats.last = []); // (this tick's steps: [kind, ms], for the tests)
     while (SL.q.length && !slLate()) {
-      const J = SL.q[0];
+      const J = SL.q[0], s0 = performance.now();
       let r;
       try { r = J.it.next(); } catch (err) { console.error('Parts3D: a ship layer job failed (her rigs drawn instead)', err); r = { done: true, value: null }; J.vm.sl.broken = true; }
       SL.stats.steps++;
+      L.push([J.kind, performance.now() - s0]);
       if (r.done) { SL.q.shift(); J.done = true; if (J.vm.sl.jobs[J.kind] === J) J.vm.sl.jobs[J.kind] = null; }
     }
     SL.due = Infinity;
@@ -4851,12 +4853,11 @@ void main() {
       if (d.ship) yield* modelSteps(d, p.skin, ctx); else model(d, !!p.flip, p.skin);
       yield;
     }
-    let n = 0;
-    for (const p of vm.sparts) {
+    for (const p of vm.sparts) { // (a rig a step: a part's materials may paint its textures)
       if (vm.items.has(p)) continue;
       const rig = vm.add(p);
       rig.root.visible = false;
-      if (++n % 4 === 0) yield;
+      yield;
     }
     vm.pylons(vm.sparts);
     vm.farOnly = false; // (her next sync draws her rigs and starts her layers)
