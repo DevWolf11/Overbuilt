@@ -8132,7 +8132,7 @@ void main() {
       fill: 0,
       day: () => (S.sun ? clamp(S.sun.intensity / 3.1, 0, 1) : 0),
       sunset: () => envV.sunset || 0,
-      busy: () => !!(pjob || bandWait || NF.job || NF.ready || (S.scenery && S.scenery.job) || (S.clouds && (S.clouds.job || (S.clouds.on && (S.clouds.atlas || S.clouds.fade < 1)))) || jobs.length || AR.job || AR.bjob || [...PR.sets.values()].some((s) => s.job)),
+      busy: () => !!(pjob || bandWait || NF.job || NF.ready || (S.scenery && S.scenery.job) || (S.clouds && (S.clouds.job || (S.clouds.on && (S.clouds.atlas || S.clouds.fade < 1)))) || jobs.length || AR.job || AR.bjob || [...PR.sets.values()].some((s) => s.job) || (typeof Parts3D !== 'undefined' && Parts3D.shipBusy && Parts3D.shipBusy())), // ([WP16a a2] and a ship layer's jobs)
       fogK: 1,
       proxyCap: 0,
       ground: true, water: true, oldWater: false, // (the water's depth: benchWater)
@@ -8143,6 +8143,12 @@ void main() {
       swellFlat: false, // [WP15] (the swell's grid with its heights flat and its shading on: drawn as the ocean round it, edge and all)
     },
     shadowAll: false, // tests: the city buildings cast their own shadows whole (the shadow stand-ins' byte-identity check)
+    // [WP16a a2] tests: false draws every ship by her rigs alone, not her merged layers (the same picture); shipTint: each
+    // ship tinted by her tier (T0 red, T1 green, T2 blue, T3 yellow: the tiers' pictures)
+    get shipMerge() { return typeof Parts3D === 'undefined' || Parts3D.shipMerge; },
+    set shipMerge(on) { if (typeof Parts3D !== 'undefined') Parts3D.shipMerge = on; },
+    get shipTint() { return typeof Parts3D !== 'undefined' && Parts3D.shipTint; },
+    set shipTint(on) { if (typeof Parts3D !== 'undefined') Parts3D.shipTint = on; },
     propsCastOff: false, // measuring only: the props cast no shadow
     // tests only: a snapshot of the renderer's insides, made on call (never read by the game)
     gfx() {

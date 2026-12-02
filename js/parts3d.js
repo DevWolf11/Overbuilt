@@ -4329,6 +4329,7 @@ void main() {
     ms: 3, // ms of JS a frame for the jobs, every ship's together
     lru: new Map(), // label patches by key: { geo, n (meshes using it) }, 16 at most
     labelFn: null, // (tests) in place of WP16b's labelPatch
+    tint: false, // (tests, pictures: each ship tinted by her tier, Render3D.shipTint)
     all: new Set(), // every live ship layer's VesselMesh (Render3D.info().ships)
     stats: { ms: 0, worst: 0, steps: 0, reveals: 0, frames: 0, built: 0 },
   };
@@ -4933,6 +4934,7 @@ void main() {
       it.mesh.geometry.drawRange.count = c;
       it.mesh.visible = on && t <= 2 && c > 0;
     }
+    if (SL.tint || S.tinted != null) slTint(vm, SL.tint ? t : -1);
     const sig = t + '|' + on + '|' + [...showTail].map((p) => p.id).join(',') + '|' + (S.fine ? S.fine.meshes.map((it) => +it.on).join('') : '') + '|' + (vm.baked ? 1 : 0);
     if (!S.dirty && sig === S.sig) return;
     S.dirty = false; S.sig = sig;
@@ -4993,6 +4995,16 @@ void main() {
       }
       rig.slAll = ship && all && on;
     }
+  }
+  // (pictures) every material of hers glowing in her tier's colour (T0 red, T1 green, T2 blue, T3 yellow), or back (-1)
+  const SL_TINT = [[1, 0, 0], [0, 1, 0], [0, 0.4, 1], [1, 0.9, 0]];
+  function slTint(vm, t) {
+    const S = vm.sl;
+    if (S.tinted === t || (t < 0 && S.tinted == null)) return;
+    S.tinted = t < 0 ? null : t;
+    const ms = [...(S.mats ? S.mats.values() : []), ...(S.far ? [S.far.mat] : [])];
+    for (const r of vm.list) ms.push(...r.matList);
+    for (const m of ms) if (m.isMeshStandardMaterial) { if (t < 0) { m.emissive.setRGB(0, 0, 0); m.emissiveIntensity = 1; } else { m.emissive.setRGB(...SL_TINT[t]); m.emissiveIntensity = 0.6; } }
   }
   // what a rig's mesh is to the layer: 'static' (under no moving node, its part on no turret ring: slEntries'), 'cap' (a
   // launcher's lid) or 'moving'; worked out once a rig
@@ -5070,7 +5082,7 @@ void main() {
     for (const k of ['far', 'body', 'glass', 'caps', 'fine', 'labels']) if (S[k]) { built[k] = S[k].meshes.length; bytes += S[k].bytes || 0; }
     if (S.body) built.near = !!S.body.near;
     built.dress = S.dress;
-    return { tier: 'T' + S.tier, k: +S.k.toFixed(2), kd: +S.kd.toFixed(2), draws, shadow, tris: Math.round(tris), layers: built, bytes, farOnly: !!vm.farOnly, jobs: Object.keys(S.jobs).filter((k) => S.jobs[k]).length, merged: SL.on };
+    return { tier: 'T' + S.tier, k: +S.k.toFixed(2), kd: +S.kd.toFixed(2), draws, shadow, tris: Math.round(tris), layers: built, bytes, farOnly: !!vm.farOnly, jobs: Object.keys(S.jobs).filter((k) => S.jobs[k]).length, pend: S.pend.length, merged: SL.on };
   }
   // picking on a ship layer's vessel: a mesh merged into a layer, or hidden for its tier, still counts as shown
   function shownPick(o) {
@@ -5504,8 +5516,11 @@ void main() {
     shipTick,
     shipWarm,
     shipFinish,
+    shipBusy: () => SL.q.length > 0 || [...SL.all].some((vm) => vm.sl && vm.sl.pend.length > 0),
     get shipMerge() { return SL.on; },
     set shipMerge(on) { on = !!on; if (on === SL.on) return; SL.on = on; for (const vm of SL.all) if (vm.sl) vm.sl.dirty = true; },
+    get shipTint() { return SL.tint; },
+    set shipTint(on) { on = !!on; if (on === SL.tint) return; SL.tint = on; for (const vm of SL.all) if (vm.sl) { vm.sl.dirty = true; if (!on) slTint(vm, -1); } },
     place,
     tint,
     freeGhost: freeRig,
