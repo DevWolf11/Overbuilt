@@ -689,8 +689,8 @@ const BUILDINGS = ['bridgeM', 'bridgeL', 'deckhouseL', 'stealthHouse', 'hangar',
       best = Math.min(best, tot); longest = Math.min(longest, w); out = r.value;
     }
     const same = hashModel({ pieces: [[out, 'shipVC']], subs: [] }) === hashModel({ pieces: [[S.cutColour(wall, cells, dark, 'side+'), 'shipVC']], subs: [] });
-    t(`3 cutColour on a big flat wall (one 14 x 5 m quad, ${cells.length} tone cells): its area and the cells' exact (${colArea(out, dark).toFixed(3)} m²), no T-junction, ${n} steps giving the same, ${best.toFixed(1)} ms of CPU at best of 5 (under 40: it took 85), its longest step ${longest.toFixed(1)} ms`,
-      Math.abs(areaOf(out) - 70) < 1e-6 && Math.abs(colArea(out, dark) - 17.5) < 1e-6 && tJunctions(out) === 0 && n >= 3 && same && best < 40, short({ tris: out.index.count / 3, best: +best.toFixed(1), longest: +longest.toFixed(1), n }));
+    t(`3 cutColour on a big flat wall (one 14 x 5 m quad, ${cells.length} tone cells): its area and the cells' exact (${colArea(out, dark).toFixed(3)} m²), no T-junction, ${n} steps giving the same, ${best.toFixed(1)} ms of CPU at best of 5 (under 60: the old cut's 85, this one's 13-17, 48 once beside four other suites at a load of 18), its longest step ${longest.toFixed(1)} ms`,
+      Math.abs(areaOf(out) - 70) < 1e-6 && Math.abs(colArea(out, dark) - 17.5) < 1e-6 && tJunctions(out) === 0 && n >= 3 && same && best < 60, short({ tris: out.index.count / 3, best: +best.toFixed(1), longest: +longest.toFixed(1), n }));
   }
   // camoSplit: a white number cut into a camouflaged piece goes to shipVC, the paint stays shipCamo (the tail with each)
   const csg = S.SG(ctx.SKINS.navySplinter);
