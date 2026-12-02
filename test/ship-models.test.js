@@ -738,6 +738,73 @@ const BUILDINGS = ['bridgeM', 'bridgeL', 'deckhouseL', 'stealthHouse', 'hangar',
       t(`3 ...and on the 4 m quad, 1 m and 0.5 m grids with their diagonals either way and a grid with its nodes moved, cut by polygons with corners on the mesh's vertices and its edges' middles (fans sharing an edge, convex outlines, three corners in a line), either way round (${n2} cuts): the surface kept and covered, the colour exact, no T-junction`,
         n2 >= 200 && bad2.length === 0, short({ cuts: n2, bad: bad2.length, first: bad2.slice(0, 3) }));
     }
+    // the same where the mesh's numbers are float32 and the marking's float64, as a recipe has them (SG and the lofts store
+    // float32; a recipe works its markings out in float64 from its own dimensions): grids whose spacing isn't exact in
+    // float32 (1/3, 4/9 and 2/3 m), with their nodes moved, and one curved like a loft, each cell's diagonal either way;
+    // corners taken in float64 on the mesh's nodes, its edges' middles and points along its diagonals, so each sits
+    // 1e-8..1e-7 m off the float32 line it is on. cutEars took a corner's copies there as two places (CUT_SAME was a
+    // nanometre) and lost the piece (v2-1: up to 7.6e-3 m² of the wall, ~1% of cuts on the curved grid). The surface is
+    // checked to 1e-6 m² against the mesh's own (the curved one's isn't 16), every point covered, the colour exact.
+    {
+      const cr = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]), pick = (L) => L[Math.floor(rnd() * L.length)];
+      const meshGeo = (kind) => {
+        const n = kind === 'third' ? 13 : kind === 'ninth' ? 10 : 7, s = 4 / (n - 1), g = S.SG(null), ix = [], at = [];
+        g.region();
+        for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+          const inner = x > 0 && y > 0 && x < n - 1 && y < n - 1, px = x * s + (inner && kind !== 'third' ? (rnd() - 0.5) * 0.4 * s : 0), py = y * s + (inner && kind !== 'third' ? (rnd() - 0.5) * 0.4 * s : 0);
+          const p = [px, py, kind === 'curved' ? 0.35 * Math.sin(px * 0.9) * Math.cos(py * 0.7) : 0];
+          ix.push(g.v(p, [0, 0, 1], S.SC.white)); at.push(p); // (g keeps p as float32; at keeps the float64 numbers)
+        }
+        const sn = at.map((p) => [p[0], p[1]]);
+        for (let y = 0; y + 1 < n; y++) for (let x = 0; x + 1 < n; x++) {
+          const a = y * n + x, b = a + 1, c = a + n, d = c + 1, up = rnd() < 0.5, T = up ? [[a, b, d], [a, d, c]] : [[a, b, c], [b, d, c]];
+          for (const [i, j, k] of T) { g.t(ix[i], ix[j], ix[k]); for (const [u, w] of [[i, j], [j, k], [k, i]]) sn.push([(at[u][0] + at[w][0]) / 2, (at[u][1] + at[w][1]) / 2]); }
+          const [u, w] = up ? [a, d] : [b, c], tt = 0.15 + rnd() * 0.7; // (a point along the diagonal, in float64)
+          sn.push([at[u][0] + (at[w][0] - at[u][0]) * tt, at[u][1] + (at[w][1] - at[u][1]) * tt]);
+        }
+        return { g: g.take().vc, sn };
+      };
+      const fan = (sn) => { for (let k = 0; k < 50; k++) { const a = pick(sn), b = pick(sn), c = pick(sn), d = pick(sn), s1 = cr(a, b, c), s2 = cr(a, b, d); if (Math.abs(s1) > 0.1 && Math.abs(s2) > 0.1 && s1 * s2 < 0) return [[a, b, c], [a, b, d]]; } return []; };
+      const hull = (sn) => {
+        for (let k = 0; k < 50; k++) {
+          const m = 3 + Math.floor(rnd() * 3), P = [];
+          for (let i = 0; i < m; i++) P.push(pick(sn));
+          const c = [P.reduce((s, p) => s + p[0], 0) / m, P.reduce((s, p) => s + p[1], 0) / m];
+          P.sort((p, q) => Math.atan2(p[1] - c[1], p[0] - c[0]) - Math.atan2(q[1] - c[1], q[0] - c[0]));
+          const U = P.filter((p, i) => !i || p[0] !== P[i - 1][0] || p[1] !== P[i - 1][1]);
+          if (U.length >= 3 && polyArea(U) > 0.05 && U.every((p, i) => cr(p, U[(i + 1) % U.length], U[(i + 2) % U.length]) >= -1e-12)) return U;
+        }
+        return null;
+      };
+      const kinds = ['third', 'ninth', 'twoThirds', 'curved'], bad3 = [];
+      let n3 = 0;
+      // first the review's two: a wall of 1/3 m panels (13 x 13 float32 nodes), its diagonals either way, cut by one convex
+      // marking whose corner (0.5, 2.5) is on a panel's diagonal in float64 (the old cutEars lost 7e-5 m² there), and a
+      // curved grid with moved nodes, cut by three markings (it lost 7.6e-3 m², a sliver through 0.7 m)
+      const f32Geo = (pos, idx) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0.5), 3)); g.setIndex(idx); g.computeVertexNormals(); return g; };
+      const panels = (upLeft) => { const pos = [], idx = [], n = 13, s = 1 / 3; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) pos.push(i * s, j * s, 0); for (let j = 0; j + 1 < n; j++) for (let i = 0; i + 1 < n; i++) { const a = j * n + i, b = a + 1, c = a + n, d = c + 1; if (upLeft(i, j)) idx.push(a, b, c, b, d, c); else idx.push(a, b, d, a, d, c); } return f32Geo(pos, idx); };
+      const M = [[0.5, 2.5], [1.394578164210543, 3.399122418370098], [4, 2.5], [4, 0.6666666666666666], [0.3333333333333333, 1.1666666666666667]];
+      const CURVED = {"pos":[0,0,0,0.6666666865348816,0,0.19762486219406128,1.3333333730697632,0,0.32621368765830994,2,0,0.3408466577529907,2.6666667461395264,0,0.23641210794448853,3.3333332538604736,0,0.04939200356602669,4,0,-0.15488214790821075,0,0.6666666865348816,0,0.7638261318206787,0.7901660203933716,0.18898063898086548,1.4083845615386963,0.7849689722061157,0.28485965728759766,2.1120622158050537,0.6748090386390686,0.29484978318214417,2.6166441440582275,0.5677622556686401,0.22847461700439453,3.3142058849334717,0.595055878162384,0.050616566091775894,4,0.6666666865348816,-0.13832105696201324,0,1.3333333730697632,0,0.6495831608772278,1.23039710521698,0.12583784759044647,1.205752968788147,1.4101027250289917,0.17059583961963654,2.130887746810913,1.3345320224761963,0.19566771388053894,2.6035962104797363,1.388875961303711,0.14124760031700134,3.21437931060791,1.2476576566696167,0.055319882929325104,4,1.3333333730697632,-0.09217944741249084,0,2,0,0.6832560896873474,2.005686044692993,0.03352675959467888,1.3191889524459839,2.1253387928009033,0.026927737519145012,1.9397039413452148,2.122601270675659,0.02925223670899868,2.5589382648468018,2.1155941486358643,0.02336309477686882,3.435945987701416,2.0460386276245117,0.0023795687593519688,4,2,-0.02632487751543522,0,2.6666667461395264,0,0.7357679605484009,2.7729082107543945,-0.0778663158416748,1.310200810432434,2.611741304397583,-0.08236023783683777,2.1033735275268555,2.602715253829956,-0.08248955011367798,2.6458380222320557,2.785642385482788,-0.08927943557500839,3.369887113571167,2.5905158519744873,-0.009119680151343346,4,2.6666667461395264,0.04515937343239784,0,3.3333332538604736,0,0.6082430481910706,3.33477783203125,-0.1259683519601822,1.2781014442443848,3.436464548110962,-0.23679275810718536,2.0194430351257324,3.2557544708251953,-0.22077889740467072,2.7005386352539062,3.2162580490112305,-0.14374257624149323,3.4079930782318115,3.3149349689483643,-0.017726732417941093,4,3.3333332538604736,0.10698611289262772,0,4,0,0.6666666865348816,4,-0.18620656430721283,1.3333333730697632,4,-0.3073658049106598,2,4,-0.32115334272384644,2.6666667461395264,4,-0.22275277972221375,3.3333332538604736,4,-0.04653824865818024,4,4,0.14593341946601868],"idx":[0,1,7,1,8,7,1,2,9,1,9,8,2,3,9,3,10,9,3,4,10,4,11,10,4,5,11,5,12,11,5,6,12,6,13,12,7,8,14,8,15,14,8,9,16,8,16,15,9,10,17,9,17,16,10,11,17,11,18,17,11,12,18,12,19,18,12,13,20,12,20,19,14,15,22,14,22,21,15,16,23,15,23,22,16,17,24,16,24,23,17,18,25,17,25,24,18,19,25,19,26,25,19,20,27,19,27,26,21,22,29,21,29,28,22,23,30,22,30,29,23,24,31,23,31,30,24,25,32,24,32,31,25,26,33,25,33,32,26,27,33,27,34,33,28,29,36,28,36,35,29,30,37,29,37,36,30,31,37,31,38,37,31,32,38,32,39,38,32,33,39,33,40,39,33,34,40,34,41,40,35,36,42,36,43,42,36,37,43,37,44,43,37,38,45,37,45,44,38,39,45,39,46,45,39,40,46,40,47,46,40,41,48,40,48,47],"polys":[[[1.3333333333333333,4],[2.616644050491353,0.5677622452378273],[3.6071897141945857,1.6238288061072428],[1.7949422022793442,4.349588889628649]],[[1.7949422022793442,4.349588889628649],[3.6071897141945857,1.6238288061072428],[2.9623801047933376,3.160446043150827]],[[4,3.333333333333333],[3.3229190077322226,3.0594878739987807],[2.6458380154644447,2.7856424146642285],[1.8911963624569275,2.211011500428948],[0.38191305644189316,1.061749671958387]]]}; // (the review's case-2243)
+      for (const [name, g, Ls, want] of [['1/3 m panels, M', panels(() => false), [M], polyArea(M)], ['1/3 m panels alternating, M', panels((i, j) => (i + j) % 2 === 1), [M], polyArea(M)], ['curved, three', f32Geo(CURVED.pos, CURVED.idx), CURVED.polys, null], ['curved, three turned', f32Geo(CURVED.pos, CURVED.idx), CURVED.polys.slice().reverse(), null]]) {
+        n3++;
+        const a0 = areaOf(g), c = S.cutColour(g, Ls, red, 'side+'), a = areaOf(c), miss = uncovered(c), ca = want == null ? null : colArea(c, red);
+        if (Math.abs(a - a0) > 1e-6 || miss || (ca != null && Math.abs(ca - want) > 1e-6)) bad3.push({ name, a0: +a0.toFixed(7), a: +a.toFixed(7), miss, ca: ca == null ? null : +ca.toFixed(6), want: want == null ? null : +want.toFixed(6) });
+      }
+      for (let k = 0; k < 160; k++) {
+        const kind = kinds[k % 4], { g, sn } = meshGeo(kind), a0 = areaOf(g), r = rnd();
+        let Ls = [], want = null;
+        if (r < 0.35) { Ls = fan(sn); want = Ls.length ? polyArea(Ls[0]) + polyArea(Ls[1]) : null; }
+        else { for (let i = 1 + Math.floor(rnd() * 3); i > 0; i--) { const h = hull(sn); if (h) Ls.push(h); } want = Ls.length === 1 ? polyArea(Ls[0]) : null; }
+        if (!Ls.length) continue;
+        for (const order of [Ls, Ls.slice().reverse()]) {
+          n3++;
+          const c = S.cutColour(g, order, red, 'side+'), a = areaOf(c), miss = uncovered(c), ca = want == null || kind === 'curved' ? null : colArea(c, red);
+          if (Math.abs(a - a0) > 1e-6 || miss || (ca != null && Math.abs(ca - want) > 1e-6)) bad3.push({ k, kind, turned: order !== Ls, a0: +a0.toFixed(7), a: +a.toFixed(7), miss, ca: ca == null ? null : +ca.toFixed(6), want: want == null ? null : +want.toFixed(6) });
+        }
+      }
+      t(`3 ...and with float64 corners on float32 meshes, as recipes make them: 1/3, 4/9 and 2/3 m grids, moved and curved, corners on nodes, edge middles and along diagonals, either way round (${n3} cuts, the review's four among them): the surface kept and covered, the colour exact`,
+        n3 >= 250 && bad3.length === 0, short({ cuts: n3, bad: bad3.length, first: bad3.slice(0, 3) }));
+    }
   }
   // the X bow's hit surface (shullTris) cut as WP16b's near loft will be: §3.1's plates on both sides, scupper streaks, the
   // deck's fields; the surface is still shullTris (area, every vertex on it), no T-junction, about a vertex a triangle,

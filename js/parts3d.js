@@ -1320,9 +1320,13 @@ const Parts3D = (() => {
   // how much of cutColour's work a step takes at most, past the triangle it is on (pieces met by a polygon, places mended):
   // about a millisecond on a desktop, whatever the triangles are (many small ones on a loft, a few big ones on a wall)
   const CUT_WORK = 1500;
-  // two of a piece's corners closer than this (squared metres: a nanometre) are one place to cutEars: the copies a cut
-  // makes of one point (one per line through it, lerped from different ends) differ by rounding alone, ~1e-14 m
-  const CUT_SAME = 1e-18;
+  // two of a piece's corners closer than this (squared metres: a micrometre) are one place to cutEars. The copies a cut
+  // makes of one point (one per line through it, lerped from different ends) differ by rounding alone: ~1e-14 m when the
+  // polygon's numbers and the mesh's agree exactly, but a recipe's meshes are float32 (SG, the lofts) and its markings
+  // float64, so a corner on a mesh edge, vertex or diagonal sits 1e-8..1e-7 m off it and its copies differ by as much.
+  // A nanometre kept those apart and cutEars lost the piece (up to 7.6e-3 m² of a 4 m wall over the review's fuzz); a
+  // micrometre takes them as one and leaves no piece worth keeping out (a side under 1 µm has no area to speak of)
+  const CUT_SAME = 1e-12;
   // (cutColour's state: the vertices as growable arrays, the input triangles, the polygons' convex pieces)
   function cutBegin(geo, polys, rgb, proj, sel) {
     const A = geo.attributes, np = A.position.count, I0 = geo.index ? geo.index.array : null, n0 = geo.index ? geo.index.count : np;
