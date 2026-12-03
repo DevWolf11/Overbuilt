@@ -514,7 +514,7 @@ async function snapshot(T, want) {
 }
 // a CPU profile of n frames (self ms a frame of the functions that matter)
 const PROF_FNS = ['updateParticles', 'updateStreaks', 'update', 'shadowProxies', 'syncDecals', 'renderFlight', 'syncVessels', 'syncCombat'];
-async function profile(T, n) {
+async function profile(T, n, all) { // (all: [WP16a] a ship scene's every function, the 25 heaviest by self time and each file's total)
   await T.cdp.send('Profiler.enable');
   await T.cdp.send('Profiler.setSamplingInterval', { interval: 100 });
   await T.cdp.send('Profiler.start');
@@ -523,6 +523,15 @@ async function profile(T, n) {
   const dt = [], self = {};
   const byId = new Map(P.nodes.map((q) => [q.id, q]));
   for (let i = 0; i < P.samples.length; i++) dt.push((P.timeDeltas[i + 1] != null ? P.timeDeltas[i + 1] : 0) / 1000);
+  if (all) {
+    const files = {};
+    for (let i = 0; i < P.samples.length; i++) {
+      const f = byId.get(P.samples[i]).callFrame, file = (f.url || '').split('/').pop() || '(' + (f.functionName || 'native') + ')', k = `${f.functionName || '(anon)'} ${file}:${f.lineNumber + 1}`;
+      self[k] = (self[k] || 0) + dt[i]; files[file] = (files[file] || 0) + dt[i];
+    }
+    const top = (o, m) => Object.fromEntries(Object.entries(o).sort((x, y) => y[1] - x[1]).slice(0, m).map(([k, v]) => [k, +(v / n).toFixed(3)]));
+    return { fns: top(self, 25), files: top(files, 12) };
+  }
   for (let i = 0; i < P.samples.length; i++) {
     const q = byId.get(P.samples[i]), f = q.callFrame, nm = f.functionName === 'update' && /world\.js/.test(f.url) ? 'FX.update' : f.functionName;
     if (!PROF_FNS.includes(f.functionName)) continue;
@@ -667,9 +676,9 @@ for (const prof of PROF) for (const q of QUAL) for (const name of LIST) {
   const snap = [];
   for (const t of T) snap.push(await snapshot(t, want));
   let cpuProf = null;
-  if (flag('cpuprofile') && name === 'battle') {
+  if (flag('cpuprofile') && (name === 'battle' || SHIPS.includes(name))) { // ([WP16a] and the ship scenes, every function: printed below)
     cpuProf = [];
-    for (const t of T) { const thr = PROFILES[prof].throttle; if (thr > 1) await t.cdp.send('Emulation.setCPUThrottlingRate', { rate: thr }); cpuProf.push(await profile(t, 30)); if (thr > 1) await t.cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }); }
+    for (const t of T) { const thr = PROFILES[prof].throttle; if (thr > 1) await t.cdp.send('Emulation.setCPUThrottlingRate', { rate: thr }); cpuProf.push(await profile(t, 30, SHIPS.includes(name))); if (thr > 1) await t.cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }); }
   }
   const bufs = snap.map((s) => (s.b64 ? Buffer.from(s.b64, 'base64') : null));
   if (SHOTS) for (const [i, s] of snap.entries()) fs.writeFileSync(path.join(SHOTS, `${name}-${prof}-${q}-${trees[i][0]}.png`), png(s.w, s.h, bufs[i]));
@@ -690,6 +699,7 @@ for (const prof of PROF) for (const q of QUAL) for (const name of LIST) {
     row.pixels = { same: row.A.hash === row.B.hash, near: share <= 1e-4, share: +share.toFixed(5), n: Math.round(share * snap[0].w * snap[0].h) };
   }
   results.push(row);
+  if (cpuProf && SHIPS.includes(name)) for (const [i, [tag]] of trees.entries()) console.log(`  ${tag} profile (ms a frame, self): ` + JSON.stringify(cpuProf[i])); // [WP16a]
   const P = (s, k, f) => ((s.passes[k] || {})[f] || 0);
   const line = (tag) => { const s = row[tag]; return `${tag} gpu ${s.gpuMs} ms, cpu ${s.cpuMs} ms, canvas ${P(s, 'canvas', 'draws')}/${P(s, 'canvas', 'verts')}, shadow ${P(s, 'shadow', 'draws')}/${P(s, 'shadow', 'verts')}, prog ${s.programs ?? s.glPrograms}, fx ${s.fx}, fill ${s.fill}`; };
   console.log(`${name.padEnd(9)} ${prof.padEnd(7)} ${q.padEnd(4)} ${row.secs}s  ${A_DIR ? line('A') + ' | ' : ''}${line('B')}${A_DIR ? `  B/A ${row.ratio}, cpu ${row.cpuDelta >= 0 ? '+' : ''}${row.cpuDelta} ms, pixels ${row.pixels.same ? 'identical' : `${row.pixels.n} (${(row.pixels.share * 100).toFixed(3)}%) differ`}` : ''}`);
