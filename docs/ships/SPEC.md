@@ -1056,7 +1056,7 @@ Battle's (mpui.js). The money tier picks the ships from `NAVAL_STOCK` (gmode.js,
 Allies steam in column with you and take zones; enemies the same. mpui.js: a **Naval practice** button beside Practice
 (`#mp-practice-naval`), disabled without the Earth map (the Sound needs it).
 **Hulls lying stopped [WP10b]** (given up, adrift, holding a zone, your ship at Stop; of either side) are met by their
-keel line, bow to stern, never by their reach (`avoidShips`: `stopOff`, `wayOf`). Her helm steers her track
+keel line, bow to stern, never by their reach (`avoidShips`: `stopOff`, `wayOf`, `lateFor`). Her helm steers her track
 `NBATTLE.gap` 40 m and `gapT` 3 s of her way clear of it (both half beams more), seen from where she will be `lead` 8 s
 on: the nearer edge of the bearings the hulls ahead block, overlapping ones merged, so two hulks with room between them
 for her are passed between. The side she picks is the end nearer her course (past an edge, that edge's, never crossing
@@ -1089,10 +1089,13 @@ At speed her way also comes off, and once it has started coming off for this it 
 for a hull on her track over the ground (her way's own heading: a turning ship skids outward of her bow) and on her
 heading's within the distance she needs to stop (at `stopA` 0.22 m/s² and `stopT` 5 s, from the stock ships' Half
 astern, and the larger of `wayM` and half her length more), unless she will turn clear of it in time. For `turnT` 12 s
-after the hull comes about that is foretold, as her turn can't show yet (the stock ships hard over at 10 m/s turn their
-way 10° only after 14-18 s and 140-190 m): she is late while the end of the hull she goes round (the gap on the last
-heading short of the one that clears it) is nearer than the way she will still run in that time and `turnK` 3 lengths ×
-the sine of the turn that clears it from her heading (a hull lying obliquely across her bow 250 m off is passed by
+after the hull first lies on her track that is foretold, as her turn can't show yet (the stock ships hard over at
+10 m/s turn their way 10° only after 14-18 s and 140-190 m): she is late while the end of the hull she goes round (the
+gap on the last heading short of the one that clears it) is nearer than the way she will still run in that time, at no
+more than `turnV` 10 m/s (at her whole speed an Arley at 13 m/s went astern at once for a hull she turned past 20 m off),
+and `turnK` 3 lengths × the sine of the turn that clears it from her heading; the time runs from when her heading was
+last measured swinging the other way (in a rough sea a Vizby's heading pushed off her turn for 7 s had been foretold as
+turning, was called late only 165 m off and hit the hull still backing) (a hull lying obliquely across her bow 250 m off is passed by
 turning, 11-13 m clear, where going astern at once had come within 9 m of it; one square across is not). After it, it is
 measured (her way's heading's turn and her heading's over each second she made way ahead throughout, as a circle at her
 speed, clearing it within the gap, half her length to spare; a way turning slower than her heading counts at the mean of
