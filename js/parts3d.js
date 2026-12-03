@@ -4296,10 +4296,13 @@ void main() {
   //           superDress) merged per material, its triangles [midOnly not casting | midOnly | mid | mid not casting |
   //           near | label tails], so a tier and the shadow pass are each one range of one draw; at first T1 again with
   //           the near runs (and whenever the dressing lands); without them after SL.freeS s at T2 or lower
-  //   glass   at first T2 (every class of every static glass piece; draws its tier's range)
-  //   caps    at first T2: each launcher's nvCap<k> lids in order, one mesh per launcher and material, drawRange the
-  //           first p.ammo lids (navalAnim's rule: lid k shown while k < ammo)
-  //   fine    at first T0: the fine runs in 40 m chunks of her length, each on by its own kd
+  //   glass   with the body, as the body (its midOnly and mid, its near runs too when the body has them; its fine in the
+  //           fine chunks), no tails
+  //   caps    at first T2: each launcher's nvCap<k> lids, one mesh per launcher and material, its drawn index written
+  //           from its lids' classes whenever her tier or the missiles change: the classes her tier wants of the first
+  //           p.ammo lids (navalAnim's rule: lid k shown while k < ammo)
+  //   fine    at first T0: the fine runs (glass's too) in chunks of 40 m of her length, a triangle in the chunk of its
+  //           middle, each on by its own kd (a rig's mesh draws its fine runs while any of its chunks is on)
   //   labels  at first T1: a hull part whose near loft has a label-region tail (runs.tail) gets a patch from WP16b's
   //           labelPatch(d, where, text, style) ('fore': her number on a closed bow, 'aft': her name on a closed stern;
   //           style { stealth, skin, S }) or SL.labelFn (tests): a BufferGeometry (or pieces) in the part's frame, its stroke
@@ -4546,6 +4549,7 @@ void main() {
         for (const [a, c] of L) for (let j = a; j < a + c; j += SL_STEP * 3) { const cc = Math.min(SL_STEP * 3, a + c - j); k = slTris(pc, idx, k, j, cc); work += cc / 3; if (work > SL_STEP) { work = 0; yield; } }
         if (pc.part && k > r0) { let L2 = parts.get(pc.part); if (!L2) parts.set(pc.part, (L2 = [])); L2.push([r0, k - r0]); }
         if (pc.tail && k > r0) pc.tailAt = [r0, k - r0];
+        if (pc.rec) (pc.at || (pc.at = []))[b] = [r0, k - r0]; // (each bucket's range of this piece: the lids')
       }
       runs.push([s0, k - s0]);
     }
@@ -4733,19 +4737,20 @@ void main() {
   function* slBodyJob(vm, near) {
     const S = vm.sl, dressV = S.dressV, gen = S.gen || 0, E = yield* slEntriesSteps(vm), by = new Map();
     for (const e of E) if (e.kind !== 'cap') { const k = e.kind + '#' + e.key; let L = by.get(k); if (!L) by.set(k, (L = [])); L.push(e); }
-    const out = { kind: 'body', meshes: [], src: new Set(), near, dressV, bytes: 0, tails: [] }, glass = { kind: 'glass', meshes: [], src: new Set(), near: true, dressV, bytes: 0 };
+    const out = { kind: 'body', meshes: [], src: new Set(), near, dressV, bytes: 0, tails: [] }, glass = { kind: 'glass', meshes: [], src: new Set(), near, dressV, bytes: 0 };
     for (const [k, L] of by) {
       const isGlass = k.startsWith('glass#'), m = slMatOf(vm, L[0]);
       // buckets: midOnly not casting, midOnly, mid, mid not casting, near, tails (aft, then fore)
       const pieces = [];
       for (const e of L) {
         const R = slRuns(e), cast = e.cast, rg = (r) => (r[1] > 0 ? [r] : []), tw = rg(R.tail);
-        const tk = !near && !isGlass ? [] : rg(R.near);
-        const take = [cast ? [] : rg(R.midOnly), cast ? rg(R.midOnly) : [], cast ? rg(R.mid) : [], cast ? [] : rg(R.mid), isGlass ? [...rg(R.near), ...rg(R.tail), ...rg(R.fine)] : tk, []];
+        const tk = !near ? [] : isGlass ? [...rg(R.near), ...tw] : rg(R.near); // (glass as the body: its near runs at first T1, its fine in the fine chunks)
+        const take = [cast ? [] : rg(R.midOnly), cast ? rg(R.midOnly) : [], cast ? rg(R.mid) : [], cast ? [] : rg(R.mid), tk, []];
         const tails = [[], []];
         if (!isGlass && near && tw.length) { const w = e.rig.part.def.shull && e.rig.part.def.shull.ends && e.rig.part.def.shull.ends.aft === 'closed' && !(e.rig.part.def.shull.ends.fore === 'closed') ? 'aft' : 'fore'; tails[SL_TAIL_ORDER[w]] = tw; }
         pieces.push({ g: e.mesh.geometry, M: e.M, take: [...take.slice(0, 5), tails[0], tails[1]], part: e.rig.part, uvOff: slUvOff(e), src: e.mesh, tail: near && !isGlass && tw.length > 0 });
       }
+      if (!pieces.some((pc) => pc.take.some((T) => T.some((x) => x[1] >= 3)))) continue; // (nothing of this material at this build: its near glass at T2, say)
       const r = yield* slMerge(pieces, 7, { color: !!m.vertexColors, uv: !!m.map });
       if (gen !== (S.gen || 0) || S.vm.disposed) { slLayerFree(out); slLayerFree(glass); r.geo.dispose(); return; } // (a part lost or the ship gone meanwhile: built again, what it made let go)
       const mesh = slMesh(r.geo, m, isGlass ? 'glass' : 'body'), U = mesh.userData, R6 = r.runs;
@@ -4761,26 +4766,27 @@ void main() {
       yield;
     }
     out.cls = near ? ['midOnly', 'mid', 'near', 'tail'] : ['midOnly', 'mid'];
-    glass.cls = ['midOnly', 'mid', 'near', 'tail', 'fine'];
+    glass.cls = out.cls;
     S.pend.push(out, glass);
   }
-  // the lids: per launcher and material, its lids in order (all their classes), drawn as far as p.ammo goes
+  // the lids: per launcher and material, its lids' triangles by class ([midOnly | mid | near and tail | fine], each lid's
+  // in order), the drawn index written afresh from them whenever her tier or the launcher's missiles change (slCapsDraw):
+  // the lids shown (lid k while k < ammo, navalAnim's rule) with the classes her tier wants, as their rigs draw them, in
+  // one draw a launcher
   function* slCapsJob(vm) {
     const S = vm.sl, gen = S.gen || 0, E = (yield* slEntriesSteps(vm)).filter((e) => e.kind === 'cap'), by = new Map();
     for (const e of E) { const k = e.rig.part.id + '#' + e.key; let L = by.get(k); if (!L) by.set(k, (L = [])); L.push(e); }
     const out = { kind: 'caps', meshes: [], src: new Set(), bytes: 0 };
     for (const L of by.values()) {
       L.sort((a, b) => a.cap - b.cap);
-      const m = slMatOf(vm, L[0]), pieces = L.map((e) => { const R = slRuns(e), all = [R.midOnly, R.mid, R.near, R.tail, R.fine].filter((r) => r[1] > 0); return { g: e.mesh.geometry, M: e.M, take: [all], part: e.rig.part, src: e.mesh, cap: e.cap, uvOff: slUvOff(e) }; });
-      const r = yield* slMerge(pieces, 1, { color: !!m.vertexColors, uv: !!m.map });
+      const m = slMatOf(vm, L[0]), pieces = L.map((e) => { const R = slRuns(e), rg = (r) => (r[1] > 0 ? [r] : []); return { g: e.mesh.geometry, M: e.M, take: [rg(R.midOnly), rg(R.mid), [...rg(R.near), ...rg(R.tail)], rg(R.fine)], part: e.rig.part, src: e.mesh, cap: e.cap, uvOff: slUvOff(e), rec: true }; });
+      const r = yield* slMerge(pieces, 4, { color: !!m.vertexColors, uv: !!m.map });
       if (gen !== (S.gen || 0) || S.vm.disposed) { slLayerFree(out); r.geo.dispose(); return; }
-      // each lid's end in index entries (lid k shown while k < ammo); the merge put them in this order
-      const ends = [];
-      let k = 0;
-      for (const pc of pieces) { let n = 0; for (const [, c] of pc.take[0]) n += c - (c % 3); k += n; ends[pc.cap] = k; }
-      for (let i = 0; i < ends.length; i++) if (ends[i] == null) ends[i] = i ? ends[i - 1] : 0;
+      // each lid's ranges per class (index entries in the merged order), and that order kept to write the drawn index from
+      const lids = pieces.map((pc) => ({ cap: pc.cap, at: [0, 1, 2, 3].map((b) => (pc.at && pc.at[b]) || [0, 0]) }));
       const mesh = slMesh(r.geo, m, 'caps');
-      mesh.userData.ends = ends; mesh.userData.part = null; mesh.userData.launcher = L[0].rig.part;
+      mesh.userData.lids = lids; mesh.userData.lidN = lids.length ? lids[lids.length - 1].cap + 1 : 0; mesh.userData.src = r.geo.index.array.slice(); mesh.userData.sig = '';
+      mesh.userData.part = null; mesh.userData.launcher = L[0].rig.part;
       out.meshes.push({ mesh, parts: r.parts, launcher: L[0].rig.part });
       out.bytes += r.bytes;
       for (const pc of pieces) out.src.add(pc.src);
@@ -4789,15 +4795,48 @@ void main() {
     out.cls = SHIP_CLS.concat('tail');
     S.pend.push(out);
   }
-  // the fine runs in chunks of SL.chunk m along her length, per material
+  // the lids' drawn index: the lids shown (k < n) with the classes tier t wants, written from the merged order (only when
+  // they change: a missile fired, a tier crossed); the count drawn
+  const SL_CAP_WANT = [[1, 2, 3], [1, 2], [0, 1], []];
+  function slCapsDraw(mesh, t, n) {
+    const U = mesh.userData, sig = t + '|' + Math.min(n, U.lidN);
+    if (U.sig === sig) return mesh.geometry.drawRange.count;
+    U.sig = sig;
+    const I = mesh.geometry.index, A = I.array, src = U.src;
+    let w = 0;
+    for (const b of SL_CAP_WANT[t]) for (const L of U.lids) if (L.cap < n) { const [s0, c] = L.at[b]; for (let j = s0; j < s0 + c; j++) A[w++] = src[j]; }
+    mesh.geometry.drawRange.count = w;
+    if (w) { I.addUpdateRange(0, w); I.needsUpdate = true; }
+    return w;
+  }
+  // the fine runs in chunks of SL.chunk m along her length, per material: each triangle in the chunk of its middle, so a
+  // long mesh (a part's rails, a dressing hook's run across joints) is cut along her length as its own pieces are
   function* slFineJob(vm) {
-    const S = vm.sl, dressV = S.dressV, gen = S.gen || 0, E = (yield* slEntriesSteps(vm)).filter((e) => e.kind === 'body'), by = new Map(), v = new THREE.Vector3();
-    let x0 = Infinity;
-    for (const e of E) { const R = slRuns(e); if (!(R.fine[1] > 0)) continue; e.g = e.mesh.geometry; if (!e.g.boundingBox) e.g.computeBoundingBox(); v.copy(e.g.boundingBox.min).add(e.g.boundingBox.max).multiplyScalar(0.5).applyMatrix4(e.M); e.cx = v.x; x0 = Math.min(x0, v.x); }
-    for (const e of E) { if (e.cx == null) continue; const c = Math.floor((e.cx - x0) / SL.chunk), k = c + '#' + e.key; let L = by.get(k); if (!L) by.set(k, (L = [])); L.push(e); }
+    const S = vm.sl, dressV = S.dressV, gen = S.gen || 0, E = (yield* slEntriesSteps(vm)).filter((e) => e.kind !== 'cap'), by = new Map(), src = [];
+    let x0 = Infinity, work = 0;
+    for (const e of E) { // (each source's fine triangles' middles along her length)
+      const R = slRuns(e).fine;
+      if (!(R[1] > 0)) continue;
+      const g = e.mesh.geometry, IA = g.index ? g.index.array : null, Pa = bakeArr(g.attributes.position, 3), P = Pa.a, ps = Pa.s, M = e.M.elements, n = Math.floor(R[1] / 3), xs = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        let x = 0;
+        for (let q = 0; q < 3; q++) { const j = R[0] + i * 3 + q, v = IA ? IA[j] : j; x += M[0] * P[v * ps] + M[4] * P[v * ps + 1] + M[8] * P[v * ps + 2]; }
+        xs[i] = x / 3 + M[12];
+        if (xs[i] < x0) x0 = xs[i];
+      }
+      src.push({ e, R, xs });
+      work += n;
+      if (work > SL_STEP) { work = 0; S.what = 'fine cut'; yield; }
+    }
+    for (const { e, R, xs } of src) { // (runs of neighbouring triangles in one chunk, per chunk and material)
+      let c0 = -1, a = 0;
+      const put = (c, from, to) => { if (to <= from) return; const k = c + '#' + e.key; let L = by.get(k); if (!L) by.set(k, (L = new Map())); let T = L.get(e); if (!T) L.set(e, (T = [])); T.push([R[0] + from * 3, (to - from) * 3]); };
+      for (let i = 0; i < xs.length; i++) { const c = Math.floor((xs[i] - x0) / SL.chunk); if (c !== c0) { put(c0, a, i); c0 = c; a = i; } }
+      put(c0, a, xs.length);
+    }
     const out = { kind: 'fine', meshes: [], src: new Set(), dressV, bytes: 0 };
     for (const L of by.values()) {
-      const m = slMatOf(vm, L[0]), pieces = L.map((e) => ({ g: e.mesh.geometry, M: e.M, take: [[slRuns(e).fine]], part: e.rig.part, src: e.mesh, uvOff: slUvOff(e) }));
+      const es = [...L.keys()], m = slMatOf(vm, es[0]), pieces = es.map((e) => ({ g: e.mesh.geometry, M: e.M, take: [L.get(e)], part: e.rig.part, src: e.mesh, uvOff: slUvOff(e) }));
       const r = yield* slMerge(pieces, 1, { color: !!m.vertexColors, uv: !!m.map });
       if (gen !== (S.gen || 0) || S.vm.disposed) { slLayerFree(out); r.geo.dispose(); return; }
       const mesh = slMesh(r.geo, m, 'fine');
@@ -4975,9 +5014,8 @@ void main() {
     // the lids, as far as each launcher's missiles go
     if (S.caps) for (const it of S.caps.meshes) {
       if (it.gone) continue;
-      const a = it.launcher.ammo, n = a == null ? Infinity : a, E = it.mesh.userData.ends, c = n <= 0 || !E.length ? 0 : E[Math.min(E.length, n) - 1] || 0;
-      it.mesh.geometry.drawRange.count = c;
-      it.mesh.visible = on && t <= 2 && c > 0;
+      const a = it.launcher.ammo, n = a == null ? Infinity : a, c = t <= 2 ? slCapsDraw(it.mesh, t, n) : 0;
+      it.mesh.visible = on && c > 0;
     }
     if (SL.tint || S.tinted != null) slTint(vm, SL.tint ? t : -1);
     const sig = t + '|' + on + '|' + [...showTail].map((p) => p.id).join(',') + '|' + (S.fine ? S.fine.meshes.map((it) => +it.on).join('') : '') + '|' + (vm.baked ? 1 : 0);
@@ -4995,14 +5033,14 @@ void main() {
       else {
         s = R.mid[0]; e = L.near ? R.end : R.mid[0] + R.mid[1];
         if (L.near && L.kind === 'body') for (const T2 of it.tails) if (showTail.has(T2.part)) e = Math.min(e, T2.at[0]); // (the earliest tail whose patch shows: the tails after it go too, their patches on with it)
-        if (L.kind === 'glass') e = R.end;
       }
       U.range = [s, Math.max(0, e - s)];
       it.mesh.visible = U.range[1] > 0;
       it.mesh.castShadow = t <= 2 && U.shRange[1] > 0; // (glass too, while it has a mid run: as its rigs did; b, c and d's glass is near)
     }
     if (S.fine) for (const it of S.fine.meshes) it.mesh.visible = on && it.on;
-    const fineOf = S.fine ? S.fineOf || (S.fineOf = new Map(S.fine.meshes.flatMap((it) => it.srcs.map((m) => [m, it])))) : null;
+    let fineOf = null; // (a source mesh -> its fine chunks: its fine runs drawn by its rig while any is on, a mesh can't draw part of a run)
+    if (S.fine && !(fineOf = S.fineOf)) { fineOf = S.fineOf = new Map(); for (const it of S.fine.meshes) for (const m of it.srcs) { let L = fineOf.get(m); if (!L) fineOf.set(m, (L = [])); L.push(it); } }
     // every rig: what its tier wants less what a layer holds (hidden: merged); tier-hidden roots at T3 and under water at T2
     const cover = new Map();
     if (on) for (const L of [S.body, S.glass, S.caps, S.fine]) if (L) for (const m of L.src) { let c = cover.get(m); if (!c) cover.set(m, (c = new Set())); for (const k of L.cls) c.add(k); }
@@ -5020,7 +5058,7 @@ void main() {
         let d = wantM;
         if (c) d = wantM.filter((k) => !c.has(k));
         if (showTail.has(rig.part)) d = d.filter((k) => k !== 'tail');
-        if (fineOf && t === 0) { const ch = fineOf.get(mesh); if (ch && !ch.on) d = d.filter((k) => k !== 'fine'); } // (T0 a chunk at a time)
+        if (fineOf && t === 0) { const ch = fineOf.get(mesh); if (ch && !ch.some((it) => it.on)) d = d.filter((k) => k !== 'fine'); } // (T0 a chunk at a time)
         const merged = !!c && d.length < wantM.length;
         U.merged = merged;
         if (R && R.own) {
