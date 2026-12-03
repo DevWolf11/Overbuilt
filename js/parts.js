@@ -7269,6 +7269,123 @@ function shFoilLay(d) {
 function shLatticeLay(d) { const w = d.w, h = d.h, D = d.depth; return { b: [w / 2 - 0.1, D / 2 - 0.1], t: [w * 0.18, D * 0.18], y0: -h / 2, y1: h / 2 - 0.5, plat: { y: h / 2 - 0.5, th: 0.12, r: Math.min(w, D) * 0.42 }, bays: Math.max(3, Math.round(h / 2.2)), r: Math.min(0.09, w * 0.03) }; }
 // a foil section's half-thickness at u (0 the leading edge, 1 the trailing), for a thickness t (NACA 00xx)
 function shFoilT(u, t) { return 0.5 * t * 5 * (0.2969 * Math.sqrt(u) - 0.126 * u - 0.3516 * u * u + 0.2843 * u ** 3 - 0.1015 * u ** 4); }
+// [WP16c] Where every fitting of a superstructure part goes, read by its 3D model (parts3d shipKit) and its 2D side, plan
+// and end views alike, so the two agree: the body (levels: [y, fore, aft, port, stbd] insets of its walls from the box's
+// faces, linear between; ch: its plan corners chamfered; the roof: a slab at the box top, th thick, e its eave's inset),
+// and items on its faces (f: 'fore' +x, 'aft' -x, 'port' -z, 'stbd' +z; a: along the face, x on a side, z on an end; b:
+// up, y): windows (a0..a1, b0..b1, panes, visor), portholes (r), doors (w, h from b), louvred vents, raft alcoves (n
+// canisters along it, rows high), ladders (to h), array faces (aegis), sidelights; notches (open boxes cut from the roof's
+// corners: x0..x1, z0..z1 from y0 up), the boat bay (bay), the far silhouette. ctx: the part's context (stealth, aegis, nb,
+// bay; none: a part on its own). Looks only: nothing the simulation reads.
+const SHK_NB = { fore: 1, aft: 2, port: 4, stbd: 8 };
+function shKitLay(d, ctx) {
+  const c = ctx || {}, w = d.w, h = d.h, D = d.depth || w, st = d.style, X = w / 2, Y = h / 2, Z = D / 2, nb = c.nb | 0, free = (f) => !(nb & SHK_NB[f]);
+  const L = { w, h, D, items: [], notches: [], bay: null, decks: [], panel: 2.4 };
+  const both = (it) => { L.items.push({ ...it, f: 'stbd' }, { ...it, f: 'port' }); }; // (a pair on both sides, the same a along x)
+  const add = (it) => L.items.push(it);
+  const lean = !!(c.aegis || c.stealth) && st !== 'bridge'; // (§3.3: an area-defence or stealth ship's walls lean in above a plain lower band, the top 0.3 m further in)
+  if (st === 'bridge') { // the Wheelhouse: a reverse-raked front (the window band leaning out at its top), a notch for the searchlight and horn
+    const e = 0.15, th = 0.2, yw = Y - th, ys = 0.05 - Y * 0.1;
+    L.e = e; L.roof = { th, e: 0 }; L.panel = 1.7;
+    L.levels = [[-Y, 0.38, e, e, e], [ys, 0.38, e, e, e], [yw, 0.12, e, e, e]];
+    L.decks = [ys];
+    add({ k: 'win', f: 'fore', a0: -Z + 0.75, a1: Z - 0.75, b0: ys + 0.12, b1: yw - 0.12, panes: 7, wipers: 3 });
+    both({ k: 'win', a0: X - 2.0, a1: X - 0.6, b0: ys + 0.12, b1: yw - 0.12, panes: 3 });
+    both({ k: 'port', a: -X + 1.6, b: -Y * 0.2, r: 0.2 });
+    if (free('stbd')) add({ k: 'door', f: 'stbd', a: -X + 0.75, w: 0.8, h: 1.9 });
+    if (free('port')) add({ k: 'door', f: 'port', a: -X + 0.75, w: 0.8, h: 1.9 });
+    add({ k: 'port', f: 'aft', a: -Z * 0.5, b: Y * 0.3, r: 0.2 }, { k: 'port', f: 'aft', a: Z * 0.5, b: Y * 0.3, r: 0.2 });
+    if (free('aft')) add({ k: 'ladder', f: 'aft', a: Z - 0.75, h: h - th });
+    add({ k: 'light', f: 'stbd', a: X - 0.35, b: yw - 0.4, rgb: 'green' }, { k: 'light', f: 'port', a: X - 0.35, b: yw - 0.4, rgb: 'red' });
+    L.notches.push({ x0: X - 0.6, x1: X, z0: Z - 0.6, z1: Z, y0: Y - 0.62, kit: ['searchlight', 'horn'] });
+    L.far = { band: [ys, yw, 'win'] };
+  } else if (st === 'bridgeL') { // the Bridge: the operations deck below, the pilot house above (wings enclosed to the sides), open wing platforms aft
+    const e = 0.2, th = 0.25, yw = Y - th, yd = -Y + 3.2, ln = lean ? 0.3 : 0;
+    L.e = e; L.roof = { th, e: ln ? 0.3 : 0 }; L.ch = ln ? 0.5 : 0; L.decks = [yd];
+    L.levels = ln ? [[-Y, e, e, e, e], [-Y + 2, e, e, e, e], [yw, e + ln, e + ln, e + ln, e + ln]] : [[-Y, e, e, e, e], [yd + 0.9, e, e, e, e], [yw, e + 0.3, e, e, e]];
+    const b0 = ln ? Y - 1.6 : yd + 1.3, b1 = ln ? Y - 0.7 : yw - 0.45;
+    add({ k: 'win', f: 'fore', a0: -Z + (ln ? 1.4 : 0.9), a1: Z - (ln ? 1.4 : 0.9), b0, b1, panes: 10 });
+    both({ k: 'win', a0: X - 4.4, a1: X - 0.8, b0, b1, panes: 4 });
+    for (const a of [-X + 3.0, -X + 4.3, -X + 5.6]) both({ k: 'port', a, b: -Y + 1.6, r: 0.2 });
+    for (const s of ['stbd', 'port']) if (free(s)) { add({ k: 'door', f: s, a: -X + 1.4, w: 0.8, h: 1.9 }); add({ k: 'rafts', f: s, a0: X - 4.0, a1: X - 0.6, b0: -Y + 0.3, n: 2, rows: ln ? 1 : 2 }); }
+    if (free('aft')) { add({ k: 'door', f: 'aft', a: 0, w: 0.9, h: 1.9 }); add({ k: 'ladder', f: 'aft', a: Z - 1.6, h: yd + Y }); }
+    if (!ln) for (const a of [-Z + 2, -Z + 3.5, Z - 3.5, Z - 2]) add({ k: 'port', f: 'fore', a, b: -Y + 1.9, r: 0.2 });
+    if (c.aegis) for (const f of ['fore', 'aft']) for (const s of [-1, 1]) add({ k: 'array', f, a: s * (Z - 2.75), b: -Y + 3.6, r: 1.55 }); // (§3.3: four octagonal array faces, the front and rear corners)
+    add({ k: 'light', f: 'stbd', a: X - 0.5, b: b1 + 0.1, rgb: 'green' }, { k: 'light', f: 'port', a: X - 0.5, b: b1 + 0.1, rgb: 'red' });
+    if (!ln) for (const s of [-1, 1]) L.notches.push({ x0: -X, x1: -X + 2, z0: s > 0 ? Z - 0.6 : -Z, z1: s > 0 ? Z : -Z + 0.6, y0: yd, bulwark: 1.0, kit: ['searchlight', 'pelorus'] });
+    L.far = { band: [b0, b1, 'win'], step: yd };
+  } else if (st === 'house' || st === 'hangar') { // the Deckhouse (with the boat bays when bay) and the Helicopter Hangar (its roller door aft)
+    const e = 0.2, th = 0.25, yw = Y - th, hg = st === 'hangar', ln = lean ? 0.3 : 0, yl = -Y + 2.5;
+    L.e = e; L.roof = { th, e: ln ? 0.3 : 0 }; L.ch = ln ? 0.4 : 0;
+    L.levels = ln ? [[-Y, e, e, e, e], [yl, e, e, e, e], [yw, e + ln, e + ln, e + ln, e + ln]] : [[-Y, e, e, e, e], [yw, e, e, e, e]];
+    if (hg) {
+      add({ k: 'roller', f: 'aft', a0: -Z + 0.9, a1: Z - 0.9, b1: (ln ? yl : yw) - 0.5 });
+      if (free('fore')) add({ k: 'door', f: 'fore', a: Z - 1.6, w: 0.8, h: 1.9 });
+      for (const s of ['stbd', 'port']) {
+        if (free(s)) { add({ k: 'door', f: s, a: -X + 1.6, w: 0.8, h: 1.9 }); add({ k: 'rafts', f: s, a0: X - 4.2, a1: X - 0.8, b0: -Y + 0.3, n: 2, rows: 2 }); if (!ln) add({ k: 'ladder', f: s, a: -X + 0.6, h: yw + Y }); }
+        add({ k: 'louvre', f: s, a: 0.4, b: -Y + 1.2, w: 1.2, h: 0.9 });
+        if (!ln) for (const a of [-X + 3.4, -X + 4.6]) add({ k: 'port', f: s, a, b: Y - 1.6, r: 0.2 });
+      }
+    } else {
+      const bay = !!c.bay;
+      if (bay) L.bay = { x0: -3, x1: 3, y1: -Y + 2.4, dz: 2.2 };
+      for (const s of ['stbd', 'port']) {
+        if (!ln) for (let i = 0; i < 5; i++) { const a = -X + 1.4 + i * 1.6; if (!bay || a < -3.3 || a > 3.3) add({ k: 'port', f: s, a, b: Y - 1.5, r: 0.2 }); }
+        add({ k: 'louvre', f: s, a: bay ? X - 2.2 : -3.6, b: -Y + 1.2, w: 1.0, h: 0.8 }, { k: 'louvre', f: s, a: bay ? -X + 2.6 : -2.4, b: -Y + 1.2, w: 1.0, h: 0.8 });
+        if (free(s)) {
+          add({ k: 'door', f: s, a: bay ? X - 3.8 : -X + 2.2, w: 0.8, h: 1.9 });
+          if (!bay) add({ k: 'rafts', f: s, a0: X - 4.6, a1: X - 1.2, b0: -Y + 0.3, n: 2, rows: 2 }, { k: 'rafts', f: s, a0: -1.7, a1: 1.7, b0: -Y + 0.3, n: 2, rows: 2 });
+          if (bay) add({ k: 'davit', f: s, a: 0 });
+        }
+      }
+      for (const f of ['fore', 'aft']) if (free(f)) { add({ k: 'door', f, a: f === 'fore' ? 2.4 : -2.4, w: 0.8, h: 1.9 }); if (!ln) add({ k: 'ladder', f, a: f === 'fore' ? -Z + 1.2 : Z - 1.2, h: yw + Y }); }
+    }
+    L.far = {};
+  } else if (st === 'shStealth') { // the Stealth Superstructure: facets about a knuckle, a raked front with the flush window band
+    const k = 0.45, yk = -Y + h * 0.45, e = 0.05;
+    L.facets = { k, yk, rake: 0.45 }; L.e = e; L.roof = { th: 0, e: 0 };
+    L.levels = [[-Y, e, e, k, k], [yk, e + 0.45 * 0.45, e, e, e], [Y, e + 0.45, k, k, k]]; // (fore raked 0.45 m over its height; aft plain to the knuckle; the sides out to it and in above)
+    L.band = { y0: Y - 1.55, y1: Y - 0.7 }; // (the flush window band across the front facet and round the front of each side)
+    for (const s of ['stbd', 'port']) for (const a of [-X + 3, X - 9]) add({ k: 'flushDoor', f: s, a, w: 0.9, h: 1.9 });
+    add({ k: 'flushDoor', f: 'aft', a: 0, w: 1.0, h: 1.9 });
+    L.panel = 3;
+    L.far = {};
+  } else if (st === 'funnel') { // the Funnel: a casing tapering 6 % to a raked top, two uptakes standing out of it, louvred intakes, the black cap
+    const tp = 0.06, rake = 0.45;
+    L.funnel = { tp, rake, cap: 0.8, ups: [[-w * 0.17, 0, Math.min(0.55, D * 0.15)], [w * 0.17, 0, Math.min(0.48, D * 0.13)]], lip: 0.5 };
+    both({ k: 'grille', a: 0.3, b: -Y + 1.6, w: 1.6, h: 1.4 });
+    add({ k: 'ladder', f: 'aft', a: D * 0.25, h: h - 0.9 });
+    L.far = { top: 0.8 };
+  } else if (st === 'helipad') { // the Helicopter Deck: the slab, its markings (the landing circle, line-up line, edge line), nets and lights
+    const dk = d.deck || { hl: w / 2 - 0.5, hw: Z - 0.5 }, R = Math.min(dk.hl, dk.hw) * 0.62;
+    L.pad = { hw: dk.hw, hl: dk.hl, circle: { x: 0, r: R, t: 0.4 }, lineUp: { t: 0.4 }, edge: { inset: 0.3, t: 0.4 }, groove: { x0: -R * 0.9, x1: R * 0.9, w: 0.35, d: 0.06 }, net: { z0: dk.hw, z1: Z, drop: 0.3 }, lights: Math.max(4, Math.round(w / 2.2)) };
+    L.far = {};
+  } else if (st === 'console') { // the Helm Console: its body, a curved windscreen, the wheel, a binnacle, a leaning post, a pintle post to its top
+    L.con = { body: [-X + 0.12, X - 0.06, -Y, -Y + 0.92], dash: 0.22, screen: { x: X - 0.06, y0: -Y + 0.92, y1: Y - 0.12, rake: 0.18 }, post: { x: 0, r: 0.05 }, lean: -X + 0.18, seat: true };
+    L.far = {};
+  } else if (st === 'lattice') { // the Lattice Mast: a truss raked aft (or, aegis, a raked tripod), platforms, yards, domes, a top block
+    const aeg = !!c.aegis;
+    L.mast = { tripod: aeg, foot: [X - 0.12, Z - 0.12], top: [0.38, 0.38], rake: 0.35, y0: -Y, y1: Y - 0.45, r: 0.07, plat: [{ y: -Y + h * 0.52, r: 1.1 }], yard: { y: -Y + h * 0.7, half: Z - 0.06 }, domes: [{ z: -Z + 0.35, y: -Y + h * 0.52 + 0.4, r: 0.26 }, { z: Z - 0.35, y: -Y + h * 0.52 + 0.4, r: 0.26 }], block: { y0: Y - 0.45, y1: Y, hx: 1.2, hz: 0.6 }, soot: 1.5 };
+    L.far = { top: 1.5 };
+  } else if (st === 'pole') { // the Pole Mast: a tapered pole, a yard with its lights, a top bracket with a gearbox block
+    L.mast = { pole: true, r0: w * 0.24, r1: w * 0.11, y0: -Y, y1: Y - 0.3, yard: { y: -Y + h * 0.62, half: Z - 0.04 }, block: { y0: Y - 0.3, y1: Y, hx: w * 0.42, hz: Z - 0.02 }, soot: 0.6 };
+    L.far = { top: 0.6 };
+  } else if (st === 'tdecoy') { // the Torpedo Decoy: its winch drum on a frame, a sheave over the stern and the towed body in its cradle
+    L.tdec = { frame: [-X, -X + w * 0.48], drum: { x: -X + w * 0.24, r: Math.min(Y * 0.7, 0.2), half: Z - 0.08 }, body: { x0: -X + w * 0.52, x1: X - 0.05, r: Math.min(0.13, Y * 0.42) }, sheave: { x: X - 0.12, r: 0.12 } };
+    L.far = {};
+  } else if (st === 'screw') {
+    L.screw = { n: d.type === 'screwS' ? 3 : d.type === 'screwL' ? 5 : 4, skew: 0.55, rake: 0.08, hub: Math.min(0.22, w * 0.3) * (d.type === 'screwL' ? 1.6 : 1) };
+  }
+  return L;
+}
+// [WP16c] a building's wall inset from its box face f ('fore', 'aft', 'port', 'stbd') at height y (shKitLay's levels)
+function shKitInset(L, f, y) {
+  const V = L.levels, k = { fore: 1, aft: 2, port: 3, stbd: 4 }[f];
+  if (!V) return 0;
+  if (y <= V[0][0]) return V[0][k];
+  for (let i = 1; i < V.length; i++) if (y <= V[i][0]) { const t = (y - V[i - 1][0]) / (V[i][0] - V[i - 1][0] || 1); return V[i - 1][k] + (V[i][k] - V[i - 1][k]) * t; }
+  return V[V.length - 1][k];
+}
 function shKit2(ctx, p, lw) {
   const d = p.def, x = p.x, y = p.y, w = d.w, h = d.h, l = x - w / 2, r = x + w / 2, b = y - h / 2, t = y + h / 2, st = d.style, sk = PartPaint.skin;
   const paint = () => (sk && (sk.camo || sk.paint) ? skinFill(ctx, l, r) : shBase());
