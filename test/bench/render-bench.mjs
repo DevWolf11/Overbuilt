@@ -745,7 +745,7 @@ if (A_DIR && (flag('check') || flag('same'))) {
   if (flag('check')) for (const r of results) {
     if (!SHIPS.includes(r.scene)) continue;
     const id = `${r.scene} ${r.profile} ${r.quality}`, sh = (r.B.ships || []).filter((x) => !x.hangar), me = sh.find((x) => x.active) || sh[0];
-    const own = (o) => pv(o, 'canvas', 'draws') - (o.base0 ? pv(o.base0, 'canvas', 'draws') : 0);
+    const own = (o) => pv(o, 'canvas', 'draws') - (o.base0 ? (o.base0.canvas || {}).draws || 0 : 0); // (base0 is a frame's pass counts themselves)
     console.log(`SHIPS ${id}: ${sh.map((x) => `${x.name} ${x.tier} k ${x.k} draws ${x.draws} shadow ${x.shadow} tris ${x.tris} bytes ${x.bytes}`).join('; ') || '(no ship layer on B)'} | ship draws A ${own(r.A)} B ${own(r.B)}`);
     budget(`${id}: programs ≤ A`, r.B.glPrograms <= r.A.glPrograms, [r.A.glPrograms, r.B.glPrograms]);
     if (r.scene === 'shipbig' || r.scene === 'phonechase') if (me) budget(`${id}: the Arley at ${me.tier}: ≤ 22 draws, ≤ 10 shadow draws, ≤ 92 k triangles (T1's row)`, me.tier !== 'T1' || (me.draws <= 22 && me.shadow <= 10 && me.tris <= 92000), me);
