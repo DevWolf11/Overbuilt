@@ -218,9 +218,10 @@ const SHIP = {
     // within `clrT` s). [WP10b] s1b-3: a close hull more than 80° off her course that her turn to the side would sweep
     // her bow across is gone round the long way (longWay). [WP10b] her engines stopped by her orders and her track ahead
     // clear, still carrying way onto such a hull (within `dftT` s of it at the speed she closes it, her keel's nearest
-    // point to its): her way taken off, ahead or astern, until under `dftU` m/s of it (driftOn)
+    // point to its), under `dftV` m/s and wanting none: her way taken off, ahead or astern but never the one and then the
+    // other, until under `dftU` m/s of it (driftOn)
     gapT: 3, lead: 8, side: 20, wayM: 20, wayN: 2, turn: 1, lag: 0.5, wayH: 0.5, wayD: 2, stopA: 0.22, stopT: 5, turnT: 12, turnK: 3, clrT: 6, turnV: 10, turnH: 4, uwU: 3, uwK: 0.25,
-    dftT: 60, dftU: 0.3,
+    dftT: 60, dftU: 0.3, dftV: 2,
     shoal: 3 }, // ([WP10b] S1: a wreck standing within her draft and `shoal` m of the surface is met as a hull lying stopped)
   // ---- waves (§5.1): at Moderate, [amplitude m, period s, direction ° from the swell's heading, phase rad]
   SEA: { calm: { a: 0.3, t: 0.75 }, moderate: { a: 1.0, t: 1.0 }, rough: { a: 2.5, t: 1.36 } }, // amplitude and period factors
@@ -5357,6 +5358,7 @@ const Ship = (() => {
       a.way = nS ? wayOf(v, a, F, psi, hdg + clamp(off + a.stEdge, -90 * DEG, 90 * DEG), u, nS, Math.abs(off + a.stEdge) > 90 * DEG) : ((a.wayA = a.wayK = false), null); // ([WP10b] s1b-5: the latch is the hull's she was late for)
       a.wayU = u; // (her way along her heading, m/s: helm's)
       a.dft = nS && a.way == null ? driftOn(v, psi, nS) : false; // [WP10b] (her engines stopped: helm's)
+      if (!a.dft) a.dftS = 0;
       return nS ? longWay(v, hdg, psi, h, nS) : h;
     }
     return hdg + clamp(off, -90 * DEG, 90 * DEG);
@@ -5701,7 +5703,10 @@ const Ship = (() => {
     const A = a.avoid && now < a.avoid.until ? a.avoid : null;
     if (A) { hdg = a.want + A.off; if (A.slow) tel = Math.min(tel, a.state === 'comb' && !a.nb ? 4 : 1); } // ([WP10b] a Naval Practice battle's ship slows for the shallows even combing a torpedo's track)
     if (a.nb && a.way != null) tel = a.way === 1 && tel === 0 && a.state !== 'hold' && a.wayU > 1 ? (asternClear(v, F, psi) ? -1 : 0) : Math.min(tel, a.way); // [WP10b] finish2 (a hull lying stopped on her track ahead: her way off)
-    else if (a.nb && a.dft && tel === 0 && a.state !== 'hold' && Math.abs(a.wayU) > SHIP.NBATTLE.dftU) tel = a.wayU > 0 ? (asternClear(v, F, psi) ? -1 : 0) : 1; // [WP10b] (her engines stopped, her way carrying her onto such a hull: taken off; sternway at Slow ahead, her track ahead clear: driftOn)
+    else if (a.nb && a.dft && tel === 0 && a.state !== 'hold' && (a.state !== 'column' || a.ksW < 0.5) && v.speed() < SHIP.NBATTLE.dftV) { // [WP10b] (her engines stopped, her way carrying her onto such a hull: taken off; sternway at Slow ahead, her track ahead clear: driftOn)
+      const s = a.wayU > SHIP.NBATTLE.dftU ? -1 : a.wayU < -SHIP.NBATTLE.dftU ? 1 : 0; // (never ahead after astern or astern after ahead while it lasts: in seeded battles, column followers whose Stop was only a rung down from their speed went Slow astern at 5-11 m/s and back ahead, four to eight times a minute)
+      if (s && a.dftS !== -s) { a.dftS = s; tel = s < 0 ? (asternClear(v, F, psi) ? -1 : 0) : 1; }
+    }
     // ([WP10b] S1: her helm stopping her engines while she is still under way toward such a hull: Slow astern, to take her
     // way off before it rather than coast, as a ship with her engines stopped answers her helm little and one on
     // waterjets not at all: an allied Vizby in column, her engines stopped as she closed on her lead, coasted at 7 m/s
@@ -6599,6 +6604,7 @@ const Ship = (() => {
   // fast, a rung at most every NBATTLE.telT s; Stop wanted and under 1 m/s: Stop
   function keepSpeed(v, a, want, now) {
     const V = v.speed();
+    a.ksW = want; // ([WP10b] the speed her column wants: driftOn's, for a Stop that is wanted)
     let t = clamp(v.sh.tel | 0, 0, 4);
     if (!(now - (a.ksAt || -Infinity) < NB.telT) || now < a.ksAt) {
       if (V < want - 1 && t < 4) { t++; a.ksAt = now; }

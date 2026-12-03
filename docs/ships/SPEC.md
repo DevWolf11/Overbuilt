@@ -1117,12 +1117,14 @@ back onto it; a waterjet's bucket turns her the other way). Judged on no measure
 with her course clear of a hull 400 m ahead had gone Half astern at once; judged only within her stopping distance
 till her turn showed, a ship 320 m from a hull lying 30° across her bow, 12° of turn short of clearing it, still went
 astern where she would have turned 52 m clear. A ship too slow for her stopping distance to be more than its margin is
-left to the turn's reckoning above. With her engines stopped by her own orders (her column's station; never a zone she
-holds) and her track ahead clear, a ship whose way over the ground still carries her onto such a hull (her keel line's
-nearest point to its keel line, less both half beams, within `dftT` 60 s at the speed she closes it) takes that way
-off, Slow astern for way ahead and Slow ahead for sternway, until it is under `dftU` 0.3 m/s (`driftOn`): a Vizby in
-column whose lead lay stopped, her helm hard over and useless at 0.5-2.5 m/s, had skidded her stern onto it over three
-minutes, mooring under 0.5 m/s having stopped her short only by chance.
+left to the turn's reckoning above. With her engines stopped by her own orders and a Stop wanted (her column's
+station, not a rung down from her speed; never a zone she holds), under `dftV` 2 m/s and her track ahead clear, a ship
+whose way over the ground still carries her onto such a hull (her keel line's nearest point to its keel line, less
+both half beams, within `dftT` 60 s at the speed she closes it) takes that way off, Slow astern for way ahead and Slow
+ahead for sternway but never the one after the other, until it is under `dftU` 0.3 m/s (`driftOn`; at any speed, and
+for a Stop that was only a rung down, column followers in seeded battles had gone astern at 5-11 m/s and back ahead
+four to eight times a minute): a Vizby in column whose lead lay stopped, her helm hard over and useless at 0.5-2.5
+m/s, had skidded her stern onto it over three minutes, mooring under 0.5 m/s having stopped her short only by chance.
 **Her guns [WP10b]** hold their fire while a ship of her side lies within `AI.ffW` 60 m and 1 % of the range (and her
 reach) of the line to her target or of the line to the point they are laid on (the fall of shot walks that point up to a
 quarter of the range off the target).
