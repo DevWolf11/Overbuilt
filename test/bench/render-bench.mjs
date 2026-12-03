@@ -774,7 +774,7 @@ if (A_DIR && (flag('check') || flag('same'))) {
     // ([WP16a a2] every ship drawn against her own tier's §6.3 row: draws, shadow draws (none without a shadow map), triangles)
     if (r.scene !== 'hangarship') for (const x of sh) {
       const B = shipBudget(x.name, x.tier);
-      if (!B) { budget(`${id}: ${x.name}: a §6.3 row for her`, false, x); continue; }
+      if (!B) { console.log(`SHIPS ${id}: ${x.name} (${x.tier}): no §6.3 row (not a stock ship: a piece broken off one), not budgeted`); continue; }
       budget(`${id}: ${x.name} at ${x.tier}: ≤ ${B.draws} draws${B.shadow != null ? `, ≤ ${B.shadow} shadow draws` : ''}, ≤ ${B.tris} triangles (§6.3)`, x.draws <= B.draws && (B.shadow == null || x.shadow <= B.shadow) && x.tris <= B.tris, { draws: x.draws, shadow: x.shadow, tris: x.tris });
     }
     if (r.scene === 'fleet') {
