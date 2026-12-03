@@ -1029,6 +1029,12 @@ const Parts3D = (() => {
   // a plate's own tone (touched-up paint): rgb within ±3 % (× k), by a hash of the point given (pass the plate's middle, so
   // every piece of one plate takes the same tone); keeps the paint mark
   function wear(rgb, x, y, z, k = 1) { return SC.k(rgb, 1 + 0.03 * k * (2 * hash3(x, y, z) - 1)); }
+  // [WP16b] rust that runs: a colour that fades from mix m (of SC.rust) at height y0 to none len below it, worked out a
+  // vertex at a time by the hull's paintRec (its piece's own colour stays col: camouflage and shading as before); the
+  // runs under a hawse pipe as fractions of its rust's half-width (RUST_X, edges) and [run, length × 1.6k] (RUST_RUNS:
+  // the strips between them that rust, the others clean plate)
+  const rustFade = (col, m, y0, len) => { const c = SC.k(col, 1); c.fade = [m, y0, Math.max(0.05, len)]; return c; };
+  const RUST_X = [-0.85, -0.5, -0.25, 0.2, 0.45, 0.9], RUST_RUNS = [[0, 0.55], [2, 1], [4, 0.7]];
 
   // ---- SG(S): an indexed, vertex-coloured geometry builder for ship pieces (S: the part's SKINS entry, or null).
   // Colours: linear rgb arrays (SC), or a function (x, y, z, nx, ny, nz) => rgb of a vertex's place and normal in part
@@ -2071,7 +2077,9 @@ const Parts3D = (() => {
         if (C.strake) for (let k = 1; k < 12; k++) { const c = k * C.strake; if (ytop - c < hi + 0.3) break; lines[1].push({ t: 'g', c, plate: true }); }
         if (C.knuckle) lines[1].push({ t: 'g', c: C.knuckle });
         for (const xs0 of C.scuppers) { const B = [xs0 - 0.15, xs0 + 0.15]; for (const c of B) local.push({ g: 1, L: { t: 'x', c }, box: [B[0], B[1], -Infinity, Infinity] }); local.push({ g: 1, L: { t: 'g', c: C.streak }, box: [B[0], B[1], -Infinity, Infinity] }); }
-        for (const r of C.rust) { const h = 1.6 * D.k, w = r.r, sp = w + 0.4 * h; local.push({ g: 1, L: { t: 'l', a: 1, b: 0.4, c: r.x + w + 0.4 * r.y }, box: [r.x + w - 0.05, r.x + sp + 0.05, r.y - h, r.y] }, { g: 1, L: { t: 'l', a: 1, b: -0.4, c: r.x - w - 0.4 * r.y }, box: [r.x - sp - 0.05, r.x - w + 0.05, r.y - h, r.y] }, { g: 1, L: { t: 'y', c: r.y - h }, box: [r.x - sp, r.x + sp, r.y - h - 0.05, r.y - h + 0.05] }); }
+        // (the rust under a hawse pipe: narrow runs of their own lengths, each fading down its length, with clean plate
+        // between: RUST_RUNS; their edges, tops and each run's foot cut, the pipe's own lip over their tops)
+        for (const r of C.rust) { const h = 1.6 * D.k, w = r.r, xs = RUST_X.map((f) => r.x + f * w); for (const c of xs) local.push({ g: 1, L: { t: 'x', c }, box: [c - 0.05, c + 0.05, r.y - h - 0.05, r.y + 0.05] }); local.push({ g: 1, L: { t: 'y', c: r.y }, box: [xs[0] - 0.05, xs[xs.length - 1] + 0.05, r.y - 0.05, r.y + 0.05] }); for (const [i0, f] of RUST_RUNS) local.push({ g: 1, L: { t: 'y', c: r.y - f * h }, box: [xs[i0] - 0.05, xs[i0 + 1] + 0.05, r.y - f * h - 0.05, r.y - f * h + 0.05] }); }
         if (d.shull.ends && d.shull.ends.fore === 'closed' && (cls === 'X' || cls === 'L')) local.push({ g: 1, L: { t: 'y', c: hi + 0.3 }, box: [(x0 + H.x1) / 2, Infinity, -Infinity, Infinity] });
       }
       const m = cls === 'X' ? 0.7 : cls === 'L' ? 0.6 : 0.5;
@@ -2102,8 +2110,13 @@ const Parts3D = (() => {
       if (g !== 1 || stealth) return col;
       const gd = ydAt(c[0], i) - y;
       if (C.knuckle && gd < C.knuckle) col = SC.k(col, 1.035);
-      for (const xs0 of C.scuppers) if (Math.abs(c[0] - xs0) < 0.15 && gd < C.streak) return SC.mix(col, SC.rust, 0.22);
-      for (const r of C.rust) { const h = 1.6 * D.k; if (Math.sign(c[2]) === r.s && y < r.y && y > r.y - h && Math.abs(c[0] - r.x) < r.r + 0.4 * (r.y - y)) return SC.mix(col, SC.rust, 0.34); }
+      for (const xs0 of C.scuppers) if (Math.abs(c[0] - xs0) < 0.15 && gd < C.streak) return rustFade(col, 0.22, ydAt(c[0], i), C.streak);
+      for (const r of C.rust) {
+        const h = 1.6 * D.k, u = (c[0] - r.x) / r.r;
+        if (Math.sign(c[2]) !== r.s || y > r.y || y < r.y - h || u < RUST_X[0] || u > RUST_X[RUST_X.length - 1]) continue;
+        for (const [i0, f] of RUST_RUNS) if (u > RUST_X[i0] && u < RUST_X[i0 + 1]) return y > r.y - f * h ? rustFade(col, 0.34, r.y, f * h) : col;
+        return col;
+      }
       if (d.shull.ends && d.shull.ends.fore === 'closed' && (cls === 'X' || cls === 'L') && y < hi + 0.3 && c[0] > (x0 + H.x1) / 2) col = SC.mix(col, SC.salt, 0.22);
       return col;
     };
@@ -2115,7 +2128,8 @@ const Parts3D = (() => {
         const f = rec.pf[q], g = grp[f];
         cen[0] = rec.pc[q * 3]; cen[1] = rec.pc[q * 3 + 1]; cen[2] = rec.pc[q * 3 + 2];
         const rgb = colourOf(cen, f, slabOf[f]), isPaint = camo && !!rgb.paint ? 1 : 0;
-        for (let v = rec.pv[q]; v < rec.pv[q + 1]; v++) { const sh = shadeAt(rgb, rec.Y[v], g), o = (v - v0) * 3; Cc[o] = rgb[0] * sh; Cc[o + 1] = rgb[1] * sh; Cc[o + 2] = rgb[2] * sh; }
+        const F = rgb.fade; // (a rust run: its mix fades down its length, a vertex at a time)
+        for (let v = rec.pv[q]; v < rec.pv[q + 1]; v++) { const sh = shadeAt(rgb, rec.Y[v], g), o = (v - v0) * 3, t = F ? F[0] * clamp(1 - (F[1] - rec.Y[v]) / F[2], 0, 1) : 0; Cc[o] = (rgb[0] + (SC.rust[0] - rgb[0]) * t) * sh; Cc[o + 1] = (rgb[1] + (SC.rust[1] - rgb[1]) * t) * sh; Cc[o + 2] = (rgb[2] + (SC.rust[2] - rgb[2]) * t) * sh; }
         for (let t = rec.pt[q]; t < rec.pt[q + 1]; t++) PT[t - t0] = isPaint;
       }
     };
