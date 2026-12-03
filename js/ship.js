@@ -216,8 +216,11 @@ const SHIP = {
     // from when her heading last swung the other way with her helm over toward her side for `turnH` s; then by her
     // measured turn, and never while her heading clears it
     // within `clrT` s). [WP10b] s1b-3: a close hull more than 80° off her course that her turn to the side would sweep
-    // her bow across is gone round the long way (longWay)
+    // her bow across is gone round the long way (longWay). [WP10b] her engines stopped by her orders and her track ahead
+    // clear, still carrying way onto such a hull (within `dftT` s of it at the speed she closes it, her keel's nearest
+    // point to its): her way taken off, ahead or astern, until under `dftU` m/s of it (driftOn)
     gapT: 3, lead: 8, side: 20, wayM: 20, wayN: 2, turn: 1, lag: 0.5, wayH: 0.5, wayD: 2, stopA: 0.22, stopT: 5, turnT: 12, turnK: 3, clrT: 6, turnV: 10, turnH: 4, uwU: 3, uwK: 0.25,
+    dftT: 60, dftU: 0.3,
     shoal: 3 }, // ([WP10b] S1: a wreck standing within her draft and `shoal` m of the surface is met as a hull lying stopped)
   // ---- waves (§5.1): at Moderate, [amplitude m, period s, direction ° from the swell's heading, phase rad]
   SEA: { calm: { a: 0.3, t: 0.75 }, moderate: { a: 1.0, t: 1.0 }, rough: { a: 2.5, t: 1.36 } }, // amplitude and period factors
@@ -5353,9 +5356,34 @@ const Ship = (() => {
       if (!nS) a.stEdge = 0;
       a.way = nS ? wayOf(v, a, F, psi, hdg + clamp(off + a.stEdge, -90 * DEG, 90 * DEG), u, nS, Math.abs(off + a.stEdge) > 90 * DEG) : ((a.wayA = a.wayK = false), null); // ([WP10b] s1b-5: the latch is the hull's she was late for)
       a.wayU = u; // (her way along her heading, m/s: helm's)
+      a.dft = nS && a.way == null ? driftOn(v, psi, nS) : false; // [WP10b] (her engines stopped: helm's)
       return nS ? longWay(v, hdg, psi, h, nS) : h;
     }
     return hdg + clamp(off, -90 * DEG, 90 * DEG);
+  }
+  // [WP10b] a hull lying stopped (STK, n numbers) that her way over the ground carries her onto: her keel line's nearest
+  // point to its keel line, less both half beams, within NBATTLE.dftT s at the speed she closes it (her velocity toward
+  // that point, over 0.1 m/s). (An allied Vizby in column, her lead lying stopped 300 m ahead, backed her way off for
+  // the hull on her track and turned clear of it, then lay with her engines stopped, as her column's station has it, her
+  // helm hard over and useless at 0.5-2.5 m/s, and her way, skidding 30-40° off her heading, carried her stern onto her
+  // lead for three minutes: 52 m between the hulls, then 14 m at 120 s and 8 m into it at 200 s. Mooring under
+  // SHIP.MOOR.v had caught her at 22 m on e839ebe only because her drift had happened to slow under it)
+  function driftOn(v, psi, n) {
+    const S = v.sh, ve = v.vx * S.E.x + v.vy * S.E.y + v.vz * S.E.z, vn = v.vx * S.N.x + v.vy * S.N.y + v.vz * S.N.z;
+    const se = Math.sin(psi), cn = Math.cos(psi), b = bowOf(v), st = sternOf(v), hb = beamOf(S);
+    for (let i = 0; i < n; i += 6) {
+      const ax = STK[i], ay = STK[i + 1], dx = STK[i + 2] - ax, dy = STK[i + 3] - ay, l2 = dx * dx + dy * dy;
+      let g = Infinity, pe = 0, pn = 0;
+      for (let k = 0; k <= 8; k++) { // (her keel, bow to stern, against its keel segment)
+        const x = b - ((b + st) * k) / 8, e = se * x, m = cn * x, t = l2 > 1e-9 ? clamp(((e - ax) * dx + (m - ay) * dy) / l2, 0, 1) : 0;
+        const qe = ax + dx * t - e, qn = ay + dy * t - m, d = Math.hypot(qe, qn);
+        if (d < g) { g = d; pe = qe; pn = qn; }
+      }
+      const c = g > 1e-6 ? (ve * pe + vn * pn) / g : 0;
+      g -= hb + STK[i + 4];
+      if (c > 0.1 && g < c * SHIP.NBATTLE.dftT) return true;
+    }
+    return false;
   }
   // [WP10b] s1b-3: her turn to h (the short way round) would sweep her bow across a hull lying stopped that stopOff
   // doesn't see (more than 80° off her course) within NBATTLE.wayN × her length of her bow: her helm goes hard over the
@@ -5671,6 +5699,7 @@ const Ship = (() => {
     const A = a.avoid && now < a.avoid.until ? a.avoid : null;
     if (A) { hdg = a.want + A.off; if (A.slow) tel = Math.min(tel, a.state === 'comb' && !a.nb ? 4 : 1); } // ([WP10b] a Naval Practice battle's ship slows for the shallows even combing a torpedo's track)
     if (a.nb && a.way != null) tel = a.way === 1 && tel === 0 && a.state !== 'hold' && a.wayU > 1 ? (asternClear(v, F, psi) ? -1 : 0) : Math.min(tel, a.way); // [WP10b] finish2 (a hull lying stopped on her track ahead: her way off)
+    else if (a.nb && a.dft && tel === 0 && a.state !== 'hold' && Math.abs(a.wayU) > SHIP.NBATTLE.dftU) tel = a.wayU > 0 ? (asternClear(v, F, psi) ? -1 : 0) : 1; // [WP10b] (her engines stopped, her way carrying her onto such a hull: taken off; sternway at Slow ahead, her track ahead clear: driftOn)
     // ([WP10b] S1: her helm stopping her engines while she is still under way toward such a hull: Slow astern, to take her
     // way off before it rather than coast, as a ship with her engines stopped answers her helm little and one on
     // waterjets not at all: an allied Vizby in column, her engines stopped as she closed on her lead, coasted at 7 m/s
