@@ -2766,9 +2766,16 @@ const Parts3D = (() => {
       }
       // the anchors in their hawse pipes (a dark lip 8 cm proud of the side, the anchor stowed under it) and their chains
       if (!stealth) D.anchors.forEach((A, i) => {
-        const g = SG(null), k = D.k, n = [0, 0, A.side];
-        g.wall([A.x, A.y, A.z], n).cyl([0, 0, -0.04], [0, 0, 0.08], 0.28 * k, 0.28 * k, SC.soot, { seg: 12 });
-        g.box(-0.07 * k, 0.07 * k, -0.75 * k, -0.18 * k, 0.04, 0.04 + 0.12 * k, SC.steelDark).box(-0.36 * k, 0.36 * k, -0.95 * k, -0.75 * k, 0.04, 0.04 + 0.16 * k, SC.steelDark);
+        // (seated on the bow's own side: the plane through the hawse point that the side makes over the anchor's span, its
+        // rake fore and aft and its flare, not a fore-and-aft wall, which buried the crown's after end and floated its fore end
+        // half a metre off a fine bow; each piece's back reaches 0.2 m into the side, so what curvature is left never floats it)
+        const g = SG(null), k = D.k, s = A.side, hb = (x, y) => shHalfBeam(d, x, y), ex = 0.36 * k;
+        const hx = (hb(A.x + ex, A.y) - hb(A.x - ex, A.y)) / (2 * ex), hy = (hb(A.x, A.y + 0.28 * k) - hb(A.x, A.y - 0.95 * k)) / (1.23 * k);
+        const nl = Math.hypot(hx, hy, 1), W = [-hx / nl, -hy / nl, s / nl], ty = [0, 1, s * hy], td = ty[0] * W[0] + ty[1] * W[1] + ty[2] * W[2];
+        let V = [ty[0] - td * W[0], ty[1] - td * W[1], ty[2] - td * W[2]]; const vl = Math.hypot(V[0], V[1], V[2]) || 1; V = [V[0] / vl, V[1] / vl, V[2] / vl];
+        const U = [V[1] * W[2] - V[2] * W[1], V[2] * W[0] - V[0] * W[2], V[0] * W[1] - V[1] * W[0]];
+        g.frame([A.x, A.y, A.z], U, V, W).cyl([0, 0, -0.2], [0, 0, 0.08], 0.28 * k, 0.28 * k, SC.soot, { seg: 12 });
+        g.box(-0.07 * k, 0.07 * k, -0.75 * k, -0.18 * k, -0.2, 0.04 + 0.12 * k, SC.steelDark).box(-0.36 * k, 0.36 * k, -0.95 * k, -0.75 * k, -0.2, 0.04 + 0.16 * k, SC.steelDark);
         g.frame();
         list.push(...g.pieces('near'));
         const C = D.chain[i];
