@@ -2854,8 +2854,8 @@ const Parts3D = (() => {
         const xa = H.x0 + 0.55, [ya, ba] = shHullDress(d).edge(xa), zb = Math.max(0.3, ba - shTubeLay(d).r - 0.15), top = ya + 1.9;
         if (!inBox([xa - 0.1, xa + 0.1, -zb, zb, ya, top])) {
           const g2 = SG(null);
-          for (const s of [-1, 1]) g2.cyl([xa, ya, s * zb], [xa, top, s * zb], 0.045, 0.045, SC.white, { seg: 6, smooth: false }); // (Ø 9 cm: a stainless arch's legs)
-          g2.cyl([xa, top - 0.045, -zb], [xa, top - 0.045, zb], 0.045, 0.045, SC.white, { seg: 6, smooth: false, caps: [false, false] });
+          for (const s of [-1, 1]) g2.cyl([xa, ya, s * zb], [xa, top, s * zb], 0.03, 0.03, SC.white, { seg: 6, smooth: false }); // (Ø 6 cm: a tall rod's most, §3.1a)
+          g2.cyl([xa, top - 0.03, -zb], [xa, top - 0.03, zb], 0.03, 0.03, SC.white, { seg: 6, smooth: false, caps: [false, false] });
           g2.cyl([xa, top, 0], [xa, top + 0.12, 0], 0.17, 0.17, SC.white, { seg: 10 }).cyl([xa, top + 0.12, 0.3], [xa, top + 0.32, 0.3], 0.025, 0.025, SC.lamp, { seg: 6, smooth: false });
           list.push(...g2.pieces('fine', { tall: true })); DRESS_TALL.add('arch');
         }
@@ -5662,7 +5662,7 @@ void main() {
     // the label patches: on by their stroke, only where the near loft draws
     const showTail = new Set();
     if (S.labels) for (const it of S.labels.meshes) {
-      const want = on && t <= 1 && (it.on ? S.kd * it.stroke >= 0.85 : S.kd * it.stroke >= 1);
+      const want = !S.broken && t <= 1 && (it.on ? S.kd * it.stroke >= 0.85 : S.kd * it.stroke >= 1); // [WP16b] (whatever SL.on is: her rigs alone leave their tails out for them, as her layers do)
       if (want !== it.on) { it.on = want; S.dirty = true; }
       it.mesh.visible = it.on;
       if (it.on) showTail.add(it.part);
@@ -5725,6 +5725,7 @@ void main() {
         U.merged = merged;
         if (R && R.own) {
           const has = (k) => d.includes(k), cls = ['midOnly', 'mid', 'near', 'fine'].filter((k) => has(k) || (k === 'near' && has('tail')));
+          while (cls.length > 1 && cls[cls.length - 1] !== 'near' && !(R[cls[cls.length - 1]][1] > 0)) cls.pop(); // [WP16b] (an empty class last left out: a span to an empty fine run took in the tail before it, under its patch)
           let rg = [0, 0];
           if (cls.length) { rg = runSpan(R, cls[0], cls[cls.length - 1], cls[cls.length - 1] === 'near' && !has('tail')); if (cls[0] === 'near' && !has('near') && has('tail')) rg = [R.tail[0], R.tail[1]]; }
           U.range = rg;
@@ -5814,6 +5815,16 @@ void main() {
       const E = slEntries(vm);
       let near = false, fine = false;
       for (const e of E) { if (e.kind === 'cap') continue; const R = slRuns(e); if (R.near[1] > 0 || R.tail[1] > 0) near = true; if (R.fine[1] > 0) fine = true; }
+      // [WP16b] (her fine chunks never built, as for a ship sunk at range without the camera ever within T0, now that her
+      // hulls' rails are fine pieces: built here at once, as slReveal installs them, so her layers are kept; they were let
+      // go and her rigs baked whole)
+      if (fine && !(near && !(S.body && S.body.near)) && !(S.fine && S.fine.dressV === S.dressV)) {
+        if (S.jobs.fine) { const J = S.jobs.fine; J.done = true; const i = SL.q.indexOf(J); if (i >= 0) SL.q.splice(i, 1); S.jobs.fine = null; }
+        S.pend = S.pend.filter((L) => L.kind !== 'fine');
+        drain(slFineJob(vm));
+        const L = S.pend.find((L2) => L2.kind === 'fine');
+        if (L) { S.pend = S.pend.filter((L2) => L2 !== L); slLayerFree(S.fine); for (const it of L.meshes) vm.group.add(it.mesh); S.fine = L; S.fineOf = null; S.dirty = true; }
+      }
       whole = (near && !(S.body && S.body.near)) || (fine && !(S.fine && S.fine.dressV === S.dressV));
       if (!whole) for (const rig of vm.list) for (const L of [rig.meshes, rig.dressMeshes]) if (L) for (const m of L) if (m.userData.merged && m.visible) whole = true;
     }

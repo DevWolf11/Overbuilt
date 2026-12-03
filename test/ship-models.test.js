@@ -1417,7 +1417,6 @@ const counts = {};
     lo.length === 4 && lo.map((x) => x[1]).join() === '2,1,2,3' && near(lo[0][2], 1.1) && near(lo[1][2], 3) && near(lo[2][2], 2.5) && near(lo[3][2], 0.9), short({ hi, lo }));
 
   // ---- 7b the stock ships: each tier draws exactly what her rigs alone draw (merge on and off), shadows too; fewer draws
-  SLx.labelFn = () => null; // [WP16b] (no label patches through 7e: her rigs alone draw her plain label tails; 7h has the patches)
   const counts7 = {}, eqBad = [];
   for (const key of SHIPS) {
     const A = parts(key), vm = new P3x.VesselMesh(A, { ship: true, name: ctx.TEMPLATES[key].name, salt: 0 }), v = { parts: A, wreck: false };
@@ -1543,7 +1542,6 @@ const counts = {};
     t(`7d picking: ${rays.length} rays at every part from nine sides pick what they pick with her rigs alone (${same} the same; ${mergedHit} on parts whose meshes are merged away)`, same === rays.length && mergedHit > rays.length / 4, short({ same, n: rays.length, mergedHit }));
 
     // ---- 7e the bake: a wreck folds her rigs alone (whatever her tier hid), her layers kept and charred with her
-    frames(vm, v, q(30)); // [WP16b] (seen at T0 first, her fine chunks built: her hulls' rails are fine pieces, and layers short of a class are baked whole, let go)
     v.wreck = true; frames(vm, v, q(0.2), 3); // (at T3: every rig hidden for its tier)
     const want3 = [];
     for (const r of vm.list) S.bakeList(r, want3);
@@ -1554,7 +1552,6 @@ const counts = {};
     t(`7e a wreck baked at T3: one mesh of her rigs alone (${want3.length} meshes, the guns and radars in it though her tier hid them), her layers kept and charred; the baked mesh hidden at T3, shown at T1`,
       ok3 && !!bk && want3.length > 0 && want3.length < 30 && guns && layersKept && charred && hidT3 && shownT1, short({ ok3, n: want3.length, guns, layersKept, charred, hidT3, shownT1 }));
     vm.dispose();
-    SLx.labelFn = null; // [WP16b]
   }
 
   // ---- 7f the far-only stub: a ship whose models aren't built draws her far mesh alone, builds nothing at first sight,

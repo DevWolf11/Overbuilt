@@ -6873,7 +6873,9 @@ function shHullDress(d) {
 // A ship's other parts' boxes (shipBox: every part with a def that is no hull and not inner) and whether a box [x0, x1,
 // y0, y1, z0, z1] (the vessel's frame) comes within 0.2 m of one: what the dressing is culled by, 2D and 3D alike
 function shDressBoxes(ps) { return ps.filter((p) => p && p.def && !p.def.shull && !p.def.inner).map((p) => ({ p, b: shipBox(p) })); }
-function shBlocked(others, b) { for (const o of others) { const B = o.b; if (b[0] < B[1] + 0.2 && b[1] > B[0] - 0.2 && b[2] < B[3] + 0.2 && b[3] > B[2] - 0.2 && b[4] < B[5] + 0.2 && b[5] > B[4] - 0.2) return true; } return false; }
+// (a box wholly under the fitting's foot, a launcher flush with the deck under an ensign staff, never culls it: only one
+// that reaches over its foot, 0.2 m round it every other way)
+function shBlocked(others, b) { for (const o of others) { const B = o.b; if (b[0] < B[1] + 0.2 && b[1] > B[0] - 0.2 && b[2] < B[3] - 0.01 && b[3] > B[2] - 0.2 && b[4] < B[5] + 0.2 && b[5] > B[4] - 0.2) return true; } return false; }
 // The rails of a ship's hulls (ps: her parts), in the vessel's frame, as 3D's shipDress hangs them and shullDraw draws
 // them: every unturned hull's runs (shHullDress rails) gathered per side, height and line (the hull's z), joined where
 // one ends where the next begins with their deck edges meeting there (within 5 cm: a catamaran's two hulls, two lines
