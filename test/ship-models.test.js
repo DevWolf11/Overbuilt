@@ -367,7 +367,7 @@ const CAPS_B = { // [WP16b] hulls and their dressing (the far loft midOnly, the 
   hbBowL: { midOnly: 1400, mid: 0, near: 2970, fine: 0 },
   hbMidL: { midOnly: 1240, mid: 0, near: 1990, fine: 0 },
   hbSternL: { midOnly: 1250, mid: 0, near: 2160, fine: 0 },
-  hbBowX: { midOnly: 1410, mid: 0, near: 4040, fine: 0 },
+  hbBowX: { midOnly: 1400, mid: 0, near: 4040, fine: 0 },
   hbMidX: { midOnly: 1240, mid: 0, near: 2380, fine: 0 },
   hbSternX: { midOnly: 1290, mid: 0, near: 2680, fine: 0 },
   ribHull: { midOnly: 840, mid: 1730, near: 880, fine: 540 },
@@ -1859,8 +1859,8 @@ const counts = {};
         return worst;
       };
     };
-    let worst = 0, nGeo = 0, nLab = 0;
-    const off = [];
+    let worst = 0, nGeo = 0, nLab = 0, patchMax = 0;
+    const off = [], patchOver = [];
     for (const k of Object.keys(PARTS)) {
       const d = PARTS[k];
       if (!d.shull) continue;
@@ -1873,10 +1873,50 @@ const counts = {};
       for (const stealth of d.shull.cls === 'one' ? [false] : [false, true]) for (const near of [false, true]) for (const sk of [null, 'patrolWhite']) { see(S.hull.geo(d, sk ? ctx.SKINS[sk] : null, { near, stealth }), `${near ? 'near' : 'far'}${stealth ? ' stealth' : ''} ${sk || ''}`); nGeo++; }
       for (const [where, text] of [['fore', '146'], ['aft', 'ARLEY BERK']]) for (const sk of ['navyGrey', 'navySplinter']) {
         const lp = S.hull.labelPatch(d, where, text, { S: ctx.SKINS[sk], skin: sk });
-        if (lp) for (const pc of lp) { see(pc[0], `${where} label ${sk}`, S.hull.lift); nLab++; }
+        if (lp) { let n = 0; for (const pc of lp) { see(pc[0], `${where} label ${sk}`, S.hull.lift); nLab++; n += (pc[0].index ? pc[0].index.count : pc[0].attributes.position.count) / 3; } patchMax = Math.max(patchMax, n); if (n > 800) patchOver.push(`${k} ${where} ${sk} ${n}`); }
       }
     }
     t(`[WP16b] what is drawn is what is hit: every vertex of ${nGeo} hull lofts and ${nLab} label patch pieces on a shullTris triangle within 1 mm (the patches ${S.hull.lift * 1000} mm off it) (worst ${worst.toExponential(1)} m)`, !off.length && nGeo >= 50 && nLab >= 12, off.slice(0, 6).join('; '));
+    t(`[WP16b] a label patch within its 0.8 k triangles (the most ${patchMax}: her number and her name, plain and camouflage, on every hull that has them)`, !patchOver.length && patchMax > 0, patchOver.slice(0, 6).join('; '));
+    // a RIB's collar: half its tube or so stands clear of her hull (it lay three quarters inside her sides, read as a stripe)
+    for (const k of Object.keys(PARTS)) {
+      const d = PARTS[k];
+      if (!d.shull || !d.shull.tubes) continue;
+      const T = ctx.shTubeLay(d);
+      let n = 0, out = 0;
+      for (const [x, y, z] of T.pts) for (let a = 0; a < 24; a++) { const th = (a / 24) * 2 * Math.PI, py = y + T.r * Math.sin(th), pz = z + T.r * Math.cos(th); n++; if (Math.abs(pz) > ctx.shHalfBeam(d, x, py)) out++; }
+      t(`[WP16b] ${k}'s collar ${Math.round((100 * out) / n)} % clear of her hull (24 % before: at least 40 %)`, out / n >= 0.4);
+    }
+  }
+
+  // ---- [WP16b] the hangar's drag: each part's rails and each hull's own fittings kept from their last build while their
+  // place, paint, runs and box tests hold, so a drag builds again only the dressing round the part moved; what is hung is
+  // always what a fresh build of the same layout hangs (every part of the Arley moved 1.3 m and back), and a drag frame
+  // on her, with every CTX_USE row in play, costs a fraction of a full dressing
+  {
+    const crypto = require('crypto'), sv = { dt: 0.016, time: 0 };
+    const sig = (vm) => { const out = []; for (const rig of vm.list) if (rig.dressMeshes) for (const m of rig.dressMeshes) { const g = m.geometry, h = crypto.createHash('md5'); for (const k of Object.keys(g.attributes).sort()) { const a = g.attributes[k].array; h.update(k).update(Buffer.from(a.buffer, a.byteOffset, a.byteLength)); } if (g.index) { const a = g.index.array; h.update(Buffer.from(a.buffer, a.byteOffset, a.byteLength)); } out.push(rig.part.type + ':' + m.userData.kind + ':' + h.digest('hex') + ':' + JSON.stringify(g.userData.runs || null)); } return out.join('\n'); };
+    const A = parts('arley'), v = { parts: A }, vm = new P3x.VesselMesh(A, { builder: true, ship: true, name: 'Arley Berk' });
+    vm.sync(v, sv);
+    let moved = 0, changed = 0;
+    const bad = [];
+    for (const p of A) {
+      if (p.def.shull || p.def.inner) continue;
+      const s1 = sig(vm);
+      p.x += 1.3; vm.sync(v, sv); moved++;
+      const s2 = sig(vm);
+      if (s2 !== s1) changed++;
+      const f = new P3x.VesselMesh(A, { builder: true, ship: true, name: 'Arley Berk' }); f.sync(v, sv); if (sig(f) !== s2) bad.push(p.type + ' moved'); f.dispose();
+      p.x -= 1.3; vm.sync(v, sv);
+      if (sig(vm) !== s1) bad.push(p.type + ' back');
+    }
+    const now = () => Number(process.hrtime.bigint()) / 1e6, med = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
+    const mover = A.find((p) => p.type === 'ciws'), drag = [], full = [];
+    for (let i = 0; i < 15; i++) { const t0 = now(); mover.x += i % 2 ? -0.05 : 0.05; vm.sync(v, sv); drag.push(now() - t0); }
+    for (let i = 0; i < 5; i++) { vm.hdCache = null; const t0 = now(); mover.x += i % 2 ? -0.05 : 0.05; vm.sync(v, sv); full.push(now() - t0); }
+    vm.dispose();
+    const md = med(drag.slice(3)), mf = med(full);
+    t(`[WP16b] the hangar's drag on the Arley: her dressing always what a fresh build hangs (${moved} parts moved 1.3 m and back, ${changed} changing it), a drag frame ${md.toFixed(1)} ms against a full dressing's ${mf.toFixed(1)} ms (the rows in play)`, !bad.length && changed >= 3 && md <= 0.5 * mf, bad.slice(0, 6).join('; '));
   }
 
   // ---- 7i nothing else: the hangar's and every other vessel's VesselMesh has no ship layer; a design with no ship part
