@@ -105,6 +105,19 @@ const SCENES = {
   hangarship: { key: 'arley', hangar: true, glass: true, what: 'the Arley turning on the hangar\'s turntable (phone High)', orbit: true },
 };
 const SHIPS = ['ship1k', 'shipbig', 'phonechase', 'hangarship', 'shipnear', 'fleet']; // ([WP16a] the ship models' rows of WP16 §6.5)
+// ([WP16a] WP16 §6.3's budgets per ship and tier: draws, shadow draws (T1, T2), triangles, by her name)
+const SHIP_BUDGET = [
+  [/arley/i, { T0: [26, null, 128000], T1: [22, 10, 92000], T2: [14, 5, 28000], T3: [1, 0, 4000] }],
+  [/olivar/i, { T0: [26, null, 118000], T1: [22, 10, 84000], T2: [14, 5, 25000], T3: [1, 0, 4000] }],
+  [/vizby/i, { T0: [22, null, 64000], T1: [18, 8, 46000], T2: [10, 4, 13000], T3: [1, 0, 2500] }],
+  [/osca|pegazus/i, { T0: [24, null, 50000], T1: [20, 8, 38000], T2: [12, 5, 11000], T3: [1, 0, 2000] }],
+  [/cyclon/i, { T0: [22, null, 41000], T1: [20, 8, 32000], T2: [14, 6, 10000], T3: [1, 0, 1500] }],
+  [/zodiak|higgens/i, { T0: [16, null, 23000], T1: [14, 6, 17000], T2: [10, 4, 6000], T3: [1, 0, 1000] }],
+];
+function shipBudget(name, tier) {
+  const row = SHIP_BUDGET.find(([re]) => re.test(name || '')), b = row && row[1][tier];
+  return b ? { draws: b[0], shadow: b[1], tris: b[2] } : null;
+}
 const QUIET = ['runway', 'lowland', 'sea', 'alt10k', 'highland', 'dusk', 'clouds1k', 'clouds2k', 'cloudsdusk'], BUSY = ['battle', 'dogfight', 'cuas'], SIM = ['rangefight', 'wrecks8', 'fleet'], COMBO = ['combo'];
 const PROFILES = {
   phone: { context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }, throttle: 4 },
@@ -758,8 +771,18 @@ if (A_DIR && (flag('check') || flag('same'))) {
     const own = (o) => pv(o, 'canvas', 'draws') - (o.base0 ? (o.base0.canvas || {}).draws || 0 : 0); // (base0 is a frame's pass counts themselves)
     console.log(`SHIPS ${id}: ${sh.map((x) => `${x.name} ${x.tier} k ${x.k} draws ${x.draws} shadow ${x.shadow} tris ${x.tris} bytes ${x.bytes}`).join('; ') || '(no ship layer on B)'} | ship draws A ${own(r.A)} B ${own(r.B)}`);
     budget(`${id}: programs ≤ A`, r.B.glPrograms <= r.A.glPrograms, [r.A.glPrograms, r.B.glPrograms]);
-    if (r.scene === 'shipbig' || r.scene === 'phonechase') if (me) budget(`${id}: the Arley at ${me.tier}: ≤ 22 draws, ≤ 10 shadow draws, ≤ 92 k triangles (T1's row)`, me.tier !== 'T1' || (me.draws <= 22 && me.shadow <= 10 && me.tris <= 92000), me);
-    if (r.scene === 'fleet') { budget(`${id}: ship draws (canvas − base0) ≤ 0.4 × A's`, own(r.B) <= 0.4 * own(r.A), [own(r.A), own(r.B)]); budget(`${id}: shadow draws ≤ A`, pv(r.B, 'shadow', 'draws') <= pv(r.A, 'shadow', 'draws'), [pv(r.A, 'shadow', 'draws'), pv(r.B, 'shadow', 'draws')]); }
+    // ([WP16a a2] every ship drawn against her own tier's §6.3 row: draws, shadow draws (none without a shadow map), triangles)
+    if (r.scene !== 'hangarship') for (const x of sh) {
+      const B = shipBudget(x.name, x.tier);
+      if (!B) { budget(`${id}: ${x.name}: a §6.3 row for her`, false, x); continue; }
+      budget(`${id}: ${x.name} at ${x.tier}: ≤ ${B.draws} draws${B.shadow != null ? `, ≤ ${B.shadow} shadow draws` : ''}, ≤ ${B.tris} triangles (§6.3)`, x.draws <= B.draws && (B.shadow == null || x.shadow <= B.shadow) && x.tris <= B.tris, { draws: x.draws, shadow: x.shadow, tris: x.tris });
+    }
+    if (r.scene === 'fleet') {
+      const sum = sh.reduce((n, x) => n + ((shipBudget(x.name, x.tier) || {}).draws || 0), 0);
+      budget(`${id}: ship draws (canvas − base0) ≤ Σ her ships' tier budgets (${sum})`, own(r.B) <= sum, [own(r.B), sum]);
+      budget(`${id}: ship draws (canvas − base0) ≤ 0.4 × A's`, own(r.B) <= 0.4 * own(r.A), [own(r.A), own(r.B)]);
+      budget(`${id}: shadow draws ≤ A`, pv(r.B, 'shadow', 'draws') <= pv(r.A, 'shadow', 'draws'), [pv(r.A, 'shadow', 'draws'), pv(r.B, 'shadow', 'draws')]);
+    }
     if (r.scene === 'ship1k' && me) { budget(`${id}: her draws ≤ 14 (T2) or 1 (T3)`, me.tier === 'T3' ? me.draws <= 1 : me.draws <= 14, me); budget(`${id}: frame draws ≤ A − 50`, pv(r.B, 'canvas', 'draws') <= pv(r.A, 'canvas', 'draws') - 50, [pv(r.A, 'canvas', 'draws'), pv(r.B, 'canvas', 'draws')]); }
     if (r.scene === 'shipnear') budget(`${id}: canvas draws ≤ A`, pv(r.B, 'canvas', 'draws') <= pv(r.A, 'canvas', 'draws'), [pv(r.A, 'canvas', 'draws'), pv(r.B, 'canvas', 'draws')]);
     if (r.scene === 'hangarship') { const m = (r.B.ships || [])[0] || {}; budget(`${id}: meshes ≤ 80, canvas draws ≤ 1.1 × A, shadow draws ≤ A`, (m.meshes || 0) <= 80 && pv(r.B, 'canvas', 'draws') <= 1.1 * pv(r.A, 'canvas', 'draws') && pv(r.B, 'shadow', 'draws') <= pv(r.A, 'shadow', 'draws'), { meshes: m.meshes, canvas: [pv(r.A, 'canvas', 'draws'), pv(r.B, 'canvas', 'draws')], shadow: [pv(r.A, 'shadow', 'draws'), pv(r.B, 'shadow', 'draws')] }); }

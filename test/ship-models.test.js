@@ -1621,6 +1621,185 @@ const counts = {};
     vm2.dispose();
     delete PARTS.__a2h; delete S.BUILD.__a2Hull;
   }
+  // ---- 7j the a2 review's cases (fix1): recipes shaped as b, c and d will write them, losses mid-job, the bake, labels
+  {
+    const mkP = (type, x, o = {}) => { const p = ctx.makePart(type, x, 0, { rot: 0, flip: false, skin: o.skin || null }); if (o.ammo != null) p.ammo = o.ammo; return p; };
+    const pairAt = (vm, v, Q) => { P3x.shipMerge = true; frames(vm, v, Q); const a = drawn(vm); P3x.shipMerge = false; frames(vm, v, Q, 3); const b = drawn(vm); P3x.shipMerge = true; frames(vm, v, Q, 3); return { same: sameDrawn(a, b), merged: a.n, rigs: b.n }; };
+    // the own ship's number: the load's prewarm (salt 0) never fixes her live parts' context (her VesselMesh's salt holds)
+    {
+      ctx.shipNumber = (ps, salt) => 100 + (salt % 900);
+      const me = parts('arley'), NETME = 4242;
+      P3x.shipWarm(me, 0, 'Arley Berk');
+      const vm = new P3x.VesselMesh(me, { ship: true, name: 'ARLEY BERK', salt: NETME }), peer = new P3x.VesselMesh(parts('arley'), { ship: true, name: 'ARLEY BERK', salt: NETME });
+      const mine = S.ctxOf(me.find((p) => p.def.shull)), theirs = S.ctxOf(peer.list.find((r) => r.part.def.shull).part);
+      t('7j her own ship in a room: the load\'s prewarm (salt 0) leaves her parts\' context to her VesselMesh (salt her room id), so her number is the one her peers see', !!mine && !!theirs && mine.no === 100 + (NETME % 900) && theirs.no === mine.no, short({ mine: mine && mine.no, theirs: theirs && theirs.no }));
+      vm.dispose(); peer.dispose(); delete ctx.shipNumber;
+    }
+    // under water at T2: a hydrofoil hides nothing (foilborne her struts stand clear); a destroyer still hides her turbines
+    {
+      const hid = (key) => { const A = parts(key), vm = new P3x.VesselMesh(A, { ship: true, name: 'X', salt: 0 }); frames(vm, { parts: A, wreck: false }, q(1)); const h = vm.list.filter((r) => r.root.userData.tierHidden).map((r) => r.part.type); vm.dispose(); return h; };
+      const peg = hid('pegazus'), arl = hid('arley');
+      t('7j at T2 the Pegazus (a hydrofoil) hides none of her parts as under water; the Arley still hides her turbines and screws', !peg.length && arl.includes('turbine') && arl.includes('screwL'), short({ peg, arl }));
+    }
+    // a part lost while her dressing (a stepped hook) runs: the job restarts from her parts as they are, nothing broken or orphaned
+    S.BUILD.__a2Seg = (d) => { const g = SGc(null); g.box(-15, 15, -1, 1, -2, 2, SCc.paint(null)); return S.node(g.pieces('mid')); };
+    PARTS.__a2s = { ...PARTS.deckhouseL, type: '__a2s', name: 'a2 seg', body3d: '__a2Seg', ship: true, inner: false, w: 30, h: 2 };
+    for (const variant of ['late', 'early']) {
+      S.dressTest(function* (vm2, ps) {
+        for (const p of ps) {
+          const rigE = vm2.items.get(p), sg = SGc(null);
+          for (let x = p.x - 14; x <= p.x + 14; x += 1.5) sg.rod([x, 1, 1.9], [x, 2, 1.9], 0.03, SCc.white, 6);
+          const pcs = sg.pieces('fine');
+          yield;
+          S.dressRig(vm2, variant === 'late' ? vm2.items.get(p) : rigE, pcs);
+        }
+      });
+      const ps = [mkP('__a2s', -30), mkP('__a2s', 0), mkP('__a2s', 30)], vm = new P3x.VesselMesh(ps, { ship: true, name: 'T', salt: 0 }), v = { parts: ps, wreck: false };
+      frames(vm, v, q(1));
+      P3x.shipFrame(); vm.sync(v, q(5));
+      const J = SLx.q.find((j) => j.vm === vm && j.kind === 'dress');
+      let n = 0;
+      while (J && SLx.q[0] !== J && n++ < 200) { const j = SLx.q[0], r = j.it.next(); if (r.done) { SLx.q.shift(); j.done = true; if (j.vm.sl.jobs[j.kind] === j) j.vm.sl.jobs[j.kind] = null; } }
+      if (J) J.it.next();
+      const errs = [], oe = console.error; console.error = (...a) => errs.push(String(a[0]));
+      const v2 = { parts: ps.slice(1), wreck: false };
+      try { frames(vm, v2, q(5), 20); } finally { console.error = oe; }
+      const orphan = vm.group.children.filter((o) => o.userData && o.userData.dress && !vm.list.some((r) => r.dress === o)).length, dressed = vm.list.filter((r) => r.dress).length;
+      t(`7j a part lost while her stepped dressing hook runs (${variant} rig lookup): the job starts again from her parts as they are: no error, her merge kept, no orphan dressing, both parts left dressed`, !!J && !errs.length && !vm.sl.broken && vm.sl.dress === 2 && !orphan && dressed === 2, short({ J: !!J, errs, broken: vm.sl.broken, dress: vm.sl.dress, orphan, dressed }));
+      vm.dispose();
+    }
+    S.dressTest(null);
+    // a part lost while she is still a far-only stub: collapsed out of her far mesh, no rig made for it
+    {
+      const A = parts('olivar'), types = new Set(A.map((p) => p.type));
+      for (const k2 of [...S.models.keys()]) if (types.has(k2.split('|')[0])) S.models.delete(k2);
+      const vm = new P3x.VesselMesh(A, { ship: true, name: 'X', salt: 0 });
+      let v = { parts: A, wreck: false };
+      P3x.shipFrame(); vm.sync(v, q(0.2));
+      const Jf = SLx.q.find((J) => J.vm === vm && J.kind === 'far');
+      while (Jf && !Jf.done) if (Jf.it.next().done) { Jf.done = true; SLx.q.splice(SLx.q.indexOf(Jf), 1); vm.sl.jobs.far = null; }
+      const Js = SLx.q.find((J) => J.vm === vm && J.kind === 'stub'); if (Js) Js.it.next();
+      P3x.shipFrame(); vm.sync(v, q(0.2));
+      const stub = !!vm.farOnly && !!vm.sl.far, lost = A.find((p) => p.type === 'hangar');
+      v = { parts: A.filter((p) => p !== lost), wreck: false };
+      let n = 0; while (vm.farOnly && n++ < 5000) { P3x.shipFrame(); vm.sync(v, q(0.2)); P3x.shipTick(1e3); }
+      frames(vm, v, q(0.2), 5);
+      const far = vm.sl.far.meshes[0], I = far.mesh.geometry.index.array;
+      let live = 0; for (const [s0, c] of far.parts.get(lost) || []) for (let j = s0; j < s0 + c; j += 3) if (!(I[j] === I[j + 1] && I[j] === I[j + 2])) live++;
+      t('7j a part lost while she is a far-only stub: none of its triangles left in her far mesh, no rig made for it', stub && !!lost && !live && !vm.items.has(lost), short({ stub, live, rig: vm.items.has(lost) }));
+      vm.dispose();
+    }
+    // a launcher's lids with every class (d's shape): what they draw at T2, T1, T0 is what their rigs draw, missiles fired too
+    S.BUILD.__a2Launch = (d, flip, skin) => {
+      const Sk = skin ? ctx.SKINS[skin] : null, paint = SCc.paint(Sk), g = SGc(Sk), list = [], subs = [];
+      g.box(-3, 3, -1, 0.9, -1, 1, paint); list.push(...g.pieces('mid'));
+      for (let k2 = 0; k2 < 3; k2++) {
+        const x0 = -3 + 2 * k2, pcs = [];
+        g.box(x0 + 0.1, x0 + 1.9, 0.9, 0.95, -0.9, 0.9, paint, '+y'); pcs.push(...g.pieces('mid'));
+        g.quad([x0 + 0.1, 0.95, 0.9], [x0 + 1.9, 0.95, 0.9], [x0 + 1.9, 0.95, -0.9], [x0 + 0.1, 0.95, -0.9], paint);
+        const top = g.take().vc;
+        pcs.push([top.clone(), 'shipVC', 'midOnly']);
+        pcs.push([S.cutColour(top, [[[x0 + 0.5, -0.4], [x0 + 1.5, -0.4], [x0 + 1.5, 0.4], [x0 + 0.5, 0.4]]], SCc.yellow, 'plan'), 'shipVC', 'near']);
+        g.box(x0 + 0.2, x0 + 0.5, 0.95, 1.05, -0.2, 0.2, SCc.steelDark); pcs.push(...g.pieces('near'));
+        g.rod([x0 + 1.6, 0.95, 0.6], [x0 + 1.6, 1.0, 0.6], 0.04, SCc.white, 6); pcs.push(...g.pieces('fine'));
+        subs.push({ role: 'nvCap' + k2, pieces: pcs, subs: [] });
+      }
+      return S.node(list, subs);
+    };
+    PARTS.__a2L = { ...PARTS.deckhouseL, type: '__a2L', name: 'a2 launcher', body3d: '__a2Launch', ship: true, inner: false, w: 6, h: 2 };
+    {
+      const ps = [mkP('__a2L', 0, { ammo: 3 })], vm = new P3x.VesselMesh(ps, { ship: true, name: 'T', salt: 0 }), v = { parts: ps, wreck: false }, res = [];
+      for (const ammo of [3, 1]) { ps[0].ammo = ammo; for (const k of [1, 5, 30]) res.push({ ammo, k, ...pairAt(vm, v, q(k, { x: 0, y: 0, z: 3 })) }); }
+      t(`7j a launcher's lids with midOnly, mid, near and fine pieces: merged they draw what their rigs draw at T2, T1 and T0, three missiles and one (${res.map((r) => r.merged).join(', ')} triangles)`, !!vm.sl.caps && res.every((r) => r.same), short(res));
+      vm.dispose();
+    }
+    // glass in the near and fine classes: built with the body's near runs (never at a first T2), its fine in the chunks
+    S.BUILD.__a2Glass = (d, flip, skin) => {
+      const Sk = skin ? ctx.SKINS[skin] : null, g = SGc(Sk), list = [];
+      g.box(-2, 2, -1, 1, -1, 1, SCc.paint(Sk)); list.push(...g.pieces('mid'));
+      g.quad([2.01, -0.5, -0.5], [2.01, -0.5, 0.5], [2.01, 0.5, 0.5], [2.01, 0.5, -0.5], SCc.white); list.push(...g.pieces('near', null, 'glass'));
+      g.quad([-2.01, -0.5, 0.5], [-2.01, -0.5, -0.5], [-2.01, 0.5, -0.5], [-2.01, 0.5, 0.5], SCc.white); list.push(...g.pieces('fine', null, 'glass'));
+      return S.node(list);
+    };
+    PARTS.__a2G = { ...PARTS.deckhouseL, type: '__a2G', name: 'a2 glass', body3d: '__a2Glass', ship: true, inner: false, w: 4, h: 2 };
+    {
+      const ps = [mkP('__a2G', 0)], vm = new P3x.VesselMesh(ps, { ship: true, name: 'T', salt: 0 }), v = { parts: ps, wreck: false };
+      frames(vm, v, q(1)); const g2 = vm.shipInfo().layers.glass || 0;
+      const res = [1, 5, 30].map((k) => ({ k, ...pairAt(vm, v, q(k)) }));
+      const f0 = SLx.freeS; SLx.freeS = 0; frames(vm, v, q(1), 2); frames(vm, v, q(1), 10); SLx.freeS = f0;
+      const freed = vm.shipInfo().layers.glass || 0;
+      t(`7j near and fine glass: none built at a first T2 (${g2}), merged it draws what its rigs draw at T2, T1, T0 (fine glass at T0 only), let go after SL.freeS s at T2 (${freed})`, !g2 && !freed && res.every((r) => r.same), short({ g2, freed, res }));
+      vm.dispose();
+    }
+    // fine chunks: rails along one 100 m part, and a dressing hook's run across three 30 m parts, cut into ≤ 40 m chunks
+    S.BUILD.__a2Long = (d, flip, skin) => { const Sk = skin ? ctx.SKINS[skin] : null, g = SGc(Sk), list = []; g.box(-50, 50, -1, 1, -2, 2, SCc.paint(Sk)); list.push(...g.pieces('mid')); for (let x = -49.5; x <= 49.5; x += 1.5) g.rod([x, 1, 1.9], [x, 2, 1.9], 0.03, SCc.white, 6); list.push(...g.pieces('fine')); return S.node(list); };
+    PARTS.__a2Lg = { ...PARTS.deckhouseL, type: '__a2Lg', name: 'a2 long', body3d: '__a2Long', ship: true, inner: false, w: 100, h: 2 };
+    {
+      const lens = [];
+      { const ps = [mkP('__a2Lg', 0)], vm = new P3x.VesselMesh(ps, { ship: true, name: 'T', salt: 0 }); frames(vm, { parts: ps, wreck: false }, q(30, { x: -80, y: 2, z: 4 })); lens.push((vm.sl.fine ? vm.sl.fine.meshes : []).map((it) => ({ len: it.box.max.x - it.box.min.x, on: it.on }))); vm.dispose(); }
+      S.dressTest((vm2, ps2) => { const sg = SGc(null); for (let x = -44; x <= 44; x += 1.5) sg.rod([x, 1, 1.9], [x, 2, 1.9], 0.03, SCc.white, 6); S.dressRig(vm2, vm2.items.get(ps2[0]), sg.pieces('fine')); });
+      { const ps = [mkP('__a2s', -30), mkP('__a2s', 0), mkP('__a2s', 30)], vm = new P3x.VesselMesh(ps, { ship: true, name: 'T', salt: 0 }); frames(vm, { parts: ps, wreck: false }, q(30, { x: -80, y: 2, z: 4 })); lens.push((vm.sl.fine ? vm.sl.fine.meshes : []).map((it) => ({ len: it.box.max.x - it.box.min.x, on: it.on }))); vm.dispose(); }
+      S.dressTest(null);
+      t(`7j fine chunks cut per triangle: rails along one 100 m part and a dressing hook's run across three parts each in ≤ 40 m chunks (${lens.map((L) => L.map((c) => c.len.toFixed(1)).join('/')).join('; ')}), the far ones off`, lens.every((L) => L.length >= 3 && L.every((c) => c.len <= 40.1) && L.some((c) => c.on) && L.some((c) => !c.on)), short(lens));
+    }
+    // the bake: a wreck baked while her layers lacked a class (a two-loft hull seen at T2; rails before T0) draws, nearer,
+    // what one baked there draws
+    S.BUILD.__a2Hull2 = (d, flip, skin) => {
+      const Sk = skin ? ctx.SKINS[skin] : null, g = SGc(Sk), list = [];
+      g.box(-10, 10, -2, 2, -3, 3, SCc.paint(Sk));
+      const plain = g.take().vc;
+      list.push([plain.clone(), 'shipVC', 'midOnly']);
+      list.push([S.cutColour(plain, [[[-2, -3], [2, -3], [2, 3], [-2, 3]]], SCc.boot, 'plan'), 'shipVC', 'near']);
+      g.box(-1, 1, 2, 3, -1, 1, SCc.steelDark); list.push(...g.pieces('mid'));
+      for (let x = -9; x <= 9; x += 1.5) g.rod([x, 2, 2.9], [x, 3, 2.9], 0.03, SCc.white, 6); list.push(...g.pieces('fine'));
+      return S.node(list);
+    };
+    PARTS.__a2H2 = { ...PARTS.deckhouseL, type: '__a2H2', name: 'a2 hull', body3d: '__a2Hull2', ship: true, inner: false, w: 20, h: 4 };
+    {
+      // (the shapes drawn: one baked whole is one mesh charred in its vertex colours, one with her layers kept is charred in
+      // their materials (the same product) and casts her layers' shadow, as a1's bake and her live tiers do)
+      const shape = (D) => D.tri.map((x) => '>' + x.split('>')[1].split(';').map((v) => v.split(':')[0] + ':').sort().join(';'));
+      const cam = { x: 0, y: 2, z: 6 }, bakedAt = (kb, kNow) => { const ps = [mkP('__a2H2', 0)], vm = new P3x.VesselMesh(ps, { ship: true, name: 'T', salt: 0 }), v = { parts: ps, wreck: false }; frames(vm, v, q(kb, cam)); v.wreck = true; frames(vm, v, q(kb, cam), 3); const ok2 = vm.bake(); frames(vm, v, q(kNow, cam)); const d = drawn(vm); vm.dispose(); return { ok: ok2, d }; };
+      const res = [];
+      for (const [kb, kNow] of [[1, 5], [0.2, 5], [1, 30], [5, 30], [0.2, 1]]) { const a = bakedAt(kb, kNow), b = bakedAt(kNow, kNow); res.push({ kb, kNow, baked: a.ok && b.ok, same: sameSet(shape(a.d), shape(b.d)), n: [a.d.n, b.d.n] }); }
+      t('7j a wreck baked at T3, T2 or T1 while her layers lacked a class her pieces have (a two-loft hull, rails) draws, nearer, the shapes one baked there draws', res.every((r) => r.baked && r.same), short(res));
+    }
+    // label patches: pieces of two kinds (a camouflage skin's region shipCamo, glyphs shipVC) each with its part's own
+    // material; in the hangar they follow the hull, and hide under X-ray and see-through with its region drawn instead
+    S.BUILD.__a2CH = (d, flip, sk) => {
+      const K = sk ? ctx.SKINS[sk] : null, g = SGc(K), list = [];
+      g.box(-d.w / 2, d.w / 2, -1, 1, -1, 1, SCc.paint(K)); list.push(...g.pieces('mid'));
+      g.box(-d.w / 2, d.w / 2, -1, 1, -1.001, 1.001, SCc.paint(K)); const tk = g.take(), nl = tk.camo || tk.vc; nl.userData.tail = 12; list.push([nl, tk.camo ? 'shipCamo' : 'shipVC', 'near']);
+      return S.node(list);
+    };
+    PARTS.__a2CH = { ...PARTS.hbBowM, type: '__a2CH', body3d: '__a2CH', ship: true };
+    ctx.shipNumber = (ps, salt) => 100 + salt;
+    SLx.labelFn = (d, where, text, style) => {
+      const g = SGc(style.S); g.quad([d.w / 2 - 3, -0.3, 1.01], [d.w / 2 - 1, -0.3, 1.01], [d.w / 2 - 1, 0.3, 1.01], [d.w / 2 - 3, 0.3, 1.01], SCc.paint(style.S));
+      const tk = g.take(), cut = S.cutColour(tk.camo || tk.vc, [[[d.w / 2 - 2.2, -0.2], [d.w / 2 - 1.8, -0.2], [d.w / 2 - 1.8, 0.2], [d.w / 2 - 2.2, 0.2]]], SCc.white, 'side+');
+      const pcs = S.camoSplit(cut, style.S, 'near'); pcs.forEach((pc) => { pc[0].userData.stroke = 0.3; }); return pcs;
+    };
+    {
+      const p = mkP('__a2CH', 0, { skin: 'navySplinter' }), vm = new P3x.VesselMesh([p], { ship: true, name: 'Camo Test', salt: 7 }), v = { parts: [p], wreck: false };
+      frames(vm, v, q(20));
+      const L = vm.sl.labels, kinds = L ? L.meshes.map((it) => (it.mesh.material.map ? 'map' : 'vc')).sort().join() : '', shown = !!L && L.meshes.every((it) => it.mesh.visible);
+      t(`7j a label patch of two kinds on a camouflage skin: one mesh a kind (${kinds}), the region's with the camouflage map, both shown`, kinds === 'map,vc' && shown, short({ kinds, shown }));
+      vm.dispose();
+      const h = mkP('__a2CH', 0), hv = new P3x.VesselMesh([h], { builder: true, ship: true, name: 'Hangar Test' }), hv2 = { parts: [h], wreck: false };
+      hv.sync(hv2, {});
+      const rig = hv.items.get(h), tm = rig.meshes.find((m) => m.userData.runs && m.userData.runs.tail && m.userData.runs.tail[1] > 0), lab = hv.hl && hv.hl.meshes[0];
+      const st = () => { hv.group.updateMatrixWorld(true); const a = new THREE.Vector3().setFromMatrixPosition(rig.root.matrixWorld), b = new THREE.Vector3().setFromMatrixPosition(lab.mesh.matrixWorld); return { at: a.distanceTo(b) < 1e-6, shown: lab.mesh.visible, tail: tm.userData.range[0] + tm.userData.range[1] > tm.userData.runs.tail[0] }; };
+      const s0 = st(); h.x += 6; h.y += 2; hv.sync(hv2, {}); const s1 = st(); h.rot = 1; hv.sync(hv2, {}); const s2 = st();
+      P3x.xray = true; hv.sync(hv2, {}); const sx = st(); P3x.xray = false; hv.sync(hv2, {}); const sxo = st();
+      hv.setOpacity(h, 0.4); const so = st(); hv.setOpacity(h, 1); const sb = st();
+      const okP = (s) => s.at && s.shown && !s.tail;
+      t('7j the hangar\'s patch follows its hull moved and turned, hides under X-ray and while see-through (the hull\'s own region drawn instead), and the tail is left out again after', !!lab && okP(s0) && okP(s1) && okP(s2) && !sx.shown && okP(sxo) && !so.shown && so.tail && okP(sb), short({ s0, s1, s2, sx, sxo, so, sb }));
+      hv.dispose();
+    }
+    SLx.labelFn = null; delete ctx.shipNumber;
+    for (const k2 of ['__a2s', '__a2L', '__a2G', '__a2Lg', '__a2H2', '__a2CH']) delete PARTS[k2];
+    for (const k2 of ['__a2Seg', '__a2Launch', '__a2Glass', '__a2Long', '__a2Hull2', '__a2CH']) delete S.BUILD[k2];
+  }
   delete PARTS.__a2t; delete S.BUILD.__a2Test; delete S.FAR.__a2t;
 
   // ---- 7i nothing else: the hangar's and every other vessel's VesselMesh has no ship layer; a design with no ship part

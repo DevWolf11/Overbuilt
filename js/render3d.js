@@ -8112,7 +8112,8 @@ void main() {
   // (Parts3D's VesselMesh.shipInfo); null when none
   function shipInfo() {
     let out = null;
-    for (const [v, e] of vessels) { const I = e.vm.shipInfo && e.vm.shipInfo(); if (I) (out || (out = [])).push({ name: v.name, ai: !!v.ai, active: v === (typeof Flight !== 'undefined' && Flight.active), ...I }); }
+    const cast = !!(S.sun && S.sun.castShadow); // [WP16a a2] (no shadow map (Low): no shadow draws, whatever her meshes' flags)
+    for (const [v, e] of vessels) { const I = e.vm.shipInfo && e.vm.shipInfo(); if (I) (out || (out = [])).push({ name: v.name, ai: !!v.ai, active: v === (typeof Flight !== 'undefined' && Flight.active), ...I, shadow: cast ? I.shadow : 0 }); }
     return out;
   }
   Object.assign(api, {

@@ -243,7 +243,9 @@ const HELPERS = () => {
       Render3D.shipMerge = false; this.frame(true, 0); const B = this.shot();
       Render3D.shipMerge = true; this.frame(true, 0); const C = this.shot();
       const me = (s) => s.ships.find((x) => x.active) || s.ships[0] || {};
-      return { d: this.diff(A.buf, B.buf), noise: this.diff(A.buf, C.buf), on: { pass: A.pass, me: me(A) }, off: { pass: B.pass, me: me(B) } };
+      // (d: her rigs alone against merged, both drawn after a frame of their own; A, the first shot after the settle, is
+      // only the noise's: on a loaded machine the first picture after a run of undrawn frames can differ from the next)
+      return { d: this.diff(C.buf, B.buf), noise: this.diff(A.buf, C.buf), on: { pass: C.pass, me: me(C) }, off: { pass: B.pass, me: me(B) } };
     },
     // f: CSS px a metre at 1 m from the camera (H / 2 tan(fov / 2)), from the renderer's own measure at her centre
     f(dist) { const v = Flight.active, c = v.toWorld(v.com.x, v.com.y, v.com.z || 0), bp = bodyPos(v.body, Flight.time); return dist / Render3D.metresPerPixelAt(bp.x + c.x, bp.y + c.y, c.z); }, // (the camera dist m from her centre, looking at it)
@@ -689,7 +691,8 @@ try {
     // rebuild is their median, as one build alone can catch a collection or the machine's other work)
     const cold = await C.page.evaluate(() => { __sl.frame(true); const t = (Render3D.info().t || {}).shipWarm || null, parts = partsFromDesign(templateRows(TEMPLATES.arley)), hb = []; for (let i = 0; i < 6; i++) { const t0 = performance.now(), vm = new Parts3D.VesselMesh(parts, { builder: true, ship: true, name: 'Arley Berk' }); hb.push(+(performance.now() - t0).toFixed(1)); vm.dispose(); } const c = hb.slice(1).sort((a, b) => a - b); return { warm: t, hangar: c[2], hangar0: hb[0], builds: hb }; });
     const cdp = await C.ctx.newCDPSession(C.page);
-    await C.page.evaluate(async () => { await __sea.warm(30); const S = Parts3D._ship; for (const k of [...S.models.keys()]) if (/^(bridgeL|deckhouseL|hbMidL|hbBowL|hbSternL|hangar|helipad|mastLattice|funnel|nRadarFC|nRadarAir)\b/.test(k)) S.models.delete(k); });
+    // (every model of hers uncached: each part type she carries, so her first sight is truly cold)
+    await C.page.evaluate(async () => { await __sea.warm(30); const S = Parts3D._ship, types = new Set(partsFromDesign(templateRows(TEMPLATES.olivar)).map((p) => p.type)); for (const k of [...S.models.keys()]) if (types.has(k.split('|')[0])) S.models.delete(k); });
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     const stub = await C.page.evaluate(() => {
       const ft = () => { const t0 = performance.now(); __sl.frame(true); return performance.now() - t0; };

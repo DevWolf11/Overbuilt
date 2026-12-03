@@ -4330,6 +4330,8 @@ void main() {
     chunk: 40, // m of her length a fine chunk
     bits: 16, // compact attributes: 16 (normals Int16, colours Uint16) or 8 (Int8, Uint8)
     ms: 3, // ms of JS a frame for the jobs, every ship's together
+    step: 0.75, // ms a step runs at most (as near as a look at the clock every SL_CHK units of work allows): a slice overruns by one at most
+    t0: -Infinity, // (the current step's start: shipTick's; outside it every look at the clock ends a step)
     lru: new Map(), // label patches by key: { geos: [{ geo, kind }], stroke, n (meshes using it) }, 16 at most
     labelFn: null, // (tests) in place of WP16b's labelPatch
     tint: false, // (tests, pictures: each ship tinted by her tier, Render3D.shipTint)
@@ -4340,6 +4342,9 @@ void main() {
   const TIERS = { high: { on: [20, 2, 0.7], off: [17, 1.7, 0.6] }, low: { on: [Infinity, 3, 1.1], off: [Infinity, 2.5, 0.9] } };
   const TIER_WANT = [['mid', 'near', 'tail', 'fine'], ['mid', 'near', 'tail'], ['midOnly', 'mid'], []];
   const slLate = () => performance.now() > SL.due;
+  // whether the current step has run its SL.step ms (or the slice is spent): the merge's loops look every SL_CHK units
+  const slDue = () => { const t = performance.now(); return t - SL.t0 > SL.step || t > SL.due; };
+  const SL_CHK = 256;
   // a vessel's tier after this frame's k and kd, from tier t (hysteresis: up past a tier's on, down below its off)
   function slTierOf(t, k, kd, T) {
     for (let n = 0; n < 8; n++) {
@@ -4516,17 +4521,19 @@ void main() {
       let n = 0;
       for (const L of pc.take) for (const [a, c] of L) { ni += c - (c % 3); n = slMap(pc, L, a, c, n); work += c; }
       pc.nv = n; nv += n;
-      if (work > SL_STEP * 4) { work = 0; yield; }
+      if (work > SL_STEP * 4 || slDue()) { work = 0; yield; }
     }
     // (colours as Uint16 (Uint8) fractions, unless one is outside 0..1: a hull's topsides brighten to 1.04 of its paint
     // towards the deck edge, which a fraction can't hold: then as they are, Float32)
     let wide = false;
-    if (opts.color) for (const pc of pieces) { const C = pc.g.attributes.color; if (C && !wide) { wide = slWide(C); work += C.count; if (work > SL_STEP) { work = 0; yield; } } }
+    if (opts.color) for (const pc of pieces) { const C = pc.g.attributes.color; if (C && !wide) { wide = slWide(C); work += C.count; if (work > SL_STEP || slDue()) { work = 0; yield; } } }
+    if (slDue()) { work = 0; yield; } // (the arrays allocated in a step of their own)
     const vc = !!opts.color, uvOn = !!opts.uv, b8 = SL.bits === 8;
     const W = { pos: new Float32Array(nv * 3), nor: b8 ? new Int8Array(nv * 3) : new Int16Array(nv * 3), NK: b8 ? 127 : 32767, col: vc ? (wide ? new Float32Array(nv * 3) : b8 ? new Uint8Array(nv * 3) : new Uint16Array(nv * 3)) : null, CK: wide ? 0 : b8 ? 255 : 65535,
       uv: uvOn ? new Float32Array(nv * 2) : null, B: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity] };
     const idx = new (nv > 65535 ? Uint32Array : Uint16Array)(ni);
     if (!_nm.m) _nm.m = new THREE.Matrix3();
+    if (slDue()) { work = 0; yield; }
     let v0 = 0;
     for (const pc of pieces) {
       const A = pc.g.attributes, Pa = bakeArr(A.position, 3), Na = bakeArr(A.normal, 3), Ca = W.col && A.color ? bakeArr(A.color, 3) : null, Ua = W.uv && A.uv ? bakeArr(A.uv, 2) : null;
@@ -4534,7 +4541,7 @@ void main() {
       pc.du = pc.uvOff ? pc.uvOff[0] : 0; pc.dv = pc.uvOff ? pc.uvOff[1] : 0; pc.e = pc.M.elements; pc.n = _nm.m.getNormalMatrix(pc.M).elements.slice(); pc.flip = pc.M.determinant() < 0;
       pc.v0 = v0;
       const nAll = pc.map.length;
-      for (let v = 0; v < nAll; v += SL_VSTEP) { slVerts(pc, W, v, Math.min(nAll, v + SL_VSTEP)); work += Math.min(SL_VSTEP, nAll - v); if (work > SL_VSTEP) { work = 0; yield; } }
+      for (let v = 0; v < nAll; v += SL_CHK) { slVerts(pc, W, v, Math.min(nAll, v + SL_CHK)); work += Math.min(SL_CHK, nAll - v); if (work > SL_VSTEP || slDue()) { work = 0; yield; } }
       v0 += pc.nv;
     }
     // the indices, bucket by bucket, each piece's in the order given
@@ -4546,7 +4553,7 @@ void main() {
         const L = pc.take[b];
         if (!L || !L.length) continue;
         const r0 = k;
-        for (const [a, c] of L) for (let j = a; j < a + c; j += SL_STEP * 3) { const cc = Math.min(SL_STEP * 3, a + c - j); k = slTris(pc, idx, k, j, cc); work += cc / 3; if (work > SL_STEP) { work = 0; yield; } }
+        for (const [a, c] of L) for (let j = a; j < a + c; j += SL_CHK * 6) { const cc = Math.min(SL_CHK * 6, a + c - j); k = slTris(pc, idx, k, j, cc); work += cc / 3; if (work > SL_STEP || slDue()) { work = 0; yield; } }
         if (pc.part && k > r0) { let L2 = parts.get(pc.part); if (!L2) parts.set(pc.part, (L2 = [])); L2.push([r0, k - r0]); }
         if (pc.tail && k > r0) pc.tailAt = [r0, k - r0];
         if (pc.rec) (pc.at || (pc.at = []))[b] = [r0, k - r0]; // (each bucket's range of this piece: the lids')
@@ -4615,7 +4622,7 @@ void main() {
     const out = [], tg = vm.tgOf || null, under = slUnder(vm), list = vm.list.slice();
     let n = 0;
     for (const rig of list) {
-      if (S && ++n % 6 === 0) { S.what = 'entries'; yield; }
+      if (S && (++n % 6 === 0 || slDue())) { S.what = 'entries'; yield; }
       const p = rig.part;
       if (!rig.ship || p.def.inner || under.has(p)) continue; // (a part under water stays a rig: hidden below T1, whole)
       const ring = !!(tg && tg.get(p.id));
@@ -4680,6 +4687,7 @@ void main() {
     const L = (SL.stats.last = []); // (this tick's steps: [kind, ms, what], for the tests)
     while (SL.q.length && !slLate()) {
       const J = SL.q[0], s0 = performance.now();
+      SL.t0 = s0;
       let r;
       J.vm.sl.what = '';
       try { r = J.it.next(); } catch (err) {
@@ -4691,7 +4699,7 @@ void main() {
       L.push([J.kind, performance.now() - s0, J.vm.sl.what || '']);
       if (r.done) { SL.q.shift(); J.done = true; if (J.vm.sl.jobs[J.kind] === J) J.vm.sl.jobs[J.kind] = null; }
     }
-    SL.due = Infinity;
+    SL.due = Infinity; SL.t0 = -Infinity;
     const t = performance.now() - t0;
     SL.stats.ms += t; SL.stats.worst = Math.max(SL.stats.worst, t);
     return t;
@@ -4826,7 +4834,7 @@ void main() {
       }
       src.push({ e, R, xs });
       work += n;
-      if (work > SL_STEP) { work = 0; S.what = 'fine cut'; yield; }
+      if (work > SL_STEP || slDue()) { work = 0; S.what = 'fine cut'; yield; }
     }
     for (const { e, R, xs } of src) { // (runs of neighbouring triangles in one chunk, per chunk and material)
       let c0 = -1, a = 0;
@@ -4919,7 +4927,7 @@ void main() {
     let n = 0;
     for (const p of parts) {
       if (!p.def || p.def.inner) continue;
-      if (++n % 8 === 0) { S.what = 'far parts'; yield; }
+      if (++n % 8 === 0 || slDue()) { S.what = 'far parts'; yield; }
       const g = slFarOf(p, p.def.ship && ctxUse(p.def) ? vm.ctxOf(p) : undefined);
       if (!g) continue;
       for (const M of partMats(p)) pieces.push({ g, M, take: [[[0, g.index.count]]], part: p });
