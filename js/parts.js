@@ -6665,6 +6665,206 @@ function shTubeLay(d) {
   return { r, pts };
 }
 function shRampLay(d) { const H = shullOf(d), q = H.rings[H.nr - 1]; return { x: q.x, y: q.yk, h: q.yd - q.yk, z: Math.max(0.1, q.bd - 0.05), t: 0.08 }; }
+// ---- [WP16b] the hulls' dressing and markings: the numbers the 2D art, the 3D near loft (parts3d shipHullGeo's), its
+// label patches (labelPatch) and the dressing hung per vessel (shipDress) all read, so the three agree.
+// SH_FONT: a stencil of straight strokes in a cell 0.6 wide and 1 tall (u right, v up), each stroke a bar of the stroke's
+// width with square ends: the digits, the capitals, '-' and ' ' (a gap). Points by letter (SH_FONT_P), strokes as pairs.
+const SH_FONT_P = { a: [0, 1], b: [0.6, 1], c: [0, 0.5], d: [0.6, 0.5], e: [0, 0], f: [0.6, 0], t: [0.3, 1], m: [0.3, 0.5], o: [0.3, 0], h: [0.42, 1], i: [0.6, 0.78], j: [0.6, 0.22],
+  k: [0.42, 0], s: [0.1, 0.8], u: [0.45, 0.5], r: [0.12, 0.5], v: [0.48, 0.5], w: [0.3, 0.42], q: [0.36, 0.26], l: [0.1, 1], n: [0.5, 1], y: [0.1, 0], z: [0.5, 0], g: [0, 0.3], p: [0.6, 0.5] };
+const SH_FONT = (() => {
+  const G = { 0: 'ab bf fe ea', 1: 'to ts', 2: 'ab bd dc ce ef', 3: 'ab bf fe rd', 4: 'ac cd bf', 5: 'ba ac cd df fe', 6: 'ba ae ef fd dc', 7: 'ab bo', 8: 'ab bf fe ea cd', 9: 'ab bf fe ac cd',
+    A: 'ea ab bf cd', B: 'ea ah hi id dc dj jk ke', C: 'ba ae ef', D: 'ea ah hi ij jk ke', E: 'ba ae ef cu', F: 'ba ae cu', G: 'ba ae ef fd dm', H: 'ae bf cd', I: 'to ln yz', J: 'bf fe eg',
+    K: 'ae rb rf', L: 'ae ef', M: 'ea aw wb bf', N: 'ea af fb', O: 'ab bf fe ea', P: 'ea ab bd dc', Q: 'ab bf fe ea qf', R: 'ea ab bd dc mf', S: 'ba ac cd df fe', T: 'ab to', U: 'ae ef fb',
+    V: 'ao ob', W: 'ae ew wf fb', X: 'af be', Y: 'am bm mo', Z: 'ab be ef', '-': 'rv', ' ': '' };
+  const out = {};
+  for (const ch of Object.keys(G)) out[ch] = G[ch].split(' ').filter(Boolean).map((s) => [...SH_FONT_P[s[0]], ...SH_FONT_P[s[1]]]);
+  return Object.freeze(out);
+})();
+// text as quads in a frame of its own (u along the text, v up; the text from u 0 to w, v 0 to h): each stroke a bar sw
+// wide, kept inside its glyph's cell (0.6 h wide, 0.25 h apart). { quads: [[[u, v] x 4] anticlockwise], w }
+function shTextQuads(text, h, sw) {
+  const cw = 0.6 * h, gap = 0.25 * h, quads = [], s = String(text || '');
+  let u0 = 0;
+  for (let i = 0; i < s.length; i++) {
+    const G = SH_FONT[s[i]] || [];
+    for (const [a0, b0, a1, b1] of G) {
+      const ax = u0 + sw / 2 + (a0 / 0.6) * (cw - sw), ay = sw / 2 + b0 * (h - sw), bx = u0 + sw / 2 + (a1 / 0.6) * (cw - sw), by = sw / 2 + b1 * (h - sw), L = Math.hypot(bx - ax, by - ay);
+      if (!(L > 1e-9)) continue;
+      const dx = (bx - ax) / L, dy = (by - ay) / L, nx = -dy * (sw / 2), ny = dx * (sw / 2), ex = dx * (sw / 2), ey = dy * (sw / 2);
+      quads.push([[ax - ex - nx, ay - ey - ny], [bx + ex - nx, by + ey - ny], [bx + ex + nx, by + ey + ny], [ax - ex + nx, ay - ey + ny]]);
+    }
+    u0 += cw + (i + 1 < s.length ? gap : 0);
+  }
+  return { quads, w: s.length ? u0 : 0 };
+}
+// A ship's hull number (pure: the same in 2D and 3D, for a split's halves and on every peer): a hash of her parts' types
+// (sorted, so the order she was built in doesn't matter) and the salt (the owner's room id, an AI ship's order of first
+// sight; 0 solo). Three digits (100-899) on a ship with an L or X hull, two (10-89) on one with an M hull, none (null) on
+// small craft and one-piece hulls; never 51, 7, 31 or 1 (real ships' numbers better left alone).
+function shipNumber(parts, salt) {
+  if (!Array.isArray(parts)) return null;
+  let cls = 0;
+  const types = [];
+  for (const p of parts) {
+    const d = p && p.def;
+    if (!d) continue;
+    types.push(String(d.type || ''));
+    const c = d.shull && d.shull.cls;
+    if (c === 'X' || c === 'L') cls = 2; else if (c === 'M' && cls < 1) cls = 1;
+  }
+  if (!cls) return null;
+  types.sort();
+  const s = types.join(',') + '|' + String(salt == null ? 0 : salt).slice(0, 64);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+  for (let k = 0; k < 64; k++) {
+    const n = cls === 2 ? 100 + ((h >>> 0) % 800) : 10 + ((h >>> 0) % 80);
+    if (n !== 51 && n !== 31 && n !== 7 && n !== 1) return n;
+    h = Math.imul(h ^ (k + 0x9e37), 0x01000193);
+  }
+  return cls === 2 ? 100 : 10;
+}
+// a hull's half-breadth at x and height y (the section's side, interpolated; 0 outside it)
+function shHalfBeam(d, x, y) {
+  const P = shullRing(d.shull, x).P, K = SHULL_K;
+  let best = 0;
+  for (let j = (K + 1) / 2; j < K; j++) { // (the starboard side: corners 8 .. 14, deck edge down to the keel)
+    const a = j, b = (j + 1) % K, ya = P[2 * a], yb = P[2 * b], za = P[2 * a + 1], zb = P[2 * b + 1];
+    if ((ya - y) * (yb - y) <= 0 && ya !== yb) best = Math.max(best, Math.abs(za + ((zb - za) * (y - ya)) / (yb - ya)));
+  }
+  return best;
+}
+// The number on a bow's sides (text: its digits: 3 on an L or X hull, 2 on an M), where the near loft keeps its label
+// region and where the 2D art and the label patch draw it: { x0, x1, y0, y1 } (the part's frame: the text runs from x0 to
+// x1 on the starboard side, from x1 to x0 on the port side), h, sw (its strokes), n (digits); null when it has none
+function shNumLay(d) {
+  const S = d.shull, E = S.ends || {};
+  if (E.fore !== 'closed' || !(S.cls === 'X' || S.cls === 'L' || S.cls === 'M')) return null;
+  const H = shullOf(d), R = H.rings, nr = R.length, n = S.cls === 'M' ? 2 : 3, mid = R[nr >> 1], fb = Math.max(0.5, mid.yd - H.wl), bt = shullBand(d);
+  let h = Math.max(0.9, 0.3 * fb);
+  const sw = Math.max(0.3, 0.14 * h), k = bt / 0.4, yh = R[nr - 1].yd - 0.75 * k, sx = shullStem(R, yh - 0), SP = shStripe(d);
+  let x1 = (sx != null ? sx : H.x1) - 1.1 * k - 0.6 * k - 0.8;
+  if (SP) x1 = Math.min(x1, SP.bands[1][0] - 0.8 * h * SP.k - 0.6);
+  const w = shTextQuads('8'.repeat(n), h, sw).w, x0 = Math.max(H.x0 + 0.6, x1 - w);
+  if (x1 - x0 < w * 0.98) { const f = (x1 - x0) / w; h *= f; }
+  const ww = shTextQuads('8'.repeat(n), h, Math.max(0.3, 0.14 * h)).w;
+  let ydm = Infinity;
+  for (const r of R) if (r.x >= x1 - ww - 0.5 && r.x <= x1 + 0.5) ydm = Math.min(ydm, r.yd);
+  const y1 = ydm - Math.max(0.35, 0.15 * fb), y0 = Math.max(H.wl + bt / 2 + 0.25, y1 - h);
+  h = y1 - y0;
+  if (!(h > 0.5)) return null;
+  const sw2 = Math.max(0.3, 0.14 * h), W = shTextQuads('8'.repeat(n), h, sw2).w;
+  return { x0: x1 - W, x1, y0, y1, h, sw: sw2, n };
+}
+// The name on a closed stern's transom (M, L, X), read from astern along +z: the region it may fill { z0, z1, y0, y1 }
+// (centred, the text fitted in it: shNameFit), its letters' height (0.9 m X, 0.7 L, 0.5 M) and strokes (a sixth of it)
+function shNameLay(d) {
+  const S = d.shull, E = S.ends || {};
+  if (E.aft !== 'closed' || !(S.cls === 'X' || S.cls === 'L' || S.cls === 'M')) return null;
+  const H = shullOf(d), r = H.rings[0], h = S.cls === 'X' ? 0.9 : S.cls === 'L' ? 0.7 : 0.5, y1 = r.yd - Math.max(0.3, 0.6 * h), y0 = y1 - h;
+  if (y0 < H.wl + shullBand(d) / 2 + 0.15) return null;
+  const zb = Math.min(shHalfBeam(d, r.x, y0), shHalfBeam(d, r.x, y1)) - Math.max(0.4, 0.5 * h);
+  if (!(zb > h)) return null;
+  return { z0: -zb, z1: zb, y0, y1, h, sw: Math.max(0.06, h / 6) };
+}
+// the name fitted into its region: { h, sw, u0 (where it starts along +z), y0 } (its height shrunk to fit the width)
+// (and the text it draws: a name of more than SH_NAME_Q strokes, a slanted one counted as 1 + twice its length in cells,
+// loses its last word, then letters, so its label patch keeps near 0.8 k triangles; 2D and 3D alike)
+const SH_NAME_Q = 48;
+function shNameFit(L, text) {
+  const cost = (t) => { let n = 0; for (const c of t) for (const [a0, b0, a1, b1] of SH_FONT[c] || []) n += a0 === a1 || b0 === b1 ? 1 : 1 + 2 * Math.hypot(a1 - a0, b1 - b0); return n; };
+  let t = String(text || '').trim();
+  while (t.length > 1 && cost(t) > SH_NAME_Q) t = t.includes(' ') ? t.slice(0, t.lastIndexOf(' ')).trim() : t.slice(0, -1).trim();
+  let h = L.h, sw = L.sw, w = shTextQuads(t, h, sw).w;
+  const W = L.z1 - L.z0;
+  if (w > W) { const f = W / w; h *= f; sw *= f; w = W; }
+  return { h, sw, u0: (L.z0 + L.z1) / 2 - w / 2, y0: L.y0 + (L.h - h) / 2, text: t };
+}
+// A hull part's dressing, pure and cached per def (the part's own frame): what shipDress hangs (culled there by the other
+// parts' boxes, joined across joints) and the near loft's cuts. cls, fb (freeboard amidships), k (fittings' scale);
+// edge(x) -> [yd, bd] (the deck edge, linear between rings); cut { strake, frame, knuckle (depth under the sheer, or 0),
+// scuppers [x], streak (its length down the side), rust [{ x, y, z, s }] (under the hawse pipes) }; rails
+// [x0, x1, side, h, lifelines, step]; bulwark { x0, x1, h } (a bow's, or null); items [{ k, x, y, z, rot, foot:
+// [x0, x1, z0, z1, y0, y1] }] (k: bitts, chock, cleat, hatch, vent, windlass); anchors [{ x, y, z, side }] (the hawse
+// pipe on the side), chain [[x, y, z] ...] per anchor (to the windlass); bilge { x0, x1, h } (a fin's span, before the
+// ship's middle 40 % is taken) or null; transom { x, staff: [x, y, z], light, flap: { z, y } | null, gate: { z, y0, y1 } |
+// null } or null; num (shNumLay), name (shNameLay)
+const SH_DRESS = new Map();
+function shHullDress(d) {
+  let D = SH_DRESS.get(d);
+  if (D) return D;
+  const H = shullOf(d), R = H.rings, nr = R.length, S = d.shull, E = S.ends || {}, cls = S.cls, X = cls === 'X', L = cls === 'L', M = cls === 'M', small = !(X || L || M);
+  const xs = R.map((r) => r.x), mid = R[nr >> 1], fb = Math.max(0.3, mid.yd - H.wl), k = shullBand(d) / 0.4, bow = E.fore === 'closed', stern = E.aft === 'closed';
+  const edge = (x) => {
+    if (x <= xs[0]) return [R[0].yd, R[0].bd];
+    for (let i = 1; i < nr; i++) if (x <= xs[i]) { const t = (x - xs[i - 1]) / (xs[i] - xs[i - 1] || 1); return [R[i - 1].yd + (R[i].yd - R[i - 1].yd) * t, R[i - 1].bd + (R[i].bd - R[i - 1].bd) * t]; }
+    return [R[nr - 1].yd, R[nr - 1].bd];
+  };
+  let flared = false;
+  for (const r of R) if (r.x > (H.x0 + H.x1) / 2 && r.bd > r.bw * 1.05) flared = true;
+  const cut = { strake: X ? 1.6 : L ? 1.2 : M ? 1.1 : 0, frame: X || L ? 4 : cls === 'one' ? 3 : 2, knuckle: bow && (X || (M && flared)) ? 0.35 * fb : 0, scuppers: [], streak: X ? 1.2 : L ? 0.9 : M ? 0.6 : 0, rust: [] };
+  const num = shNumLay(d); // (no scupper's streak through her number)
+  if (!small) for (let x = H.x0 + cut.frame * 1.5; x < H.x1 - (bow ? 0.3 * d.w : cut.frame); x += cut.frame * 2) if (!num || x < num.x0 - 0.6 || x > num.x1 + 0.6) cut.scuppers.push(x);
+  const items = [], rails = [], anchors = [], chain = [];
+  const rh = X || L ? 1.0 : M ? 0.9 : 0.7, rn = X || L ? 3 : 2, rstep = X || L ? 1.5 : M ? 1.2 : 1.0;
+  // a bow's bulwark (the fore third of the bow on an X, the bow's fore part on an L or M)
+  let bulwark = null;
+  if (bow && !small) { const len = X ? 0.35 * d.w : L ? 0.3 * d.w : 0.3 * d.w; bulwark = { x0: H.x1 - len, x1: H.x1, h: X ? 1.0 : L ? 0.8 : 0.5 }; }
+  const xa = H.x0 + (stern ? 0.25 : 0), xb = bulwark ? bulwark.x0 : H.x1 - (bow ? 0.8 : 0);
+  if (cls !== 'one' && xb - xa > 1) for (const s of [-1, 1]) rails.push([xa, xb, s, rh, rn, rstep]); // (a one-piece hull's craft has none: a RIB's tubes, a landing craft's well walls, a float, a flying boat)
+  // the anchors: in their hawse pipes on a bow's sides (an X's and an L's both, an M's starboard), the chain up through
+  // the deck to the windlass on the centre line
+  let windlass = null;
+  if (bow && !small) {
+    const yh = R[nr - 1].yd - 0.75 * k, sx = shullStem(R, yh);
+    if (sx != null) {
+      const hx = sx - 1.1 * k, sides = M ? [1] : [-1, 1];
+      windlass = { x: hx - 2.6 * k, y: edge(hx - 2.6 * k)[0], z: 0 };
+      for (const s of sides) {
+        const z = shHalfBeam(d, hx, yh);
+        if (!(z > 0.3)) continue;
+        anchors.push({ x: hx, y: yh, z: s * z, side: s });
+        cut.rust.push({ x: hx, y: yh, z: s * z, s, r: 0.3 * k });
+        const [yd0, bd0] = edge(hx - 0.4 * k);
+        chain.push([[hx - 0.4 * k, yd0, s * Math.max(0.2, bd0 - 0.7 * k)], [windlass.x + 0.5 * k, windlass.y, s * 0.35 * k]]);
+      }
+      if (anchors.length) items.push({ k: 'windlass', x: windlass.x, y: windlass.y, z: 0, rot: 0, foot: [windlass.x - 0.7 * k, windlass.x + 0.7 * k, -0.9 * k, 0.9 * k, windlass.y, windlass.y + 0.9 * k] });
+    }
+  }
+  // bitts every 12 m on an X, 9 on an L, 6 on an M, 0.5 m in from the deck edge, a fairlead at the edge beside each; a
+  // pair at a closed end; cleats every 2 m on small craft and one-piece hulls
+  const put = (kind, x, s, inb, rot, w, dz, hgt) => { const [yd, bd] = edge(x), z = s * Math.max(0.15, bd - inb); items.push({ k: kind, x, y: yd, z, rot, foot: [x - w, x + w, z - dz, z + dz, yd, yd + hgt] }); };
+  if (!small) {
+    const step = X ? 12 : L ? 9 : 6, b0 = H.x0 + (stern ? 1.6 : step / 2), b1 = H.x1 - (bow ? 2.5 * k + 2 : step / 2);
+    const xsB = [];
+    for (let x = b0; x <= b1 + 1e-6; x += step) xsB.push(x);
+    if (bow && b1 - (xsB[xsB.length - 1] || -1e9) > 2) xsB.push(b1);
+    for (const x of xsB) for (const s of [-1, 1]) { put('bitts', x, s, 0.5 + 0.22, 0, 0.55, 0.22, 0.5); put('chock', x + 1.0, s, 0.12, Math.PI / 2, 0.3, 0.1, 0.3); }
+  } else if (!(cls === 'one' && S.step != null && !S.tubes && E.fore !== 'ramp' && d.w > 10)) { // (a flying boat's hull: no cleats along her)
+    for (let x = H.x0 + 0.6; x < H.x1 - 0.6; x += 2) for (const s of [-1, 1]) put('cleat', x, s, 0.12, 0, 0.175, 0.04, 0.11);
+  }
+  // a hatch and two mushroom vents on a bow's foredeck, a hatch amidships on a midsection (off the centre line)
+  if (bow && !small) {
+    const hx = (windlass ? windlass.x : H.x1 - 4) - 2.2 * k, w = X ? 1.5 : L ? 1.2 : 0.9, [yd] = edge(hx);
+    items.push({ k: 'hatch', x: hx, y: yd, z: 0, rot: 0, w, foot: [hx - w / 2 - 0.05, hx + w / 2 + 0.05, -w / 2 - 0.05, w / 2 + 0.05, yd, yd + 0.13] });
+    for (const s of [-1, 1]) { const vx = hx - w / 2 - 0.9, [vy, vb] = edge(vx), vz = s * Math.min(vb - 1.2, 1.4 * k); if (Math.abs(vz) > 0.5) items.push({ k: 'vent', x: vx, y: vy, z: vz, rot: 0, foot: [vx - 0.28, vx + 0.28, vz - 0.28, vz + 0.28, vy, vy + 0.68] }); }
+  }
+  if (!bow && !stern && !small) { const hx = (H.x0 + H.x1) / 2, w = X ? 1.5 : L ? 1.2 : 0.9, [yd, bd] = edge(hx), z = Math.min(bd * 0.55, bd - w); if (z > w / 2) items.push({ k: 'hatch', x: hx, y: yd, z, rot: 0, w, foot: [hx - w / 2 - 0.05, hx + w / 2 + 0.05, z - w / 2 - 0.05, z + w / 2 + 0.05, yd, yd + 0.13] }); }
+  // bilge keels (a midsection's: shipDress keeps the parts of them in the ship's middle 40 %)
+  const bilge = !bow && !stern && !small && !S.tubes ? { x0: H.x0, x1: H.x1, h: X ? 0.4 : L ? 0.3 : 0.2 } : null;
+  // the transom: the ensign staff, the stern light (its corners' bitts and fairleads are the row's first pair, 1.6 m in),
+  // an X's stern flap, an M's stern gate's outline (a tone step in the near loft)
+  let transom = null;
+  if (stern && cls !== 'one') {
+    const r0 = R[0], x = r0.x, [yd, bd] = edge(x + 0.3);
+    transom = { x, staff: [x + 0.25, yd, 0], light: [x + 0.25, yd, Math.min(0.6, bd * 0.3)], flap: null, gate: null };
+    if (X && r0.yk < H.wl) { const zb = shHalfBeam(d, x, r0.yk + 0.15); if (zb > 1) transom.flap = { z: zb * 0.8, y: r0.yk }; }
+    if (M) { const y1 = r0.yd - 1.0, y0 = H.wl + shullBand(d) / 2 + 0.25; if (y1 - y0 > 0.6) transom.gate = { z: Math.min(1.0, shHalfBeam(d, x, y0) - 0.6), y0, y1 }; }
+  }
+  D = { cls, small, fb, k, edge, xs, cut, rails, bulwark, items, anchors, chain, windlass, bilge, transom, num, name: shNameLay(d), flared };
+  SH_DRESS.set(d, D);
+  return D;
+}
 // The plating in its paint (haze grey unless painted), lighter up to the deck edge; plate seams along the sheer and
 // welded frames every 4 m; the black boot-top band round the design waterline and the antifouling red under it; the
 // deck edge and a rubbing strake under it; on a bow (a closed fore end) the hawse pipe and its anchor, and draft marks

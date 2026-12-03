@@ -1995,74 +1995,249 @@ const Parts3D = (() => {
   // what floats): two triangles per ring edge between neighbouring rings, the deck the ring's top edge, each end closed by
   // a fan (a transom or the stem's last section; a joint's end too, so the hull is a closed solid and the flat water
   // never shows inside it). Normals smooth round the bilge and along the hull, hard at a chine, the keel of a V and the
-  // deck edge (a ring corner turning more than 40°: parts.js's SHULL_CREASE). Coloured by height against the design waterline, the triangles cut
-  // at the boot-top's edges so its bands are sharp: the paint above, the boot-top black round the waterline, antifouling
-  // red under it, the deck in deck grey. No texture (a camouflage: its pattern laid on in metres, vcCamo).
+  // deck edge (a ring corner turning more than 40°: parts.js's SHULL_CREASE). Coloured by height against the design
+  // waterline, the triangles cut at the boot-top's edges so its bands are sharp: the paint above, the boot-top black round
+  // the waterline, antifouling red under it, the deck in deck grey.
+  // [WP16b] Two lofts over these very triangles (WP16 §4), never drawn together (the contract's midOnly and near): the
+  // plain one (midOnly: T2's, the shadow's: the bands, a paint's stripe) and the near one (T1 up), each triangle cut by
+  // single lines into its plates (tone steps, no seam geometry): strakes along the sheer (1.6 m apart on an X, 1.2 on an
+  // L, 1.1 on an M) and frames (4 m; 2 on an M and smaller), the knuckle on an X bow and a flared M's, streaks under the
+  // scuppers, rust fans under the hawse pipes, a salt bloom over the boot-top at the bow, the deck's non-skid fields and
+  // its lighter waterway, an M's stern gate; a stealth hull's panels instead (straight lines, no rust, crisp facets). Each
+  // plate its own tone (±3 %); a flared hull's topsides' normals bent from upright at the waterline to their tilt at the
+  // deck edge (light falls on a flare as on a ship's, not as on a roof); a joint's end in the colours and normals of the
+  // side behind it. The near loft's label regions (the triangles under her number, a bow's sides, and under her name, a
+  // transom) last in its index (geo.userData.tail: labelPatch cuts the glyphs into copies of them). Every vertex lies on
+  // shullTris' own triangles; a line meets a shared edge at the same point from both sides (worked out from the edge's
+  // own ends), and a point one side has is put into the other's edge (no T-junction, no crack).
+  // shipHullGeo(d, S[, { near, stealth }]): the loft as steps (drain it, or yield* it), a geometry with an index, colours,
+  // uv (the camouflage's, in metres), userData.paintTri (camoSplit's) and, near, userData.tail.
   function shipHullGeo(d, S) {
-    const H = shullOf(d), R = H.rings, bt = shullBand(d), lo = H.wl - bt / 2, hi = H.wl + bt / 2, camo = !!(S && S.camo);
-    const C = { paint: camo ? [1, 1, 1] : lin(S ? S.base : SH_HAZE), deck: lin(SH_DECK).map((c) => c * 0.8), boot: lin(SH_BOOT), red: lin(SH_RED) };
-    // [WP8] the vertices and triangles are the hull's hit shape (parts.js shullTris: each ring's corners, two where it
-    // creases; K quads between neighbouring rings, the deck strip among them; a fan closing each end), in its order;
-    // each vertex's normal the sum of the raw normals of the faces round it (faces [a, b, c, deck])
-    const TR = shullTris(d), pos = TR.pos, acc = new Float64Array(pos.length), faces = [];
-    for (let f = 0, m = TR.code.length; f < m; f++) {
-      const a = TR.tri[3 * f], b = TR.tri[3 * f + 1], c = TR.tri[3 * f + 2], nx = TR.nrm[3 * f], ny = TR.nrm[3 * f + 1], nz = TR.nrm[3 * f + 2];
-      for (const q of [a, b, c]) { acc[q * 3] += nx; acc[q * 3 + 1] += ny; acc[q * 3 + 2] += nz; }
-      faces.push([a, b, c, TR.code[f] === -6]);
-    }
-    // the triangles cut at the boot-top's edges, each piece in its band's colour (the deck in its own)
-    const P = [], N = [], Col = [], U = camo ? [] : null, T = CAMO_M;
-    const nrm = (q) => { const x = acc[q * 3], y = acc[q * 3 + 1], z = acc[q * 3 + 2], L = Math.hypot(x, y, z) || 1; return [x / L, y / L, z / L]; };
-    const cut = (poly, y0, keepAbove) => { // Sutherland-Hodgman against the level y0: [{ p: [x, y, z], n }]
-      const out = [];
-      for (let k = 0; k < poly.length; k++) {
-        const a = poly[k], b = poly[(k + 1) % poly.length], ia = keepAbove ? a.p[1] >= y0 : a.p[1] <= y0, ib = keepAbove ? b.p[1] >= y0 : b.p[1] <= y0;
-        if (ia) out.push(a);
-        if (ia !== ib) { const t = (y0 - a.p[1]) / (b.p[1] - a.p[1]), L = (u, v) => u.map((q, m) => q + (v[m] - q) * t); out.push({ p: L(a.p, b.p), n: L(a.n, b.n) }); }
-      }
-      return out;
-    };
+    const TR = shullTris(d), o = arguments[2] || {}; // ([WP8] the hit triangles: what is drawn is what is hit)
+    return hullLoftSteps(d, S, TR, !!o.near, !!o.stealth);
+  }
+  const HL_EPS = 1e-9, HL_CANON = new WeakMap();
+  function* hullLoftSteps(d, S, TR, near, stealth) {
+    const H = shullOf(d), R = H.rings, nr = R.length, D = shHullDress(d), bt = shullBand(d), lo = H.wl - bt / 2, hi = H.wl + bt / 2, camo = !!(S && S.camo);
+    const pos = TR.pos, nt = TR.code.length, xs = TR.xs, C = D.cut, cls = d.shull.cls;
+    const paint = SC.paint(S), SP = !camo && S && S.band ? shStripe(d) : null, bandC = SP ? S.band.map((c) => hexLin(c)) : null;
     let ytop = -Infinity, ybot = Infinity;
     for (const r of R) { ytop = Math.max(ytop, r.yd); ybot = Math.min(ybot, r.yk); }
-    const emit = (poly, col, shade) => { // (shade: the topsides a little lighter up to the deck edge, the bottom a little darker to the keel)
-      for (let k = 1; k + 1 < poly.length; k++) for (const q of [poly[0], poly[k], poly[k + 1]]) {
-        const y = q.p[1], f = shade > 0 ? 0.9 + 0.14 * clamp((y - hi) / Math.max(0.1, ytop - hi), 0, 1) : shade < 0 ? 0.82 + 0.18 * clamp((y - ybot) / Math.max(0.1, lo - ybot), 0, 1) : 1;
-        P.push(q.p[0], y, q.p[2]); N.push(...q.n); Col.push(col[0] * f, col[1] * f, col[2] * f);
-        if (U) U.push(q.p[0] / T, (q.p[1] + Math.abs(q.p[2])) / T);
+    // the triangles' groups: 0 deck, 1 side, 2 bottom, 3 the aft end's plate, 4 the fore end's, 5 a joint's end; slabs
+    const grp = new Int8Array(nt), slabOf = new Int32Array(nt);
+    for (let i = 0; i + 1 < nr; i++) for (let f = TR.slab[2 * i]; f < TR.slab[2 * i + 1]; f++) { slabOf[f] = i; grp[f] = TR.code[f] === -6 ? 0 : TR.code[f] === -8 ? 2 : 1; }
+    TR.cap.forEach(([a, b], e) => { for (let f = a; f < b; f++) { slabOf[f] = e ? nr - 2 : 0; grp[f] = TR.code[f] === -9 ? 5 : e ? 4 : 3; } });
+    // corner normals: smooth (summed raw normals, by vertex) or a stealth hull's crisp facets; a joint's end the side's
+    const acc = new Float64Array(pos.length);
+    for (let f = 0; f < nt; f++) for (let q = 0; q < 3; q++) { const v = TR.tri[3 * f + q]; acc[v * 3] += TR.nrm[3 * f]; acc[v * 3 + 1] += TR.nrm[3 * f + 1]; acc[v * 3 + 2] += TR.nrm[3 * f + 2]; }
+    const cornerN = (f, q) => {
+      const v = TR.tri[3 * f + q];
+      if (grp[f] === 5) { const y = pos[v * 3 + 1], z = pos[v * 3 + 2], r = R[f >= TR.cap[1][0] ? nr - 1 : 0], dy = y - r.cy, L = Math.hypot(dy, z); return L > 1e-6 ? [0, dy / L, z / L] : [0, 1, 0]; }
+      if (stealth && grp[f] !== 0) return [TR.un[3 * f], TR.un[3 * f + 1], TR.un[3 * f + 2]];
+      const x = acc[v * 3], y = acc[v * 3 + 1], z = acc[v * 3 + 2], L = Math.hypot(x, y, z) || 1;
+      return [x / L, y / L, z / L];
+    };
+    // along a slab: the deck edge's height and half-breadth (exact at its rings: a line meets a ring's edge where the slab
+    // on either side has it)
+    const lerpS = (i, x, a, b) => { const t = (x - xs[i]) / (xs[i + 1] - xs[i]); return t <= 0 ? a : t >= 1 ? b : a + (b - a) * t; };
+    const ydAt = (x, i) => lerpS(i, x, R[i].yd, R[i + 1].yd), bdAt = (x, i) => lerpS(i, x, R[i].bd, R[i + 1].bd);
+    // a flared hull's topsides (half-breadth at the deck edge 5 % over the waterline's): normals bent upright at the
+    // waterline, to their own tilt at the deck edge
+    const flare = (x, i) => !stealth && bdAt(x, i) > lerpS(i, x, R[i].bw, R[i + 1].bw) * 1.05;
+    const bend = (p, n, f, i) => {
+      if (grp[f] !== 1 || p[1] <= H.wl || !flare(p[0], i)) return n;
+      const t = clamp((p[1] - H.wl) / Math.max(0.2, ydAt(p[0], i) - H.wl), 0, 1), hz = Math.hypot(n[0], n[2]);
+      if (hz < 1e-6) return n;
+      const a = [n[0] / hz, 0, n[2] / hz], b = [a[0] + (n[0] - a[0]) * t, a[1] + (n[1] - a[1]) * t, a[2] + (n[2] - a[2]) * t], L = Math.hypot(b[0], b[1], b[2]) || 1;
+      return [b[0] / L, b[1] / L, b[2] / L];
+    };
+    // the lines: { t: 'x' | 'y' | 'z' | 'g' (depth under the sheer) | 'm' (s·z − the deck edge's half-breadth) | 'l'
+    // (a x + b y), c }; each group's, and the local ones a triangle takes when its box meets theirs
+    const ev = (L, p, i) => (L.t === 'x' ? p[0] : L.t === 'y' ? p[1] : L.t === 'z' ? p[2] : L.t === 'g' ? ydAt(p[0], i) - p[1] : L.t === 'm' ? L.s * p[2] - bdAt(p[0], i) : L.a * p[0] + L.b * p[1]);
+    const lines = [[], [], [], [], [], []], local = [];
+    for (const c of [lo, hi]) for (const g of [1, 2, 3, 4, 5]) lines[g].push({ t: 'y', c });
+    const bands = SP ? (near ? SP.bands : SP.bands.slice(0, 1)) : null; // (the thin band only near: the far loft within 1.4 k)
+    if (SP) for (const [c0, c1] of bands) for (const c of [c0, c1]) for (const g of [1, 3, 4, 5]) lines[g].push({ t: 'l', a: 1, b: -SP.k, c });
+    const frames = [], fsp = stealth ? 3 : C.frame, x0 = H.x0;
+    if (near) {
+      for (let x = Math.ceil((x0 + 0.3) / fsp) * fsp; x < H.x1 - 0.3; x += fsp) frames.push(x);
+      for (const x of frames) lines[1].push({ t: 'x', c: x });
+      if (stealth) { for (let y = hi + 1.4; y < ytop - 0.3; y += 1.4) for (const g of [1, 3, 4]) lines[g].push({ t: 'y', c: y }); }
+      else {
+        if (C.strake) for (let k = 1; k < 12; k++) { const c = k * C.strake; if (ytop - c < hi + 0.3) break; lines[1].push({ t: 'g', c }); }
+        if (C.knuckle) lines[1].push({ t: 'g', c: C.knuckle });
+        for (const xs0 of C.scuppers) { const B = [xs0 - 0.15, xs0 + 0.15]; for (const c of B) local.push({ g: 1, L: { t: 'x', c }, box: [B[0], B[1], -Infinity, Infinity] }); local.push({ g: 1, L: { t: 'g', c: C.streak }, box: [B[0], B[1], -Infinity, Infinity] }); }
+        for (const r of C.rust) { const h = 1.6 * D.k, w = r.r, sp = w + 0.4 * h; local.push({ g: 1, L: { t: 'l', a: 1, b: 0.4, c: r.x + w + 0.4 * r.y }, box: [r.x + w - 0.05, r.x + sp + 0.05, r.y - h, r.y] }, { g: 1, L: { t: 'l', a: 1, b: -0.4, c: r.x - w - 0.4 * r.y }, box: [r.x - sp - 0.05, r.x - w + 0.05, r.y - h, r.y] }, { g: 1, L: { t: 'y', c: r.y - h }, box: [r.x - sp, r.x + sp, r.y - h - 0.05, r.y - h + 0.05] }); }
+        if (d.shull.ends && d.shull.ends.fore === 'closed' && (cls === 'X' || cls === 'L')) local.push({ g: 1, L: { t: 'y', c: hi + 0.3 }, box: [(x0 + H.x1) / 2, Infinity, -Infinity, Infinity] });
       }
-    };
-    // [WP5] a paint's slanted band on a closed bow (patrol white's red and blue stripe: shStripe), cut out of the topsides
-    // by the same clipping, along f(p) = x − k·y
-    const SP = !camo && S && S.band ? shStripe(d) : null, fcut = (poly, c0, keepAbove) => { // (cut() along f instead of y)
-      const out = [], f = (q) => q.p[0] - SP.k * q.p[1];
-      for (let k = 0; k < poly.length; k++) {
-        const a = poly[k], b = poly[(k + 1) % poly.length], ia = keepAbove ? f(a) >= c0 : f(a) <= c0, ib = keepAbove ? f(b) >= c0 : f(b) <= c0;
-        if (ia) out.push(a);
-        if (ia !== ib) { const t = (c0 - f(a)) / (f(b) - f(a)), L = (u, v) => u.map((q, m) => q + (v[m] - q) * t); out.push({ p: L(a.p, b.p), n: L(a.n, b.n) }); }
-      }
-      return out;
-    };
-    const paintEmit = (poly) => {
-      if (!SP) { emit(poly, C.paint, 1); return; }
-      let rest = poly;
-      for (const [c0, c1, col] of [...SP.bands].sort((a, b) => a[0] - b[0])) { emit(fcut(rest, c0, false), C.paint, 1); const mid = fcut(rest, c0, true); emit(fcut(mid, c1, false), lin(S.band[col]), 1); rest = fcut(mid, c1, true); }
-      emit(rest, C.paint, 1);
-    };
-    for (const [a, b, c, deck] of faces) {
-      const poly = [a, b, c].map((q) => ({ p: [pos[q * 3], pos[q * 3 + 1], pos[q * 3 + 2]], n: nrm(q) }));
-      if (deck) { emit(poly, C.deck, 0); continue; }
-      let y0 = Infinity, y1 = -Infinity;
-      for (const q of poly) { y0 = Math.min(y0, q.p[1]); y1 = Math.max(y1, q.p[1]); }
-      if (y0 >= hi) { paintEmit(poly); continue; }
-      if (y1 <= lo) { emit(poly, C.red, -1); continue; }
-      paintEmit(cut(poly, hi, true)); emit(cut(poly, lo, false), C.red, -1); emit(cut(cut(poly, hi, false), lo, true), C.boot, 0);
+      const m = cls === 'X' ? 0.7 : cls === 'L' ? 0.6 : 0.5;
+      if (cls !== 'one' || d.shull.ends.fore === 'ramp') for (const s of [-1, 1]) lines[0].push({ t: 'm', s, c: -m });
+      if (cls !== 'one') for (const x of frames) for (const c of [x - 0.3, x + 0.3]) lines[0].push({ t: 'x', c }); // (a small craft's deck: no frame bands, within 1.5 k)
+      const T = D.transom;
+      if (T && T.gate && !stealth) { for (const c of [-T.gate.z, T.gate.z]) lines[3].push({ t: 'z', c }); for (const c of [T.gate.y0, T.gate.y1]) lines[3].push({ t: 'y', c }); }
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(Col, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(U || new Array((P.length / 3) * 2).fill(0), 2));
-    return g;
+    // a piece's colour (at its middle) and its vertices' shade; { rgb, paint }
+    const plateTone = (x, g, s) => (stealth ? 1 + 0.03 * (2 * hash3(Math.floor((x - x0) / fsp), Math.floor(g / 1.4), s) - 1) : 1 + 0.03 * (2 * hash3(Math.floor((x - x0) / fsp) * 0.37, Math.floor(g / (C.strake || 9)) * 0.53, s) - 1));
+    const colourOf = (c, f, i) => {
+      const g = grp[f], y = c[1];
+      if (g === 0) {
+        if (!near) return SC.deck;
+        const m = cls === 'X' ? 0.7 : cls === 'L' ? 0.6 : 0.5, edge = Math.abs(c[2]) > bdAt(c[0], i) - m && (cls !== 'one' || d.shull.ends.fore === 'ramp');
+        if (edge) return SC.waterway;
+        if (cls !== 'one') for (const x of frames) if (Math.abs(c[0] - x) < 0.3) return SC.deck;
+        return wear(SC.nonSkid, Math.floor((c[0] - x0) / fsp), 0, 0, 0.7);
+      }
+      if (y < lo) return SC.red;
+      if (y < hi) return SC.boot;
+      if (SP) for (const [c0, c1, ci] of bands) { const v = c[0] - SP.k * c[1]; if (v > c0 && v < c1) return bandC[ci]; }
+      if (!near) return paint;
+      let col = SC.k(paint, plateTone(c[0], g === 1 ? ydAt(c[0], i) - y : 0, g === 1 ? Math.sign(c[2]) : g));
+      if (g === 3) { col = SC.k(col, 0.95); const T = D.transom; if (T && T.gate && !stealth && Math.abs(c[2]) < T.gate.z && y > T.gate.y0 && y < T.gate.y1) col = SC.k(col, 0.93); return col; }
+      if (g !== 1 || stealth) return col;
+      const gd = ydAt(c[0], i) - y;
+      if (C.knuckle && gd < C.knuckle) col = SC.k(col, 1.035);
+      for (const xs0 of C.scuppers) if (Math.abs(c[0] - xs0) < 0.15 && gd < C.streak) return SC.mix(col, SC.rust, 0.22);
+      for (const r of C.rust) { const h = 1.6 * D.k; if (Math.sign(c[2]) === r.s && y < r.y && y > r.y - h && Math.abs(c[0] - r.x) < r.r + 0.4 * (r.y - y)) return SC.mix(col, SC.rust, 0.34); }
+      if (d.shull.ends && d.shull.ends.fore === 'closed' && (cls === 'X' || cls === 'L') && y < hi + 0.3 && c[0] > (x0 + H.x1) / 2) col = SC.mix(col, SC.salt, 0.22);
+      return col;
+    };
+    const shadeAt = (rgb, y, g) => (g === 0 ? 1 : rgb === SC.red || (y < lo && rgb !== SC.boot) ? 0.82 + 0.18 * clamp((y - ybot) / Math.max(0.1, lo - ybot), 0, 1) : rgb.paint || bandC ? (y > hi ? 0.9 + 0.14 * clamp((y - hi) / Math.max(0.1, ytop - hi), 0, 1) : 1) : 1);
+    // the label regions: the side triangles under her number, the transom's under her name
+    const NB = D.num, NM = D.name, tailTri = new Uint8Array(nt);
+    if (near) for (let f = 0; f < nt; f++) {
+      const a = TR.tri[3 * f], b = TR.tri[3 * f + 1], c = TR.tri[3 * f + 2], P3 = [a, b, c].map((v) => [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]]);
+      const mn = (k) => Math.min(P3[0][k], P3[1][k], P3[2][k]), mx = (k) => Math.max(P3[0][k], P3[1][k], P3[2][k]);
+      if (NB && grp[f] === 1 && mn(0) < NB.x1 + 0.05 && mx(0) > NB.x0 - 0.05 && mn(1) < NB.y1 + 0.05 && mx(1) > NB.y0 - 0.05 && Math.abs(TR.un[3 * f + 2]) > 0.2) tailTri[f] = 1;
+      if (NM && grp[f] === 3 && mn(2) < NM.z1 + 0.05 && mx(2) > NM.z0 - 0.05 && mn(1) < NM.y1 + 0.05 && mx(1) > NM.y0 - 0.05) tailTri[f] = 1;
+    }
+    // the cut: each triangle's pieces (convex, wound as it is), a vertex { p, o: its corner's key } or { p, e: an edge's
+    // key, t } (on one of the triangle's own edges) or { p } (inside it)
+    // (corners by place: a crease's two vertices, a cap's and a ring's, one corner; edges keyed by their corners, worked
+    // out once per hull: HL_CANON)
+    let CN = HL_CANON.get(TR);
+    if (!CN) {
+      const byPlace = new Map(), cid = new Int32Array(pos.length / 3);
+      for (let v = 0; v < cid.length; v++) { const k = pos[v * 3] + ',' + pos[v * 3 + 1] + ',' + pos[v * 3 + 2]; let c = byPlace.get(k); if (!c) byPlace.set(k, (c = byPlace.size + 1)); cid[v] = c; }
+      const EM0 = new Map();
+      for (let f = 0; f < nt; f++) for (let q = 0; q < 3; q++) {
+        const A = TR.tri[3 * f + q], B = TR.tri[3 * f + (q + 1) % 3], ka = cid[A], kb = cid[B], E = ka < kb ? ka * 1048576 + kb : kb * 1048576 + ka;
+        if (EM0.has(E)) continue;
+        const v0 = ka < kb ? A : B, v1 = ka < kb ? B : A;
+        EM0.set(E, { k0: Math.min(ka, kb), k1: Math.max(ka, kb), P0: [pos[v0 * 3], pos[v0 * 3 + 1], pos[v0 * 3 + 2]], P1: [pos[v1 * 3], pos[v1 * 3 + 1], pos[v1 * 3 + 2]] });
+      }
+      HL_CANON.set(TR, (CN = { cid, EM: EM0 }));
+    }
+    const EM = CN.EM, EP = new Map(), cid = CN.cid;
+    const ekey = (ka, kb) => (ka < kb ? ka * 1048576 + kb : kb * 1048576 + ka);
+    const pieces = new Array(nt);
+    const common = (a, b) => {
+      if (a.o && b.o) return ekey(a.o, b.o);
+      if (a.o && b.e) { const E = EM.get(b.e); return E.k0 === a.o || E.k1 === a.o ? b.e : 0; }
+      if (a.e && b.o) { const E = EM.get(a.e); return E.k0 === b.o || E.k1 === b.o ? a.e : 0; }
+      return a.e && b.e && a.e === b.e ? a.e : 0;
+    };
+    const tOn = (v, E) => (v.e === E ? v.t : EM.get(E).k0 === v.o ? 0 : 1);
+    let work = 0;
+    for (let f = 0; f < nt; f++) {
+      const vi = [TR.tri[3 * f], TR.tri[3 * f + 1], TR.tri[3 * f + 2]], ks = [cid[vi[0]], cid[vi[1]], cid[vi[2]]], i = slabOf[f], g = grp[f];
+      let P = [vi.map((v, q) => ({ p: [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]], o: ks[q] }))];
+      const Ls = lines[g].slice();
+      if (local.length) {
+        const bx = [Math.min(P[0][0].p[0], P[0][1].p[0], P[0][2].p[0]), Math.max(P[0][0].p[0], P[0][1].p[0], P[0][2].p[0]), Math.min(P[0][0].p[1], P[0][1].p[1], P[0][2].p[1]), Math.max(P[0][0].p[1], P[0][1].p[1], P[0][2].p[1])];
+        for (const l of local) if (l.g === g && bx[0] < l.box[1] && bx[1] > l.box[0] && bx[2] < l.box[3] && bx[3] > l.box[2]) Ls.push(l.L);
+      }
+      const T0 = P[0];
+      for (const L of Ls) {
+        // (a line that misses the triangle, every corner on one side of it or on it, leaves it as it is)
+        const s0 = ev(L, T0[0].p, i) - L.c, s1 = ev(L, T0[1].p, i) - L.c, s2 = ev(L, T0[2].p, i) - L.c;
+        if (!((s0 < -HL_EPS || s1 < -HL_EPS || s2 < -HL_EPS) && (s0 > HL_EPS || s1 > HL_EPS || s2 > HL_EPS))) continue;
+        const out = [];
+        for (const poly of P) {
+          const sv = poly.map((v) => ev(L, v.p, i) - L.c);
+          let neg = false, pz = false;
+          for (const s of sv) { if (s < -HL_EPS) neg = true; else if (s > HL_EPS) pz = true; }
+          if (!neg || !pz) { out.push(poly); continue; }
+          const A = [], B = [], n = poly.length;
+          for (let k = 0; k < n; k++) {
+            const a = poly[k], b = poly[(k + 1) % n], sa = sv[k], sb = sv[(k + 1) % n];
+            if (sa <= HL_EPS) A.push(a);
+            if (sa >= -HL_EPS) B.push(a);
+            if ((sa < -HL_EPS && sb > HL_EPS) || (sa > HL_EPS && sb < -HL_EPS)) {
+              const E = common(a, b);
+              let q;
+              if (E) { const M = EM.get(E), f0 = ev(L, M.P0, i), f1 = ev(L, M.P1, i), t = (L.c - f0) / (f1 - f0); q = { p: [M.P0[0] + (M.P1[0] - M.P0[0]) * t, M.P0[1] + (M.P1[1] - M.P0[1]) * t, M.P0[2] + (M.P1[2] - M.P0[2]) * t], e: E, t }; let Lp = EP.get(E); if (!Lp) EP.set(E, (Lp = [])); Lp.push(q); }
+              else { const lt = a.p[0] < b.p[0] || (a.p[0] === b.p[0] && (a.p[1] < b.p[1] || (a.p[1] === b.p[1] && a.p[2] < b.p[2]))), u = lt ? a : b, w = lt ? b : a, fu = ev(L, u.p, i), fw = ev(L, w.p, i), t = (L.c - fu) / (fw - fu); q = { p: [u.p[0] + (w.p[0] - u.p[0]) * t, u.p[1] + (w.p[1] - u.p[1]) * t, u.p[2] + (w.p[2] - u.p[2]) * t] }; }
+              A.push(q); B.push(q);
+            }
+          }
+          if (A.length >= 3) out.push(A);
+          if (B.length >= 3) out.push(B);
+        }
+        P = out;
+      }
+      pieces[f] = P;
+      if (++work % 120 === 0) yield;
+    }
+    // out: every piece mended (the points its neighbours put into a shared edge put into its own), ear-clipped, its
+    // vertices coloured and normalled; the label regions' triangles last
+    for (const L of EP.values()) L.sort((a, b) => a.t - b.t);
+    const Pp = [], Nn = [], Cc = [], Uu = [], I = [], PT = [];
+    let tailN = 0;
+    for (const pass of near ? [0, 1] : [0]) for (let f = 0; f < nt; f++) {
+      if (tailTri[f] !== pass) continue;
+      const vi = [TR.tri[3 * f], TR.tri[3 * f + 1], TR.tri[3 * f + 2]], A0 = [pos[vi[0] * 3], pos[vi[0] * 3 + 1], pos[vi[0] * 3 + 2]], nA = cornerN(f, 0), nB = cornerN(f, 1), nC = cornerN(f, 2), i = slabOf[f], g = grp[f];
+      const v0 = [pos[vi[1] * 3] - A0[0], pos[vi[1] * 3 + 1] - A0[1], pos[vi[1] * 3 + 2] - A0[2]], v1 = [pos[vi[2] * 3] - A0[0], pos[vi[2] * 3 + 1] - A0[1], pos[vi[2] * 3 + 2] - A0[2]];
+      const d00 = v0[0] * v0[0] + v0[1] * v0[1] + v0[2] * v0[2], d01 = v0[0] * v1[0] + v0[1] * v1[1] + v0[2] * v1[2], d11 = v1[0] * v1[0] + v1[1] * v1[1] + v1[2] * v1[2], den = d00 * d11 - d01 * d01 || 1;
+      const nf = [TR.un[3 * f], TR.un[3 * f + 1], TR.un[3 * f + 2]];
+      for (const poly0 of pieces[f]) {
+        const poly = [];
+        for (let k = 0; k < poly0.length; k++) {
+          const a = poly0[k], b = poly0[(k + 1) % poly0.length];
+          poly.push(a);
+          const E = common(a, b), L = E && EP.get(E);
+          if (!L) continue;
+          const ta = tOn(a, E), tb = tOn(b, E), lo2 = Math.min(ta, tb), hi2 = Math.max(ta, tb), ins = [];
+          for (const q of L) if (q.t > lo2 && q.t < hi2 && q.t !== ta && q.t !== tb && (!ins.length || ins[ins.length - 1].t !== q.t)) ins.push(q);
+          if (ta > tb) ins.reverse();
+          poly.push(...ins);
+        }
+        let cx = 0, cy = 0, cz = 0;
+        for (const v of poly0) { cx += v.p[0]; cy += v.p[1]; cz += v.p[2]; }
+        const cen = [cx / poly0.length, cy / poly0.length, cz / poly0.length], rgb = colourOf(cen, f, i), isPaint = camo && !!rgb.paint;
+        const base = Pp.length / 3, ix = [];
+        for (const v of poly) {
+          const w = [v.p[0] - A0[0], v.p[1] - A0[1], v.p[2] - A0[2]], d20 = w[0] * v0[0] + w[1] * v0[1] + w[2] * v0[2], d21 = w[0] * v1[0] + w[1] * v1[1] + w[2] * v1[2];
+          const l1 = (d11 * d20 - d01 * d21) / den, l2 = (d00 * d21 - d01 * d20) / den, l0 = 1 - l1 - l2;
+          let n = [nA[0] * l0 + nB[0] * l1 + nC[0] * l2, nA[1] * l0 + nB[1] * l1 + nC[1] * l2, nA[2] * l0 + nB[2] * l1 + nC[2] * l2];
+          const Ln = Math.hypot(n[0], n[1], n[2]) || 1;
+          n = bend(v.p, [n[0] / Ln, n[1] / Ln, n[2] / Ln], f, i);
+          const sh = shadeAt(rgb, v.p[1], g);
+          Pp.push(v.p[0], v.p[1], v.p[2]); Nn.push(n[0], n[1], n[2]); Cc.push(rgb[0] * sh, rgb[1] * sh, rgb[2] * sh); Uu.push(v.p[0] / CAMO_M, (v.p[1] + Math.abs(v.p[2])) / CAMO_M);
+          ix.push(base + ix.length);
+        }
+        // ear clipping: a convex outline with points along its edges (its corners' ears first, the largest first)
+        const area = (a, b, c) => { const p = poly[a].p, q = poly[b].p, r = poly[c].p, ux = q[0] - p[0], uy = q[1] - p[1], uz = q[2] - p[2], wx = r[0] - p[0], wy = r[1] - p[1], wz = r[2] - p[2]; return (uy * wz - uz * wy) * nf[0] + (uz * wx - ux * wz) * nf[1] + (ux * wy - uy * wx) * nf[2]; };
+        const V = poly.map((_, k) => k);
+        while (V.length >= 3) {
+          let best = -1, bA = 1e-12;
+          for (let k = 0; k < V.length; k++) { const A = area(V[(k + V.length - 1) % V.length], V[k], V[(k + 1) % V.length]); if (A > bA) { bA = A; best = k; } }
+          if (best < 0) break;
+          I.push(ix[V[(best + V.length - 1) % V.length]], ix[V[best]], ix[V[(best + 1) % V.length]]); PT.push(isPaint ? 1 : 0);
+          if (pass) tailN += 3;
+          V.splice(best, 1);
+        }
+      }
+      if (++work % 120 === 0) yield;
+    }
+    const geo = new THREE.BufferGeometry(), nv = Pp.length / 3;
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(Pp, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(Uu, 2));
+    geo.setIndex(new THREE.BufferAttribute(new (nv > 65535 ? Uint32Array : Uint16Array)(I), 1));
+    geo.userData.paintTri = Uint8Array.from(PT);
+    if (tailN) geo.userData.tail = tailN;
+    return geo;
   }
   // A prism of a convex outline in the x-z plane (pts [[x, z], ...]) from y0 to y1, closed at both ends
   function prismY(pts, y0, y1) {
@@ -2273,8 +2448,365 @@ const Parts3D = (() => {
   // shipDress(vm, parts): VesselMesh calls it whenever its layout signature changes (parts added, lost, moved or turned:
   // as pylons() is), every rig's old dressing dropped first; it hangs each hull part's dressing on its rig with
   // dressRig(vm, rig, pieces), in the vessel group's frame (vm.items: part -> rig; vm.ctxOf(p): a part's context). It may
-  // be a generator function that yields between steps (the contract's Slicing). a1: a stub, nothing hung.
-  function shipDress(vm, parts) { void vm; void parts; }
+  // be a generator function that yields between steps (the contract's Slicing).
+  // [WP16b] A hull's model reads stealth (a stealth ship's panels, no rust, crisp facets). The far hull stays a2's
+  // farHull (every third ring, banded), which is what §4's far hull asks for.
+  Object.assign(CTX_USE, { shull: (d) => (d.shull && d.shull.cls !== 'one' ? ['stealth'] : null) }); // (a one-piece hull is the same aboard any ship)
+  // a tube swept along a polyline (pts [[x, y, z]], at least two; frames carried along it, so no ring twists), its
+  // rings shared (one smooth surface), seg sides; col(k, j, s) the colour of ring k's vertex j (s: its distance along);
+  // caps [start, end] closed flat; r a number or a function of the ring
+  function hullSweep(g, pts, r, seg, col, caps) {
+    const n = pts.length, T = [], rad = typeof r === 'function' ? r : () => r;
+    for (let k = 0; k < n; k++) { const a = pts[Math.max(0, k - 1)], b = pts[Math.min(n - 1, k + 1)]; T.push(unit3([b[0] - a[0], b[1] - a[1], b[2] - a[2]])); }
+    let e1 = Math.abs(T[0][1]) < 0.9 ? unit3([T[0][2], 0, -T[0][0]]) : [1, 0, 0];
+    const E1 = [], E2 = [];
+    for (let k = 0; k < n; k++) {
+      const t = T[k], dt = e1[0] * t[0] + e1[1] * t[1] + e1[2] * t[2];
+      e1 = unit3([e1[0] - dt * t[0], e1[1] - dt * t[1], e1[2] - dt * t[2]]);
+      E1.push(e1); E2.push([t[1] * e1[2] - t[2] * e1[1], t[2] * e1[0] - t[0] * e1[2], t[0] * e1[1] - t[1] * e1[0]]);
+    }
+    g.region();
+    const ring = [];
+    let s = 0;
+    for (let k = 0; k < n; k++) {
+      if (k) s += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1], pts[k][2] - pts[k - 1][2]);
+      const R0 = rad(k), row = [];
+      for (let j = 0; j < seg; j++) { const th = (j / seg) * TAU, c = Math.cos(th), si = Math.sin(th), nn = [c * E1[k][0] + si * E2[k][0], c * E1[k][1] + si * E2[k][1], c * E1[k][2] + si * E2[k][2]]; row.push(g.v([pts[k][0] + nn[0] * R0, pts[k][1] + nn[1] * R0, pts[k][2] + nn[2] * R0], nn, col(k, j, s, nn))); }
+      ring.push(row);
+    }
+    for (let k = 0; k + 1 < n; k++) for (let j = 0; j < seg; j++) {
+      const j1 = (j + 1) % seg, th = ((j + 0.5) / seg) * TAU, w = [Math.cos(th) * E1[k][0] + Math.sin(th) * E2[k][0], Math.cos(th) * E1[k][1] + Math.sin(th) * E2[k][1], Math.cos(th) * E1[k][2] + Math.sin(th) * E2[k][2]];
+      g.tw(ring[k][j], ring[k][j1], ring[k + 1][j1], w); g.tw(ring[k][j], ring[k + 1][j1], ring[k + 1][j], w);
+    }
+    for (const [k, on, sg] of [[0, caps && caps[0], -1], [n - 1, caps && caps[1], 1]]) {
+      if (!on || !(rad(k) > 1e-6)) continue;
+      const w = [T[k][0] * sg, T[k][1] * sg, T[k][2] * sg];
+      g.region();
+      const ix = [];
+      for (let j = 0; j < seg; j++) { const th = (j / seg) * TAU, c = Math.cos(th), si = Math.sin(th); ix.push(g.v([pts[k][0] + (c * E1[k][0] + si * E2[k][0]) * rad(k), pts[k][1] + (c * E1[k][1] + si * E2[k][1]) * rad(k), pts[k][2] + (c * E1[k][2] + si * E2[k][2]) * rad(k)], w, col(k, j, s, w))); }
+      for (let j = 1; j + 1 < seg; j++) g.tw(ix[0], ix[j], ix[j + 1], w);
+    }
+    return g;
+  }
+  // a polyline resampled every `step` metres or less (its corners kept)
+  function hullResample(pts, step) {
+    const out = [pts[0]];
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), k = Math.max(1, Math.ceil(L / step - 1e-9));
+      for (let j = 1; j <= k; j++) out.push([a[0] + ((b[0] - a[0]) * j) / k, a[1] + ((b[1] - a[1]) * j) / k, a[2] + ((b[2] - a[2]) * j) / k]);
+    }
+    return out;
+  }
+  // [WP16b] a RIB's buoyancy collar where its tubes were (parts.js shTubeLay, the 2D art's: tangent inside the deck edge,
+  // inside the box): one hypalon tube a side, meeting round the bow, coned to the transom; its seams every 1.2 m as tone
+  // steps (each 1.2 m its own band of rings), a darker rubbing band round its outboard side (mid), and the grab line along
+  // its top on pads (fine)
+  function ribCollar(d) {
+    const T = shTubeLay(d), H = shullOf(d), r = T.r, g = SG(null), grey = SC.lin('#3b4046'), rub = SC.k(grey, 0.62), out = [];
+    for (const s of [-1, 1]) {
+      const P = hullResample(T.pts.map(([x, y, z]) => [x, y, s * z]), 0.3), cl = Math.min(0.45, P[0][0] - H.x0 - 0.02);
+      const P2 = [[P[0][0] - cl, P[0][1] + r * 0.25, P[0][2]], ...P];
+      // the bands: 1.2 m each, its rings its own (a seam is a step of tone, never a ring of geometry)
+      let s0 = 0, k0 = 0;
+      const S = [0];
+      for (let k = 1; k < P2.length; k++) S.push((s0 += Math.hypot(P2[k][0] - P2[k - 1][0], P2[k][1] - P2[k - 1][1], P2[k][2] - P2[k - 1][2])));
+      while (k0 < P2.length - 1) {
+        let k1 = k0 + 1;
+        while (k1 < P2.length - 1 && Math.floor(S[k1] / 1.2) === Math.floor(S[k0] / 1.2)) k1++;
+        const band = P2.slice(k0, k1 + 1), tone = 1 + 0.045 * (Math.floor(S[k0] / 1.2) % 2 ? 1 : -1);
+        hullSweep(g, band, (k) => (k0 + k === 0 ? r * 0.38 : r), 12, (k, j, ss, nn) => (nn[2] * s > 0.62 && Math.abs(nn[1]) < 0.55 ? rub : SC.k(grey, tone)), [k0 === 0, k1 === P2.length - 1]);
+        k0 = k1;
+      }
+    }
+    out.push(...g.pieces('mid'));
+    // the grab line along the top, outboard, on pads every 0.6 m (Ø 4 cm, 3.5 cm over the tube)
+    for (const s of [-1, 1]) {
+      const P = hullResample(T.pts.map(([x, y, z]) => [x, y, s * z]), 0.6).filter((q, i, A) => i > 0 && i < A.length - 1), up = r + 0.055;
+      if (P.length < 2) continue;
+      const L = P.map(([x, y, z]) => [x, y + up * 0.8, z + s * up * 0.6]);
+      hullSweep(g, L, 0.02, 6, () => SC.k(grey, 0.5), [true, true]);
+      for (let i = 0; i < P.length; i += 2) { const [x, y, z] = P[i]; g.place([x, y + r * 0.8, z + s * r * 0.6], 0).box(-0.06, 0.06, -0.02, 0.06, -0.04, 0.04, SC.k(grey, 0.5), '-y').frame(); }
+    }
+    return out.concat(g.pieces('fine'));
+  }
+
+  // ---- [WP16b] labelPatch(d, where, text, style): a hull part's label region (its near loft's tail: the triangles under
+  // her number on a bow's sides, 'fore', or under her name on a transom, 'aft') with the glyphs cut into it (SH_FONT, as
+  // the 2D art draws them): her number in white (no drop shadow: its strips cost 40-60 % more triangles), black on patrol
+  // white, low-visibility grey on a stealth ship or navy dark, white on a camouflage; her name likewise (shNameFit's text). Port glyphs mirrored so
+  // they read from outside. Pieces in the part's frame (camoSplit's kinds), each geometry's userData.stroke its stroke.
+  // a label's strokes as disjoint convex pieces, each stroke less the ones before it, so no hidden edge (where strokes
+  // overlap at a joint) cuts the plating under a glyph again: a patch's triangles stay within its budget. Quads
+  // [[u, v] x 4] anticlockwise; slivers under 1 cm2 dropped.
+  const lpArea = (P) => { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
+  const lpClip = (P, a, b, left) => {
+    const out = [], side = (p) => ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) * (left ? 1 : -1);
+    for (let i = 0; i < P.length; i++) {
+      const p = P[i], q = P[(i + 1) % P.length], sp = side(p), sq = side(q);
+      if (sp >= 0) out.push(p);
+      if ((sp > 0 && sq < 0) || (sp < 0 && sq > 0)) { const t = sp / (sp - sq); out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); }
+    }
+    return out.length >= 3 ? out : null;
+  };
+  const lpBox = (P) => { let a = Infinity, b = -Infinity, c = Infinity, e = -Infinity; for (const p of P) { a = Math.min(a, p[0]); b = Math.max(b, p[0]); c = Math.min(c, p[1]); e = Math.max(e, p[1]); } return [a, b, c, e]; };
+  const lpMinus = (list, Q) => {
+    const B = lpBox(Q), out = [];
+    for (const P0 of list) {
+      const A = lpBox(P0);
+      if (A[0] >= B[1] || A[1] <= B[0] || A[2] >= B[3] || A[3] <= B[2]) { out.push(P0); continue; }
+      let cur = P0;
+      for (let i = 0; i < Q.length && cur; i++) { const a = Q[i], b = Q[(i + 1) % Q.length], o = lpClip(cur, a, b, false); if (o && Math.abs(lpArea(o)) > 1e-4) out.push(o); cur = lpClip(cur, a, b, true); }
+    }
+    return out;
+  };
+  function lpStrokes(Q) {
+    const ink = [];
+    for (let i = 0; i < Q.length; i++) { let L = [Q[i]]; for (let j = 0; j < i; j++) L = lpMinus(L, Q[j]); ink.push(...L.filter((P) => Math.abs(lpArea(P)) > 1e-4)); }
+    return { ink };
+  }
+  function labelPatch(d, where, text, style) {
+    const D = d && d.shull ? shHullDress(d) : null, L = D && (where === 'fore' ? D.num : D.name), s = String(text || '').toUpperCase().replace(/[^A-Z0-9 -]/g, '');
+    if (!L || !s) return null;
+    const S = (style && style.S) || null, stealth = !!(style && style.stealth), g0 = drain(shipHullGeo(d, S, { near: true, stealth })), tail = g0.userData.tail | 0;
+    if (!tail) { g0.dispose(); return null; }
+    const skin = (style && style.skin) || '', camo = !!(S && S.camo);
+    // (white; black on a banded paint (patrol white); low-vis dark grey on a stealth ship or navy dark. No drop shadow: its
+    // strips cost 40-60 % more triangles, past a patch's 0.8 k)
+    const ink = stealth || skin === 'navyDark' ? SC.lowVis : camo ? SC.numWhite : S && S.band ? SC.numShadow : SC.numWhite;
+    // the strokes (disjoint pieces; a long name shortened by shNameFit)
+    const F = where === 'fore' ? null : shNameFit(L, s), K = lpStrokes(where === 'fore' ? shTextQuads(s, L.h, L.sw).quads : shTextQuads(F.text, F.h, F.sw).quads);
+    const stroke = where === 'fore' ? L.sw : F.sw;
+    // the tail's triangles, split by paint (cutColour reads a piece's paint whole: its camo flag)
+    const I = g0.index, nt = I.count / 3, PT = g0.userData.paintTri, A = g0.attributes, parts = [];
+    for (const want of camo ? [1, 0] : [0]) {
+      const map = new Map(), keep = { position: [], normal: [], color: [], uv: [] }, idx = [];
+      for (let t = nt - tail / 3; t < nt; t++) {
+        if (camo && (PT ? PT[t] : 0) !== want) continue;
+        for (let q = 0; q < 3; q++) { const i = I.getX(t * 3 + q); if (!map.has(i)) { map.set(i, keep.position.length / 3); for (const k of Object.keys(keep)) for (let c = 0; c < A[k].itemSize; c++) keep[k].push(A[k].getComponent(i, c)); } idx.push(map.get(i)); }
+      }
+      if (!idx.length) continue;
+      const g = new THREE.BufferGeometry();
+      for (const k of Object.keys(keep)) g.setAttribute(k, new THREE.Float32BufferAttribute(keep[k], A[k].itemSize));
+      g.setIndex(idx);
+      if (want) g.userData.camo = true;
+      parts.push(g);
+    }
+    g0.dispose();
+    const out = [];
+    for (let g of parts) {
+      if (where === 'fore') {
+        for (const [side, proj] of [[1, 'side+'], [-1, 'side-']]) g = cutColour(g, K.ink.map((P) => P.map(([u, v]) => (side > 0 ? [L.x0 + u, L.y0 + v] : [L.x1 - u, L.y0 + v]))), ink, proj);
+      } else g = cutColour(g, K.ink.map((P) => P.map(([u, v]) => [F.u0 + u, F.y0 + v])), ink, 'end-');
+      for (const pc of camoSplit(g, S, 'near')) { pc[0].userData.stroke = stroke; out.push(pc); }
+    }
+    out.stroke = stroke;
+    return out;
+  }
+
+  // ---- [WP16b] shipDress: each hull part's dressing (parts.js shHullDress: the same numbers its 2D art draws from), in
+  // the vessel's frame, culled by every other part's box (0.2 m round it): rails split where parts stand (end stanchions,
+  // stubs under 1.5 m dropped) and joined across joints (one run of stanchions along the ship, each piece hung on the
+  // segment it stands on), a bow's bulwark, bitts, fairleads and cleats, hatches and vents, anchors in their hawse pipes
+  // and their chains to the windlass, bilge keels in the ship's middle 40 %, the transom's ensign staff, stern light and
+  // an X's stern flap; the shafts and A-brackets to each screw (hung on the screw's rig); a RIB's jockey seats and arch, a
+  // landing craft's well walls and winch, a float's hatch and water rudder, a flying boat's mooring hatch and towing eye.
+  // A stealth ship has none of the rails, bitts or anchors (flush covers in the near loft's tones instead).
+  const DRESS_TALL = new Set(); // ([WP16b] the tests: what was hung as tall rods, by kind)
+  let DRESS_OFF = false; // (the tests of a1's dressing mechanism: a hook that hangs nothing)
+  function* shipDress(vm, parts) {
+    if (DRESS_OFF) return;
+    const ps = parts.filter((p) => p && p.def && vm.items.get(p));
+    const hulls = ps.filter((p) => p.def.shull);
+    if (!hulls.length) return;
+    const others = ps.filter((p) => !p.def.shull && !p.def.inner).map((p) => ({ p, b: shipBox(p) }));
+    const blocked = (b, skip) => { for (const o of others) { if (o.p === skip) continue; const B = o.b; if (b[0] < B[1] + 0.2 && b[1] > B[0] - 0.2 && b[2] < B[3] + 0.2 && b[3] > B[2] - 0.2 && b[4] < B[5] + 0.2 && b[5] > B[4] - 0.2) return true; } return false; };
+    // the ship's hulls along x (unturned ones: a turned hull, a flying boat's on a plane, is dressed on its own)
+    let hx0 = Infinity, hx1 = -Infinity;
+    for (const p of hulls) { const R = partRect(p); hx0 = Math.min(hx0, R.l); hx1 = Math.max(hx1, R.r); }
+    const mid0 = hx0 + 0.3 * (hx1 - hx0), mid1 = hx1 - 0.3 * (hx1 - hx0);
+    const M4 = (p) => new THREE.Matrix4().makeRotationZ(((p.rot || 0) & 3) * (Math.PI / 2)).setPosition(p.x, p.y, partZ(p));
+    const hang = (p, list) => { const rig = vm.items.get(p); if (!rig || !list.length) return; const M = M4(p); for (const pc of list) pc[0].applyMatrix4(M); dressRig(vm, rig, list); };
+    // rails: every unturned hull's runs gathered per side and height in the vessel's frame, joined where they meet, cut
+    // where a part stands; the stanchions laid along each joined run, each hung on the hull it stands on
+    const runs = new Map();
+    for (const p of hulls) {
+      const d = p.def, D = shHullDress(d), c = (ctxUse(d) && vm.ctxOf(p)) || {}; // (no context worked out where no CTX_USE row asks)
+      if (c.stealth || (p.rot || 0) & 3) continue;
+      for (const [x0, x1, side, h, n, step] of D.rails) {
+        const k = side + '|' + h + '|' + n + '|' + step;
+        if (!runs.has(k)) runs.set(k, []);
+        runs.get(k).push({ p, a: p.x + x0, b: p.x + x1, side, h, n, step, D });
+      }
+    }
+    const pieceFor = new Map(); // part -> [pieces]
+    const add = (p, list) => { if (!list || !list.length) return; let L = pieceFor.get(p); if (!L) pieceFor.set(p, (L = [])); L.push(...list); };
+    const railG = new Map(); // part -> { g: its stanchions' SG, paint, Mi: its frame undone }
+    // the deck fittings' feet in the vessel's frame (unturned hulls): no stanchion stands in a fairlead or a cleat
+    const feet = [];
+    for (const p of hulls) if (!((p.rot || 0) & 3)) for (const it of shHullDress(p.def).items) { const f = it.foot, z = partZ(p); feet.push([p.x + f[0] - 0.06, p.x + f[1] + 0.06, z + f[2] - 0.06, z + f[3] + 0.06]); }
+    const onFoot = (x, z) => feet.some((f) => x > f[0] && x < f[1] && z > f[2] && z < f[3]);
+    const railOf = (p) => { let r = railG.get(p); if (!r) railG.set(p, (r = { g: SG(null), paint: SC.paint(skinFor(shipSkin(p.skin, p.def), p.def)), Mi: M4(p).invert() })); return r; };
+    for (const R of runs.values()) {
+      R.sort((u, v) => u.a - v.a);
+      const spans = [];
+      for (const r of R) { const last = spans[spans.length - 1]; if (last && r.a <= last.b + 0.05) { last.b = Math.max(last.b, r.b); last.segs.push(r); } else spans.push({ a: r.a, b: r.b, segs: [r] }); }
+      for (const sp of spans) {
+        const r0 = sp.segs[0], { side, h, n, step } = r0, at = (x) => { const sg = sp.segs.find((q) => x >= q.a - 1e-6 && x <= q.b + 1e-6) || sp.segs[0], [yd, bd] = sg.D.edge(x - sg.p.x); return { y: sg.p.y + yd, z: partZ(sg.p) + side * Math.max(0.1, bd - 0.1), p: sg.p }; };
+        // the free stretches: the run less every other part's box over it (and 0.2 m round)
+        let free = [[sp.a, sp.b]];
+        for (const o of others) {
+          const B = o.b, y = at(Math.min(Math.max((B[0] + B[1]) / 2, sp.a), sp.b));
+          if (!(B[5] + 0.2 > y.z - 0.05 && B[4] - 0.2 < y.z + 0.05 && B[3] + 0.2 > y.y && B[2] - 0.2 < y.y + h)) continue;
+          const c0 = B[0] - 0.2, c1 = B[1] + 0.2;
+          free = free.flatMap(([u, v]) => (c1 <= u || c0 >= v ? [[u, v]] : [[u, Math.min(v, c0)], [Math.max(u, c1), v]].filter(([a, b]) => b - a > 1e-6)));
+        }
+        for (const [u, v] of free) {
+          if (v - u < 1.5) continue;
+          const k = Math.max(1, Math.round((v - u) / step)), st = [];
+          for (let j = 0; j <= k; j++) st.push(at(u + ((v - u) * j) / k));
+          // the stanchions, and the lifelines as one tube a part along its stanchions (to the next one past it)
+          for (let j = 0; j <= k; ) {
+            const p0 = st[j].p, { g, paint, Mi: M } = railOf(p0), pts = [];
+            let j1 = j;
+            while (j1 <= k && st[j1].p === p0) j1++;
+            for (let i = j; i <= Math.min(j1, k); i++) { const q = st[i], xv = u + ((v - u) * i) / k, loc = new THREE.Vector3(xv, q.y, q.z).applyMatrix4(M); pts.push([loc.x, loc.y, loc.z]); if (i < j1 && !onFoot(xv, q.z)) g.box(loc.x - 0.03, loc.x + 0.03, loc.y, loc.y + h, loc.z - 0.03, loc.z + 0.03, paint, '-y'); }
+            if (pts.length > 1) for (let m = 1; m <= n; m++) { const yy = (h * m) / n - (m === n ? 0.05 : 0); hullSweep(g, pts.map((q) => [q[0], q[1] + yy, q[2]]), 0.02, 6, () => paint, null); }
+            j = j1;
+          }
+        }
+      }
+    }
+    for (const [p, r] of railG) add(p, r.g.pieces('fine'));
+    yield;
+    // each hull part's own fittings, in its frame (hung through its place)
+    for (const p of hulls) {
+      const d = p.def, D = shHullDress(d), c = (ctxUse(d) && vm.ctxOf(p)) || {}, stealth = !!c.stealth, S = skinFor(shipSkin(p.skin, d), d), paint = SC.paint(S), M = M4(p), H = shullOf(d), list = [];
+      const inBox = (f) => { const a = new THREE.Vector3(f[0], f[4], f[2]).applyMatrix4(M), b = new THREE.Vector3(f[1], f[5], f[3]).applyMatrix4(M); return blocked([Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.y, b.y), Math.max(a.y, b.y), Math.min(a.z, b.z), Math.max(a.z, b.z)]); };
+      // a bow's bulwark (near): a plate on the deck edge, flush with the topsides under it, 8 cm thick, capped
+      if (D.bulwark && !stealth) {
+        const B = D.bulwark, R = H.rings.filter((r) => r.x >= B.x0 - 1e-6 && r.bd > 0.2), g = SG(S);
+        if (R.length >= 2 && !inBox([R[0].x, R[R.length - 1].x, -R[0].bd, R[0].bd, R[0].yd, R[R.length - 1].yd + B.h])) {
+          for (const s of [-1, 1]) {
+            for (let i = 0; i + 1 < R.length; i++) {
+              const a = R[i], b = R[i + 1], ao = [a.x, a.yd, s * a.bd], bo = [b.x, b.yd, s * b.bd], ai = [a.x, a.yd, s * (a.bd - 0.08)], bi = [b.x, b.yd, s * (b.bd - 0.08)], up = (q) => [q[0], q[1] + B.h, q[2]], col = SC.k(paint, 1.02);
+              g.region(); { const n = [0, 0, s]; const ix = [ao, bo, up(bo), up(ao)].map((q) => g.v(q, n, col)); g.tw(ix[0], ix[1], ix[2], n).tw(ix[0], ix[2], ix[3], n); }
+              g.region(); { const n = [0, 0, -s]; const ix = [ai, bi, up(bi), up(ai)].map((q) => g.v(q, n, SC.k(paint, 0.92))); g.tw(ix[0], ix[1], ix[2], n).tw(ix[0], ix[2], ix[3], n); }
+              g.region(); { const n = [0, 1, 0]; const ix = [up(ao), up(bo), up(bi), up(ai)].map((q) => g.v(q, n, col)); g.tw(ix[0], ix[1], ix[2], n).tw(ix[0], ix[2], ix[3], n); }
+            }
+            for (const [r, sg] of [[R[0], -1], [R[R.length - 1], 1]]) { const n = [sg, 0, 0]; g.region(); const ix = [[r.x, r.yd, s * r.bd], [r.x, r.yd, s * (r.bd - 0.08)], [r.x, r.yd + B.h, s * (r.bd - 0.08)], [r.x, r.yd + B.h, s * r.bd]].map((q) => g.v(q, n, paint)); g.tw(ix[0], ix[1], ix[2], n).tw(ix[0], ix[2], ix[3], n); }
+          }
+          list.push(...g.pieces('near'));
+        }
+      }
+      // the deck's fittings
+      for (const it of D.items) {
+        if (stealth && it.k !== 'hatch') continue; // (a stealth deck: nothing standing proud but her hatches)
+        if (inBox(it.foot)) continue;
+        const o = { at: [it.x, it.y, it.z], yaw: it.rot, S };
+        if (it.k === 'bitts') list.push(...FIT.bitts(o));
+        else if (it.k === 'chock') list.push(...FIT.chock(o));
+        else if (it.k === 'cleat') list.push(...FIT.cleat(o));
+        else if (it.k === 'hatch') list.push(...FIT.hatch(it.w, it.w, o));
+        else if (it.k === 'vent') list.push(...FIT.vent('mushroom', o));
+        else if (it.k === 'windlass') { const g = SG(null), k = D.k; g.place([it.x, it.y, it.z], 0).box(-0.6 * k, 0.6 * k, 0, 0.12 * k, -0.8 * k, 0.8 * k, SC.steelDark, '-y').cyl([0, 0.5 * k, -0.75 * k], [0, 0.5 * k, 0.75 * k], 0.28 * k, 0.28 * k, SC.steelDark, { seg: 12 }); for (const z of [-0.55, 0.55]) g.box(-0.4 * k, 0.4 * k, 0.12 * k, 0.5 * k, z * k - 0.06 * k, z * k + 0.06 * k, SC.steelDark); list.push(...g.pieces('near')); }
+      }
+      // the anchors in their hawse pipes (a dark lip 8 cm proud of the side, the anchor stowed under it) and their chains
+      if (!stealth) D.anchors.forEach((A, i) => {
+        const g = SG(null), k = D.k, n = [0, 0, A.side];
+        g.wall([A.x, A.y, A.z], n).cyl([0, 0, -0.04], [0, 0, 0.08], 0.28 * k, 0.28 * k, SC.soot, { seg: 12 });
+        g.box(-0.07 * k, 0.07 * k, -0.75 * k, -0.18 * k, 0.04, 0.04 + 0.12 * k, SC.steelDark).box(-0.36 * k, 0.36 * k, -0.95 * k, -0.75 * k, 0.04, 0.04 + 0.16 * k, SC.steelDark);
+        g.frame();
+        list.push(...g.pieces('near'));
+        const C = D.chain[i];
+        if (C && !inBox([Math.min(C[0][0], C[1][0]), Math.max(C[0][0], C[1][0]), Math.min(C[0][2], C[1][2]), Math.max(C[0][2], C[1][2]), C[0][1], C[0][1] + 0.2])) { const g2 = SG(null); g2.rod([C[0][0], C[0][1] + 0.05, C[0][2]], [C[1][0], C[1][1] + 0.05, C[1][2]], 0.045 * k, SC.steelDark, 6); list.push(...g2.pieces('fine')); }
+      });
+      // bilge keels (near): fins along the turn of the bilge, in the ship's middle 40 %
+      if (D.bilge && !(p.rot & 3)) {
+        const a = Math.max(H.x0, mid0 - p.x), b = Math.min(H.x1, mid1 - p.x);
+        if (b - a > 1) {
+          const g = SG(null), R = H.rings.filter((r) => r.x >= a - 1e-6 && r.x <= b + 1e-6), K = SHULL_K;
+          const bilge = (r) => { let best = 9, bj = 9; const D0 = Math.max(0.3, H.wl - r.yk); for (let j = 9; j <= 13; j++) { const y = r.P[2 * j], z = r.P[2 * j + 1], v = Math.hypot(z / Math.max(0.3, r.bw) - 0.7071, (H.wl - y) / D0 - 0.7071); if (v < best) { best = v; bj = j; } } const y = r.P[2 * bj], z = r.P[2 * bj + 1], ny = -(H.wl - y) / D0, nz = z / Math.max(0.3, r.bw), L = Math.hypot(ny, nz) || 1; return { y, z, n: [0, ny / L, nz / L] }; };
+          void K;
+          if (R.length >= 2) for (const s of [-1, 1]) {
+            const Bs = R.map((r) => { const q = bilge(r); return { x: r.x, y: q.y, z: s * q.z, n: [0, q.n[1], s * q.n[2]] }; }), h = D.bilge.h, th = 0.02;
+            for (let i = 0; i + 1 < Bs.length; i++) {
+              const u = Bs[i], w = Bs[i + 1], cor = (q, f, side) => { const t = [-q.n[0], q.n[2] * side, -q.n[1] * side]; void t; const pz = [0, -q.n[2], q.n[1]]; return [q.x, q.y + q.n[1] * f + pz[1] * th * side, q.z + q.n[2] * f + pz[2] * th * side]; };
+              for (const sd of [-1, 1]) { const ix = [cor(u, -0.02, sd), cor(w, -0.02, sd), cor(w, h, sd), cor(u, h, sd)], nn = [0, -u.n[2] * sd, u.n[1] * sd]; g.region(); const vv = ix.map((q) => g.v(q, nn, SC.red)); g.tw(vv[0], vv[1], vv[2], nn).tw(vv[0], vv[2], vv[3], nn); }
+              { const ix = [cor(u, h, -1), cor(w, h, -1), cor(w, h, 1), cor(u, h, 1)], nn = u.n; g.region(); const vv = ix.map((q) => g.v(q, nn, SC.red)); g.tw(vv[0], vv[1], vv[2], nn).tw(vv[0], vv[2], vv[3], nn); }
+            }
+            for (const [q, sg] of [[Bs[0], -1], [Bs[Bs.length - 1], 1]]) { const ix = [[q.x, q.y + q.n[1] * -0.02 - q.n[2] * th, q.z + q.n[2] * -0.02 + q.n[1] * th], [q.x, q.y + q.n[1] * -0.02 + q.n[2] * th, q.z + q.n[2] * -0.02 - q.n[1] * th], [q.x, q.y + q.n[1] * h + q.n[2] * th, q.z + q.n[2] * h - q.n[1] * th], [q.x, q.y + q.n[1] * h - q.n[2] * th, q.z + q.n[2] * h + q.n[1] * th]], nn = [sg, 0, 0]; g.region(); const vv = ix.map((qq) => g.v(qq, nn, SC.red)); g.tw(vv[0], vv[1], vv[2], nn).tw(vv[0], vv[2], vv[3], nn); }
+          }
+          list.push(...g.pieces('near'));
+        }
+      }
+      // the transom: the ensign staff (tall), the stern light, an X's stern flap
+      const T = D.transom;
+      if (T && !stealth) {
+        if (!inBox([T.staff[0] - 0.1, T.staff[0] + 0.1, -0.1, 0.1, T.staff[1], T.staff[1] + 2.4])) { const g = SG(null); g.cyl(T.staff, [T.staff[0], T.staff[1] + 2.4, T.staff[2]], 0.025, 0.018, SC.white, { seg: 6, smooth: false }); list.push(...g.pieces('fine', { tall: true })); DRESS_TALL.add('staff'); }
+        if (!inBox([T.light[0] - 0.1, T.light[0] + 0.1, T.light[2] - 0.1, T.light[2] + 0.1, T.light[1], T.light[1] + 0.2])) list.push(...FIT.navLight('white', { at: T.light, yaw: Math.PI }));
+      }
+      if (T && T.flap) { const g = SG(null); g.box(T.x - 0.38, T.x, T.flap.y, T.flap.y + 0.12, -T.flap.z, T.flap.z, SC.red, '+x'); list.push(...g.pieces('near')); }
+      // the one-piece hulls' own
+      const one = d.shull.cls === 'one', Rn = H.rings;
+      if (one && d.shull.tubes) { // a RIB: two jockey seats amidships, an A-frame arch over the transom (tall tubes) with its light and radome
+        const g = SG(null), y = Rn[Rn.length >> 1].yd;
+        for (const x of [0.2, -0.7]) if (!inBox([x - 0.3, x + 0.3, -0.3, 0.3, y, y + 0.95])) g.box(x - 0.25, x + 0.25, y, y + 0.55, -0.22, 0.22, SC.rubber, '-y').box(x - 0.25, x + 0.25, y + 0.55, y + 0.9, -0.24, 0.24, SC.k(SC.rubber, 1.15));
+        list.push(...g.pieces('near'));
+        const xa = H.x0 + 0.55, [ya, ba] = shHullDress(d).edge(xa), zb = Math.max(0.3, ba - shTubeLay(d).r - 0.15), top = ya + 1.9;
+        if (!inBox([xa - 0.1, xa + 0.1, -zb, zb, ya, top])) {
+          const g2 = SG(null);
+          for (const s of [-1, 1]) g2.cyl([xa, ya, s * zb], [xa, top, s * zb], 0.03, 0.03, SC.white, { seg: 6, smooth: false });
+          g2.cyl([xa, top - 0.03, -zb], [xa, top - 0.03, zb], 0.03, 0.03, SC.white, { seg: 6, smooth: false, caps: [false, false] });
+          g2.cyl([xa, top, 0], [xa, top + 0.12, 0], 0.17, 0.17, SC.white, { seg: 10 }).cyl([xa, top + 0.12, 0.3], [xa, top + 0.32, 0.3], 0.025, 0.025, SC.lamp, { seg: 6, smooth: false });
+          list.push(...g2.pieces('fine', { tall: true })); DRESS_TALL.add('arch');
+        }
+      }
+      if (one && d.shull.ends && d.shull.ends.fore === 'ramp') { // a landing craft: her well walls (0.9 m) with a walkway inside them, a winch aft and its cable to the ramp
+        const g = SG(S), y = Rn[0].yd, bd = Rn[Rn.length >> 1].bd, xa = H.x0 + 0.1, xb = H.x1 - 0.6;
+        if (!inBox([xa, xb, -bd, bd, y, y + 0.9])) {
+          for (const s of [-1, 1]) g.box(xa, xb, y, y + 0.9, s * (bd - 0.1), s * (bd - 0.02), SC.k(paint, 0.97), '-y').box(xa + 0.1, xb, y + 0.45, y + 0.5, s * (bd - 0.45), s * (bd - 0.1), SC.k(paint, 0.88), '-y' + (s > 0 ? '+z' : '-z'));
+          g.box(xa, xa + 0.08, y, y + 0.9, -(bd - 0.1), bd - 0.1, SC.k(paint, 0.97), '-y+z-z');
+          list.push(...g.pieces('near'));
+          const g2 = SG(null);
+          g2.place([xa + 0.6, y, 0], 0).box(-0.3, 0.3, 0, 0.12, -0.45, 0.45, SC.steelDark, '-y').cyl([0, 0.4, -0.35], [0, 0.4, 0.35], 0.22, 0.22, SC.steelDark, { seg: 10 }).frame();
+          list.push(...g2.pieces('near'));
+          const g3 = SG(null);
+          for (const s of [-1, 1]) g3.rod([xa + 0.6, y + 0.4, s * 0.3], [xa + 1.8, y + 0.62, s * 0.3], 0.025, SC.steelDark, 6);
+          list.push(...g3.pieces('fine'));
+        }
+      }
+      if (one && d.shull.step != null && !d.shull.tubes) { // a float (its hatch and water rudder) or a flying boat (her mooring hatch and towing eye)
+        const fly = d.w > 10, xh = fly ? H.x1 - 2.2 : 0.8, [yh] = D.edge(xh);
+        if (!inBox([xh - 0.3, xh + 0.3, -0.3, 0.3, yh, yh + 0.13])) list.push(...FIT.hatch(fly ? 0.5 : 0.36, fly ? 0.5 : 0.3, { at: [xh, yh, 0], S }));
+        const g = SG(null);
+        if (fly) { const r = Rn[Rn.length - 1], y = Math.max(r.yk + 0.1, H.wl + 0.15), x = shullStem(Rn, y); if (x != null) g.cyl([x - 0.12, y, 0], [x + 0.05, y, 0], 0.05, 0.05, SC.steelDark, { seg: 8 }).cyl([x + 0.05, y - 0.06, 0], [x + 0.05, y + 0.06, 0], 0.03, 0.03, SC.steelDark, { seg: 6, smooth: false }); list.push(...g.pieces('fine')); }
+        else { const r = Rn[0]; g.box(r.x - 0.32, r.x - 0.02, r.yk + 0.02, r.yk + 0.3, -0.03, 0.03, SC.steelDark).box(r.x - 0.06, r.x + 0.05, r.yk + 0.3, r.yd - 0.05, -0.025, 0.025, SC.steelDark); list.push(...g.pieces('near')); }
+      }
+      add(p, list);
+      yield;
+    }
+    // the shafts and A-brackets to each screw, hung on the screw's rig: the shaft forward from its boss into the hull,
+    // two struts from just ahead of the propeller up to the hull's bottom (red: under the waterline)
+    for (const q of ps) {
+      const d = q.def;
+      if (d.style !== 'screw' || (q.rot || 0) & 3) continue;
+      const hz = partZ(q), x0 = q.x + d.w * 0.5, y = q.y, hb = Math.min(0.2, d.w * 0.32) * 0.45, hull = (x) => hulls.find((h) => { const R = partRect(h); return x >= R.l && x <= R.r && !(h.rot & 3); });
+      const bottom = (x) => { const h = hull(x); if (!h) return null; const P = shullRing(h.def.shull, x - h.x).P, K = SHULL_K, z = Math.abs(hz - partZ(h)); let yb = null; for (let j = K - 1; j >= (K + 1) / 2; j--) { const a = j === K - 1 ? 0 : j + 1, ya = P[2 * a], za = Math.abs(P[2 * a + 1]), y2 = P[2 * j], zb = Math.abs(P[2 * j + 1]); if ((za - z) * (zb - z) <= 0 && za !== zb) { yb = h.y + ya + ((y2 - ya) * (z - za)) / (zb - za); break; } } return yb; };
+      let xe = null;
+      for (let x = x0; x < x0 + 14; x += 0.25) { const yb = bottom(x); if (yb != null && yb <= y + hb) { xe = x + 0.3; break; } }
+      if (xe == null) continue;
+      const g = SG(null), xs = x0 + 0.55, yb = bottom(xs);
+      g.cyl([x0 - 0.02, y, hz], [xe, y, hz], hb, hb, SC.steelDark, { seg: 10, caps: [true, false] });
+      list0: {
+        if (yb == null || yb - y < 0.25) break list0;
+        g.cyl([xs - 0.12, y, hz], [xs + 0.12, y, hz], hb * 1.6, hb * 1.6, SC.red, { seg: 10 });
+        for (const s of [-1, 1]) g.cyl([xs, y + hb, hz], [xs + 0.3, yb + 0.25, hz + s * Math.min(0.9, (yb - y) * 0.7)], 0.06, 0.06, SC.red, { seg: 6, smooth: false });
+      }
+      const rig = vm.items.get(q);
+      if (rig) dressRig(vm, rig, g.pieces('near'));
+    }
+    for (const [p, list] of pieceFor) hang(p, list);
+  }
 
   // ==== ships: superstructure, drive, kit (WP16c) ====
   // WP16c's region: superDress and its helpers, the FAR rows of its parts (the funnel's and the masts' black tops) and its
@@ -2894,18 +3426,21 @@ const Parts3D = (() => {
       return node([[plated(d), 'plate']]);
     },
     // [WP2] a ship's hull segment, lofted from its rings (shipHullGeo); a skin is baked into its colours (SKIN_GEO)
-    shipHull(d, flip, skin) {
-      const S = skinFor(skin, d), list = [[shipHullGeo(d, S), S && S.camo ? 'shipHullCamo' : 'shipHull']], H = d.shull, subs = [];
-      if (H.tubes) { // [WP5] a RIB's buoyancy tubes along both gunwales, round the bow (shTubeLay: the 2D art's)
-        const T = shTubeLay(d), g = [];
-        for (const s of [-1, 1]) g.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(T.pts.map(([x, y, z]) => new THREE.Vector3(x, y, s * z))), 48, T.r, 10, false));
-        for (const s of [-1, 1]) { const [x, y, z] = T.pts[0]; g.push(new THREE.SphereGeometry(T.r, 10, 8).translate(x, y, s * z)); }
-        list.push([merge(g), 'ribTube']);
-      }
+    // [WP16b] to the contract: its two lofts (midOnly, near: shipHullGeo's), a RIB's collar (ribCollar) and a landing
+    // craft's ramp on its hinge (rig.shRamp, at its foot as before); the rest of a hull's dressing is hung per vessel
+    // (shipDress), where the other parts' boxes cull it
+    *shipHull(d, flip, skin, ctx) {
+      const S = skinFor(skin, d), H = d.shull, st = !!(ctx && ctx.stealth) && H.cls !== 'one', list = [], subs = [];
+      list.push(...camoSplit(yield* shipHullGeo(d, S, { stealth: st }), S, 'midOnly'));
+      list.push(...camoSplit(yield* shipHullGeo(d, S, { near: true, stealth: st }), S, 'near'));
+      if (H.tubes) list.push(...ribCollar(d));
       if (H.ends && H.ends.fore === 'ramp') { // [WP5] a landing craft's ramp, hinged at its foot (rig.shRamp: it drops when she is beached)
-        const R = shRampLay(d), pl = box(R.t, R.h, R.z * 2, -R.t / 2 + 0.01, R.h / 2, 0), ribs = []; // (its face 1 cm proud of the hull's end: no fighting over its pixels)
-        for (let i = 1; i < 5; i++) ribs.push(box(R.t * 0.6, 0.06, R.z * 2 - 0.1, -R.t - R.t * 0.3 + 0.01, (R.h * i) / 5, 0));
-        subs.push({ role: 'shRamp', pos: [R.x, R.y, 0], pieces: [[merge([pl, ...ribs]), 'shipGrey']], subs: [] });
+        const Rp = shRampLay(d), g = SG(S), paint = SC.paint(S), t = Rp.t; // (inside the hull 3.5 cm off its end plate, deck and bottom: the plate is the ramp's face, tinted, until it drops)
+        g.box(-t - 0.035, -0.035, 0.035, Rp.h - 0.035, -Rp.z, Rp.z, SC.k(paint, 0.9));
+        const out = g.pieces('mid');
+        for (let i = 1; i < 5; i++) g.box(-t - 0.035 - 0.07, -t - 0.035, (Rp.h * i) / 5 - 0.04, (Rp.h * i) / 5 + 0.04, -Rp.z + 0.05, Rp.z - 0.05, SC.k(paint, 0.8), '+x');
+        g.cyl([-0.2, 0.12, -Rp.z + 0.02], [-0.2, 0.12, Rp.z - 0.02], 0.09, 0.09, SC.steelDark, { seg: 6 }); // (6 sides: the craft within 1.5 k)
+        subs.push(node(out.concat(g.pieces('near')), [], { role: 'shRamp', pos: [Rp.x, Rp.y, 0] }));
       }
       return node(list, subs);
     },
@@ -5692,6 +6227,7 @@ void main() {
     // (and for a2, which builds in background jobs: modelSteps, drain, isSteps, far, ctxOf, shipCasts, runs)
     _ship: { model, modelSteps, drain, isSteps, recipe, node, BUILD, ctxUse, ctxPick, ctxAlone, ctxOf: (p) => shipCtxOf(p), CTX_FORCE, runs: runSpan, coverage, walk: walkModel, SG, SC, FIT,
       paintFree: (m) => PAINT_FREE.has(m), cutColour, cutColourSteps, camoSplit, convexParts, wear, far, CTX_USE, FAR, CLS: SHIP_CLS, KINDS: SHIP_KINDS, models, dressRig, dropDress, bakeList, shipCasts, ghostCtx,
+      hull: { geo: (d, S, o) => drain(shipHullGeo(d, S, o)), labelPatch, tall: DRESS_TALL, dressOff: (on) => { DRESS_OFF = !!on; } }, // [WP16b] (the hulls' lofts, label patches and tall dressing: for the tests)
       shipDress: (vm, parts) => shipDress(vm, parts), superDress: (vm, parts) => superDress(vm, parts), dressCalls: () => DRESS.calls, dressTest: (f) => { DRESS.test = f || null; },
       // [WP16a a2] the ship layer's insides (tests: test/ship-models.test.js section 7, browser/ship-models.mjs)
       SL, TIERS, tierOf: slTierOf, entries: slEntries, farHull, farOf: slFarOf, partMats, modelCached, slInfo, shownPick, slApply: (vm) => slApply(vm),

@@ -210,6 +210,12 @@ const proj2 = (t9, U, V) => ccw([0, 1, 2].map((q) => [t9[q * 3] * U[0] + t9[q * 
 // (coplanar 0..1 mm: they fight for the depth buffer; 1 mm..3 cm: relief under 3 cm), or, with touch, meet without
 // overlapping along an edge (within 2 mm, both opaque: a step under 3 cm, a recess's back seen through its hole beside the
 // wall round it): [{ gap, cm2, at, tiers, step }] (at most cap). Found through a 0.5 m grid: about linear in the triangles.
+// [WP16b] a corner of either triangle within 0.5 mm of the other's edges (corners included)
+function meetIn3D(a, b) {
+  const ps = (t, q, u, v) => { const ax = t[u * 3], ay = t[u * 3 + 1], az = t[u * 3 + 2], dx = t[v * 3] - ax, dy = t[v * 3 + 1] - ay, dz = t[v * 3 + 2] - az, l2 = dx * dx + dy * dy + dz * dz, s = l2 > 0 ? Math.max(0, Math.min(1, ((q[0] - ax) * dx + (q[1] - ay) * dy + (q[2] - az) * dz) / l2)) : 0; return Math.hypot(ax + dx * s - q[0], ay + dy * s - q[1], az + dz * s - q[2]); };
+  for (const [s, t] of [[a, b], [b, a]]) for (let i = 0; i < 3; i++) { const q = [s[i * 3], s[i * 3 + 1], s[i * 3 + 2]]; for (const [u, v] of [[0, 1], [1, 2], [2, 0]]) if (ps(t, q, u, v) < 5e-4) return true; }
+  return false;
+}
 function planeScan(items, lo, hi, touch, cap = 5) {
   const L = [], cos1 = Math.cos((1 * Math.PI) / 180), e = hi + (touch ? 0.003 : 0.001), cs = 0.5, out = [];
   for (const it of items) {
@@ -232,6 +238,9 @@ function planeScan(items, lo, hi, touch, cap = 5) {
     let step = false;
     if (ov <= 1e-4) {
       if (!touch || A.glass || B.glass || Math.abs(area2(clip2(grow(pa, 0.002), pb))) <= 5e-5) continue;
+      // [WP16b] (two triangles that meet in space, a corner of one on the other's edge or corner within 0.5 mm, are one
+      // surface over a curved hull's shallow crease under 1°, never a step: a step's two faces lie its gap apart everywhere)
+      if (meetIn3D(A.t9, B.t9)) continue;
       step = true;
     }
     out.push({ gap: +dd.toFixed(4), cm2: +(ov * 1e4).toFixed(1), at: [A.t9[0], A.t9[1], A.t9[2]].map((x) => +x.toFixed(2)), tiers: ['T2', 'T1', 'T0'].filter((_, i) => A.m & B.m & (1 << i)).join(''), ...(step ? { step } : {}) });
@@ -273,9 +282,21 @@ function twinIssue(ps) {
   const mo = by('midOnly');
   if (!mo.size) return null;
   const ne = by('near');
-  for (const [k, M] of mo) {
-    const [nk, dk] = k.split('|'), N = [];
-    for (const dd of [-1, 0, 1]) { const E = ne.get(nk + '|' + (+dk + dd)); if (E) N.push(...E.T); }
+  // [WP16b] planes as clusters of keys a rounding apart (normal and offset each within 1 of a neighbour's, chained): a
+  // face whose plane sits on a rounding's edge has its pieces on both sides of it, the near's smaller pieces split
+  // differently from the midOnly's (a hull's side 7656.49 mm out: 0.65 and 0.21 m² of it in two keys midOnly, 0.78 and
+  // 0.09 near), and two faces of one plane a rounding apart (a hull's bottom across her slabs) are one footprint
+  const keys = [...new Set([...mo.keys(), ...ne.keys()])], at = new Map(keys.map((k, i) => [k, i])), par = keys.map((_, i) => i);
+  const find = (i) => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
+  for (const k of keys) {
+    const [a3, d0] = k.split('|'), v = a3.split(',').map(Number).concat(+d0);
+    for (let m = 0; m < 81; m++) { const dd = [m % 3, ((m / 3) | 0) % 3, ((m / 9) | 0) % 3, ((m / 27) | 0) % 3].map((x) => x - 1), k2 = `${v[0] + dd[0]},${v[1] + dd[1]},${v[2] + dd[2]}|${v[3] + dd[3]}`, j2 = at.get(k2); if (j2 != null) par[find(at.get(k))] = find(j2); }
+  }
+  const G = new Map();
+  for (const k of keys) { const r = find(at.get(k)); if (!G.has(r)) G.set(r, { k, n: null, MT: [], N: [] }); const g = G.get(r), M = mo.get(k), E = ne.get(k); if (M) { g.MT.push(...M.T); if (!g.n) { g.n = M.n; g.k = k; } } if (E) g.N.push(...E.T); }
+  for (const { k, n, MT, N } of G.values()) {
+    if (!MT.length) continue;
+    const M = { n, T: MT };
     const [U, V] = basis(M.n), a = M.T.reduce((x, y) => x + y.area, 0), b = N.reduce((x, y) => x + y.area, 0);
     const P = N.map((e) => { const p = proj2(e.t9, U, V); return { p, b: [Math.min(...p.map((q) => q[0])), Math.min(...p.map((q) => q[1])), Math.max(...p.map((q) => q[0])), Math.max(...p.map((q) => q[1]))] }; });
     let cov = 0;
@@ -336,24 +357,24 @@ function tallIssues(ps, d) {
 // everywhere else). dress / superDress: the Arley's dressing (her whole vessel's, by class, measured on her VesselMesh). A
 // block's rows (the Arley's parts and its dressing) sum to within its share of §6.3 (ALLOC). Filled with today's counts
 // (727e2d2).
-const CAPS_B = { // [WP16b] hulls and their dressing
-  hbBowM: { old: true, midOnly: 0, mid: 1150, near: 0, fine: 0 },
-  hbMidM: { old: true, midOnly: 0, mid: 862, near: 0, fine: 0 },
-  hbSternM: { old: true, midOnly: 0, mid: 678, near: 0, fine: 0 },
-  hbBowS: { old: true, midOnly: 0, mid: 686, near: 0, fine: 0 },
-  hbMidS: { old: true, midOnly: 0, mid: 494, near: 0, fine: 0 },
-  hbSternS: { old: true, midOnly: 0, mid: 402, near: 0, fine: 0 },
-  hbBowL: { old: true, midOnly: 0, mid: 1402, near: 0, fine: 0 },
-  hbMidL: { old: true, midOnly: 0, mid: 1230, near: 0, fine: 0 },
-  hbSternL: { old: true, midOnly: 0, mid: 1238, near: 0, fine: 0 },
-  hbBowX: { old: true, midOnly: 0, mid: 1388, near: 0, fine: 0 },
-  hbMidX: { old: true, midOnly: 0, mid: 1238, near: 0, fine: 0 },
-  hbSternX: { old: true, midOnly: 0, mid: 1284, near: 0, fine: 0 },
-  ribHull: { old: true, midOnly: 0, mid: 3028, near: 0, fine: 0 },
-  lcHull: { old: true, midOnly: 0, mid: 1300, near: 0, fine: 0 },
-  pontoon: { old: true, midOnly: 0, mid: 684, near: 0, fine: 0 },
-  stepHull: { old: true, midOnly: 0, mid: 1234, near: 0, fine: 0 },
-  dress: { midOnly: 0, mid: 0, near: 0, fine: 0 },
+const CAPS_B = { // [WP16b] hulls and their dressing (the far loft midOnly, the near loft and her label tail near; a RIB's collar mid)
+  hbBowM: { midOnly: 1110, mid: 0, near: 2100, fine: 0 },
+  hbMidM: { midOnly: 870, mid: 0, near: 1250, fine: 0 },
+  hbSternM: { midOnly: 690, mid: 0, near: 1090, fine: 0 },
+  hbBowS: { midOnly: 670, mid: 0, near: 870, fine: 0 },
+  hbMidS: { midOnly: 500, mid: 0, near: 590, fine: 0 },
+  hbSternS: { midOnly: 410, mid: 0, near: 480, fine: 0 },
+  hbBowL: { midOnly: 1400, mid: 0, near: 2900, fine: 0 },
+  hbMidL: { midOnly: 1240, mid: 0, near: 1960, fine: 0 },
+  hbSternL: { midOnly: 1250, mid: 0, near: 2110, fine: 0 },
+  hbBowX: { midOnly: 1410, mid: 0, near: 4000, fine: 0 },
+  hbMidX: { midOnly: 1240, mid: 0, near: 2330, fine: 0 },
+  hbSternX: { midOnly: 1290, mid: 0, near: 2610, fine: 0 },
+  ribHull: { midOnly: 840, mid: 1730, near: 880, fine: 540 },
+  lcHull: { midOnly: 1250, mid: 12, near: 1500, fine: 0 },
+  pontoon: { midOnly: 710, mid: 0, near: 740, fine: 0 },
+  stepHull: { midOnly: 1190, mid: 0, near: 1310, fine: 0 },
+  dress: { midOnly: 0, mid: 0, near: 6000, fine: 9000 },
 };
 const CAPS_C = { // [WP16c] superstructure, drive, kit
   bridgeM: { old: true, midOnly: 0, mid: 22, near: 0, fine: 0 },
@@ -441,7 +462,7 @@ const BUILDINGS = ['bridgeM', 'bridgeL', 'deckhouseL', 'stealthHouse', 'hangar',
   t('2 nb: a box over less than half a wall leaves it free', half === 0, half);
   t('2 shipName: capitals, digits, spaces and hyphens, two words, 14 characters', ctx.shipName('Arley Berk Destroyer') === 'ARLEY BERK' && ctx.shipName('<img src=x onerror=1>') === 'IMG SRC' && ctx.shipName('a'.repeat(40)) === 'A'.repeat(14) && ctx.shipName(null) === '' && ctx.shipName('Ost-3 !!') === 'OST-3',
     short([ctx.shipName('Arley Berk Destroyer'), ctx.shipName('<img src=x onerror=1>'), ctx.shipName('Ost-3 !!')]));
-  t('2 shipCtx: no hull number until WP16b\'s shipNumber; the name sanitised', A.V.no === null && ctx.shipCtx(A.ps, 0, 'Arley Berk').name === 'ARLEY BERK' && ctx.shipCtx(A.ps, 0, '***').name === null);
+  t('2 shipCtx: her hull number from WP16b\'s shipNumber (three digits on an X hull); the name sanitised', A.V.no === ctx.shipNumber(A.ps, 0) && A.V.no >= 100 && A.V.no <= 899 && ctx.shipCtx(A.ps, 0, 'Arley Berk').name === 'ARLEY BERK' && ctx.shipCtx(A.ps, 0, '***').name === null, A.V.no); // [WP16b] (was: none until shipNumber)
   const jet = ctx.partsFromDesign(ctx.templateRows(ctx.TEMPLATES.fs16)), PP = ctx.shipPaintOf(A.ps), PP2 = ctx.shipPaintOf(A.ps);
   t('2 PartPaint.ship: null for a design with no ship part; for a ship her context, her parts and of(p), cached until the layout changes', ctx.shipPaintOf(jet) === null && ctx.shipPaintOf([]) === null && PP === PP2 && PP.aegis && PP.parts === A.ps && PP.of(A.ps[7]).bay === 0 && R('PartPaint.ship') === null);
   A.ps[7].x += 0.5;
@@ -482,13 +503,14 @@ const BUILDINGS = ['bridgeM', 'bridgeL', 'deckhouseL', 'stealthHouse', 'hangar',
   t('2 shipPartCtxs: every part\'s nb, bay and egg as shipPartCtx gives them, on every stock ship and a cluttered 300-part one', same.every(Boolean) && butted > 20, short({ same, butted }));
   // kept per part object, one table a ship: 3D and 2D the same number whatever the salt, and nothing changes as she loses
   // parts (a stand-in for WP16b's shipNumber: a hash of the sorted part types and the salt, as §4.4 has it)
+  const shipNumber0 = ctx.shipNumber; // [WP16b] (WP16b's own, put back after: a declared function can't be deleted)
   ctx.shipNumber = (ps, salt) => { const k = ps.filter((p) => p && p.def).map((p) => p.type).sort().join(',') + '|' + (salt || 0); let h = 2166136261; for (let i = 0; i < k.length; i++) h = Math.imul(h ^ k.charCodeAt(i), 16777619); return 100 + ((h >>> 0) % 800); };
   const B = parts('arley'), vmK = new P3.VesselMesh(B, { salt: 7 }), bridge = B.find((p) => p.type === 'bridgeL'), no3 = S.ctxOf(B[0]).no, no2 = ctx.shipPaintOf(B, 'Arley Berk', 0).no, noFresh = ctx.shipCtx(B, 0).no;
   B.splice(B.findIndex((p) => p.type === 'ciws'), 1); B.splice(B.findIndex((p) => p.type === 'vls8'), 1);
   vmK.sync({ parts: B }, { dt: 0.016 });
   const after = { no3: S.ctxOf(B[0]).no, no2: ctx.shipPaintOf(B, 'Arley Berk').no, aegis3: S.ctxOf(bridge).aegis, aegis2: ctx.shipPaintOf(B, 'Arley Berk').aegis };
   vmK.dispose();
-  delete ctx.shipNumber;
+  ctx.shipNumber = shipNumber0; // [WP16b]
   t('2 kept per part object: her number salted 7 the same in 3D and in World\'s 2D, and after her close-in gun and a launcher are shot off (aegis kept too)', no3 === no2 && no3 !== noFresh && after.no3 === no3 && after.no2 === no3 && after.aegis3 && after.aegis2, short({ no3, no2, noFresh, after }));
   // the cost: no part's own context worked out while no CTX_USE row asks (a ship costs what a jet does), the hangar's
   // drag frame on a 600-part ship as cheap as a jet's
@@ -1238,6 +1260,7 @@ const counts = {};
   vmH.dispose();
   });
   // the dressing: dressRig hangs classed pieces on a rig in the vessel's frame; a layout change drops them and calls the hooks
+  S.hull.dressOff(true); // [WP16b] (the mechanism alone: WP16b's hulls hang nothing here; its own block checks its dressing)
   const C = parts('cyclon'), vmC = new P3.VesselMesh(C, { builder: true }), hull = C.find((p) => p.type === 'hbMidM'), rigH = vmC.items.get(hull);
   const calls0 = S.dressCalls();
   const sg = S.SG(ctx.SKINS.patrolWhite);
@@ -1300,6 +1323,7 @@ const counts = {};
   const drained = trisHung();
   const st2 = vmC.dressSteps(C); let nSt = 0, mid = -1; while (!st2.next().done) { nSt++; if (nSt === 1) mid = trisHung(); }
   S.dressTest(null);
+  S.hull.dressOff(false); // [WP16b]
   const hulls = C.filter((p) => p.def.shull).length;
   t('6 the dressing as steps: a hook that yields is run to the end by dress() on a layout change and one step at a time by vm.dressSteps (a step a hull here, part hung after the first), the same dressing either way',
     hulls > 1 && drained === 12 * hulls && nSt === hulls && mid === 12 && trisHung() === drained, short({ hulls, drained, nSt, mid }));
@@ -1393,6 +1417,7 @@ const counts = {};
     lo.length === 4 && lo.map((x) => x[1]).join() === '2,1,2,3' && near(lo[0][2], 1.1) && near(lo[1][2], 3) && near(lo[2][2], 2.5) && near(lo[3][2], 0.9), short({ hi, lo }));
 
   // ---- 7b the stock ships: each tier draws exactly what her rigs alone draw (merge on and off), shadows too; fewer draws
+  SLx.labelFn = () => null; // [WP16b] (no label patches through 7e: her rigs alone draw her plain label tails; 7h has the patches)
   const counts7 = {}, eqBad = [];
   for (const key of SHIPS) {
     const A = parts(key), vm = new P3x.VesselMesh(A, { ship: true, name: ctx.TEMPLATES[key].name, salt: 0 }), v = { parts: A, wreck: false };
@@ -1528,6 +1553,7 @@ const counts = {};
     t(`7e a wreck baked at T3: one mesh of her rigs alone (${want3.length} meshes, the guns and radars in it though her tier hid them), her layers kept and charred; the baked mesh hidden at T3, shown at T1`,
       ok3 && !!bk && want3.length > 0 && want3.length < 30 && guns && layersKept && charred && hidT3 && shownT1, short({ ok3, n: want3.length, guns, layersKept, charred, hidT3, shownT1 }));
     vm.dispose();
+    SLx.labelFn = null; // [WP16b]
   }
 
   // ---- 7f the far-only stub: a ship whose models aren't built draws her far mesh alone, builds nothing at first sight,
@@ -1597,8 +1623,9 @@ const counts = {};
     S.BUILD.__a2Hull = (d, flip, skin) => { const Sk = skin ? ctx.SKINS[skin] : null, g = SGc(Sk), list = []; g.box(-d.w / 2, d.w / 2, -1, 1, -1, 1, SCc.paint(Sk)); list.push(...g.pieces('mid')); g.box(-d.w / 2, d.w / 2, -1, 1, -1, 1, SCc.paint(Sk)); const nl = g.take().vc; nl.userData.tail = 12; list.push([nl, 'shipVC', 'near']); return S.node(list); };
     PARTS.__a2h = { ...PARTS.hbBowM, type: '__a2h', body3d: '__a2Hull', ship: true };
     const mkH = (salt, name) => { const p = ctx.makePart('__a2h', 0, 0, { rot: 0, flip: false }); return { ps: [p], vm: new P3x.VesselMesh([p], { ship: true, name, salt }) }; };
-    const H0 = mkH(7, 'Label Test'), ctxNo = S.ctxOf(H0.ps[0]).no;
+    const H0 = mkH(7, 'Label Test'), ctxNo = S.ctxOf(H0.ps[0]).no, ctxNoWant = ctx.shipNumber(H0.ps, 7); // [WP16b] (its own number: an M hull's two digits)
     H0.vm.dispose();
+    const shipNumber1 = ctx.shipNumber; // [WP16b]
     ctx.shipNumber = (parts2, salt) => 100 + salt; // (WP16b's, stood in for: a number from the salt)
     const { ps: ps2, vm: vm2 } = mkH(7, 'Label Test'), v2 = { parts: ps2, wreck: false };
     frames(vm2, v2, q(20));
@@ -1615,9 +1642,9 @@ const counts = {};
     for (let i = 0; i < 20; i++) { const o = mkH(200 + i, 'Ship ' + i); frames(o.vm, { parts: o.ps, wreck: false }, q(20), 3); many.push(o.vm); }
     for (const o of many) o.dispose();
     const lru = SLx.lru.size, keys1 = [...S.models.keys()].filter((k2) => k2.startsWith('__a2h')).length;
-    t(`7h a label patch: her number (none without WP16b's shipNumber; 107 with it) shown while its stroke is ≥ 1 device px (off 15 % below, never at T2), its tail left out of the body's range while it shows; never in a model's key, at most 16 kept (${lru})`,
-      ctxNo == null && on && rangeEnd === tailAt && on2 && kept && offT2 && back && keys0 === keys1 && lru <= 16 && L.meshes[0].lru.includes('|107|'), short({ ctxNo, on, rangeEnd, tailAt, on2, kept, offT2, back, keys0, keys1, lru, key: L && L.meshes[0] && L.meshes[0].lru }));
-    delete ctx.shipNumber; SLx.labelFn = null;
+    t(`7h a label patch: her number (WP16b's shipNumber's ${ctxNo}; 107 from a stand-in) shown while its stroke is ≥ 1 device px (off 15 % below, never at T2), its tail left out of the body's range while it shows; never in a model's key, at most 16 kept (${lru})`,
+      ctxNo === ctxNoWant && ctxNo >= 10 && ctxNo <= 89 && on && rangeEnd === tailAt && on2 && kept && offT2 && back && keys0 === keys1 && lru <= 16 && L.meshes[0].lru.includes('|107|'), short({ ctxNo, on, rangeEnd, tailAt, on2, kept, offT2, back, keys0, keys1, lru, key: L && L.meshes[0] && L.meshes[0].lru }));
+    ctx.shipNumber = shipNumber1; SLx.labelFn = null; // [WP16b] (put back, not deleted)
     vm2.dispose();
     delete PARTS.__a2h; delete S.BUILD.__a2Hull;
   }
@@ -1627,13 +1654,14 @@ const counts = {};
     const pairAt = (vm, v, Q) => { P3x.shipMerge = true; frames(vm, v, Q); const a = drawn(vm); P3x.shipMerge = false; frames(vm, v, Q, 3); const b = drawn(vm); P3x.shipMerge = true; frames(vm, v, Q, 3); return { same: sameDrawn(a, b), merged: a.n, rigs: b.n }; };
     // the own ship's number: the load's prewarm (salt 0) never fixes her live parts' context (her VesselMesh's salt holds)
     {
+      const shipNumber3 = ctx.shipNumber; // [WP16b]
       ctx.shipNumber = (ps, salt) => 100 + (salt % 900);
       const me = parts('arley'), NETME = 4242;
       P3x.shipWarm(me, 0, 'Arley Berk');
       const vm = new P3x.VesselMesh(me, { ship: true, name: 'ARLEY BERK', salt: NETME }), peer = new P3x.VesselMesh(parts('arley'), { ship: true, name: 'ARLEY BERK', salt: NETME });
       const mine = S.ctxOf(me.find((p) => p.def.shull)), theirs = S.ctxOf(peer.list.find((r) => r.part.def.shull).part);
       t('7j her own ship in a room: the load\'s prewarm (salt 0) leaves her parts\' context to her VesselMesh (salt her room id), so her number is the one her peers see', !!mine && !!theirs && mine.no === 100 + (NETME % 900) && theirs.no === mine.no, short({ mine: mine && mine.no, theirs: theirs && theirs.no }));
-      vm.dispose(); peer.dispose(); delete ctx.shipNumber;
+      vm.dispose(); peer.dispose(); ctx.shipNumber = shipNumber3; // [WP16b] (put back, not deleted)
     }
     // under water at T2: a hydrofoil hides nothing (foilborne her struts stand clear); a destroyer still hides her turbines
     {
@@ -1773,6 +1801,7 @@ const counts = {};
       return S.node(list);
     };
     PARTS.__a2CH = { ...PARTS.hbBowM, type: '__a2CH', body3d: '__a2CH', ship: true };
+    const shipNumber2 = ctx.shipNumber; // [WP16b]
     ctx.shipNumber = (ps, salt) => 100 + salt;
     SLx.labelFn = (d, where, text, style) => {
       const g = SGc(style.S); g.quad([d.w / 2 - 3, -0.3, 1.01], [d.w / 2 - 1, -0.3, 1.01], [d.w / 2 - 1, 0.3, 1.01], [d.w / 2 - 3, 0.3, 1.01], SCc.paint(style.S));
@@ -1796,11 +1825,56 @@ const counts = {};
       t('7j the hangar\'s patch follows its hull moved and turned, hides under X-ray and while see-through (the hull\'s own region drawn instead), and the tail is left out again after', !!lab && okP(s0) && okP(s1) && okP(s2) && !sx.shown && okP(sxo) && !so.shown && so.tail && okP(sb), short({ s0, s1, s2, sx, sxo, so, sb }));
       hv.dispose();
     }
-    SLx.labelFn = null; delete ctx.shipNumber;
+    SLx.labelFn = null; ctx.shipNumber = shipNumber2; // [WP16b] (put back, not deleted)
     for (const k2 of ['__a2s', '__a2L', '__a2G', '__a2Lg', '__a2H2', '__a2CH']) delete PARTS[k2];
     for (const k2 of ['__a2Seg', '__a2Launch', '__a2Glass', '__a2Long', '__a2Hull2', '__a2CH']) delete S.BUILD[k2];
   }
   delete PARTS.__a2t; delete S.BUILD.__a2Test; delete S.FAR.__a2t;
+
+  // ---- [WP16b] what is drawn is what is hit: every vertex of every hull's drawn loft (far and near, plain and stealth, a
+  // plain and a banded paint) and of her label patches (a number on each bow, a name on each transom) lies on one of her
+  // shullTris triangles (in its plane and inside it) to within 1 mm
+  {
+    const onTris = (d) => {
+      const T = ctx.shullTris(d), TT = [];
+      for (let f = 0; f < T.code.length; f++) {
+        const [A, B, C] = [T.tri[3 * f], T.tri[3 * f + 1], T.tri[3 * f + 2]].map((i) => [T.pos[i * 3], T.pos[i * 3 + 1], T.pos[i * 3 + 2]]);
+        const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], w = [C[0] - A[0], C[1] - A[1], C[2] - A[2]], n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], nl = Math.hypot(...n);
+        if (nl < 1e-12) continue;
+        const uu = u[0] * u[0] + u[1] * u[1] + u[2] * u[2], uw = u[0] * w[0] + u[1] * w[1] + u[2] * w[2], ww = w[0] * w[0] + w[1] * w[1] + w[2] * w[2];
+        TT.push({ A, u, w, n, nl, uu, uw, ww, den: uu * ww - uw * uw, x0: Math.min(A[0], B[0], C[0]) - 2e-3, x1: Math.max(A[0], B[0], C[0]) + 2e-3 });
+      }
+      return (P) => {
+        let worst = 0;
+        for (let i = 0; i < P.count; i++) {
+          const p = [P.getX(i), P.getY(i), P.getZ(i)];
+          let best = Infinity;
+          for (const q0 of TT) {
+            if (p[0] < q0.x0 || p[0] > q0.x1) continue;
+            const { A, u, w, n } = q0, q = [p[0] - A[0], p[1] - A[1], p[2] - A[2]], dist = Math.abs(q[0] * n[0] + q[1] * n[1] + q[2] * n[2]) / q0.nl;
+            if (dist >= best) continue;
+            const qu = q[0] * u[0] + q[1] * u[1] + q[2] * u[2], qw = q[0] * w[0] + q[1] * w[1] + q[2] * w[2], s1 = (q0.ww * qu - q0.uw * qw) / q0.den, s2 = (q0.uu * qw - q0.uw * qu) / q0.den;
+            if (s1 >= -1e-4 && s2 >= -1e-4 && s1 + s2 <= 1 + 1e-4) best = dist;
+          }
+          worst = Math.max(worst, best);
+        }
+        return worst;
+      };
+    };
+    let worst = 0, nGeo = 0, nLab = 0;
+    const off = [];
+    for (const k of Object.keys(PARTS)) {
+      const d = PARTS[k];
+      if (!d.shull) continue;
+      const chk = onTris(d), see = (g, what) => { const w = chk(g.attributes.position); worst = Math.max(worst, w); if (!(w <= 1e-3)) off.push(`${k} ${what} ${w.toFixed(4)}`); };
+      for (const stealth of d.shull.cls === 'one' ? [false] : [false, true]) for (const near of [false, true]) for (const sk of [null, 'patrolWhite']) { see(S.hull.geo(d, sk ? ctx.SKINS[sk] : null, { near, stealth }), `${near ? 'near' : 'far'}${stealth ? ' stealth' : ''} ${sk || ''}`); nGeo++; }
+      for (const [where, text] of [['fore', '146'], ['aft', 'ARLEY BERK']]) for (const sk of ['navyGrey', 'navySplinter']) {
+        const lp = S.hull.labelPatch(d, where, text, { S: ctx.SKINS[sk], skin: sk });
+        if (lp) for (const pc of lp) { see(pc[0], `${where} label ${sk}`); nLab++; }
+      }
+    }
+    t(`[WP16b] what is drawn is what is hit: every vertex of ${nGeo} hull lofts and ${nLab} label patch pieces on a shullTris triangle within 1 mm (worst ${worst.toExponential(1)} m)`, !off.length && nGeo >= 50 && nLab >= 12, off.slice(0, 6).join('; '));
+  }
 
   // ---- 7i nothing else: the hangar's and every other vessel's VesselMesh has no ship layer; a design with no ship part
   // asked for one (opts.ship) gets none
