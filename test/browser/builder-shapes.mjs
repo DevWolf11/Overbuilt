@@ -204,7 +204,7 @@ ok(`every ship hull is lofted (clashing as its loft: ${r.hulls}) and every other
 // down the centre line and both sides): every vertex a hull hangs within that hull's side outline (keel to 1.3 m over the
 // deck line; 0.4 m aft of a transom at most), |z| within its depth's half (1.5 cm), none inside another part's box (a
 // screw's shafts too), none within 1 m of the bridge eye (as render3d's bridgeEye puts it, before eyeOut); tall rods (the
-// ensign staff, the RIB's arch) exempt and listed; the same geometry built twice
+// ensign staff, the RIB's arch) listed and held to §3.1a's own rule instead (tallBad); the same geometry built twice
 r = await ev(() => {
   const S = Parts3D._ship, designs = [], byCls = new Map();
   for (const k in TEMPLATES) if (TEMPLATES[k].kind === 'ship') {
@@ -224,6 +224,40 @@ r = await ev(() => {
     designs.push([k + '+clutter(' + c + ')', hs.concat(add)]);
   }
   const bad = [], tall = new Set(), seen = { designs: 0, verts: 0, screw: 0 };
+  // [WP16b] (§3.1a: a tall rod's pieces, the triangles joined by their vertices, each a rod Ø ≤ 6 cm (its farthest
+  // points' line, every vertex within 3.5 cm of it) and ≤ 6 m long, or a head within 0.41 m; never picked; within the hull's
+  // outline in x (0.4 m aft of a transom at most) and its depth's half in z, 1.5 cm over)
+  const tallBad = (m, p, d) => {
+    if (!m.userData.noPick) return 'pickable';
+    const H = shullOf(d), hd = partDepth(p) / 2, z0 = partZ(p), P = m.geometry.attributes.position, I = m.geometry.index ? m.geometry.index.array : null, n = P.count;
+    const up = new Int32Array(n).map((_, i) => i), root = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+    const nt = I ? I.length : n;
+    for (let t = 0; t < nt; t += 3) { const a = root(I ? I[t] : t); for (let q = 1; q < 3; q++) { const b = root(I ? I[t + q] : t + q); if (a !== b) up[b] = a; } }
+    const comp = new Map();
+    for (let i = 0; i < n; i++) {
+      const x = P.getX(i) - p.x, z = P.getZ(i) - z0;
+      if ((p.rot || 0) & 3) continue;
+      if (x < H.x0 - 0.4 - 0.015 || x > H.x1 + 0.015) return `x ${x.toFixed(3)} past ${H.x0.toFixed(2)}..${H.x1.toFixed(2)}`;
+      if (Math.abs(z) > hd + 0.015) return `|z| ${Math.abs(z).toFixed(3)} past ${hd}`;
+      const r = root(i); let L = comp.get(r); if (!L) comp.set(r, (L = [])); L.push(i);
+    }
+    const V = (i) => [P.getX(i), P.getY(i), P.getZ(i)], dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    for (const L of comp.values()) {
+      const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (const i of L) { const v = V(i); for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], v[c]); hi[c] = Math.max(hi[c], v[c]); } }
+      if (hi.every((h, c) => h - lo[c] <= 0.41)) continue; // (a head: a light, a small radome)
+      let a = V(L[0]), b = a, far = -1;
+      for (const i of L) { const v = V(i), q = dist(v, a); if (q > far) { far = q; b = v; } }
+      a = b; far = -1;
+      for (const i of L) { const v = V(i), q = dist(v, a); if (q > far) { far = q; b = v; } }
+      const len = dist(a, b), ax = [(b[0] - a[0]) / len, (b[1] - a[1]) / len, (b[2] - a[2]) / len];
+      if (len > 6.05) return `a rod ${len.toFixed(2)} m long`;
+      let w = 0;
+      for (const i of L) { const v = V(i), q = [v[0] - a[0], v[1] - a[1], v[2] - a[2]], s = q[0] * ax[0] + q[1] * ax[1] + q[2] * ax[2]; w = Math.max(w, Math.hypot(q[0] - s * ax[0], q[1] - s * ax[1], q[2] - s * ax[2])); }
+      if (w > 0.035 + 0.035) return `a rod ${(2 * w).toFixed(3)} m across its line`; // (a rod's farthest points are its ends' rims, so its line runs corner to corner: twice its radius each way at most)
+    }
+    return null;
+  };
   let same = true;
   for (const [k, ps] of designs) {
     seen.designs++;
@@ -243,7 +277,12 @@ r = await ev(() => {
       for (const m of rig.dressMeshes || []) {
         const P = m.geometry.attributes.position;
         if (!d.shull) seen.screw += P.count; // (a screw's shafts and A-brackets: under the hull, hung on the screw: out of other parts' boxes)
-        if (d.shull && m.userData.tall) { tall.add(`${d.type}:${P.count}`); continue; }
+        if (d.shull && m.userData.tall) { // [WP16b] a tall rod: never picked, inside the hull's outline in x and z, each piece a rod (Ø ≤ 6 cm, ≤ 6 m) or a head (≤ 0.4 m)
+          tall.add(`${d.type}:${P.count}`);
+          const why = tallBad(m, p, d);
+          if (why) bad.push(`${k} ${d.type}@${p.x} tall: ${why}`);
+          continue;
+        }
         const H = d.shull ? shullOf(d) : null, R = H && H.rings, hd = partDepth(p) / 2, z0 = partZ(p), turned = !H || (p.rot || 0) & 3;
         const ring = (x) => { if (!R) return null; if (x <= R[0].x) return R[0]; for (let i = 1; i < R.length; i++) if (x <= R[i].x) { const a = R[i - 1], b = R[i], t = (x - a.x) / (b.x - a.x || 1); return { yk: a.yk + (b.yk - a.yk) * t, yd: a.yd + (b.yd - a.yd) * t }; } return R[R.length - 1]; };
         let worst = null;

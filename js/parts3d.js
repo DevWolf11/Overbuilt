@@ -2553,8 +2553,10 @@ const Parts3D = (() => {
   // a tube swept along a polyline (pts [[x, y, z]], at least two; frames carried along it, so no ring twists), its
   // rings shared (one smooth surface), seg sides; col(k, j, s) the colour of ring k's vertex j (s: its distance along);
   // caps [start, end] closed flat; r a number or a function of the ring
-  function hullSweep(g, pts, r, seg, col, caps) {
-    const n = pts.length, T = [], rad = typeof r === 'function' ? r : () => r;
+  // (its rings' frames along a line: tangents and two normals carried along it; a sweep in pieces takes its slice of the
+  // whole line's, so the rings where two pieces meet are one ring's place)
+  function sweepFrames(pts) {
+    const n = pts.length, T = [];
     for (let k = 0; k < n; k++) { const a = pts[Math.max(0, k - 1)], b = pts[Math.min(n - 1, k + 1)]; T.push(unit3([b[0] - a[0], b[1] - a[1], b[2] - a[2]])); }
     let e1 = Math.abs(T[0][1]) < 0.9 ? unit3([T[0][2], 0, -T[0][0]]) : [1, 0, 0];
     const E1 = [], E2 = [];
@@ -2563,6 +2565,10 @@ const Parts3D = (() => {
       e1 = unit3([e1[0] - dt * t[0], e1[1] - dt * t[1], e1[2] - dt * t[2]]);
       E1.push(e1); E2.push([t[1] * e1[2] - t[2] * e1[1], t[2] * e1[0] - t[0] * e1[2], t[0] * e1[1] - t[1] * e1[0]]);
     }
+    return { T, E1, E2 };
+  }
+  function hullSweep(g, pts, r, seg, col, caps, fr) {
+    const n = pts.length, rad = typeof r === 'function' ? r : () => r, { T, E1, E2 } = fr || sweepFrames(pts);
     g.region();
     const ring = [];
     let s = 0;
@@ -2603,7 +2609,7 @@ const Parts3D = (() => {
     const T = shTubeLay(d), H = shullOf(d), r = T.r, g = SG(null), grey = SC.lin('#3b4046'), rub = SC.k(grey, 0.62), out = [];
     for (const s of [-1, 1]) {
       const P = hullResample(T.pts.map(([x, y, z]) => [x, y, s * z]), 0.3), cl = Math.min(0.45, P[0][0] - H.x0 - 0.02);
-      const P2 = [[P[0][0] - cl, P[0][1] + r * 0.25, P[0][2]], ...P];
+      const P2 = [[P[0][0] - cl, P[0][1] + r * 0.25, P[0][2]], ...P], FR = sweepFrames(P2);
       // the bands: 1.2 m each, its rings its own (a seam is a step of tone, never a ring of geometry)
       let s0 = 0, k0 = 0;
       const S = [0];
@@ -2612,17 +2618,18 @@ const Parts3D = (() => {
         let k1 = k0 + 1;
         while (k1 < P2.length - 1 && Math.floor(S[k1] / 1.2) === Math.floor(S[k0] / 1.2)) k1++;
         const band = P2.slice(k0, k1 + 1), tone = 1 + 0.045 * (Math.floor(S[k0] / 1.2) % 2 ? 1 : -1);
-        hullSweep(g, band, (k) => (k0 + k === 0 ? r * 0.38 : r), 12, (k, j, ss, nn) => (nn[2] * s > 0.62 && Math.abs(nn[1]) < 0.55 ? rub : SC.k(grey, tone)), [k0 === 0, k1 === P2.length - 1]);
+        hullSweep(g, band, (k) => (k0 + k === 0 ? r * 0.38 : r), 12, (k, j, ss, nn) => (nn[2] * s > 0.62 && Math.abs(nn[1]) < 0.55 ? rub : SC.k(grey, tone)), [k0 === 0, k1 === P2.length - 1], { T: FR.T.slice(k0, k1 + 1), E1: FR.E1.slice(k0, k1 + 1), E2: FR.E2.slice(k0, k1 + 1) });
         k0 = k1;
       }
     }
     out.push(...g.pieces('mid'));
-    // the grab line (Ø 4 cm) lying along the tube's outboard shoulder, 30° up from its widest: clear of the deck's plane
-    // by over 3 cm (it hung a centimetre over it on pads, a relief the tiers would flicker)
+    // the grab line (Ø 4 cm) lying along the tube's outboard shoulder, 60° up from its widest: clear of the deck's plane
+    // and of her side's by over 3 cm (it hung a centimetre over the deck on pads, then, the tube on her gunwale, a
+    // centimetre inside her side at 30°: reliefs the tiers would flicker)
     for (const s of [-1, 1]) {
       const P = hullResample(T.pts.map(([x, y, z]) => [x, y, s * z]), 0.6).filter((q, i, A) => i > 0 && i < A.length - 1), up = r + 0.02;
       if (P.length < 2) continue;
-      const L = P.map(([x, y, z]) => [x, y + up * 0.5, z + s * up * 0.866]);
+      const L = P.map(([x, y, z]) => [x, y + up * 0.866, z + s * up * 0.5]);
       hullSweep(g, L, 0.02, 6, () => SC.k(grey, 0.5), [true, true]);
     }
     return out.concat(g.pieces('fine'));
@@ -2781,11 +2788,13 @@ const Parts3D = (() => {
             }
           }
           if (close) { // the stem plate: its face flush with the stem's end of the side plates, 8 cm deep, capped
-            const x1 = st.x, x0 = st.x - 0.08, y0 = st.yd, y1 = st.yd + B.h, z = st.bd, col = SC.k(paint, 1.02), zi = Math.max(0, z - 0.08);
+            // (its back and its top only between the side plates' inner faces, which run on to the stem: no face over theirs)
+            const pr = R[nb - 1], f = 0.08 / Math.max(0.08, st.x - pr.x), x1 = st.x, x0 = st.x - 0.08, z = st.bd, col = SC.k(paint, 1.02);
+            const yA = st.yd + (pr.yd - st.yd) * f, zA = Math.max(0, st.bd + (pr.bd - st.bd) * f - 0.08), zi = Math.max(0, z - 0.08), y1 = st.yd + B.h;
             const quad = (q, n, c) => { g.region(); const ix = q.map((v) => g.v(v, n, c)); g.tw(ix[0], ix[1], ix[2], n).tw(ix[0], ix[2], ix[3], n); };
-            quad([[x1, y0, z], [x1, y0, -z], [x1, y1, -z], [x1, y1, z]], [1, 0, 0], paint);
-            quad([[x0, y0, -zi], [x0, y0, zi], [x0, y1, zi], [x0, y1, -zi]], [-1, 0, 0], SC.k(paint, 0.92));
-            quad([[x0, y1, -z], [x0, y1, z], [x1, y1, z], [x1, y1, -z]], [0, 1, 0], col);
+            quad([[x1, st.yd, z], [x1, st.yd, -z], [x1, y1, -z], [x1, y1, z]], [1, 0, 0], paint);
+            quad([[x0, yA, -zA], [x0, yA, zA], [x0, yA + B.h, zA], [x0, yA + B.h, -zA]], [-1, 0, 0], SC.k(paint, 0.92));
+            quad([[x0, yA + B.h, -zA], [x0, yA + B.h, zA], [x1, y1, zi], [x1, y1, -zi]], [0, 1, 0], col);
           }
           list.push(...g.pieces('near'));
         }
@@ -2812,8 +2821,8 @@ const Parts3D = (() => {
         const nl = Math.hypot(hx, hy, 1), W = [-hx / nl, -hy / nl, s / nl], ty = [0, 1, s * hy], td = ty[0] * W[0] + ty[1] * W[1] + ty[2] * W[2];
         let V = [ty[0] - td * W[0], ty[1] - td * W[1], ty[2] - td * W[2]]; const vl = Math.hypot(V[0], V[1], V[2]) || 1; V = [V[0] / vl, V[1] / vl, V[2] / vl];
         const U = [V[1] * W[2] - V[2] * W[1], V[2] * W[0] - V[0] * W[2], V[0] * W[1] - V[1] * W[0]];
-        g.frame([A.x, A.y, A.z], U, V, W).cyl([0, 0, -0.2], [0, 0, 0.08], 0.28 * k, 0.28 * k, SC.soot, { seg: 12 });
-        g.box(-0.07 * k, 0.07 * k, -0.75 * k, -0.18 * k, -0.2, 0.04 + 0.12 * k, SC.steelDark).box(-0.36 * k, 0.36 * k, -0.95 * k, -0.75 * k, -0.2, 0.04 + 0.16 * k, SC.steelDark);
+        g.frame([A.x, A.y, A.z], U, V, W).cyl([0, 0, -0.2], [0, 0, 0.08], 0.28 * k, 0.28 * k, SC.soot, { seg: 12, caps: [false, true] });
+        g.box(-0.07 * k, 0.07 * k, -0.75 * k, -0.18 * k, -0.2, 0.04 + 0.12 * k, SC.steelDark, '-z').box(-0.36 * k, 0.36 * k, -0.95 * k, -0.75 * k, -0.2, 0.04 + 0.16 * k, SC.steelDark, '-z'); // (their backs in the plating: none drawn)
         g.frame();
         list.push(...g.pieces('near'));
         const C = D.chain[i];
@@ -5815,16 +5824,22 @@ void main() {
       const E = slEntries(vm);
       let near = false, fine = false;
       for (const e of E) { if (e.kind === 'cap') continue; const R = slRuns(e); if (R.near[1] > 0 || R.tail[1] > 0) near = true; if (R.fine[1] > 0) fine = true; }
-      // [WP16b] (her fine chunks never built, as for a ship sunk at range without the camera ever within T0, now that her
-      // hulls' rails are fine pieces: built here at once, as slReveal installs them, so her layers are kept; they were let
-      // go and her rigs baked whole)
-      if (fine && !(near && !(S.body && S.body.near)) && !(S.fine && S.fine.dressV === S.dressV)) {
-        if (S.jobs.fine) { const J = S.jobs.fine; J.done = true; const i = SL.q.indexOf(J); if (i >= 0) SL.q.splice(i, 1); S.jobs.fine = null; }
-        S.pend = S.pend.filter((L) => L.kind !== 'fine');
-        drain(slFineJob(vm));
-        const L = S.pend.find((L2) => L2.kind === 'fine');
-        if (L) { S.pend = S.pend.filter((L2) => L2 !== L); slLayerFree(S.fine); for (const it of L.meshes) vm.group.add(it.mesh); S.fine = L; S.fineOf = null; S.dirty = true; }
-      }
+      // [WP16b] (a layer she lacks, as for a ship sunk at range without the camera ever within T0 (her fine chunks, now that
+      // her hulls' rails are fine pieces) or T1 (her body's near runs): built here at once and installed as slReveal installs
+      // it, so her layers are always kept and a wreck draws the same whatever her tier was; they were let go and her rigs
+      // baked whole)
+      const build = (kinds, job) => {
+        for (const k of kinds) { const J = S.jobs[k]; if (J) { J.done = true; const i = SL.q.indexOf(J); if (i >= 0) SL.q.splice(i, 1); S.jobs[k] = null; } }
+        S.pend = S.pend.filter((L) => !kinds.includes(L.kind));
+        drain(job);
+        for (const L of S.pend) if (kinds.includes(L.kind)) { slLayerFree(S[L.kind]); for (const it of L.meshes) vm.group.add(it.mesh); S[L.kind] = L; if (L.kind === 'fine') S.fineOf = null; }
+        S.pend = S.pend.filter((L) => !kinds.includes(L.kind));
+        S.dirty = true;
+      };
+      let built = false;
+      if (!S.body || (near && !S.body.near)) { build(['body', 'glass'], slBodyJob(vm, true)); built = true; }
+      if (fine && !(S.fine && S.fine.dressV === S.dressV)) { build(['fine'], slFineJob(vm)); built = true; }
+      if (built) slApply(vm); // (her rigs' merged meshes hidden for the layers now there, as a frame would)
       whole = (near && !(S.body && S.body.near)) || (fine && !(S.fine && S.fine.dressV === S.dressV));
       if (!whole) for (const rig of vm.list) for (const L of [rig.meshes, rig.dressMeshes]) if (L) for (const m of L) if (m.userData.merged && m.visible) whole = true;
     }

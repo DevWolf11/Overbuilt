@@ -358,22 +358,22 @@ function tallIssues(ps, d) {
 // block's rows (the Arley's parts and its dressing) sum to within its share of §6.3 (ALLOC). Filled with today's counts
 // (727e2d2).
 const CAPS_B = { // [WP16b] hulls and their dressing (the far loft midOnly, the near loft and her label tail near; a RIB's collar mid)
-  hbBowM: { midOnly: 1110, mid: 0, near: 2100, fine: 0 },
-  hbMidM: { midOnly: 870, mid: 0, near: 1250, fine: 0 },
-  hbSternM: { midOnly: 690, mid: 0, near: 1090, fine: 0 },
-  hbBowS: { midOnly: 670, mid: 0, near: 870, fine: 0 },
+  hbBowM: { midOnly: 1110, mid: 0, near: 2250, fine: 0 },
+  hbMidM: { midOnly: 870, mid: 0, near: 1260, fine: 0 },
+  hbSternM: { midOnly: 690, mid: 0, near: 1110, fine: 0 },
+  hbBowS: { midOnly: 680, mid: 0, near: 890, fine: 0 },
   hbMidS: { midOnly: 500, mid: 0, near: 590, fine: 0 },
   hbSternS: { midOnly: 410, mid: 0, near: 480, fine: 0 },
-  hbBowL: { midOnly: 1400, mid: 0, near: 2900, fine: 0 },
-  hbMidL: { midOnly: 1240, mid: 0, near: 1960, fine: 0 },
-  hbSternL: { midOnly: 1250, mid: 0, near: 2110, fine: 0 },
-  hbBowX: { midOnly: 1410, mid: 0, near: 4000, fine: 0 },
-  hbMidX: { midOnly: 1240, mid: 0, near: 2330, fine: 0 },
-  hbSternX: { midOnly: 1290, mid: 0, near: 2610, fine: 0 },
+  hbBowL: { midOnly: 1400, mid: 0, near: 2970, fine: 0 },
+  hbMidL: { midOnly: 1240, mid: 0, near: 1990, fine: 0 },
+  hbSternL: { midOnly: 1250, mid: 0, near: 2160, fine: 0 },
+  hbBowX: { midOnly: 1410, mid: 0, near: 4040, fine: 0 },
+  hbMidX: { midOnly: 1240, mid: 0, near: 2380, fine: 0 },
+  hbSternX: { midOnly: 1290, mid: 0, near: 2680, fine: 0 },
   ribHull: { midOnly: 840, mid: 1730, near: 880, fine: 540 },
-  lcHull: { midOnly: 1250, mid: 12, near: 1500, fine: 0 },
+  lcHull: { midOnly: 1250, mid: 12, near: 1630, fine: 0 },
   pontoon: { midOnly: 710, mid: 0, near: 740, fine: 0 },
-  stepHull: { midOnly: 1190, mid: 0, near: 1310, fine: 0 },
+  stepHull: { midOnly: 1190, mid: 0, near: 1350, fine: 0 },
   dress: { midOnly: 0, mid: 0, near: 6000, fine: 10000 },
 };
 const CAPS_C = { // [WP16c] superstructure, drive, kit
@@ -1864,7 +1864,12 @@ const counts = {};
     for (const k of Object.keys(PARTS)) {
       const d = PARTS[k];
       if (!d.shull) continue;
-      const chk = onTris(d), see = (g, what, lift = 0) => { const w = chk(g.attributes.position); worst = Math.max(worst, w - lift); if (!(Math.abs(w - lift) <= 1e-3)) off.push(`${k} ${what} ${w.toFixed(4)}`); }; // (a label patch lifted S.hull.lift off the plating, no more)
+      const chk = onTris(d), see = (g, what, lift = 0) => {
+        // (a label patch is lifted S.hull.lift off the plating along its normals: taken back down along them, on it as the loft is)
+        let P = g.attributes.position;
+        if (lift) { const N = g.attributes.normal, Q = P.clone(); if (!N) { off.push(`${k} ${what} no normals`); return; } for (let i = 0; i < Q.count; i++) Q.setXYZ(i, Q.getX(i) - lift * N.getX(i), Q.getY(i) - lift * N.getY(i), Q.getZ(i) - lift * N.getZ(i)); P = Q; }
+        const w = chk(P); worst = Math.max(worst, w); if (!(w <= 1e-3)) off.push(`${k} ${what} ${w.toFixed(4)}`);
+      };
       for (const stealth of d.shull.cls === 'one' ? [false] : [false, true]) for (const near of [false, true]) for (const sk of [null, 'patrolWhite']) { see(S.hull.geo(d, sk ? ctx.SKINS[sk] : null, { near, stealth }), `${near ? 'near' : 'far'}${stealth ? ' stealth' : ''} ${sk || ''}`); nGeo++; }
       for (const [where, text] of [['fore', '146'], ['aft', 'ARLEY BERK']]) for (const sk of ['navyGrey', 'navySplinter']) {
         const lp = S.hull.labelPatch(d, where, text, { S: ctx.SKINS[sk], skin: sk });
