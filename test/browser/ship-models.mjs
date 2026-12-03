@@ -239,7 +239,10 @@ const HELPERS = () => {
     },
     // the same paused frame with her layers merged and with her rigs alone (and merged again: the noise)
     pair() {
-      Render3D.shipMerge = true; this.settle(); this.frame(false, 0); const A = this.shot(); // (one frame drawn first: the first drawn after a run of undrawn ones can differ from the next, merged or not)
+      // (and the page's other background work done too, as warm() waits for it: a camera just moved can start a ground or
+      // cloud job whose landing between two shots changes the picture, merged or not)
+      Render3D.shipMerge = true; this.settle(); for (let n = 0, q = 0; n < 600 && q < 8; n++) { this.frame(true); q = Render3D.bench.busy() ? 0 : q + 1; }
+      this.frame(false, 0); const A = this.shot(); // (one frame drawn first: the first drawn after a run of undrawn ones can differ from the next, merged or not)
       Render3D.shipMerge = false; this.frame(true, 0); const B = this.shot();
       Render3D.shipMerge = true; this.frame(true, 0); const C = this.shot();
       const me = (s) => s.ships.find((x) => x.active) || s.ships[0] || {};
