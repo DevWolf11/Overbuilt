@@ -5590,9 +5590,10 @@ const Ship = (() => {
       const ok = Number.isFinite(a.cg0) && now - a.cgAt < 2 && now > a.cgAt && a.cgU > 1 && u > 1, ps = heading(v, S);
       a.cgR = ok ? wrapAngle(cg - a.cg0) / (now - a.cgAt) : null; a.psR = ok ? wrapAngle(ps - a.ps0) / (now - a.cgAt) : null; a.cg0 = cg; a.ps0 = ps; a.cgAt = now; a.cgU = u;
     }
-    if (!(u > 1) || g == null) return false; // (her heading's track clear too: she is turning away)
-    if (!(now - a.ltAt <= 1) || now < a.ltAt) a.ltT = now; // ([WP10b] fin-r-2: since when a hull has lain on her track; s1b-4: on it, not merely about)
+    if (g == null) return false; // (her heading's track clear too: she is turning away)
+    if (!(now - a.ltAt <= 1) || now < a.ltAt) a.ltT = now; // ([WP10b] fin-r-2: since when a hull has lain on her track; s1b-4: on it, not merely about; from rest too, her way still gathering)
     a.ltAt = now;
+    if (!(u > 1)) return false;
     const M = Math.max(NB.wayM, NB.lag * L), D = (V * V) / (2 * NB.stopA) + M + V * NB.stopT, gc = gapOn(STK, cg, n, wv, bow);
     if (D - M <= M || gc == null || gc >= D || g >= D) return false; // (on her heading's track and her way's, within it; ([WP10b] fin-r-2) not while that distance is mostly the margin M: a ship that slow is wayOf's alone)
     const hs = Number.isFinite(S.hold) && wrapAngle(S.hold - heading(v, S)) * sg > 0; // ([WP10b] s1s-2: her helm over toward her side, since a.hwT)
