@@ -4455,6 +4455,19 @@ void main() {
   // [start, count] and each part's ranges (for collapsing); a generator (yields every few thousand triangles)
   const _nm = { m: null };
   const SL_STEP = 4000; // (vertices or triangles a step: well under a millisecond; the loops plain functions, so they're compiled as such)
+  const SL_VSTEP = 2000; // (vertices a step where each is moved, turned and packed: the dearest loop)
+  // whether a colour attribute holds a value outside 0..1 (then kept as Float32), worked out once for each array and
+  // version: the models' geometry is shared by every ship and every rebuild of her layers
+  const SL_WIDE = new WeakMap();
+  function slWide(C) {
+    const k = C.array || C, w = SL_WIDE.get(k);
+    if (w && w.v === C.version) return w.wide;
+    const a = bakeArr(C, 3).a;
+    let wide = false;
+    for (let i = 0; i < a.length; i++) if (a[i] > 1 || a[i] < 0) { wide = true; break; }
+    SL_WIDE.set(k, { v: C.version, wide });
+    return wide;
+  }
   // a piece's vertices it takes, numbered in its map (from its first index entry a: the next to look at)
   function slMap(pc, L, a, c, n) {
     const IA = pc.g.index ? pc.g.index.array : null, map = pc.map, e = a + c - (c % 3);
@@ -4503,7 +4516,7 @@ void main() {
     // (colours as Uint16 (Uint8) fractions, unless one is outside 0..1: a hull's topsides brighten to 1.04 of its paint
     // towards the deck edge, which a fraction can't hold: then as they are, Float32)
     let wide = false;
-    if (opts.color) for (const pc of pieces) { const C = pc.g.attributes.color; if (C && !wide) { const a = bakeArr(C, 3).a; for (let i = 0; i < a.length; i++) if (a[i] > 1 || a[i] < 0) { wide = true; break; } } }
+    if (opts.color) for (const pc of pieces) { const C = pc.g.attributes.color; if (C && !wide) { wide = slWide(C); work += C.count; if (work > SL_STEP) { work = 0; yield; } } }
     const vc = !!opts.color, uvOn = !!opts.uv, b8 = SL.bits === 8;
     const W = { pos: new Float32Array(nv * 3), nor: b8 ? new Int8Array(nv * 3) : new Int16Array(nv * 3), NK: b8 ? 127 : 32767, col: vc ? (wide ? new Float32Array(nv * 3) : b8 ? new Uint8Array(nv * 3) : new Uint16Array(nv * 3)) : null, CK: wide ? 0 : b8 ? 255 : 65535,
       uv: uvOn ? new Float32Array(nv * 2) : null, B: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity] };
@@ -4516,7 +4529,7 @@ void main() {
       pc.du = pc.uvOff ? pc.uvOff[0] : 0; pc.dv = pc.uvOff ? pc.uvOff[1] : 0; pc.e = pc.M.elements; pc.n = _nm.m.getNormalMatrix(pc.M).elements.slice(); pc.flip = pc.M.determinant() < 0;
       pc.v0 = v0;
       const nAll = pc.map.length;
-      for (let v = 0; v < nAll; v += SL_STEP) { slVerts(pc, W, v, Math.min(nAll, v + SL_STEP)); work += Math.min(SL_STEP, nAll - v); if (work > SL_STEP) { work = 0; yield; } }
+      for (let v = 0; v < nAll; v += SL_VSTEP) { slVerts(pc, W, v, Math.min(nAll, v + SL_VSTEP)); work += Math.min(SL_VSTEP, nAll - v); if (work > SL_VSTEP) { work = 0; yield; } }
       v0 += pc.nv;
     }
     // the indices, bucket by bucket, each piece's in the order given
