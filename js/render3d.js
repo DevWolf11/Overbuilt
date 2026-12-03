@@ -6241,18 +6241,56 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
     if (S.townU) S.townU.uAlpha.value = env.night * 1.4;
   }
 
-  const SYNC_Q = { dt: 0, time: 0, rho: 0, quality: 'high' };
+  // ([WP16a a2] k, kd, pxk, cam: a ship layer's tier (Parts3D's region "ships: merge and LOD"): CSS px a metre at her
+  // nearest point, the same in device pixels, device px a metre at 1 m, the camera in her group's frame)
+  const SYNC_Q = { dt: 0, time: 0, rho: 0, quality: 'high', k: null, kd: null, pxk: 0, cam: { x: 0, y: 0, z: 0 } };
+  // [WP16a a2] a kind-ship vessel's ship layer: her design's name (a peer's from their spawn, as MP keeps it) and her
+  // number's salt (the owner's room id for a player's craft in a room, a computer's ship's order of first sight among the
+  // flight's ships of her design, else 0), kept on v.shipSalt for World's 2D
+  function shipOpts(F, v) {
+    let salt = 0, name = v.name;
+    if (v.remote != null) {
+      salt = v.remote;
+      const P = typeof MP !== 'undefined' && MP.peers ? MP.peers.get(v.remote) : null;
+      name = (P && P.design && P.design.name) || '';
+    } else if (v.ai) { const k = v.ai.key || v.name || ''; salt = (S.shipSeen.get(k) || 0) + 1; S.shipSeen.set(k, salt); }
+    else if (F.mp && !F.mp.solo && typeof Net !== 'undefined' && Net.me) salt = Net.me;
+    v.shipSalt = salt;
+    return { ship: true, name: typeof name === 'string' ? name : '', salt };
+  }
+  // [WP16a a2] a new flight with a ship of the player's in it: the part models of her design and of every stock ship the
+  // flight can bring (Ship's Naval Range: its Practice hulk and loops, its Hostile waves; read, never written) built while
+  // it loads, so none is built at a ship's first sight (one that isn't: a far-only stub while its models build as a job)
+  function shipFlight(F) {
+    if (F.flags === S.shipFlags) return;
+    S.shipFlags = F.flags; S.shipSeen = new Map();
+    const me = F.active;
+    if (!me || !me.parts || !me.parts.some((p) => p.def && p.def.ship)) return;
+    const t0 = performance.now(), keys = new Set();
+    try {
+      Parts3D.shipWarm(me.parts, 0, me.name);
+      const N = typeof EARTH !== 'undefined' && EARTH.navalRange, W = typeof SHIP !== 'undefined' && SHIP.NRANGE && SHIP.NRANGE.waves;
+      if (N) { if (N.hulk) keys.add(N.hulk.key); for (const L of N.loops || []) keys.add(L.key); }
+      if (Array.isArray(W)) for (const w of W) for (const k of w) keys.add(k);
+      for (const k of keys) if (typeof TEMPLATES !== 'undefined' && hasOwn(TEMPLATES, k)) Parts3D.shipWarm(partsFromDesign(templateRows(TEMPLATES[k])), 0, TEMPLATES[k].name);
+    } catch (err) { console.error('Render3D: the ships\' models could not be built ahead', err); }
+    note('shipWarm', performance.now() - t0); S.shipWarmKeys = [...keys];
+  }
+  const SQC = { x: 0, y: 0, z: 0 };
   function syncVessels(F, dt, dist) {
     const have = typeof Parts3D !== 'undefined' && Parts3D.VesselMesh;
     const q = SYNC_Q;
     q.dt = dt; q.time = F.time; q.rho = 0; q.quality = Settings.high ? 'high' : 'low';
     let glowK = 0, baked1 = false;
     const camSim = toSim(camera.position.x, camera.position.y, camera.position.z, CAM_A);
+    const shipL = have && !!Parts3D.shipTick, pxk = H / (2 * TANH), pr = renderer.getPixelRatio(); // [WP16a a2]
+    if (shipL) { Parts3D.shipFrame(); shipFlight(F); }
     for (const v of F.vessels) {
       if (!have || !v.parts.length || v.dead) continue;
       let e = vessels.get(v);
       if (!e) {
-        e = { vm: new Parts3D.VesselMesh(v.parts, { radial: v.kind === 'rocket' }), root: new THREE.Group() };
+        const so = shipL && v.kind === 'ship' ? shipOpts(F, v) : null; // [WP16a a2] (a ship: her ship layer)
+        e = { vm: new Parts3D.VesselMesh(v.parts, so || { radial: v.kind === 'rocket' }), root: new THREE.Group() };
         e.root.add(e.vm.group);
         localWorld.add(e.root);
         vessels.set(v, e);
@@ -6287,6 +6325,11 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
       e.root.quaternion.set(v.q.x, v.q.y, v.q.z, v.q.w);
       e.vm.group.position.set(-v.com.x, -v.com.y, -(v.com.z || 0));
       q.rho = airDensity(v.body, v.altitude());
+      if (e.vm.sl) { // [WP16a a2] (her tier: px a metre at her nearest point; the camera in her group's frame)
+        const k = pxk / Math.max(1, d - ext / 2), P = e.root.position, c = qunrot(v.q, camSim.x - P.x, camSim.y - P.y, camSim.z - P.z, SQC);
+        q.k = k; q.kd = k * pr; q.pxk = pxk * pr;
+        q.cam.x = c.x + v.com.x; q.cam.y = c.y + v.com.y; q.cam.z = c.z + (v.com.z || 0);
+      } else q.k = q.kd = null;
       e.vm.sync(v, q);
       if (v === F.active) glowK = engineGlow(v, e.vm, x, y, z);
     }
@@ -6294,6 +6337,7 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
       if (e.seen !== frameNo && sinkGhost(F, v, e, camSim)) continue; // (an aircraft that crashed into the water, drawn sinking)
       if (e.seen !== frameNo) { unveil(e); localWorld.remove(e.root); e.vm.dispose(); vessels.delete(v); }
     }
+    if (shipL) { const t = Parts3D.shipTick(); if (t > 0) note('shipJobs', t); } // [WP16a a2] (the ship layers' jobs: at most 3 ms of JS a frame, every ship's together)
     sinkSlots(F);
     if (S.warm > 0 || S.bakeW) warmBake(F);
     if (!glowK) S.engine.intensity = 0;
@@ -7601,12 +7645,13 @@ void main() {
     }
     if (!same) {
       if (bd.vm) { S.design.remove(bd.vm.group); bd.vm.dispose(); bd.vm = null; }
-      if (have && n) { bd.vm = new Parts3D.VesselMesh(parts, { builder: true, radial }); S.design.add(bd.vm.group); }
+      if (have && n) { bd.vm = new Parts3D.VesselMesh(parts, { builder: true, radial, ship: B.kind === 'ship', name: B.name }); S.design.add(bd.vm.group); } // ([WP16a a2] a ship's name: her label patches)
       bd.key.length = 0;
       for (const p of parts) bd.key.push(p.id, p.type, !!p.flip, p.skin || '');
       bd.kind = B.kind || ''; bd.parts = parts; bd.att.length = 0; bv.tinted.clear();
       bd.anim = false; // (a rotodome turns in flight only: the idle hangar draws nothing, for the battery)
     }
+    if (bd.vm && bd.vm.setName && B.kind === 'ship') bd.vm.setName(B.name); // [WP16a a2] (renamed: her label patches again, nothing else)
     // loose parts (not joined to the craft) are see-through
     let att = bd.att.length === n;
     for (let i = 0; i < n; i++) { const a = B.attached && B.attached.has(parts[i].id) ? 1 : 0; if (bd.att[i] !== a) { bd.att[i] = a; att = false; } }
@@ -8058,6 +8103,19 @@ void main() {
     return true;
   }
 
+  // [WP16a a2] tests: Render3D.shipMerge false draws every ship by her rigs alone, not her merged layers (the same picture);
+  // shipTint: each ship tinted by her tier (T0 red, T1 green, T2 blue, T3 yellow: the tiers' pictures). Accessors on api
+  // (Object.assign would copy their values once)
+  Object.defineProperty(api, 'shipMerge', { enumerable: true, get: () => typeof Parts3D === 'undefined' || Parts3D.shipMerge, set: (on) => { if (typeof Parts3D !== 'undefined') Parts3D.shipMerge = on; } });
+  Object.defineProperty(api, 'shipTint', { enumerable: true, get: () => typeof Parts3D !== 'undefined' && !!Parts3D.shipTint, set: (on) => { if (typeof Parts3D !== 'undefined') Parts3D.shipTint = on; } });
+  // [WP16a a2] every ship layer's vessel drawn: her name, tier, draws, shadow draws, triangles, layers built and bytes
+  // (Parts3D's VesselMesh.shipInfo); null when none
+  function shipInfo() {
+    let out = null;
+    const cast = !!(S.sun && S.sun.castShadow); // [WP16a a2] (no shadow map (Low): no shadow draws, whatever her meshes' flags)
+    for (const [v, e] of vessels) { const I = e.vm.shipInfo && e.vm.shipInfo(); if (I) (out || (out = [])).push({ name: v.name, ai: !!v.ai, active: v === (typeof Flight !== 'undefined' && Flight.active), ...I, shadow: cast ? I.shadow : 0 }); }
+    return out;
+  }
   Object.assign(api, {
     // draw calls and triangles in the last frame (for tuning); scale: adaptive resolution's share of the pixel ratio (1:
     // all of it); programs: the shader programs alive; patched: which of three's chunks patchChunks edited; proxies: the
@@ -8067,7 +8125,7 @@ void main() {
       const sc = S.scen && S.scen[0], px = (m) => (m && m.nSh) || 0;
       return { ...renderer.info.render, memory: { ...renderer.info.memory }, pixelRatio: renderer.getPixelRatio(), t: costs,
         scale: perf.scale, programs: renderer.info.programs ? renderer.info.programs.length : 0, patched: { fog: PATCHED.fog, shadow: PATCHED.shadow },
-        proxies: sc ? [px(sc.wallsS), px(sc.roofsS), px(sc.boatsS)] : [0, 0, 0] };
+        proxies: sc ? [px(sc.wallsS), px(sc.roofsS), px(sc.boatsS)] : [0, 0, 0], ships: shipInfo() };
     },
     // Measuring (test/bench/render-bench.mjs, test/browser/graphics.mjs); never set in play. pin: adaptive resolution
     // off, the pixel ratio exactly basePixelRatio(); fill: the particles' fill of the last frame drawn, in screens (counted
@@ -8080,7 +8138,7 @@ void main() {
       fill: 0,
       day: () => (S.sun ? clamp(S.sun.intensity / 3.1, 0, 1) : 0),
       sunset: () => envV.sunset || 0,
-      busy: () => !!(pjob || bandWait || NF.job || NF.ready || (S.scenery && S.scenery.job) || (S.clouds && (S.clouds.job || (S.clouds.on && (S.clouds.atlas || S.clouds.fade < 1)))) || jobs.length || AR.job || AR.bjob || [...PR.sets.values()].some((s) => s.job)),
+      busy: () => !!(pjob || bandWait || NF.job || NF.ready || (S.scenery && S.scenery.job) || (S.clouds && (S.clouds.job || (S.clouds.on && (S.clouds.atlas || S.clouds.fade < 1)))) || jobs.length || AR.job || AR.bjob || [...PR.sets.values()].some((s) => s.job) || (typeof Parts3D !== 'undefined' && Parts3D.shipBusy && Parts3D.shipBusy())), // ([WP16a a2] and a ship layer's jobs)
       fogK: 1,
       proxyCap: 0,
       ground: true, water: true, oldWater: false, // (the water's depth: benchWater)

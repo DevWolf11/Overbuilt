@@ -1427,7 +1427,7 @@ const MP = {
     const P = this.peer(m.f);
     if (P.sink) this.sinkDone(m.f, P, false); // [WP11] (their old ship, still going down: under now)
     this.dropGhost(m.f, false);
-    P.design = { kind: typeof m.kind === 'string' && hasOwn(VEHICLE_KINDS, m.kind) ? m.kind : 'plane', parts }; // (never the raw message)
+    P.design = { kind: typeof m.kind === 'string' && hasOwn(VEHICLE_KINDS, m.kind) ? m.kind : 'plane', parts, name: shipName(m.name) }; // (never the raw message) [WP16a] (name: her design's, as her transom carries it: shipName's capitals, digits, spaces and hyphens, 14 at most; geometry only, never HTML)
     P.bays = parts.map((r) => r[1]).filter((k) => hasOwn(PARTS, k) && PARTS[k].dock); // (kept past its down: its LAST FLIGHT's drone still comes from one)
     P.snap = null;
     P.fresh = true; // (a new craft: a wreck its first snapshot puts it on top of starts sinking, as on its owner's screen)

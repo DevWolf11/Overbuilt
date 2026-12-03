@@ -51,7 +51,17 @@ t('short and junk rows never throw', !threw, threw && String(threw));
 
 // ---- 2. onSpawn + buildGhost on forged input
 R(`MP.peers.clear(); MP.onSpawn({ t: 'spawn', f: 7, name: 'x', kind: 'constructor', parts: forged, junk: 'x'.repeat(10) });`);
-t('onSpawn stores clean design, kind constructor -> plane', R(`(() => { const d = MP.peers.get(7).design; return Object.keys(d).join() === 'kind,parts' && d.kind === 'plane' && JSON.stringify(d.parts) === JSON.stringify(rows); })()`));
+t('onSpawn stores clean design, kind constructor -> plane', R(`(() => { const d = MP.peers.get(7).design; return Object.keys(d).join() === 'kind,parts,name' && d.kind === 'plane' && JSON.stringify(d.parts) === JSON.stringify(rows) && d.name === 'X'; })()`));
+// [WP16a] the design's name a ship's transom carries (render3d reads P.design.name for a peer's ship): a peer's text,
+// sanitised to capitals, digits, spaces and hyphens, two words, 14 at most, whatever it sends (never thrown, never HTML)
+threw = null;
+let names = null;
+try {
+  names = R(`(() => { const out = []; const bad = ['<img src=x onerror=alert(1)>', 'A'.repeat(10240), 'Ünïcödé Ωmega Ship', 'Boat 🚀 Fast', 'Ctl\u0000\u0007\u001b[31mRed\u202eevil', { toString: () => 'obj' }, 42, ['A', 'B'], null, undefined, '   ', 'the long ship name goes on'];
+    bad.forEach((n, i) => { MP.onSpawn({ t: 'spawn', f: 40 + i, name: n, kind: 'ship', parts: [[1, 'cab', 0, 0]] }); out.push(MP.peers.get(40 + i).design.name); }); return out; })()`);
+} catch (e) { threw = e; }
+t('onSpawn: a hostile design name (HTML, 10 kB, unicode, emoji, control characters, a non-string) is stored as [A-Z0-9 -], 14 characters at most, never throwing',
+  !threw && Array.isArray(names) && names.length === 12 && names.every((n) => typeof n === 'string' && /^[A-Z0-9 -]{0,14}$/.test(n)) && names[0] === 'IMG SRC' && names[5] === '' && names[6] === '' && names[11] === 'THE LONG', threw ? String(threw) : JSON.stringify(names));
 R(`MP.onSpawn({ t: 'spawn', f: 8, kind: ['heli'], parts: [[1, 'cab', 0, 0]] }); MP.onSpawn({ t: 'spawn', f: 9, kind: '__proto__', parts: [] }); MP.onSpawn({ t: 'spawn', f: 10, kind: 'heli', parts: 'nope' });`);
 t('array kind -> plane; __proto__ -> plane; bad parts ignored', R(`MP.peers.get(8).design.kind === 'plane' && MP.peers.get(9).design.kind === 'plane' && !MP.peers.has(10)`));
 threw = null;
