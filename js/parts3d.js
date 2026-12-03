@@ -2014,10 +2014,32 @@ const Parts3D = (() => {
   // uv (the camouflage's, in metres), userData.paintTri (camoSplit's) and, near, userData.tail.
   function shipHullGeo(d, S) {
     const TR = shullTris(d), o = arguments[2] || {}; // ([WP8] the hit triangles: what is drawn is what is hit)
-    return hullLoftSteps(d, S, TR, !!o.near, !!o.stealth);
+    return hullLoftSteps(d, S, TR, !!o.near, !!o.stealth, !!o.tail);
   }
-  const HL_EPS = 1e-9, HL_CANON = new WeakMap();
-  function* hullLoftSteps(d, S, TR, near, stealth) {
+  // [WP16b] The cut (every triangle's pieces, mended and ear-clipped, their normals and uv) depends on the hull, the loft,
+  // the stealth style and whether a stripe's lines cut it, never on the paint: kept per key (HL_GEO, the newest 32), so a
+  // second paint of a hull, and every label patch of it, only colours its pieces again. The work runs in plain functions
+  // (hullLoftCtx's), a batch of triangles a step: the same code as a generator's body ran about three times slower.
+  const HL_EPS = 1e-9, HL_CANON = new WeakMap(), HL_GEO = new Map(), HL_B = 96;
+  const hlKey = (d, S, near, stealth) => d.type + '|' + (near ? 'n' : 'f') + (stealth ? 's' : '') + (!(S && S.camo) && S && S.band ? 'b' : '');
+  // shipHullGeo's steps: the cut (or the kept one), coloured for S; o.tail: the near loft's label tail alone (its own
+  // vertices; labelPatch's)
+  function* hullLoftSteps(d, S, TR, near, stealth, tail) {
+    const K = hlKey(d, S, near, stealth), X = hullLoftCtx(d, S, TR, near, stealth);
+    let rec = HL_GEO.get(K);
+    if (!rec || rec.TR !== TR) {
+      const nt = TR.code.length;
+      X.prep(); yield;
+      for (let f = 0; f < nt; f += HL_B) { X.cut(f, Math.min(nt, f + HL_B)); yield; }
+      X.mend();
+      for (const pass of near ? [0, 1] : [0]) for (let f = 0; f < nt; f += HL_B) { X.out(pass, f, Math.min(nt, f + HL_B)); yield; }
+      rec = X.rec();
+    }
+    HL_GEO.delete(K); HL_GEO.set(K, rec);
+    while (HL_GEO.size > 32) HL_GEO.delete(HL_GEO.keys().next().value);
+    return X.geo(rec, tail);
+  }
+  function hullLoftCtx(d, S, TR, near, stealth) {
     const H = shullOf(d), R = H.rings, nr = R.length, D = shHullDress(d), bt = shullBand(d), lo = H.wl - bt / 2, hi = H.wl + bt / 2, camo = !!(S && S.camo);
     const pos = TR.pos, nt = TR.code.length, xs = TR.xs, C = D.cut, cls = d.shull.cls;
     const paint = SC.paint(S), SP = !camo && S && S.band ? shStripe(d) : null, bandC = SP ? S.band.map((c) => hexLin(c)) : null;
@@ -2027,33 +2049,14 @@ const Parts3D = (() => {
     const grp = new Int8Array(nt), slabOf = new Int32Array(nt);
     for (let i = 0; i + 1 < nr; i++) for (let f = TR.slab[2 * i]; f < TR.slab[2 * i + 1]; f++) { slabOf[f] = i; grp[f] = TR.code[f] === -6 ? 0 : TR.code[f] === -8 ? 2 : 1; }
     TR.cap.forEach(([a, b], e) => { for (let f = a; f < b; f++) { slabOf[f] = e ? nr - 2 : 0; grp[f] = TR.code[f] === -9 ? 5 : e ? 4 : 3; } });
-    // corner normals: smooth (summed raw normals, by vertex) or a stealth hull's crisp facets; a joint's end the side's
-    const acc = new Float64Array(pos.length);
-    for (let f = 0; f < nt; f++) for (let q = 0; q < 3; q++) { const v = TR.tri[3 * f + q]; acc[v * 3] += TR.nrm[3 * f]; acc[v * 3 + 1] += TR.nrm[3 * f + 1]; acc[v * 3 + 2] += TR.nrm[3 * f + 2]; }
-    const cornerN = (f, q) => {
-      const v = TR.tri[3 * f + q];
-      if (grp[f] === 5) { const y = pos[v * 3 + 1], z = pos[v * 3 + 2], r = R[f >= TR.cap[1][0] ? nr - 1 : 0], dy = y - r.cy, L = Math.hypot(dy, z); return L > 1e-6 ? [0, dy / L, z / L] : [0, 1, 0]; }
-      if (stealth && grp[f] !== 0) return [TR.un[3 * f], TR.un[3 * f + 1], TR.un[3 * f + 2]];
-      const x = acc[v * 3], y = acc[v * 3 + 1], z = acc[v * 3 + 2], L = Math.hypot(x, y, z) || 1;
-      return [x / L, y / L, z / L];
-    };
     // along a slab: the deck edge's height and half-breadth (exact at its rings: a line meets a ring's edge where the slab
     // on either side has it)
     const lerpS = (i, x, a, b) => { const t = (x - xs[i]) / (xs[i + 1] - xs[i]); return t <= 0 ? a : t >= 1 ? b : a + (b - a) * t; };
     const ydAt = (x, i) => lerpS(i, x, R[i].yd, R[i + 1].yd), bdAt = (x, i) => lerpS(i, x, R[i].bd, R[i + 1].bd);
-    // a flared hull's topsides (half-breadth at the deck edge 5 % over the waterline's): normals bent upright at the
-    // waterline, to their own tilt at the deck edge
-    const flare = (x, i) => !stealth && bdAt(x, i) > lerpS(i, x, R[i].bw, R[i + 1].bw) * 1.05;
-    const bend = (p, n, f, i) => {
-      if (grp[f] !== 1 || p[1] <= H.wl || !flare(p[0], i)) return n;
-      const t = clamp((p[1] - H.wl) / Math.max(0.2, ydAt(p[0], i) - H.wl), 0, 1), hz = Math.hypot(n[0], n[2]);
-      if (hz < 1e-6) return n;
-      const a = [n[0] / hz, 0, n[2] / hz], b = [a[0] + (n[0] - a[0]) * t, a[1] + (n[1] - a[1]) * t, a[2] + (n[2] - a[2]) * t], L = Math.hypot(b[0], b[1], b[2]) || 1;
-      return [b[0] / L, b[1] / L, b[2] / L];
-    };
     // the lines: { t: 'x' | 'y' | 'z' | 'g' (depth under the sheer) | 'm' (s·z − the deck edge's half-breadth) | 'l'
     // (a x + b y), c }; each group's, and the local ones a triangle takes when its box meets theirs
-    const ev = (L, p, i) => (L.t === 'x' ? p[0] : L.t === 'y' ? p[1] : L.t === 'z' ? p[2] : L.t === 'g' ? ydAt(p[0], i) - p[1] : L.t === 'm' ? L.s * p[2] - bdAt(p[0], i) : L.a * p[0] + L.b * p[1]);
+    const LT = { x: 0, y: 1, z: 2, g: 3, m: 4, l: 5 };
+    const ev = (L, p, i) => { const t = L.n; return t < 3 ? p[t] : t === 3 ? ydAt(p[0], i) - p[1] : t === 4 ? L.s * p[2] - bdAt(p[0], i) : L.a * p[0] + L.b * p[1]; };
     const lines = [[], [], [], [], [], []], local = [];
     for (const c of [lo, hi]) for (const g of [1, 2, 3, 4, 5]) lines[g].push({ t: 'y', c });
     const bands = SP ? (near ? SP.bands : SP.bands.slice(0, 1)) : null; // (the thin band only near: the far loft within 1.4 k)
@@ -2076,6 +2079,7 @@ const Parts3D = (() => {
       const T = D.transom;
       if (T && T.gate && !stealth) { for (const c of [-T.gate.z, T.gate.z]) lines[3].push({ t: 'z', c }); for (const c of [T.gate.y0, T.gate.y1]) lines[3].push({ t: 'y', c }); }
     }
+    for (const L of lines.flat().concat(local.map((l) => l.L))) L.n = LT[L.t];
     // a piece's colour (at its middle) and its vertices' shade; { rgb, paint }
     const plateTone = (x, g, s) => (stealth ? 1 + 0.03 * (2 * hash3(Math.floor((x - x0) / fsp), Math.floor(g / 1.4), s) - 1) : 1 + 0.03 * (2 * hash3(Math.floor((x - x0) / fsp) * 0.37, Math.floor(g / (C.strake || 9)) * 0.53, s) - 1));
     const colourOf = (c, f, i) => {
@@ -2102,34 +2106,49 @@ const Parts3D = (() => {
       return col;
     };
     const shadeAt = (rgb, y, g) => (g === 0 ? 1 : rgb === SC.red || (y < lo && rgb !== SC.boot) ? 0.82 + 0.18 * clamp((y - ybot) / Math.max(0.1, lo - ybot), 0, 1) : rgb.paint || bandC ? (y > hi ? 0.9 + 0.14 * clamp((y - hi) / Math.max(0.1, ytop - hi), 0, 1) : 1) : 1);
+    // the colours of pieces p0..p1 of a cut (rec) into Cc (from vertex v0) and PT (from triangle t0)
+    const paintRec = (rec, p0, p1, Cc, PT, v0, t0) => {
+      const cen = [0, 0, 0];
+      for (let q = p0; q < p1; q++) {
+        const f = rec.pf[q], g = grp[f];
+        cen[0] = rec.pc[q * 3]; cen[1] = rec.pc[q * 3 + 1]; cen[2] = rec.pc[q * 3 + 2];
+        const rgb = colourOf(cen, f, slabOf[f]), isPaint = camo && !!rgb.paint ? 1 : 0;
+        for (let v = rec.pv[q]; v < rec.pv[q + 1]; v++) { const sh = shadeAt(rgb, rec.Y[v], g), o = (v - v0) * 3; Cc[o] = rgb[0] * sh; Cc[o + 1] = rgb[1] * sh; Cc[o + 2] = rgb[2] * sh; }
+        for (let t = rec.pt[q]; t < rec.pt[q + 1]; t++) PT[t - t0] = isPaint;
+      }
+    };
+    // the cut's geometry coloured for this paint: the whole loft, or (tail) its label tail alone
+    const geo = (rec, tail) => {
+      const geo = new THREE.BufferGeometry();
+      let p0 = 0, p1 = rec.np, v0 = 0, v1 = rec.nv, t0 = 0, t1 = rec.ni / 3;
+      if (tail) { if (!rec.tailN) return null; p0 = rec.tp; v0 = rec.pv[p0]; t0 = rec.pt[p0]; }
+      const nv = v1 - v0, Cc = new Float32Array(nv * 3), PT = new Uint8Array(t1 - t0);
+      paintRec(rec, p0, p1, Cc, PT, v0, t0);
+      geo.setAttribute('position', new THREE.BufferAttribute(rec.P.slice(v0 * 3, v1 * 3), 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(rec.N.slice(v0 * 3, v1 * 3), 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(Cc, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(rec.U.slice(v0 * 2, v1 * 2), 2));
+      const I = new (nv > 65535 ? Uint32Array : Uint16Array)((t1 - t0) * 3);
+      for (let k = 0; k < I.length; k++) I[k] = rec.I[t0 * 3 + k] - v0;
+      geo.setIndex(new THREE.BufferAttribute(I, 1));
+      geo.userData.paintTri = PT;
+      if (!tail && rec.tailN) geo.userData.tail = rec.tailN;
+      return geo;
+    };
     // the label regions: the side triangles under her number, the transom's under her name
     const NB = D.num, NM = D.name, tailTri = new Uint8Array(nt);
-    if (near) for (let f = 0; f < nt; f++) {
+    const tails = () => { if (near) for (let f = 0; f < nt; f++) {
       const a = TR.tri[3 * f], b = TR.tri[3 * f + 1], c = TR.tri[3 * f + 2], P3 = [a, b, c].map((v) => [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]]);
       const mn = (k) => Math.min(P3[0][k], P3[1][k], P3[2][k]), mx = (k) => Math.max(P3[0][k], P3[1][k], P3[2][k]);
       if (NB && grp[f] === 1 && mn(0) < NB.x1 + 0.05 && mx(0) > NB.x0 - 0.05 && mn(1) < NB.y1 + 0.05 && mx(1) > NB.y0 - 0.05 && Math.abs(TR.un[3 * f + 2]) > 0.2) tailTri[f] = 1;
       if (NM && grp[f] === 3 && mn(2) < NM.z1 + 0.05 && mx(2) > NM.z0 - 0.05 && mn(1) < NM.y1 + 0.05 && mx(1) > NM.y0 - 0.05) tailTri[f] = 1;
-    }
-    // the cut: each triangle's pieces (convex, wound as it is), a vertex { p, o: its corner's key } or { p, e: an edge's
-    // key, t } (on one of the triangle's own edges) or { p } (inside it)
-    // (corners by place: a crease's two vertices, a cap's and a ring's, one corner; edges keyed by their corners, worked
-    // out once per hull: HL_CANON)
-    let CN = HL_CANON.get(TR);
-    if (!CN) {
-      const byPlace = new Map(), cid = new Int32Array(pos.length / 3);
-      for (let v = 0; v < cid.length; v++) { const k = pos[v * 3] + ',' + pos[v * 3 + 1] + ',' + pos[v * 3 + 2]; let c = byPlace.get(k); if (!c) byPlace.set(k, (c = byPlace.size + 1)); cid[v] = c; }
-      const EM0 = new Map();
-      for (let f = 0; f < nt; f++) for (let q = 0; q < 3; q++) {
-        const A = TR.tri[3 * f + q], B = TR.tri[3 * f + (q + 1) % 3], ka = cid[A], kb = cid[B], E = ka < kb ? ka * 1048576 + kb : kb * 1048576 + ka;
-        if (EM0.has(E)) continue;
-        const v0 = ka < kb ? A : B, v1 = ka < kb ? B : A;
-        EM0.set(E, { k0: Math.min(ka, kb), k1: Math.max(ka, kb), P0: [pos[v0 * 3], pos[v0 * 3 + 1], pos[v0 * 3 + 2]], P1: [pos[v1 * 3], pos[v1 * 3 + 1], pos[v1 * 3 + 2]] });
-      }
-      HL_CANON.set(TR, (CN = { cid, EM: EM0 }));
-    }
-    const EM = CN.EM, EP = new Map(), cid = CN.cid;
-    const ekey = (ka, kb) => (ka < kb ? ka * 1048576 + kb : kb * 1048576 + ka);
-    const pieces = new Array(nt);
+    } };
+    // what follows is the cut alone (paint-free): not worked out for a kept one
+    let CN = null, EM = null, EP = null, cid = null, pieces = null, acc = null;
+    const Pp = [], Nn = [], Uu = [], Yy = [], I = [], pf = [], pc = [], pv = [], pt = [];
+    let tailN = 0, tp = -1;
+    let KM = 0; // (an edge's key: its corners' keys, small integers (V8's fast Map keys))
+    const ekey = (ka, kb) => (ka < kb ? ka * KM + kb : kb * KM + ka);
     const common = (a, b) => {
       if (a.o && b.o) return ekey(a.o, b.o);
       if (a.o && b.e) { const E = EM.get(b.e); return E.k0 === a.o || E.k1 === a.o ? b.e : 0; }
@@ -2137,110 +2156,148 @@ const Parts3D = (() => {
       return a.e && b.e && a.e === b.e ? a.e : 0;
     };
     const tOn = (v, E) => (v.e === E ? v.t : EM.get(E).k0 === v.o ? 0 : 1);
-    let work = 0;
-    for (let f = 0; f < nt; f++) {
-      const vi = [TR.tri[3 * f], TR.tri[3 * f + 1], TR.tri[3 * f + 2]], ks = [cid[vi[0]], cid[vi[1]], cid[vi[2]]], i = slabOf[f], g = grp[f];
-      let P = [vi.map((v, q) => ({ p: [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]], o: ks[q] }))];
-      const Ls = lines[g].slice();
-      if (local.length) {
-        const bx = [Math.min(P[0][0].p[0], P[0][1].p[0], P[0][2].p[0]), Math.max(P[0][0].p[0], P[0][1].p[0], P[0][2].p[0]), Math.min(P[0][0].p[1], P[0][1].p[1], P[0][2].p[1]), Math.max(P[0][0].p[1], P[0][1].p[1], P[0][2].p[1])];
-        for (const l of local) if (l.g === g && bx[0] < l.box[1] && bx[1] > l.box[0] && bx[2] < l.box[3] && bx[3] > l.box[2]) Ls.push(l.L);
+    // corner normals: smooth (summed raw normals, by vertex) or a stealth hull's crisp facets; a joint's end the side's
+    const cornerN = (f, q) => {
+      const v = TR.tri[3 * f + q];
+      if (grp[f] === 5) { const y = pos[v * 3 + 1], z = pos[v * 3 + 2], r = R[f >= TR.cap[1][0] ? nr - 1 : 0], dy = y - r.cy, L = Math.hypot(dy, z); return L > 1e-6 ? [0, dy / L, z / L] : [0, 1, 0]; }
+      if (stealth && grp[f] !== 0) return [TR.un[3 * f], TR.un[3 * f + 1], TR.un[3 * f + 2]];
+      const x = acc[v * 3], y = acc[v * 3 + 1], z = acc[v * 3 + 2], L = Math.sqrt(x * x + y * y + z * z) || 1;
+      return [x / L, y / L, z / L];
+    };
+    // a flared hull's topsides (half-breadth at the deck edge 5 % over the waterline's): normals bent upright at the
+    // waterline, to their own tilt at the deck edge
+    const flare = (x, i) => !stealth && bdAt(x, i) > lerpS(i, x, R[i].bw, R[i + 1].bw) * 1.05;
+    const bend = (p, n, f, i) => { // (n: bent in place)
+      if (grp[f] !== 1 || p[1] <= H.wl || !flare(p[0], i)) return;
+      const t = clamp((p[1] - H.wl) / Math.max(0.2, ydAt(p[0], i) - H.wl), 0, 1), hz = Math.sqrt(n[0] * n[0] + n[2] * n[2]);
+      if (hz < 1e-6) return;
+      const ax = n[0] / hz, az = n[2] / hz, bx = ax + (n[0] - ax) * t, by = n[1] * t, bz = az + (n[2] - az) * t, L = Math.sqrt(bx * bx + by * by + bz * bz) || 1;
+      n[0] = bx / L; n[1] = by / L; n[2] = bz / L;
+    };
+    const setup = () => {
+      tails();
+      acc = new Float64Array(pos.length);
+      for (let f = 0; f < nt; f++) for (let q = 0; q < 3; q++) { const v = TR.tri[3 * f + q]; acc[v * 3] += TR.nrm[3 * f]; acc[v * 3 + 1] += TR.nrm[3 * f + 1]; acc[v * 3 + 2] += TR.nrm[3 * f + 2]; }
+      // (corners by place: a crease's two vertices, a cap's and a ring's, one corner; edges keyed by their corners, worked
+      // out once per hull: HL_CANON)
+      CN = HL_CANON.get(TR);
+      if (!CN) {
+        const byPlace = new Map(), cid0 = new Int32Array(pos.length / 3);
+        for (let v = 0; v < cid0.length; v++) { const k = pos[v * 3] + ',' + pos[v * 3 + 1] + ',' + pos[v * 3 + 2]; let c = byPlace.get(k); if (!c) byPlace.set(k, (c = byPlace.size + 1)); cid0[v] = c; }
+        const EM0 = new Map(), KM0 = byPlace.size + 1;
+        for (let f = 0; f < nt; f++) for (let q = 0; q < 3; q++) {
+          const A = TR.tri[3 * f + q], B = TR.tri[3 * f + (q + 1) % 3], ka = cid0[A], kb = cid0[B], E = ka < kb ? ka * KM0 + kb : kb * KM0 + ka;
+          if (EM0.has(E)) continue;
+          const v0 = ka < kb ? A : B, v1 = ka < kb ? B : A;
+          EM0.set(E, { k0: Math.min(ka, kb), k1: Math.max(ka, kb), P0: [pos[v0 * 3], pos[v0 * 3 + 1], pos[v0 * 3 + 2]], P1: [pos[v1 * 3], pos[v1 * 3 + 1], pos[v1 * 3 + 2]] });
+        }
+        HL_CANON.set(TR, (CN = { cid: cid0, EM: EM0, KM: KM0 }));
       }
-      const T0 = P[0];
-      for (const L of Ls) {
-        // (a line that misses the triangle, every corner on one side of it or on it, leaves it as it is)
-        const s0 = ev(L, T0[0].p, i) - L.c, s1 = ev(L, T0[1].p, i) - L.c, s2 = ev(L, T0[2].p, i) - L.c;
-        if (!((s0 < -HL_EPS || s1 < -HL_EPS || s2 < -HL_EPS) && (s0 > HL_EPS || s1 > HL_EPS || s2 > HL_EPS))) continue;
-        const out = [];
-        for (const poly of P) {
-          const sv = poly.map((v) => ev(L, v.p, i) - L.c);
-          let neg = false, pz = false;
-          for (const s of sv) { if (s < -HL_EPS) neg = true; else if (s > HL_EPS) pz = true; }
-          if (!neg || !pz) { out.push(poly); continue; }
-          const A = [], B = [], n = poly.length;
-          for (let k = 0; k < n; k++) {
-            const a = poly[k], b = poly[(k + 1) % n], sa = sv[k], sb = sv[(k + 1) % n];
-            if (sa <= HL_EPS) A.push(a);
-            if (sa >= -HL_EPS) B.push(a);
-            if ((sa < -HL_EPS && sb > HL_EPS) || (sa > HL_EPS && sb < -HL_EPS)) {
-              const E = common(a, b);
-              let q;
-              if (E) { const M = EM.get(E), f0 = ev(L, M.P0, i), f1 = ev(L, M.P1, i), t = (L.c - f0) / (f1 - f0); q = { p: [M.P0[0] + (M.P1[0] - M.P0[0]) * t, M.P0[1] + (M.P1[1] - M.P0[1]) * t, M.P0[2] + (M.P1[2] - M.P0[2]) * t], e: E, t }; let Lp = EP.get(E); if (!Lp) EP.set(E, (Lp = [])); Lp.push(q); }
-              else { const lt = a.p[0] < b.p[0] || (a.p[0] === b.p[0] && (a.p[1] < b.p[1] || (a.p[1] === b.p[1] && a.p[2] < b.p[2]))), u = lt ? a : b, w = lt ? b : a, fu = ev(L, u.p, i), fw = ev(L, w.p, i), t = (L.c - fu) / (fw - fu); q = { p: [u.p[0] + (w.p[0] - u.p[0]) * t, u.p[1] + (w.p[1] - u.p[1]) * t, u.p[2] + (w.p[2] - u.p[2]) * t] }; }
-              A.push(q); B.push(q);
+      EM = CN.EM; KM = CN.KM; EP = new Map(); cid = CN.cid; pieces = new Array(nt);
+    };
+    // the cut: each triangle's pieces (convex, wound as it is), a vertex { p, o: its corner's key } or { p, e: an edge's
+    // key, t } (on one of the triangle's own edges) or { p } (inside it)
+    const cut = (fa, fb) => {
+      if (!EM) setup();
+      for (let f = fa; f < fb; f++) {
+        const vi = [TR.tri[3 * f], TR.tri[3 * f + 1], TR.tri[3 * f + 2]], ks = [cid[vi[0]], cid[vi[1]], cid[vi[2]]], i = slabOf[f], g = grp[f];
+        let P = [vi.map((v, q) => ({ p: [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]], o: ks[q] }))];
+        let Ls = lines[g];
+        if (local.length) {
+          Ls = Ls.slice();
+          const bx = [Math.min(P[0][0].p[0], P[0][1].p[0], P[0][2].p[0]), Math.max(P[0][0].p[0], P[0][1].p[0], P[0][2].p[0]), Math.min(P[0][0].p[1], P[0][1].p[1], P[0][2].p[1]), Math.max(P[0][0].p[1], P[0][1].p[1], P[0][2].p[1])];
+          for (const l of local) if (l.g === g && bx[0] < l.box[1] && bx[1] > l.box[0] && bx[2] < l.box[3] && bx[3] > l.box[2]) Ls.push(l.L);
+        }
+        const T0 = P[0];
+        for (const L of Ls) {
+          // (a line that misses the triangle, every corner on one side of it or on it, leaves it as it is)
+          const s0 = ev(L, T0[0].p, i) - L.c, s1 = ev(L, T0[1].p, i) - L.c, s2 = ev(L, T0[2].p, i) - L.c;
+          if (!((s0 < -HL_EPS || s1 < -HL_EPS || s2 < -HL_EPS) && (s0 > HL_EPS || s1 > HL_EPS || s2 > HL_EPS))) continue;
+          const out = [];
+          for (const poly of P) {
+            const sv = poly.map((v) => ev(L, v.p, i) - L.c);
+            let neg = false, pz = false;
+            for (const s of sv) { if (s < -HL_EPS) neg = true; else if (s > HL_EPS) pz = true; }
+            if (!neg || !pz) { out.push(poly); continue; }
+            const A = [], B = [], n = poly.length;
+            for (let k = 0; k < n; k++) {
+              const a = poly[k], b = poly[(k + 1) % n], sa = sv[k], sb = sv[(k + 1) % n];
+              if (sa <= HL_EPS) A.push(a);
+              if (sa >= -HL_EPS) B.push(a);
+              if ((sa < -HL_EPS && sb > HL_EPS) || (sa > HL_EPS && sb < -HL_EPS)) {
+                const E = common(a, b);
+                let q;
+                if (E) { const M = EM.get(E), f0 = ev(L, M.P0, i), f1 = ev(L, M.P1, i), t = (L.c - f0) / (f1 - f0); q = { p: [M.P0[0] + (M.P1[0] - M.P0[0]) * t, M.P0[1] + (M.P1[1] - M.P0[1]) * t, M.P0[2] + (M.P1[2] - M.P0[2]) * t], e: E, t }; let Lp = EP.get(E); if (!Lp) EP.set(E, (Lp = [])); Lp.push(q); }
+                else { const lt = a.p[0] < b.p[0] || (a.p[0] === b.p[0] && (a.p[1] < b.p[1] || (a.p[1] === b.p[1] && a.p[2] < b.p[2]))), u = lt ? a : b, w = lt ? b : a, fu = ev(L, u.p, i), fw = ev(L, w.p, i), t = (L.c - fu) / (fw - fu); q = { p: [u.p[0] + (w.p[0] - u.p[0]) * t, u.p[1] + (w.p[1] - u.p[1]) * t, u.p[2] + (w.p[2] - u.p[2]) * t] }; }
+                A.push(q); B.push(q);
+              }
             }
+            if (A.length >= 3) out.push(A);
+            if (B.length >= 3) out.push(B);
           }
-          if (A.length >= 3) out.push(A);
-          if (B.length >= 3) out.push(B);
+          P = out;
         }
-        P = out;
+        pieces[f] = P;
       }
-      pieces[f] = P;
-      if (++work % 120 === 0) yield;
-    }
+    };
+    const mend = () => { for (const L of EP.values()) L.sort((a, b) => a.t - b.t); };
     // out: every piece mended (the points its neighbours put into a shared edge put into its own), ear-clipped, its
-    // vertices coloured and normalled; the label regions' triangles last
-    for (const L of EP.values()) L.sort((a, b) => a.t - b.t);
-    const Pp = [], Nn = [], Cc = [], Uu = [], I = [], PT = [];
-    let tailN = 0;
-    for (const pass of near ? [0, 1] : [0]) for (let f = 0; f < nt; f++) {
-      if (tailTri[f] !== pass) continue;
-      const vi = [TR.tri[3 * f], TR.tri[3 * f + 1], TR.tri[3 * f + 2]], A0 = [pos[vi[0] * 3], pos[vi[0] * 3 + 1], pos[vi[0] * 3 + 2]], nA = cornerN(f, 0), nB = cornerN(f, 1), nC = cornerN(f, 2), i = slabOf[f], g = grp[f];
-      const v0 = [pos[vi[1] * 3] - A0[0], pos[vi[1] * 3 + 1] - A0[1], pos[vi[1] * 3 + 2] - A0[2]], v1 = [pos[vi[2] * 3] - A0[0], pos[vi[2] * 3 + 1] - A0[1], pos[vi[2] * 3 + 2] - A0[2]];
-      const d00 = v0[0] * v0[0] + v0[1] * v0[1] + v0[2] * v0[2], d01 = v0[0] * v1[0] + v0[1] * v1[1] + v0[2] * v1[2], d11 = v1[0] * v1[0] + v1[1] * v1[1] + v1[2] * v1[2], den = d00 * d11 - d01 * d01 || 1;
-      const nf = [TR.un[3 * f], TR.un[3 * f + 1], TR.un[3 * f + 2]];
-      for (const poly0 of pieces[f]) {
-        const poly = [];
-        for (let k = 0; k < poly0.length; k++) {
-          const a = poly0[k], b = poly0[(k + 1) % poly0.length];
-          poly.push(a);
-          const E = common(a, b), L = E && EP.get(E);
-          if (!L) continue;
-          const ta = tOn(a, E), tb = tOn(b, E), lo2 = Math.min(ta, tb), hi2 = Math.max(ta, tb), ins = [];
-          for (const q of L) if (q.t > lo2 && q.t < hi2 && q.t !== ta && q.t !== tb && (!ins.length || ins[ins.length - 1].t !== q.t)) ins.push(q);
-          if (ta > tb) ins.reverse();
-          poly.push(...ins);
-        }
-        let cx = 0, cy = 0, cz = 0;
-        for (const v of poly0) { cx += v.p[0]; cy += v.p[1]; cz += v.p[2]; }
-        const cen = [cx / poly0.length, cy / poly0.length, cz / poly0.length], rgb = colourOf(cen, f, i), isPaint = camo && !!rgb.paint;
-        const base = Pp.length / 3, ix = [];
-        for (const v of poly) {
-          const w = [v.p[0] - A0[0], v.p[1] - A0[1], v.p[2] - A0[2]], d20 = w[0] * v0[0] + w[1] * v0[1] + w[2] * v0[2], d21 = w[0] * v1[0] + w[1] * v1[1] + w[2] * v1[2];
-          const l1 = (d11 * d20 - d01 * d21) / den, l2 = (d00 * d21 - d01 * d20) / den, l0 = 1 - l1 - l2;
-          let n = [nA[0] * l0 + nB[0] * l1 + nC[0] * l2, nA[1] * l0 + nB[1] * l1 + nC[1] * l2, nA[2] * l0 + nB[2] * l1 + nC[2] * l2];
-          const Ln = Math.hypot(n[0], n[1], n[2]) || 1;
-          n = bend(v.p, [n[0] / Ln, n[1] / Ln, n[2] / Ln], f, i);
-          const sh = shadeAt(rgb, v.p[1], g);
-          Pp.push(v.p[0], v.p[1], v.p[2]); Nn.push(n[0], n[1], n[2]); Cc.push(rgb[0] * sh, rgb[1] * sh, rgb[2] * sh); Uu.push(v.p[0] / CAMO_M, (v.p[1] + Math.abs(v.p[2])) / CAMO_M);
-          ix.push(base + ix.length);
-        }
-        // ear clipping: a convex outline with points along its edges (its corners' ears first, the largest first)
-        const area = (a, b, c) => { const p = poly[a].p, q = poly[b].p, r = poly[c].p, ux = q[0] - p[0], uy = q[1] - p[1], uz = q[2] - p[2], wx = r[0] - p[0], wy = r[1] - p[1], wz = r[2] - p[2]; return (uy * wz - uz * wy) * nf[0] + (uz * wx - ux * wz) * nf[1] + (ux * wy - uy * wx) * nf[2]; };
-        // (each ear's area kept, and only the two beside a clipped ear worked out again: the same ears in the same order)
-        const V = poly.map((_, k) => k), ear = (k, m) => area(V[(k + m - 1) % m], V[k], V[(k + 1) % m]), AR = V.map((k) => ear(k, V.length));
-        while (V.length >= 3) {
-          let best = -1, bA = 1e-12;
-          for (let k = 0; k < V.length; k++) if (AR[k] > bA) { bA = AR[k]; best = k; }
-          if (best < 0) break;
-          I.push(ix[V[(best + V.length - 1) % V.length]], ix[V[best]], ix[V[(best + 1) % V.length]]); PT.push(isPaint ? 1 : 0);
-          if (pass) tailN += 3;
-          V.splice(best, 1); AR.splice(best, 1);
-          const m = V.length;
-          if (m >= 3) { const a = (best + m - 1) % m, b = best % m; AR[a] = ear(a, m); AR[b] = ear(b, m); }
+    // vertices normalled; the label regions' triangles last
+    const out = (pass, fa, fb) => {
+      for (let f = fa; f < fb; f++) {
+        if (tailTri[f] !== pass) continue;
+        const vi = [TR.tri[3 * f], TR.tri[3 * f + 1], TR.tri[3 * f + 2]], A0 = [pos[vi[0] * 3], pos[vi[0] * 3 + 1], pos[vi[0] * 3 + 2]], nA = cornerN(f, 0), nB = cornerN(f, 1), nC = cornerN(f, 2), i = slabOf[f];
+        const v0 = [pos[vi[1] * 3] - A0[0], pos[vi[1] * 3 + 1] - A0[1], pos[vi[1] * 3 + 2] - A0[2]], v1 = [pos[vi[2] * 3] - A0[0], pos[vi[2] * 3 + 1] - A0[1], pos[vi[2] * 3 + 2] - A0[2]];
+        const d00 = v0[0] * v0[0] + v0[1] * v0[1] + v0[2] * v0[2], d01 = v0[0] * v1[0] + v0[1] * v1[1] + v0[2] * v1[2], d11 = v1[0] * v1[0] + v1[1] * v1[1] + v1[2] * v1[2], den = d00 * d11 - d01 * d01 || 1;
+        const nf = [TR.un[3 * f], TR.un[3 * f + 1], TR.un[3 * f + 2]];
+        if (pass && tp < 0) tp = pf.length;
+        for (const poly0 of pieces[f]) {
+          const poly = [];
+          for (let k = 0; k < poly0.length; k++) {
+            const a = poly0[k], b = poly0[(k + 1) % poly0.length];
+            poly.push(a);
+            const E = common(a, b), L = E && EP.get(E);
+            if (!L) continue;
+            const ta = tOn(a, E), tb = tOn(b, E), lo2 = Math.min(ta, tb), hi2 = Math.max(ta, tb), ins = [];
+            for (const q of L) if (q.t > lo2 && q.t < hi2 && q.t !== ta && q.t !== tb && (!ins.length || ins[ins.length - 1].t !== q.t)) ins.push(q);
+            if (ta > tb) ins.reverse();
+            poly.push(...ins);
+          }
+          let cx = 0, cy = 0, cz = 0;
+          for (const v of poly0) { cx += v.p[0]; cy += v.p[1]; cz += v.p[2]; }
+          pf.push(f); pc.push(cx / poly0.length, cy / poly0.length, cz / poly0.length); pv.push(Pp.length / 3); pt.push(I.length / 3);
+          const base = Pp.length / 3, ix = [], n = [0, 0, 0];
+          for (const v of poly) {
+            const p = v.p, wx = p[0] - A0[0], wy = p[1] - A0[1], wz = p[2] - A0[2], d20 = wx * v0[0] + wy * v0[1] + wz * v0[2], d21 = wx * v1[0] + wy * v1[1] + wz * v1[2];
+            const l1 = (d11 * d20 - d01 * d21) / den, l2 = (d00 * d21 - d01 * d20) / den, l0 = 1 - l1 - l2;
+            const nx = nA[0] * l0 + nB[0] * l1 + nC[0] * l2, ny = nA[1] * l0 + nB[1] * l1 + nC[1] * l2, nz = nA[2] * l0 + nB[2] * l1 + nC[2] * l2, Ln = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+            n[0] = nx / Ln; n[1] = ny / Ln; n[2] = nz / Ln;
+            bend(p, n, f, i);
+            Pp.push(p[0], p[1], p[2]); Nn.push(n[0], n[1], n[2]); Yy.push(p[1]); Uu.push(p[0] / CAMO_M, (p[1] + Math.abs(p[2])) / CAMO_M);
+            ix.push(base + ix.length);
+          }
+          // ear clipping: a convex outline with points along its edges (its corners' ears first, the largest first)
+          const area = (a, b, c) => { const p = poly[a].p, q = poly[b].p, r = poly[c].p, ux = q[0] - p[0], uy = q[1] - p[1], uz = q[2] - p[2], wx = r[0] - p[0], wy = r[1] - p[1], wz = r[2] - p[2]; return (uy * wz - uz * wy) * nf[0] + (uz * wx - ux * wz) * nf[1] + (ux * wy - uy * wx) * nf[2]; };
+          // (each ear's area kept, and only the two beside a clipped ear worked out again: the same ears in the same order)
+          const V = poly.map((_, k) => k), ear = (k, m) => area(V[(k + m - 1) % m], V[k], V[(k + 1) % m]), AR = V.map((k) => ear(k, V.length));
+          while (V.length >= 3) {
+            let best = -1, bA = 1e-12;
+            for (let k = 0; k < V.length; k++) if (AR[k] > bA) { bA = AR[k]; best = k; }
+            if (best < 0) break;
+            I.push(ix[V[(best + V.length - 1) % V.length]], ix[V[best]], ix[V[(best + 1) % V.length]]);
+            if (pass) tailN += 3;
+            V.splice(best, 1); AR.splice(best, 1);
+            const m = V.length;
+            if (m >= 3) { const a = (best + m - 1) % m, b = best % m; AR[a] = ear(a, m); AR[b] = ear(b, m); }
+          }
         }
       }
-      if (++work % 120 === 0) yield;
-    }
-    const geo = new THREE.BufferGeometry(), nv = Pp.length / 3;
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(Pp, 3));
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(Uu, 2));
-    geo.setIndex(new THREE.BufferAttribute(new (nv > 65535 ? Uint32Array : Uint16Array)(I), 1));
-    geo.userData.paintTri = Uint8Array.from(PT);
-    if (tailN) geo.userData.tail = tailN;
-    return geo;
+    };
+    const rec = () => {
+      pv.push(Pp.length / 3); pt.push(I.length / 3);
+      return { TR, np: pf.length, nv: Pp.length / 3, ni: I.length, P: Float32Array.from(Pp), N: Float32Array.from(Nn), U: Float32Array.from(Uu), Y: Float64Array.from(Yy), I: Uint32Array.from(I), pf: Int32Array.from(pf), pc: Float64Array.from(pc), pv: Int32Array.from(pv), pt: Int32Array.from(pt), tailN, tp: tailN ? tp : pf.length };
+    };
+    return { prep: () => { if (!EM) setup(); }, cut, mend, out, rec, geo };
   }
   // A prism of a convex outline in the x-z plane (pts [[x, z], ...]) from y0 to y1, closed at both ends
   function prismY(pts, y0, y1) {
@@ -2562,44 +2619,53 @@ const Parts3D = (() => {
     }
     return out;
   };
-  function lpStrokes(Q) {
+  function* lpStrokes(Q) { // (as steps: a few strokes a step)
     const ink = [];
-    for (let i = 0; i < Q.length; i++) { let L = [Q[i]]; for (let j = 0; j < i; j++) L = lpMinus(L, Q[j]); ink.push(...L.filter((P) => Math.abs(lpArea(P)) > 1e-4)); }
+    for (let i = 0; i < Q.length; i++) { let L = [Q[i]]; for (let j = 0; j < i; j++) L = lpMinus(L, Q[j]); ink.push(...L.filter((P) => Math.abs(lpArea(P)) > 1e-4)); if (i % 8 === 7) yield; }
     return { ink };
   }
-  function labelPatch(d, where, text, style) {
+  // As steps (a generator: a2's label job yields between them; the hangar drains it): the near loft's tail alone, from the
+  // kept cut (hullLoftSteps: only its pieces coloured; the whole cut first, a batch a step, if it isn't kept), then the
+  // glyphs cut in by cutColourSteps.
+  function* labelPatch(d, where, text, style) {
     const D = d && d.shull ? shHullDress(d) : null, L = D && (where === 'fore' ? D.num : D.name), s = String(text || '').toUpperCase().replace(/[^A-Z0-9 -]/g, '');
     if (!L || !s) return null;
-    const S = (style && style.S) || null, stealth = !!(style && style.stealth), g0 = drain(shipHullGeo(d, S, { near: true, stealth })), tail = g0.userData.tail | 0;
-    if (!tail) { g0.dispose(); return null; }
+    const S = (style && style.S) || null, stealth = !!(style && style.stealth), g0 = yield* hullLoftSteps(d, S, shullTris(d), true, stealth, true), tail = g0 ? g0.index.count : 0;
+    if (!tail) { if (g0) g0.dispose(); return null; }
     const skin = (style && style.skin) || '', camo = !!(S && S.camo);
     // (white; black on a banded paint (patrol white); low-vis dark grey on a stealth ship or navy dark. No drop shadow: its
     // strips cost 40-60 % more triangles, past a patch's 0.8 k)
     const ink = stealth || skin === 'navyDark' ? SC.lowVis : camo ? SC.numWhite : S && S.band ? SC.numShadow : SC.numWhite;
     // the strokes (disjoint pieces; a long name shortened by shNameFit)
-    const F = where === 'fore' ? null : shNameFit(L, s), K = lpStrokes(where === 'fore' ? shTextQuads(s, L.h, L.sw).quads : shTextQuads(F.text, F.h, F.sw).quads);
+    yield;
+    const F = where === 'fore' ? null : shNameFit(L, s), K = yield* lpStrokes(where === 'fore' ? shTextQuads(s, L.h, L.sw).quads : shTextQuads(F.text, F.h, F.sw).quads);
     const stroke = where === 'fore' ? L.sw : F.sw;
-    // the tail's triangles, split by paint (cutColour reads a piece's paint whole: its camo flag)
-    const I = g0.index, nt = I.count / 3, PT = g0.userData.paintTri, A = g0.attributes, parts = [];
-    for (const want of camo ? [1, 0] : [0]) {
-      const map = new Map(), keep = { position: [], normal: [], color: [], uv: [] }, idx = [];
-      for (let t = nt - tail / 3; t < nt; t++) {
-        if (camo && (PT ? PT[t] : 0) !== want) continue;
-        for (let q = 0; q < 3; q++) { const i = I.getX(t * 3 + q); if (!map.has(i)) { map.set(i, keep.position.length / 3); for (const k of Object.keys(keep)) for (let c = 0; c < A[k].itemSize; c++) keep[k].push(A[k].getComponent(i, c)); } idx.push(map.get(i)); }
+    // the tail's triangles, split by paint (cutColour reads a piece's paint whole: its camo flag); on any other paint the
+    // tail as it is
+    const I = g0.index.array, nt = I.length / 3, PT = g0.userData.paintTri, A = g0.attributes, parts = [];
+    if (!camo) parts.push(g0);
+    else {
+      for (const want of [1, 0]) {
+        const map = new Map(), keep = { position: [], normal: [], color: [], uv: [] }, idx = [];
+        for (let t = 0; t < nt; t++) {
+          if ((PT ? PT[t] : 0) !== want) continue;
+          for (let q = 0; q < 3; q++) { const i = I[t * 3 + q]; if (!map.has(i)) { map.set(i, keep.position.length / 3); for (const k in keep) { const a = A[k].array, n = A[k].itemSize; for (let c = 0; c < n; c++) keep[k].push(a[i * n + c]); } } idx.push(map.get(i)); }
+        }
+        if (!idx.length) continue;
+        const g = new THREE.BufferGeometry();
+        for (const k in keep) g.setAttribute(k, new THREE.Float32BufferAttribute(keep[k], A[k].itemSize));
+        g.setIndex(idx);
+        g.userData.camo = !!want;
+        parts.push(g);
       }
-      if (!idx.length) continue;
-      const g = new THREE.BufferGeometry();
-      for (const k of Object.keys(keep)) g.setAttribute(k, new THREE.Float32BufferAttribute(keep[k], A[k].itemSize));
-      g.setIndex(idx);
-      if (want) g.userData.camo = true;
-      parts.push(g);
+      g0.dispose();
     }
-    g0.dispose();
     const out = [];
     for (let g of parts) {
+      yield;
       if (where === 'fore') {
-        for (const [side, proj] of [[1, 'side+'], [-1, 'side-']]) g = cutColour(g, K.ink.map((P) => P.map(([u, v]) => (side > 0 ? [L.x0 + u, L.y0 + v] : [L.x1 - u, L.y0 + v]))), ink, proj);
-      } else g = cutColour(g, K.ink.map((P) => P.map(([u, v]) => [F.u0 + u, F.y0 + v])), ink, 'end-');
+        for (const [side, proj] of [[1, 'side+'], [-1, 'side-']]) g = yield* cutColourSteps(g, K.ink.map((P) => P.map(([u, v]) => (side > 0 ? [L.x0 + u, L.y0 + v] : [L.x1 - u, L.y0 + v]))), ink, proj);
+      } else g = yield* cutColourSteps(g, K.ink.map((P) => P.map(([u, v]) => [F.u0 + u, F.y0 + v])), ink, 'end-');
       for (const pc of camoSplit(g, S, 'near')) { pc[0].userData.stroke = stroke; out.push(pc); }
     }
     out.stroke = stroke;
@@ -2750,7 +2816,7 @@ const Parts3D = (() => {
         const fly = d.w > 10, xh = fly ? H.x1 - 2.2 : 0.8, [yh] = D.edge(xh);
         if (!inBox([xh - 0.3, xh + 0.3, -0.3, 0.3, yh, yh + 0.13])) list.push(...FIT.hatch(fly ? 0.5 : 0.36, fly ? 0.5 : 0.3, { at: [xh, yh, 0], S }));
         const g = SG(null);
-        if (fly) { const r = Rn[Rn.length - 1], y = Math.max(r.yk + 0.1, H.wl + 0.15), x = shullStem(Rn, y); if (x != null) g.cyl([x - 0.12, y, 0], [x + 0.05, y, 0], 0.05, 0.05, SC.steelDark, { seg: 8 }).cyl([x + 0.05, y - 0.06, 0], [x + 0.05, y + 0.06, 0], 0.03, 0.03, SC.steelDark, { seg: 6, smooth: false }); list.push(...g.pieces('fine')); }
+        if (fly) { const r = Rn[Rn.length - 1], y = Math.max(r.yk + 0.1, H.wl + 0.15), x = shullStem(Rn, y); if (x != null) g.cyl([x - 0.16, y, 0], [x - 0.035, y, 0], 0.04, 0.04, SC.steelDark, { seg: 8 }).cyl([x - 0.035, y - 0.06, 0], [x - 0.035, y + 0.06, 0], 0.03, 0.03, SC.steelDark, { seg: 6, smooth: false }); /* (the eye on the stem, within it: its front 5 mm inside) */ list.push(...g.pieces('fine')); }
         else { const r = Rn[0]; g.box(r.x - 0.32, r.x - 0.02, r.yk + 0.02, r.yk + 0.3, -0.03, 0.03, SC.steelDark).box(r.x - 0.06, r.x + 0.05, r.yk + 0.3, r.yd - 0.05, -0.025, 0.025, SC.steelDark); list.push(...g.pieces('near')); }
       }
       add(p, list);
@@ -2762,7 +2828,8 @@ const Parts3D = (() => {
     for (const q of ps) {
       const d = q.def;
       if (d.style !== 'screw' || (q.rot || 0) & 3) continue;
-      const hz = partZ(q), x0 = q.x + d.w * 0.5, y = q.y, hb = Math.min(0.2, d.w * 0.32) * 0.45, hull = (x) => hulls.find((h) => { const R = partRect(h); return x >= R.l && x <= R.r && !(h.rot & 3); });
+      const hz = partZ(q), x0 = q.x + d.w * 0.5, y = q.y, hb = Math.min(0.2, d.w * 0.32) * 0.45;
+      const hull = (x) => { let best = null, bz = Infinity; for (const h of hulls) { if (h.rot & 3) continue; const R = partRect(h), dz = Math.abs(hz - partZ(h)); if (x >= R.l && x <= R.r && dz < bz) { best = h; bz = dz; } } return best; }; // (the hull over it: of those along it, the nearest in z (a catamaran's own))
       const bottom = (x) => { const h = hull(x); if (!h) return null; const P = shullRing(h.def.shull, x - h.x).P, K = SHULL_K, z = Math.abs(hz - partZ(h)); let yb = null; for (let j = K - 1; j >= (K + 1) / 2; j--) { const a = j === K - 1 ? 0 : j + 1, ya = P[2 * a], za = Math.abs(P[2 * a + 1]), y2 = P[2 * j], zb = Math.abs(P[2 * j + 1]); if ((za - z) * (zb - z) <= 0 && za !== zb) { yb = h.y + ya + ((y2 - ya) * (z - za)) / (zb - za); break; } } return yb; };
       // (the shaft rises forward at up to 1 in 5 to where it meets her bottom: a screw hung under the keel too)
       let xe = null, sl = 0;
@@ -6199,7 +6266,7 @@ void main() {
     // (and for a2, which builds in background jobs: modelSteps, drain, isSteps, far, ctxOf, shipCasts, runs)
     _ship: { model, modelSteps, drain, isSteps, recipe, node, BUILD, ctxUse, ctxPick, ctxAlone, ctxOf: (p) => shipCtxOf(p), CTX_FORCE, runs: runSpan, coverage, walk: walkModel, SG, SC, FIT,
       paintFree: (m) => PAINT_FREE.has(m), cutColour, cutColourSteps, camoSplit, convexParts, wear, far, CTX_USE, FAR, CLS: SHIP_CLS, KINDS: SHIP_KINDS, models, dressRig, dropDress, bakeList, shipCasts, ghostCtx,
-      hull: { geo: (d, S, o) => drain(shipHullGeo(d, S, o)), labelPatch, tall: DRESS_TALL, dressOff: (on) => { DRESS_OFF = !!on; } }, // [WP16b] (the hulls' lofts, label patches and tall dressing: for the tests)
+      hull: { geo: (d, S, o) => drain(shipHullGeo(d, S, o)), labelPatch: (...a) => drain(labelPatch(...a)), lpSteps: labelPatch, clear: () => HL_GEO.clear(), tall: DRESS_TALL, dressOff: (on) => { DRESS_OFF = !!on; } }, // [WP16b] (the hulls' lofts, label patches and tall dressing: for the tests)
       shipDress: (vm, parts) => shipDress(vm, parts), superDress: (vm, parts) => superDress(vm, parts), dressCalls: () => DRESS.calls, dressTest: (f) => { DRESS.test = f || null; },
       // [WP16a a2] the ship layer's insides (tests: test/ship-models.test.js section 7, browser/ship-models.mjs)
       SL, TIERS, tierOf: slTierOf, entries: slEntries, farHull, farOf: slFarOf, partMats, modelCached, slInfo, shownPick, slApply: (vm) => slApply(vm),

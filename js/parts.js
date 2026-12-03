@@ -6870,8 +6870,10 @@ function shHullDress(d) {
 function shDressBoxes(ps) { return ps.filter((p) => p && p.def && !p.def.shull && !p.def.inner).map((p) => ({ p, b: shipBox(p) })); }
 function shBlocked(others, b) { for (const o of others) { const B = o.b; if (b[0] < B[1] + 0.2 && b[1] > B[0] - 0.2 && b[2] < B[3] + 0.2 && b[3] > B[2] - 0.2 && b[4] < B[5] + 0.2 && b[5] > B[4] - 0.2) return true; } return false; }
 // The rails of a ship's hulls (ps: her parts), in the vessel's frame, as 3D's shipDress hangs them and shullDraw draws
-// them: every unturned hull's runs (shHullDress rails) gathered per side and height, joined where they meet, cut where a
-// part stands (0.2 m round its box), stretches under 1.5 m dropped; the stanchions laid evenly along each stretch, each
+// them: every unturned hull's runs (shHullDress rails) gathered per side, height and line (the hull's z), joined where
+// one ends where the next begins with their deck edges meeting there (within 5 cm: a catamaran's two hulls, two lines
+// stacked or a line of mixed classes never share a rail), cut where a part stands (0.2 m round its box), stretches under
+// 1.5 m dropped; the stanchions laid evenly along each stretch, each
 // on the segment it stands on, 0.1 m in from the deck edge. stealthOf(p): a stealth ship's hull (no rails). Map part ->
 // [{ st: [[x, y, z, stands]] (stands: false in a fitting's foot), pts: [[x, y, z]] (its lifelines' line: its stanchions
 // and the next one past them), n (lifelines), h (height) }]
@@ -6883,16 +6885,20 @@ function shRailRuns(ps, stealthOf, boxes) {
     if (stealthOf && stealthOf(p)) continue;
     const D = shHullDress(p.def);
     for (const [x0, x1, side, h, n, step] of D.rails) {
-      const k = side + '|' + h + '|' + n + '|' + step;
+      const k = side + '|' + h + '|' + n + '|' + step + '|' + Math.round(partZ(p) * 20);
       if (!runs.has(k)) runs.set(k, []);
       runs.get(k).push({ p, a: p.x + x0, b: p.x + x1, side, h, n, step, D });
     }
   }
   const onFoot = (x, z) => feet.some((f) => x > f[0] && x < f[1] && z > f[2] && z < f[3]);
+  const edgeAt = (r, x) => { const [yd, bd] = r.D.edge(x - r.p.x); return [r.p.y + yd, partZ(r.p) + r.side * bd]; };
   for (const R of runs.values()) {
-    R.sort((u, v) => u.a - v.a);
+    R.sort((u, v) => u.a - v.a || u.p.y - v.p.y);
     const spans = [];
-    for (const r of R) { const last = spans[spans.length - 1]; if (last && r.a <= last.b + 0.05) { last.b = Math.max(last.b, r.b); last.segs.push(r); } else spans.push({ a: r.a, b: r.b, segs: [r] }); }
+    for (const r of R) { // (onto the span whose last segment ends where it begins, deck edge to deck edge)
+      const e0 = edgeAt(r, r.a), last = spans.find((sp) => { const q = sp.segs[sp.segs.length - 1]; if (Math.abs(sp.b - r.a) > 0.05) return false; const e1 = edgeAt(q, q.b); return Math.abs(e1[0] - e0[0]) <= 0.05 && Math.abs(e1[1] - e0[1]) <= 0.05; });
+      if (last) { last.b = Math.max(last.b, r.b); last.segs.push(r); } else spans.push({ a: r.a, b: r.b, segs: [r] });
+    }
     for (const sp of spans) {
       const { side, h, n, step } = sp.segs[0], at = (x) => { const sg = sp.segs.find((q) => x >= q.a - 1e-6 && x <= q.b + 1e-6) || sp.segs[0], [yd, bd] = sg.D.edge(x - sg.p.x); return { y: sg.p.y + yd, z: partZ(sg.p) + side * Math.max(0.1, bd - 0.1), p: sg.p }; };
       let free = [[sp.a, sp.b]];
@@ -6910,9 +6916,10 @@ function shRailRuns(ps, stealthOf, boxes) {
         for (let j = 0; j <= k; j++) { const xv = u + ((v - u) * j) / k; st.push({ x: xv, ...at(xv) }); }
         // (a part's lifelines run between its own stanchions and on to the joint either side, where the next part's take
         // over: each piece within its own hull's outline, the line unbroken across the joint)
-        const cross = (a, b, xb) => { const t = (xb - a.x) / (b.x - a.x || 1); return [xb, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t]; };
+        // (at the joint, its own deck edge: the next part's begins there too)
         for (let j = 0; j <= k; ) {
           const p0 = st[j].p, run = { st: [], pts: [], n, h }, sg = sp.segs.find((q) => q.p === p0 && st[j].x >= q.a - 1e-6 && st[j].x <= q.b + 1e-6) || { a: -Infinity, b: Infinity };
+          const cross = (a, b, xb) => { if (sg.D) { const [yd, bd] = sg.D.edge(xb - sg.p.x); return [xb, sg.p.y + yd, partZ(sg.p) + side * Math.max(0.1, bd - 0.1)]; } const t = (xb - a.x) / (b.x - a.x || 1); return [xb, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t]; };
           let j1 = j;
           while (j1 <= k && st[j1].p === p0) j1++;
           if (j > 0) run.pts.push(cross(st[j - 1], st[j], Math.min(Math.max(sg.a, st[j - 1].x), st[j].x)));
