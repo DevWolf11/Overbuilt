@@ -5342,11 +5342,16 @@ const Ship = (() => {
       // the side it was on: an allied Vizby whose heading had drifted to port while she backed, her side switched to port,
       // was ordered 116° to starboard of her bow, across your stopped ship, for 20 s, and lay against your side for two
       // minutes)
-      const sd0 = a.stSide, k = nS ? stopOff(v, a, hdg, nS, u, psi) : 0, B0 = sd0 && a.stSide && a.stSide !== sd0 ? clamp(wrapAngle(psi - hdg) - off, -90 * DEG, 90 * DEG) : S0;
+      // ([WP10b] s1s-1: and under way, a side first picked whose edge lies across her bow from where the offset was: from
+      // her bow too, never swinging her helm first toward the other side. A Vizby at 9 m/s, an Olivar lying across her
+      // bow 218 m ahead, her course 76° to starboard of her bow, was put hard to starboard for 6 s as her ordered heading
+      // eased from her course across her bow to the hull's port end, was called late only at 5 s and hit it)
+      const sd0 = a.stSide, k = nS ? stopOff(v, a, hdg, nS, u, psi) : 0, hB = clamp(wrapAngle(psi - hdg) - off, -90 * DEG, 90 * DEG);
+      const B0 = (sd0 && a.stSide && a.stSide !== sd0) || (!sd0 && a.stSide && u > NB.uwU && (k - hB) * (S0 - hB) < 0) ? hB : S0;
       a.offS = B0 + clamp(k - B0, -m, m); a.offSAt = now;
       const h = hdg + clamp(off + a.offS, -90 * DEG, 90 * DEG);
       if (!nS) a.stEdge = 0;
-      a.way = nS ? wayOf(v, a, F, psi, hdg + clamp(off + a.stEdge, -90 * DEG, 90 * DEG), u, nS) : ((a.wayA = a.wayK = false), null); // ([WP10b] s1b-5: the latch is the hull's she was late for)
+      a.way = nS ? wayOf(v, a, F, psi, hdg + clamp(off + a.stEdge, -90 * DEG, 90 * DEG), u, nS, Math.abs(off + a.stEdge) > 90 * DEG) : ((a.wayA = a.wayK = false), null); // ([WP10b] s1b-5: the latch is the hull's she was late for)
       a.wayU = u; // (her way along her heading, m/s: helm's)
       return nS ? longWay(v, hdg, psi, h, nS) : h;
     }
@@ -5489,9 +5494,9 @@ const Ship = (() => {
   // came within 2.5 m of you; at Full, 16 m. And once lateFor has called her late, her way comes off (a.wayK) before she
   // goes ahead again: judged afresh each think, a Vizby from rest was late for a quarter of a second at a time and went
   // ahead and astern four to eight times in a minute)
-  function wayOf(v, a, F, psi, h, u, n) {
+  function wayOf(v, a, F, psi, h, u, n, beyond) {
     const NB = SHIP.NBATTLE, W = NB.way, bow = bowOf(v), wv = beamOf(v.sh) + NB.wayM, L = lenOf(v);
-    const g = gapOn(STK, psi, n, wv, bow), sg = a.stSide || (wrapAngle(h - psi) >= 0 ? 1 : -1), dt = g == null ? 0 : clearTurn(psi, sg, n, wv, bow), late = lateFor(v, a, F, u, sg, n, wv, bow, L, g, dt);
+    const g = gapOn(STK, psi, n, wv, bow), sg = a.stSide || (wrapAngle(h - psi) >= 0 ? 1 : -1), dt = g == null ? 0 : clearTurn(psi, sg, n, wv, bow), late = lateFor(v, a, F, u, sg, n, wv, bow, L, g, dt, beyond);
     if (g == null) { a.wayA = a.wayK = false; return null; }
     const A = L * (NB.turn * Math.sin(dt) + NB.lag);
     const ua = Math.max(u, 0), turn = u < 0 ? g + (u * u) / (2 * NB.stopA) > A : g > A + (a.wayA ? NB.wayH * L : 0); // (backing: the room her sternway will still give her as she takes it off; ([WP10b] fin-steer-1) till she makes sternway, wayH × her length to spare)
@@ -5547,8 +5552,11 @@ const Ship = (() => {
   // for 7 s; foretold as turning she was called late only at 12 s, 165 m off, and hit it at 34 s still backing (22
   // hits); the clock held while her heading went the wrong way, she is late at 8 s and 196 m and passes it 17 m off.
   // [WP10b] s1b-4: and from when a hull first lay on her track, not when one was first about: a hull she had steered
-  // clear of, then met again on her track, began with its foretold time already spent
-  function lateFor(v, a, F, u, sg, n, wv, bow, L, g, dt) {
+  // clear of, then met again on her track, began with its foretold time already spent. [WP10b] s1s-1: and always late
+  // while the edge she goes round lies beyond the ±90° of her course her helm is given (beyond: no turn of hers clears
+  // it; the Vizby above, her bow 76° off her course and the port end she was steered for 114-167° off it, held her
+  // way till 7 s, 147 m off, and hit it; late at once she passes it 26 m off)
+  function lateFor(v, a, F, u, sg, n, wv, bow, L, g, dt, beyond) {
     const NB = SHIP.NBATTLE, S = v.sh, ve = v.vx * S.E.x + v.vy * S.E.y + v.vz * S.E.z, vn = v.vx * S.N.x + v.vy * S.N.y + v.vz * S.N.z, V = Math.hypot(ve, vn), cg = Math.atan2(ve, vn), now = clockOf(F);
     if (!(now - a.cgAt < 1) || now < a.cgAt) { // (her turn, her way's heading's and her heading's, over a second she made way ahead at over 1 m/s at both ends of: null till then)
       const ok = Number.isFinite(a.cg0) && now - a.cgAt < 2 && now > a.cgAt && a.cgU > 1 && u > 1, ps = heading(v, S);
@@ -5563,6 +5571,7 @@ const Ship = (() => {
     if (!hs) a.hwT = null; else if (a.hwT == null || !(now - a.hwAt <= 1) || now < a.hwAt) a.hwT = now;
     a.hwAt = now;
     if (hs && now - a.hwT >= NB.turnH && a.psR != null && a.psR * sg < 0) a.wrT = now; // ([WP10b] s1s-2: her heading still measured swinging the other way: her turn not yet begun)
+    if (beyond) return true; // ([WP10b] s1s-1: the edge she goes round lies beyond the ±90° of her course her helm is given: no turn of hers clears it)
     const el = now - (a.wrT > a.ltT ? a.wrT : a.ltT);
     if (el < NB.turnT || a.cgR == null) { // ([WP10b] fin-r-2: foretold, to the end she goes round)
       const ge = dt > NB.wayD * DEG ? gapOn(STK, heading(v, S) + sg * (dt - NB.wayD * DEG), n, wv, bow) : null;
