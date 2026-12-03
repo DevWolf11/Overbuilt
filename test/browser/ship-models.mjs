@@ -158,7 +158,15 @@ const HELPERS = () => {
     // every frame drawn, and warm() draws as many frames as the background work needs, which differs between two trees,
     // so without this a picture's radar would face wherever that run left it; after it, n frames on from rest)
     draw(n = 6) {
-      for (const v of Flight.vessels || []) { const vm = Render3D.meshOf(v); if (vm && vm.list) for (const rig of vm.list) if (typeof rig.fspin === 'number') rig.fspin = 0; }
+      for (const v of Flight.vessels || []) {
+        const vm = Render3D.meshOf(v);
+        if (vm && vm.list) for (const rig of vm.list) {
+          if (typeof rig.fspin === 'number') rig.fspin = 0; // (props, rotors, the Rotodome)
+          if (rig.antenna) rig.antenna.rotation.y = 0; // (a search radar's antenna)
+          if (rig.shScrew) rig.shScrew.rotation.x = 0; // (a ship's screw)
+          if (rig.nvSpin) rig.nvSpin.rotation.x = 0; // (a close-in gun's barrels)
+        }
+      }
       for (let i = 0; i < n; i++) { Flight.updateCamera(); Render3D.renderFlight(Flight, 1 / 60, true); }
     },
     // her own camera as she launched: the flight run n steps of 1/60 s (the same steps on every run, never the wall
