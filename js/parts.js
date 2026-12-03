@@ -6875,8 +6875,8 @@ function shBlocked(others, b) { for (const o of others) { const B = o.b; if (b[0
 // on the segment it stands on, 0.1 m in from the deck edge. stealthOf(p): a stealth ship's hull (no rails). Map part ->
 // [{ st: [[x, y, z, stands]] (stands: false in a fitting's foot), pts: [[x, y, z]] (its lifelines' line: its stanchions
 // and the next one past them), n (lifelines), h (height) }]
-function shRailRuns(ps, stealthOf) {
-  const hulls = ps.filter((p) => p && p.def && p.def.shull), others = shDressBoxes(ps), runs = new Map(), out = new Map(), feet = [];
+function shRailRuns(ps, stealthOf, boxes) {
+  const hulls = ps.filter((p) => p && p.def && p.def.shull), others = boxes || shDressBoxes(ps), runs = new Map(), out = new Map(), feet = []; // (boxes: shDressBoxes(ps), when the caller has them)
   for (const p of hulls) {
     if ((p.rot || 0) & 3) continue;
     for (const it of shHullDress(p.def).items) { const f = it.foot, z = partZ(p); feet.push([p.x + f[0] - 0.06, p.x + f[1] + 0.06, z + f[2] - 0.06, z + f[3] + 0.06]); } // (no stanchion stands in a fairlead or a cleat)
@@ -6897,7 +6897,9 @@ function shRailRuns(ps, stealthOf) {
       const { side, h, n, step } = sp.segs[0], at = (x) => { const sg = sp.segs.find((q) => x >= q.a - 1e-6 && x <= q.b + 1e-6) || sp.segs[0], [yd, bd] = sg.D.edge(x - sg.p.x); return { y: sg.p.y + yd, z: partZ(sg.p) + side * Math.max(0.1, bd - 0.1), p: sg.p }; };
       let free = [[sp.a, sp.b]];
       for (const o of others) {
-        const B = o.b, y = at(Math.min(Math.max((B[0] + B[1]) / 2, sp.a), sp.b));
+        const B = o.b;
+        if (B[1] + 0.2 <= sp.a || B[0] - 0.2 >= sp.b) continue; // (nowhere along it)
+        const y = at(Math.min(Math.max((B[0] + B[1]) / 2, sp.a), sp.b));
         if (!(B[5] + 0.2 > y.z - 0.05 && B[4] - 0.2 < y.z + 0.05 && B[3] + 0.2 > y.y && B[2] - 0.2 < y.y + h)) continue;
         const c0 = B[0] - 0.2, c1 = B[1] + 0.2;
         free = free.flatMap(([u, v]) => (c1 <= u || c0 >= v ? [[u, v]] : [[u, Math.min(v, c0)], [Math.max(u, c1), v]].filter(([a, b]) => b - a > 1e-6)));
@@ -7041,7 +7043,7 @@ function shullDress2D(ctx, p, lw, D, stealth, ink) {
   let RR, others;
   if (own) {
     let c = SH_RAIL2D.get(VS);
-    if (!c) SH_RAIL2D.set(VS, (c = { rails: shRailRuns(VS.parts, () => stealth), others: shDressBoxes(VS.parts) }));
+    if (!c) { const o = shDressBoxes(VS.parts); SH_RAIL2D.set(VS, (c = { rails: shRailRuns(VS.parts, () => stealth, o), others: o })); }
     RR = c.rails.get(p) || []; others = c.others;
   } else {
     let c = SH_RAIL2D.get(d);

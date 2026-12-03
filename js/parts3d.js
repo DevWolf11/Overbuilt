@@ -2631,7 +2631,7 @@ const Parts3D = (() => {
     const add = (p, list) => { if (!list || !list.length) return; let L = pieceFor.get(p); if (!L) pieceFor.set(p, (L = [])); L.push(...list); };
     const railG = new Map(); // part -> { g: its stanchions' SG, paint, Mi: its frame undone }
     const railOf = (p) => { let r = railG.get(p); if (!r) railG.set(p, (r = { g: SG(null), paint: SC.paint(skinFor(shipSkin(p.skin, p.def), p.def)), Mi: M4(p).invert() })); return r; };
-    const RR = shRailRuns(ps, (p) => !!((ctxUse(p.def) && vm.ctxOf(p)) || {}).stealth); // (no context worked out where no CTX_USE row asks)
+    const RR = shRailRuns(ps, (p) => !!((ctxUse(p.def) && vm.ctxOf(p)) || {}).stealth, others); // (no context worked out where no CTX_USE row asks)
     for (const [p, list] of RR) {
       const { g, paint, Mi: M } = railOf(p), loc = (q) => { const v = new THREE.Vector3(q[0], q[1], q[2]).applyMatrix4(M); return [v.x, v.y, v.z]; };
       for (const { st, pts, n, h } of list) {
