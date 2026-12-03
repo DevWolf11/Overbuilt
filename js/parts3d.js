@@ -2060,14 +2060,15 @@ const Parts3D = (() => {
     const lines = [[], [], [], [], [], []], local = [];
     for (const c of [lo, hi]) for (const g of [1, 2, 3, 4, 5]) lines[g].push({ t: 'y', c });
     const bands = SP ? (near ? SP.bands : SP.bands.slice(0, 1)) : null; // (the thin band only near: the far loft within 1.4 k)
-    if (SP) for (const [c0, c1] of bands) for (const c of [c0, c1]) for (const g of [1, 3, 4, 5]) lines[g].push({ t: 'l', a: 1, b: -SP.k, c });
+    // (a stripe's edges only over the boot-top, where it is painted: a triangle wholly under it is never cut by them)
+    if (SP) for (const [c0, c1] of bands) for (const c of [c0, c1]) for (const g of [1, 3, 4, 5]) local.push({ g, L: { t: 'l', a: 1, b: -SP.k, c }, box: [c + SP.k * hi - 0.05, c + SP.k * ytop + 0.05, hi - 0.05, ytop + 0.05] });
     const frames = [], fsp = stealth ? 3 : C.frame, x0 = H.x0;
     if (near) {
       for (let x = Math.ceil((x0 + 0.3) / fsp) * fsp; x < H.x1 - 0.3; x += fsp) frames.push(x);
-      for (const x of frames) lines[1].push({ t: 'x', c: x });
+      for (const x of frames) lines[1].push({ t: 'x', c: x, plate: true });
       if (stealth) { for (let y = hi + 1.4; y < ytop - 0.3; y += 1.4) for (const g of [1, 3, 4]) lines[g].push({ t: 'y', c: y }); }
       else {
-        if (C.strake) for (let k = 1; k < 12; k++) { const c = k * C.strake; if (ytop - c < hi + 0.3) break; lines[1].push({ t: 'g', c }); }
+        if (C.strake) for (let k = 1; k < 12; k++) { const c = k * C.strake; if (ytop - c < hi + 0.3) break; lines[1].push({ t: 'g', c, plate: true }); }
         if (C.knuckle) lines[1].push({ t: 'g', c: C.knuckle });
         for (const xs0 of C.scuppers) { const B = [xs0 - 0.15, xs0 + 0.15]; for (const c of B) local.push({ g: 1, L: { t: 'x', c }, box: [B[0], B[1], -Infinity, Infinity] }); local.push({ g: 1, L: { t: 'g', c: C.streak }, box: [B[0], B[1], -Infinity, Infinity] }); }
         for (const r of C.rust) { const h = 1.6 * D.k, w = r.r, sp = w + 0.4 * h; local.push({ g: 1, L: { t: 'l', a: 1, b: 0.4, c: r.x + w + 0.4 * r.y }, box: [r.x + w - 0.05, r.x + sp + 0.05, r.y - h, r.y] }, { g: 1, L: { t: 'l', a: 1, b: -0.4, c: r.x - w - 0.4 * r.y }, box: [r.x - sp - 0.05, r.x - w + 0.05, r.y - h, r.y] }, { g: 1, L: { t: 'y', c: r.y - h }, box: [r.x - sp, r.x + sp, r.y - h - 0.05, r.y - h + 0.05] }); }
@@ -2080,6 +2081,7 @@ const Parts3D = (() => {
       if (T && T.gate && !stealth) { for (const c of [-T.gate.z, T.gate.z]) lines[3].push({ t: 'z', c }); for (const c of [T.gate.y0, T.gate.y1]) lines[3].push({ t: 'y', c }); }
     }
     for (const L of lines.flat().concat(local.map((l) => l.L))) L.n = LT[L.t];
+    const tailLines = lines.map((Ls) => Ls.filter((L) => !L.plate));
     // a piece's colour (at its middle) and its vertices' shade; { rgb, paint }
     const plateTone = (x, g, s) => (stealth ? 1 + 0.03 * (2 * hash3(Math.floor((x - x0) / fsp), Math.floor(g / 1.4), s) - 1) : 1 + 0.03 * (2 * hash3(Math.floor((x - x0) / fsp) * 0.37, Math.floor(g / (C.strake || 9)) * 0.53, s) - 1));
     const colourOf = (c, f, i) => {
@@ -2202,7 +2204,7 @@ const Parts3D = (() => {
       for (let f = fa; f < fb; f++) {
         const vi = [TR.tri[3 * f], TR.tri[3 * f + 1], TR.tri[3 * f + 2]], ks = [cid[vi[0]], cid[vi[1]], cid[vi[2]]], i = slabOf[f], g = grp[f];
         let P = [vi.map((v, q) => ({ p: [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]], o: ks[q] }))];
-        let Ls = lines[g];
+        let Ls = tailTri[f] ? tailLines[g] : lines[g]; // ([WP16b] a label region's triangles: no plate seams through her number or name: the glyphs' cut within its 0.8 k)
         if (local.length) {
           Ls = Ls.slice();
           const bx = [Math.min(P[0][0].p[0], P[0][1].p[0], P[0][2].p[0]), Math.max(P[0][0].p[0], P[0][1].p[0], P[0][2].p[0]), Math.min(P[0][0].p[1], P[0][1].p[1], P[0][2].p[1]), Math.max(P[0][0].p[1], P[0][1].p[1], P[0][2].p[1])];
@@ -2280,9 +2282,24 @@ const Parts3D = (() => {
           const area = (a, b, c) => { const p = poly[a].p, q = poly[b].p, r = poly[c].p, ux = q[0] - p[0], uy = q[1] - p[1], uz = q[2] - p[2], wx = r[0] - p[0], wy = r[1] - p[1], wz = r[2] - p[2]; return (uy * wz - uz * wy) * nf[0] + (uz * wx - ux * wz) * nf[1] + (ux * wy - uy * wx) * nf[2]; };
           // (each ear's area kept, and only the two beside a clipped ear worked out again: the same ears in the same order)
           const V = poly.map((_, k) => k), ear = (k, m) => area(V[(k + m - 1) % m], V[k], V[(k + 1) % m]), AR = V.map((k) => ear(k, V.length));
+          // ([WP16b] never an ear whose clipping leaves the rest in a line: its points along that line would be left out of
+          // every triangle, a T-junction where the cut's own points stand on a neighbour's edge; the largest ear that
+          // doesn't, clipped)
           while (V.length >= 3) {
             let best = -1, bA = 1e-12;
             for (let k = 0; k < V.length; k++) if (AR[k] > bA) { bA = AR[k]; best = k; }
+            const m1 = V.length - 1, flatW = (k0) => { // (the rest, without k0, in a line)
+              if (m1 < 3) return false;
+              const W2 = V.slice(0, k0).concat(V.slice(k0 + 1));
+              for (let k = 0; k < m1; k++) if (area(W2[(k + m1 - 1) % m1], W2[k], W2[(k + 1) % m1]) > 1e-12) return false;
+              return true;
+            };
+            if (best >= 0 && m1 >= 3 && flatW(best)) { // (the largest leaves a line: the next largest that doesn't)
+              const cand = [];
+              for (let k = 0; k < V.length; k++) if (AR[k] > 1e-12 && k !== best) cand.push(k);
+              cand.sort((a, b) => AR[b] - AR[a] || a - b);
+              for (const k0 of cand) if (!flatW(k0)) { best = k0; break; }
+            }
             if (best < 0) break;
             I.push(ix[V[(best + V.length - 1) % V.length]], ix[V[best]], ix[V[(best + 1) % V.length]]);
             if (pass) tailN += 3;

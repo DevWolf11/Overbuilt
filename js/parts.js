@@ -6768,11 +6768,13 @@ function shNameLay(d) {
   return { z0: -zb, z1: zb, y0, y1, h, sw: Math.max(0.06, h / 6) };
 }
 // the name fitted into its region: { h, sw, u0 (where it starts along +z), y0 } (its height shrunk to fit the width)
-// (and the text it draws: a name of more than SH_NAME_Q strokes, a slanted one counted as 1 + twice its length in cells,
-// loses its last word, then letters, so its label patch keeps near 0.8 k triangles; 2D and 3D alike)
-const SH_NAME_Q = 48;
+// (and the text it draws: a name whose letters' cost (SH_NAME_COST: the triangles each adds to a transom's label patch,
+// measured on an M stern's, the dearest) is over SH_NAME_Q loses its last word, then letters, so its label patch stays
+// within 0.8 k triangles (the region itself about 45 more); 2D and 3D alike)
+const SH_NAME_Q = 660, SH_NAME_COST = { A: 44, B: 138, C: 23, D: 118, E: 39, F: 39, G: 45, H: 35, I: 43, J: 33, K: 61, L: 19, M: 117, N: 90, O: 37, P: 52, Q: 79, R: 80, S: 49, T: 21, U: 28, V: 61, W: 118, X: 56, Y: 75, Z: 64,
+  0: 37, 1: 41, 2: 57, 3: 45, 4: 40, 5: 49, 6: 39, 7: 44, 8: 49, 9: 47, '-': 25, ' ': 7 };
 function shNameFit(L, text) {
-  const cost = (t) => { let n = 0; for (const c of t) for (const [a0, b0, a1, b1] of SH_FONT[c] || []) n += a0 === a1 || b0 === b1 ? 1 : 1 + 2 * Math.hypot(a1 - a0, b1 - b0); return n; };
+  const cost = (t) => { let n = 0; for (const c of t) n += SH_NAME_COST[c] || 0; return n; };
   let t = String(text || '').trim();
   while (t.length > 1 && cost(t) > SH_NAME_Q) t = t.includes(' ') ? t.slice(0, t.lastIndexOf(' ')).trim() : t.slice(0, -1).trim();
   let h = L.h, sw = L.sw, w = shTextQuads(t, h, sw).w;
