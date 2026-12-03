@@ -2217,14 +2217,17 @@ const Parts3D = (() => {
         }
         // ear clipping: a convex outline with points along its edges (its corners' ears first, the largest first)
         const area = (a, b, c) => { const p = poly[a].p, q = poly[b].p, r = poly[c].p, ux = q[0] - p[0], uy = q[1] - p[1], uz = q[2] - p[2], wx = r[0] - p[0], wy = r[1] - p[1], wz = r[2] - p[2]; return (uy * wz - uz * wy) * nf[0] + (uz * wx - ux * wz) * nf[1] + (ux * wy - uy * wx) * nf[2]; };
-        const V = poly.map((_, k) => k);
+        // (each ear's area kept, and only the two beside a clipped ear worked out again: the same ears in the same order)
+        const V = poly.map((_, k) => k), ear = (k, m) => area(V[(k + m - 1) % m], V[k], V[(k + 1) % m]), AR = V.map((k) => ear(k, V.length));
         while (V.length >= 3) {
           let best = -1, bA = 1e-12;
-          for (let k = 0; k < V.length; k++) { const A = area(V[(k + V.length - 1) % V.length], V[k], V[(k + 1) % V.length]); if (A > bA) { bA = A; best = k; } }
+          for (let k = 0; k < V.length; k++) if (AR[k] > bA) { bA = AR[k]; best = k; }
           if (best < 0) break;
           I.push(ix[V[(best + V.length - 1) % V.length]], ix[V[best]], ix[V[(best + 1) % V.length]]); PT.push(isPaint ? 1 : 0);
           if (pass) tailN += 3;
-          V.splice(best, 1);
+          V.splice(best, 1); AR.splice(best, 1);
+          const m = V.length;
+          if (m >= 3) { const a = (best + m - 1) % m, b = best % m; AR[a] = ear(a, m); AR[b] = ear(b, m); }
         }
       }
       if (++work % 120 === 0) yield;
