@@ -680,6 +680,25 @@ R(`var colRam = (S) => { const out = { hits: 0, gap: Infinity, astern: 0 }, dmg 
     o.every((r) => r.hits === 0 && r.gap > 10 && r.telRev <= 2 && r.past != null && r.past < 120), o);
 }
 
+// 4t. [WP10b] fin-r-2: under way, her course clear of a hull lying stopped across her bow, she steers for her course and
+// passes it without going astern (review: on d50a717 lateFor called her late on its first call, before it had measured
+// her turn, and she went Half astern at once at 10 m/s, then went round the hull's far end: an Olivar at 10 m/s, her
+// course 45° off her bow and 200 m clear of the hull 400 m ahead, went ahead and astern 10-12 times, 114 s astern, never
+// past in 200 s; 759159b passed at 43 s without slowing; still called late within her stopping distance till her turn had
+// shown, she went astern for 5-15 s with the hull lying obliquely). The Olivar at 10 m/s, her bow on her side's Arley
+// adrift 400 m ahead, her course to zone B 45° to port of her bow with the Arley across it, and 45° to starboard; and 30°
+// either way with the Arley lying obliquely: never astern, no hits, the hulls apart, past within a minute
+{
+  const o = J(`(() => JSON.stringify([
+    passScene({ seed: 21, secs: 60, ram: ['olivar', 23000, 3800, -225, 10, 'B'], hulks: [['arley', 22717, 3517, 90, 'adrift']] }),
+    passScene({ seed: 21, secs: 60, ram: ['olivar', 23000, 3800, -135, 10, 'B'], hulks: [['arley', 22717, 4083, 90, 'adrift']] }),
+    passScene({ seed: 21, secs: 60, ram: ['olivar', 23000, 3800, -210, 10, 'B'], hulks: [['arley', 22654, 3600, 0, 'adrift']] }),
+    passScene({ seed: 21, secs: 60, ram: ['olivar', 23000, 3800, -150, 10, 'B'], hulks: [['arley', 22654, 4000, 0, 'adrift']] })]))()`);
+  const who = ['her course 45° to port of her bow', '...to starboard', '30° to port, the hull oblique', '...to starboard'];
+  t(`under way, her course clear of a hull lying stopped on her bow, she steers for it and never goes astern: ${o.map((r, i) => `${who[i]}: ${r.astern} s astern, ${r.telRev} telegraph reversals, past at ${r.past} s, ${r.gap} m between the hulls, ${r.hits} hits`).join('; ')}`,
+    o.every((r) => r.hits === 0 && r.gap > 10 && r.astern === 0 && r.telRev === 0 && r.past != null && r.past < 60), o);
+}
+
 // ================================================================ ships lost and back
 // 5. An enemy ship you sink: her side loses 30 + her price / $2,500 tickets, she is your kill, the feed says it; she
 // comes back NBATTLE.back s later at her side's start, out of your side's sight where it can be
