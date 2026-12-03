@@ -412,7 +412,7 @@ if (args[0] === '--shots') {
         await page.waitForFunction(() => Terrain.earthMap.state !== 'loading', null, { timeout: 300000 });
         await page.evaluate(async () => { await Render3D.load(); if (Render3D.bench) Render3D.bench.pin = true; });
         await page.evaluate(([p, T]) => { __sea.start('arley', p, T); Ship.aiSpawn(Flight, 'vizby', { e: p.e + 150, z: p.z + 400, yaw: 0.5 }, { role: 'loop' }); Ship.aiSpawn(Flight, 'osca', { e: p.e - 200, z: p.z + 900, yaw: 0.5 }, { role: 'loop' }); }, [SEA, T_NOON]);
-        await page.evaluate(() => { __sea.warm(); __sea.hud(false); Render3D.shipTint = true; });
+        await page.evaluate(async () => { await __sea.warm(); __sea.hud(false); Render3D.shipTint = true; }); // (warm awaited: drawing is off while it runs)
         for (const dist of [30, 300, 1000, 3000]) {
           await page.evaluate((dist) => { const v = Flight.active, c = v.com; __sea.cam([c.x, c.y, c.z || 0], 120, 8, dist); __sl.settle(); __sea.draw(4); }, dist);
           await shot(page, `tiers-${tag}-${dist}`);
@@ -567,7 +567,7 @@ try {
     const D = await sea5([1280, 720], 'high');
     for (const key of SHIPS) {
       await D.page.evaluate(([k, p, T]) => __sea.start(k, p, T), [key, SEA, T_NOON]);
-      await D.page.evaluate(() => { __sea.warm(30); __sea.hud(false); });
+      await D.page.evaluate(async () => { await __sea.warm(30); __sea.hud(false); });
       // (no new program: her rigs alone drawn at the three places (and at T0) first, then merged: the programs alive the same;
       // a layer's material is its rigs' own, copied, and the far's the hull's)
       A2.prog.push(await D.page.evaluate((key) => {
@@ -588,7 +588,7 @@ try {
       await P.page.evaluate((q) => Settings.set('quality', q), q);
       for (const key of ['arley', 'vizby', 'cyclon']) {
         await P.page.evaluate(([k, p, T]) => __sea.start(k, p, T), [key, SEA, T_NOON]);
-        await P.page.evaluate(() => { __sea.warm(30); __sea.hud(false); });
+        await P.page.evaluate(async () => { await __sea.warm(30); __sea.hud(false); });
         for (const [name, place] of [['chase', 'chase'], ['300m', 300]]) {
           const r = await P.page.evaluate((pl) => { const v = Flight.active, S2 = __sea.size(v), c = v.com; __sea.cam([c.x, c.y, c.z || 0], 150, 18, pl === 'chase' ? 1.5 * Math.max(8, S2.L) : pl); __sl.frame(true); const p2 = __sl.pair(); return { d: p2.d, noise: p2.noise, tier: p2.on.me.tier, draws: [(p2.on.pass.canvas || {}).draws, (p2.off.pass.canvas || {}).draws], me: p2.on.me }; }, place);
           A2.pairs.push({ key, at: name, vp: vpName, q, ...r });
@@ -611,7 +611,7 @@ try {
     // 5c the hysteresis: the Arley, the camera creeping in from 3 km to 15 m and back out (2 % a frame): each tier on once
     // and off once, at its threshold
     await D.page.evaluate(([k, p, T]) => __sea.start(k, p, T), ['arley', SEA, T_NOON]);
-    await D.page.evaluate(() => { __sea.warm(30); __sea.hud(false); });
+    await D.page.evaluate(async () => { await __sea.warm(30); __sea.hud(false); });
     const cr = await D.page.evaluate(() => {
       const v = Flight.active, c = v.com, seq = [];
       let last = null;
@@ -649,7 +649,7 @@ try {
     const wk = [];
     for (const [tier, dist] of [['T3', 4000], ['T1', 250]]) {
       await D.page.evaluate(([k, p, T]) => __sea.start(k, p, T), ['arley', SEA, T_NOON]);
-      await D.page.evaluate((dist) => { __sea.warm(30); __sea.hud(false); const v = Flight.active, c = v.com; __sea.cam([c.x, c.y, c.z || 0], 150, 18, dist); __sl.settle(); v.wreck = true; __sl.frame(true); }, dist);
+      await D.page.evaluate(async (dist) => { await __sea.warm(30); __sea.hud(false); const v = Flight.active, c = v.com; __sea.cam([c.x, c.y, c.z || 0], 150, 18, dist); __sl.settle(); v.wreck = true; __sl.frame(true); }, dist);
       // (the bake as render3d makes it, timed: once her textures' small copies are read back, bakeReady)
       await D.page.waitForFunction(() => { __sl.frame(true); return !!(__sl.vm() || {}).baked || __sl.vm().bakeReady(); }, null, { timeout: 120000, polling: 200 });
       wk.push(await D.page.evaluate((tier) => {
@@ -673,7 +673,7 @@ try {
     // rebuild is their median, as one build alone can catch a collection or the machine's other work)
     const cold = await C.page.evaluate(() => { __sl.frame(true); const t = (Render3D.info().t || {}).shipWarm || null, parts = partsFromDesign(templateRows(TEMPLATES.arley)), hb = []; for (let i = 0; i < 6; i++) { const t0 = performance.now(), vm = new Parts3D.VesselMesh(parts, { builder: true, ship: true, name: 'Arley Berk' }); hb.push(+(performance.now() - t0).toFixed(1)); vm.dispose(); } const c = hb.slice(1).sort((a, b) => a - b); return { warm: t, hangar: c[2], hangar0: hb[0], builds: hb }; });
     const cdp = await C.ctx.newCDPSession(C.page);
-    await C.page.evaluate(() => { __sea.warm(30); const S = Parts3D._ship; for (const k of [...S.models.keys()]) if (/^(bridgeL|deckhouseL|hbMidL|hbBowL|hbSternL|hangar|helipad|mastLattice|funnel|nRadarFC|nRadarAir)\b/.test(k)) S.models.delete(k); });
+    await C.page.evaluate(async () => { await __sea.warm(30); const S = Parts3D._ship; for (const k of [...S.models.keys()]) if (/^(bridgeL|deckhouseL|hbMidL|hbBowL|hbSternL|hangar|helipad|mastLattice|funnel|nRadarFC|nRadarAir)\b/.test(k)) S.models.delete(k); });
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     const stub = await C.page.evaluate(() => {
       const ft = () => { const t0 = performance.now(); __sl.frame(true); return performance.now() - t0; };
