@@ -198,7 +198,8 @@ const SHIP = {
     way: [40, 20, 60], wayL: 700, // [WP10b] finish2: a hull lying stopped on her track ahead: Slow while she'd be on it within way[0] s, astern within way[1] s or way[2] m of it; a start's way ahead clear of such hulls wayL m out
     // [WP10b] S1: such a hull's keel line, not its reach: her helm steers her track `gap` m and `gapT` s of her way
     // clear of it (both half beams more), seen from where she'll be `lead` s on, round the end nearer her course
-    // ([WP10b] fin-r-1), kept (the other only when `side`° nearer her heading, never while her way is off for one), the
+    // ([WP10b] fin-r-1; [WP10b] s1b-1: under way at over `uwU` m/s, the end nearer her bow, `uwK` of that end's angle off
+    // her course added), kept (the other only when `side`° cheaper, never while her way is off for one), the
     // offset moving at `ease` °/s; her way comes off only while it lies within `wayM` m (and both half beams) of her
     // track now: Slow within `wayN` × her length or way[0] s, her helm hard over, or while she can't turn clear in time
     // (her turn's advance: `turn` × her length × the sine of the least turn that clears it, found every `wayD`°, `lag`
@@ -212,7 +213,7 @@ const SHIP = {
     // for `turnT` s after it comes about, foretold: the end she goes round within the way she will run in that time and
     // `turnK` × her length × the sine of the turn that clears it; then by her measured turn, and never while her
     // heading clears it within `clrT` s)
-    gapT: 3, lead: 8, side: 20, wayM: 20, wayN: 2, turn: 1, lag: 0.5, wayH: 0.5, wayD: 2, stopA: 0.22, stopT: 5, turnT: 12, turnK: 3, clrT: 6,
+    gapT: 3, lead: 8, side: 20, wayM: 20, wayN: 2, turn: 1, lag: 0.5, wayH: 0.5, wayD: 2, stopA: 0.22, stopT: 5, turnT: 12, turnK: 3, clrT: 6, uwU: 3, uwK: 0.25,
     shoal: 3 }, // ([WP10b] S1: a wreck standing within her draft and `shoal` m of the surface is met as a hull lying stopped)
   // ---- waves (§5.1): at Moderate, [amplitude m, period s, direction ° from the swell's heading, phase rad]
   SEA: { calm: { a: 0.3, t: 0.75 }, moderate: { a: 1.0, t: 1.0 }, rough: { a: 2.5, t: 1.36 } }, // amplitude and period factors
@@ -5423,10 +5424,18 @@ const Ship = (() => {
     // round the far end): an Olivar from rest 200-260 m behind an Arley lying across her bow, her course clear 29-37°
     // past its starboard end and her bow a few degrees nearer its port end, went for the port end, which grew to
     // 100-117° off her course as she closed, past any heading she could be given; she went ahead and astern seven times
-    // and was never past in five minutes, where 759159b had her past at 68-72 s)
-    const band = NB.side * DEG, past = hp >= hi ? 1 : hp <= lo ? -1 : 0, E = (sd) => (sd > 0 ? hi : lo);
-    if (!a.stSide || past) a.stSide = past || (Math.abs(hi) <= Math.abs(lo) ? 1 : -1);
-    else if (a.way == null && Math.abs(E(a.stSide) - hp) > Math.abs(E(-a.stSide) - hp) + band) a.stSide = -a.stSide;
+    // and was never past in five minutes, where 759159b had her past at 68-72 s. [WP10b] s1b-1: but under way (over
+    // NBATTLE.uwU m/s) that pick sent ships at speed round the end away from her bow: an Arley at 10 m/s, a Cyclon
+    // lying across her bow 250 m ahead and her course clear past its far end, turned 60° for it, was called late, went
+    // astern 48 s with 3 reversals and was past at 121 s, where 759159b held on round the near end and was past at
+    // 32 s. Under way the end is the one the least turn from her bow reaches, NBATTLE.uwK of its angle off her course
+    // added (the turn back), and the other is taken only when NBATTLE.side° cheaper by the same measure: the flip rule
+    // had measured from her bow alone and undid the pick on the next think. From rest, as before: the end nearer her
+    // course)
+    const band = NB.side * DEG, past = hp >= hi ? 1 : hp <= lo ? -1 : 0, E = (sd) => (sd > 0 ? hi : lo), R = Math.PI / 2, uw = u > NB.uwU;
+    const cost = (sd) => (uw ? Math.abs(E(sd) - hp) + NB.uwK * Math.abs(E(sd)) : Math.abs(E(sd))) + (Math.abs(E(sd)) > R + band && Math.abs(E(-sd)) <= R ? Math.PI : 0); // ([WP10b] s1b-1: under way, the least turn from her bow, and a little of the turn back to her course)
+    if (!a.stSide || past) a.stSide = past || (cost(1) <= cost(-1) ? 1 : -1);
+    else if (a.way == null && (uw ? cost(a.stSide) > cost(-a.stSide) + band : Math.abs(E(a.stSide) - hp) > Math.abs(E(-a.stSide) - hp) + band)) a.stSide = -a.stSide;
     a.stEdge = a.stSide > 0 ? hi : lo;
     return a.way != null ? a.stSide * Math.PI / 2 : a.stEdge; // (one on her track close ahead and on her course, her way off for it: hard over)
   }

@@ -1064,9 +1064,12 @@ the hull to the other): with her course clear past one end of a hull she goes ro
 beyond the ±90° her helm is given is never picked while the other's lies within it (the end nearer her bow had been the
 pick: from rest behind a hulk across her bow, her course clear 30° past one end and her bow a few degrees nearer the
 other, she went for the far end, which grew past 90° off her course as she closed, and she shuttled ahead and astern for
-five minutes; and at speed, unable to stop before it, the end nearer her bow sent ships with their course clear round
-the far end). She keeps the side while any such hull is about (the other only when it is `side` 20° nearer her heading,
-never while her way is off for one), and the offset moves at `ease` 8°/s either way; when her side changes it starts
+five minutes). Under way (over `uwU` 3 m/s) she picks instead the end the least turn from her bow reaches, `uwK` 0.25
+of that end's angle off her course added (the turn back to it): picked from her course, an Arley at 10 m/s with a
+Cyclon lying across her bow 250 m ahead and her course clear past its far end turned 60° for that end, went astern 48 s
+and was past at 121 s, where turning round the near end she is past at 32 s. She keeps the side while any such hull is
+about (the other only when it is `side` 20° cheaper by the same measure, never while her way is off for one), and the
+offset moves at `ease` 8°/s either way; when her side changes it starts
 from her bow, never sweeping her ordered heading back across the hull. With her course clear but a close hull (its
 nearest point within `wayN` 2 lengths of her bow) lying between her bow and her course, or her bow on it, she goes round
 it the same way rather than be steered for her course straight away (the side had been picked afresh each time her
