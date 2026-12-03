@@ -7,6 +7,7 @@
 // velocity in sim axes. Positions and velocities are relative to the body's centre.
 
 const DEFAULT_BREAK_SPEED = 9;
+const BED_M = 4; // [WP10b] (lattice steps: how far round a floating craft's points Vessel.bedTop looks; it holds while they move 0.9 of it)
 // (into the sea: fast skims break up) an aircraft's part meeting the water breaks when it goes fast (v m/s or more, past
 // any ditching speed) and into it at all (s m/s or more), or at 60 m/s or more with its speed into the water times its
 // whole speed at k m²/s² or more (the slam of the water on it: a fighter skimming in at 200 m/s and 5°, about 3,400; a
@@ -278,7 +279,7 @@ class Vessel {
     this.recompute(true);
   }
 
-  get control() { return findControlPart(this.parts); }
+  get control() { const C = this.shipLoops(); return findControlPart(C ? C.ctl : this.parts); } // [WP10b] (a ship: among her control parts alone, the same part)
   // The part a craft keeps when it splits (splitComponents, Flight.ripParts): its control part, else (the big update) a
   // knocked-out pilot still aboard, an old cockpit or cab at 0, so the limp hulk falls on as one with it; else none
   get keepPart() {
@@ -368,7 +369,33 @@ class Vessel {
   invIWorld(v, o = v3()) { qunrot(this.q, v.x, v.y, v.z, o); this.mulInvI(o, o); return qrot(this.q, o.x, o.y, o.z, o); }
   bodyAV(o = v3()) { return qunrot(this.q, this.av.x, this.av.y, this.av.z, o); }
 
+  // [WP10b] A ship's lists for the loops over every part that physicsStep runs each step and that do nothing for nearly
+  // all of hers (reaction wheels, props and rotors, chutes, the control parts the helm is found among, her parts' heat
+  // at sea): null for every other craft (only kind 'ship' with her ship.js groups has them), so theirs run as ever. Made
+  // from this.parts in its own order, so each loop meets the very parts it met over the whole array, in the same order,
+  // and sums the same, bit for bit; made again whenever the parts or their joints change (rebuildGroups, which splits
+  // and breakage call) or this.parts is not the array, or the length, they were made from. cool: at the last step's
+  // heat every part was at AMBIENT_T exactly and none burned (updateHeat); eng: an engine in any of her fuel groups
+  // (rebuildGroups' this.groups, which only it makes: applyEngines). (At sea a ship's 6-43 parts went through these
+  // loops every step for nothing: 8-36 % of a computer's ship's physics under the LOD, where her water's forces are held
+  // three steps in four, 30-36 % of a frigate's or a destroyer's; 5-18 % of the player's own, her forces every step)
+  shipLoops() {
+    if (!this.sh || this.kind !== 'ship') return null;
+    const P = this.parts;
+    let C = this._shl;
+    if (C && C.parts === P && C.n === P.length) return C;
+    C = this._shl = { parts: P, n: P.length, rw: 0, air: [], chutes: [], ctl: [], cool: false, groups: this.groups, eng: !this.groups || this.groups.some((g) => g.engines.length > 0) };
+    for (const p of P) {
+      if (p.def.torque) C.rw += p.def.torque; // (physicsStep's sum, in its order)
+      if (p.def.air && p.def.air.kind !== 'jet') C.air.push(p); // (spinRotors')
+      if (p.def.chute) C.chutes.push(p);
+      if (p.def.control) C.ctl.push(p); // (findControlPart's)
+    }
+    return C;
+  }
+
   rebuildGroups() {
+    if (this._shl) this._shl = null; // [WP10b] (a ship's lists made again: shipLoops)
     this.groups = fuelGroups(this.parts, this.adj);
     this.byId = new Map(this.parts.map((p) => [p.id, p]));
     // the ground update's parts: running gear (tracks, armoured wheels), turret groups and aimed parts, armour
@@ -548,6 +575,10 @@ class Vessel {
 
   // Thrust (part axes) and its torque this step; also burns propellant. vb is the velocity in part axes.
   applyEngines(dt, rho, vb, sim) {
+    // [WP10b] a ship with no engine in any of her fuel groups (every stock one: her screws are ship.js's): the loop below
+    // would fire, burn and change nothing, and give these zeros
+    const SL = this.shipLoops();
+    if (SL && !SL.eng && SL.groups === this.groups) return { F: v3(), T: v3(), total: 0, gimbal: 0, gimbalZ: 0, rotorTorque: 0 };
     const F = v3(), T = v3();
     let gimbal = 0, gimbalZ = 0, rotorTorque = 0, total = 0;
     const pressure = clamp(rho / EARTH.rho0, 0, 1);
@@ -634,7 +665,8 @@ class Vessel {
   // Props, rotors and tail rotors wind up and down; wheels spin from their ground speed in ground().
   spinRotors(dt) {
     let main = 0;
-    for (const p of this.parts) {
+    const C = this.shipLoops(); // [WP10b] (a ship: her props and rotors alone, in order; most have none)
+    for (const p of C ? C.air : this.parts) {
       const a = p.def.air;
       if (!a || a.kind === 'jet') continue;
       const want = (p.firing || 0) * (a.kind === 'rotor' ? 28 : 45);
@@ -1190,7 +1222,8 @@ class Vessel {
     // Control: reaction wheels, gimbals and rotors steer towards a target angular velocity. Control
     // surfaces get a command too; the wings below turn it into lift this same step.
     let rw = 0;
-    for (const p of this.parts) if (p.def.torque) rw += p.def.torque;
+    const SL = this.shipLoops(); // [WP10b] (a ship: the same sum, made with her parts)
+    if (SL) rw = SL.rw; else for (const p of this.parts) if (p.def.torque) rw += p.def.torque;
     const A = v3(rw + eng.gimbal + eng.rotorTorque, rw + (this.kind === 'drone' ? 1 : this.tailRotors.length ? 0.6 : 0.15) * eng.rotorTorque, rw + eng.gimbal + eng.gimbalZ + eng.rotorTorque); // (a drone yaws by its motors' speeds)
     if (this.wheelsDown) { A.x *= 0.5; A.y *= 0.5; A.z *= 0.5; }
     if (this.righting) { const g = this.mass * 14 * Math.max(1, this.width); A.x += g; A.y += g; A.z += g; }
@@ -1271,8 +1304,8 @@ class Vessel {
         this.brakeOut += ((this.brake ? 1 : 0) - this.brakeOut) * Math.min(1, dt * 5);
         for (const p of this.airbrakes) { cdA += p.def.airbrake * this.brakeOut; p.deflect = this.brakeOut * 1.1; }
       }
-      const above = alt - this.groundHeight();
-      for (const p of this.parts) {
+      const above = alt - this.groundHeight(), CL = this.shipLoops(); // [WP10b] (a ship: her chutes alone, in order; none of the stock ones has one)
+      for (const p of CL ? CL.chutes : this.parts) {
         if (!p.def.chute || p.deployed <= 0 || p.used) continue;
         if (p.def.brakeChute) { // a drag chute: just drag, opens at once, collapses when the craft stops
           if (p.deployed < 1) p.deployed = Math.min(1, p.deployed + dt * 2);
@@ -1482,6 +1515,12 @@ class Vessel {
   updateHeat(dt, rho, v, vb, sim) {
     // compression heating only matters well above the speed of sound (jets don't glow; reentries do)
     const flux = rho > 0 ? rho * v * v * v * smoothstep(500, 1400, v) : 0;
+    // [WP10b] a ship under 500 m/s (no flux) with every part at AMBIENT_T after the last step's heat (shipLoops' cool): the
+    // loop below would leave each part's temperature as it is (T + (0 - 0·0.08)·dt), burn none and find the worst 0.
+    // (Only this method changes a vessel's parts' temperatures; a part new or restored comes with a new parts array, or
+    // a longer one: death.js's cut half, Vessel.restore, makePart's AMBIENT_T)
+    const SL = this.shipLoops();
+    if (SL && SL.cool && flux === 0 && Number.isFinite(dt)) { this.maxHeat = 0; this.heatFlux = flux; return false; }
     let front = -Infinity;
     if (flux > 2e6) {
       const lx = vb.x / v, ly = vb.y / v, sz = vb.z / v, lz = Math.abs(sz);
@@ -1509,9 +1548,59 @@ class Vessel {
       sim.breakParts(this, burned, 'heat');
       return true;
     }
+    // [WP10b] (a ship: cool when every part came out of this at AMBIENT_T exactly, with no flux; none warmer than it if
+    // the worst is 0, so this looks only while it could be so, and stops at the first part that isn't)
+    if (SL && SL === this._shl) SL.cool = flux === 0 && worst === 0 && Number.isFinite(dt) && this.parts.every((p) => p.temp === AMBIENT_T);
     return false;
   }
 
+  // [WP10b] How far under its centre of mass (along its vertical) its hull's and wheels' lowest point can lie (less a
+  // wheel's radius): their box in body axes (made once a hull) against the way down in those axes, 1 cm more; never short
+  lowReach() {
+    let H = this._hb;
+    if (!H || H.hull !== this.hull || H.wheels !== this.wheelPts) {
+      H = this._hb = { hull: this.hull, wheels: this.wheelPts, x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity, r: 0, u: v3(), qc: { w: 1, x: 0, y: 0, z: 0 } };
+      for (const L of [this.hull, this.wheelPts]) for (const k of L) {
+        const z = k.z || 0;
+        if (k.x < H.x0) H.x0 = k.x; if (k.x > H.x1) H.x1 = k.x; if (k.y < H.y0) H.y0 = k.y; if (k.y > H.y1) H.y1 = k.y; if (z < H.z0) H.z0 = z; if (z > H.z1) H.z1 = z;
+        if (L === this.wheelPts && k.r > H.r) H.r = k.r;
+      }
+    }
+    if (!(H.x1 >= H.x0)) return 0;
+    const r = Math.hypot(this.x, this.y, this.z) || 1, c = this.com, cz = c.z || 0, q = this.q;
+    H.qc.w = q.w; H.qc.x = -q.x; H.qc.y = -q.y; H.qc.z = -q.z;
+    const u = qrot(H.qc, this.x / r, this.y / r, this.z / r, H.u); // (up, in body axes)
+    const lo = (a, b, m) => Math.min(a * m, b * m);
+    return -(lo(H.x0 - c.x, H.x1 - c.x, u.x) + lo(H.y0 - c.y, H.y1 - c.y, u.y) + lo(H.z0 - cz, H.z1 - cz, u.z)) + H.r + 0.01;
+  }
+  // [WP10b] The highest the bed can lie (over the body's radius) under any of its hull's and wheels' points: the top
+  // lattice node within BED_M steps of each one's cell when they were last looked at (Terrain.latticeTop), kept while
+  // none of them can have moved 0.9 of BED_M steps since (its centre's way and its turn times its farthest point); then
+  // looked at again. +Infinity by the track. (lowReach first: its box gives the farthest point)
+  bedTop(b) {
+    const H = this._hb, c = this.com, cz = c.z || 0, q = this.q;
+    let M = this._bt;
+    if (M && M.hull === this.hull && M.wheels === this.wheelPts && M.b === b && M.cx === c.x && M.cy === c.y && M.cz === cz) {
+      const d = Math.hypot(this.x - M.x, this.y - M.y, this.z - M.z), th = 2 * Math.acos(Math.min(1, Math.abs(q.w * M.qw + q.x * M.qx + q.y * M.qy + q.z * M.qz)));
+      if (d + M.lever * th < M.lim) return M.top;
+    }
+    if (!H || H.hull !== this.hull || H.wheels !== this.wheelPts || !(H.x1 >= H.x0)) return Infinity;
+    const lever = Math.hypot(Math.max(Math.abs(H.x0 - c.x), Math.abs(H.x1 - c.x)), Math.max(Math.abs(H.y0 - c.y), Math.abs(H.y1 - c.y)), Math.max(Math.abs(H.z0 - cz), Math.abs(H.z1 - cz)));
+    const N = this.hull.length + this.wheelPts.length, m = BED_M;
+    // (a point d m off moves by under d·R/(ρ·GS) lattice steps in angle, ρ its distance from the axis; d·R/|P| in z)
+    const rho = Math.hypot(this.x, this.y) - lever - 2 * m * Terrain.GS;
+    if (!M || M.A.length < N) M = { A: new Float64Array(N), Z: new Float64Array(N), loc: {} };
+    Object.assign(M, { hull: this.hull, wheels: this.wheelPts, b, cx: c.x, cy: c.y, cz, x: this.x, y: this.y, z: this.z, qw: q.w, qx: q.x, qy: q.y, qz: q.z, lever,
+      lim: rho > 0 ? (0.9 * m * Terrain.GS * rho) / b.radius : 0 });
+    this._bt = M;
+    let i = 0;
+    for (const L of [this.hull, this.wheelPts]) for (const k of L) {
+      const o = qrot(q, k.x - c.x, k.y - c.y, (k.z || 0) - cz);
+      Terrain.locate(b, this.x + o.x, this.y + o.y, this.z + o.z, M.loc);
+      M.A[i] = M.loc.a; M.Z[i] = M.loc.z; i++;
+    }
+    return (M.top = Terrain.latticeTop(b, M.A, M.Z, N, m));
+  }
   // Ground and water contact with impulses at the hull's corners and the wheels' rims.
   ground(dt, sim) {
     if (this.gear.length) return Gear.ground(this, dt, sim); // tracks and armoured wheels: their own contact (gear.js)
@@ -1528,6 +1617,11 @@ class Vessel {
     const dkT = typeof Ship !== 'undefined' && Ship.D.length ? Ship.deckTop(this) : -Infinity; // [WP6] (a ship's deck near: its top is ground too)
     const h0 = Math.max(surf(b, L0.a, L0.z), dk === dk ? dk : -Infinity, dkT), lim0 = R + h0 + 2 + this.reach * 0.3;
     if (!pb && r - this.reach > lim0) return clear();
+    // [WP10b] a craft that floats, all of its hull's and wheels' points over lim0 (each probe's own test below, worked out
+    // at once from their box: a ship's hull has hundreds, every step, and in a shallow sea, the Shetland Sound's 15-40 m,
+    // the reach test above never clears a long ship); no deck near, no props. Or all of them over the highest the bed can
+    // be under them (bedTop: every probe's floor, the lattice's, no higher; no carrier's deck near)
+    if (hy && !pb && dkT === -Infinity) { const lo = r - this.lowReach(); if (lo > lim0 || (!(dk === dk) && lo > R + this.bedTop(b))) return clear(); }
     const contacts = [], loc = {}, cz = this.com.z || 0;
     const probe = (k, rad, wheel) => {
       const o = qrot(this.q, k.x - this.com.x, k.y - this.com.y, k.z - cz);

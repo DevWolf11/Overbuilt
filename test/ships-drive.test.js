@@ -151,6 +151,73 @@ Ship.setSea('moderate'); var pg = build(pgRows(), 'ship', { e: -2300, z: -1500, 
   const w = R(`({ ...wl, W: wg.mass * EARTH.mu / Math.hypot(wg.x, wg.y, wg.z) ** 2, kn: kn(wg), wings: wg.wings.length, air: wg.aircraft })`);
   t(`a ship with two Large Wings at ${w.kn.toFixed(0)} kn: their lift at most ${((100 * w.lift) / w.W).toFixed(1)} % of her weight (under 30 %), afloat all the way, never flying`, w.wings === 2 && !w.air && w.lift / w.W < 0.3 && w.afloat && w.alt < 3, w);
 }
+// 5b. [WP10b] The steering gear (Ship.pre, propel's window): a rudder's load held at FOIL.gear (0.9) of its rating, so a
+// ship's own helm never tears it off. Each run starts under way at the telegraph's speed (her engines spooled), 25 s on
+// the heading hold, then the helm: the Arley at Flank hard over by hand for 20 s (both Large Rudders aboard, the load at
+// most 0.95 of the rating, the helm's 'limit' cue up, still turning hard), and the same with the gear taken away (the
+// old helm: a rudder torn off, so the check bites); the Olivar at Flank told to come 90° round (sh.hold: the AI's helm);
+// a player's design, the Olivar with the Arley's four turbines on her one screw and one Large Rudder, hard over at Flank;
+// the Arley at Slow hard over (the gear never acts: full helm, 35°); her helmsman lost for 3 s and back (the power comes
+// back over the spool: a step had slammed the slipstream onto the held rudders and torn them off); and a torpedo's burst on
+// a held rudder still breaks it
+{
+  R(`Ship.setSea('calm'); var gearRun = (rows, tel, z, helm, secs, after) => { const v = build(rows, 'ship', { e: -2300, z, yaw: Math.PI }), F = fsim(v), S = v.sh, f = v.axis(S.ax.x, S.ax.y, 0), V = [0, 8, 11, 13, 15][tel];
+    v.vx += f.x * V; v.vy += f.y * V; v.vz += f.z * V; S.tel = tel; S.pow = SHIP.TEL[tel + 3]; v.sas = 'hold'; tick(F, 25);
+    const R0 = S.rudders.length, h0 = Ship.heading(v, S), o = { kn: kn(v), pk: 0, lim: 0, ang: 0, turned: 0 }; let last = h0, turn = 0;
+    if (helm === 'hand') v.ctl.h = 1; else S.hold = wrapAngle(h0 + helm);
+    tick(F, secs, () => { for (const q of S.fl) if (q.f.kind === 'rudder' && !q.p.broken && v.byId.has(q.p.id)) o.pk = Math.max(o.pk, q.F / (q.f.load * 1000));
+      if (S.gearT > 0) o.lim++; for (const p of S.rudders) o.ang = Math.max(o.ang, Math.abs(p.rud || 0)); const h = Ship.heading(v, S); turn += wrapAngle(h - last); last = h; });
+    o.turned = Math.abs(turn) * ${D}; o.off = S.hold == null ? null : Math.abs(wrapAngle(Ship.heading(v, S) - S.hold)) * ${D}; o.lim /= 120; o.rudders = R0 + '->' + S.rudders.filter((p) => !p.broken && v.byId.has(p.id)).length;
+    if (after) after(v, F, o); return o; };
+  var fastOlivar = () => [...tpl('olivar'), { type: 'turbine', x: 17, y: -3.711, rot: 0, z: 1.51, att: 2 }, { type: 'turbine', x: 17, y: -3.711, rot: 0, z: -1.51, att: 2 }];`);
+  const a = R(`gearRun(tpl('arley'), 4, 2600, 'hand', 20, (v, F, o) => { const H = Armour.has; let gone = true; Armour.has = function (w, r) { return w === v && r === 'driver' && gone ? false : H.apply(this, arguments); };
+    try { tick(F, 3); gone = false; o.back = 0; tick(F, 8, () => { for (const q of v.sh.fl) if (q.f.kind === 'rudder' && !q.p.broken && v.byId.has(q.p.id)) o.back = Math.max(o.back, q.F / (q.f.load * 1000)); }); } finally { Armour.has = H; }
+    o.kept = v.sh.rudders.filter((p) => !p.broken && v.byId.has(p.id)).length;
+    const rd = v.sh.rudders.find((p) => !p.broken && v.byId.has(p.id)), w = v.toWorld(rd.x, rd.y, partZ(rd));
+    Combat.explode(EARTH, { x: w.x, y: w.y, z: w.z }, 12, 4000, undefined, F, false, undefined, undefined, undefined, { under: true }); tick(F, 1); o.torp = !v.byId.has(rd.id) || !!rd.broken; })`);
+  t(`the Arley at Flank (${a.kn.toFixed(1)} kn), hard over by hand: both Large Rudders aboard (${a.rudders}), the load at most ${a.pk.toFixed(2)} of their rating (the gear's 0.9; they tear at 1.5), the helm's 'limit' up ${a.lim.toFixed(1)} s, ${a.turned.toFixed(0)}° round in 20 s`,
+    a.rudders === '2->2' && a.pk <= 0.95 && a.lim > 1 && a.turned > 40, a);
+  t(`...her helmsman lost for 3 s and back (no one at the helm: no power): her engines come back over their spool, not in a step, so the slipstream never slams the held rudders past their hold (both aboard, the load at most ${a.back.toFixed(2)})`, a.kept === 2 && a.back <= 0.95, a);
+  t('...and a torpedo\'s burst on a rudder the gear holds still breaks it', a.torp, a);
+  const n = R(`(() => { const g = SHIP.FOIL.gear; SHIP.FOIL.gear = Infinity; try { return gearRun(tpl('arley'), 4, 3200, 'hand', 10); } finally { SHIP.FOIL.gear = g; } })()`);
+  t(`...with the gear taken away (the old helm), her own helm tears a rudder off (${n.rudders}, the load ${n.pk.toFixed(2)} of the rating)`, n.rudders !== '2->2' && n.pk > 1.2, n);
+  const s = R(`gearRun(tpl('olivar'), 4, 3800, Math.PI / 2, 60)`);
+  t(`the Olivar at Flank (${s.kn.toFixed(1)} kn) told to come 90° round (her heading hold: the AI's helm): her Large Rudder aboard (${s.rudders}), its load at most ${s.pk.toFixed(2)}, on her new heading ${s.off.toFixed(1)}° off it after 60 s`,
+    s.rudders === '1->1' && s.pk <= 0.95 && s.off < 5, s);
+  const x = R(`gearRun(fastOlivar(), 4, 4400, 'hand', 20)`);
+  t(`a player's design: the Olivar with the Arley's four turbines on her one screw and one Large Rudder, hard over at Flank (${x.kn.toFixed(1)} kn): her rudder aboard (${x.rudders}), its load at most ${x.pk.toFixed(2)}`,
+    x.rudders === '1->1' && x.pk <= 0.95 && x.turned > 30, x);
+  const w = R(`gearRun(tpl('arley'), 1, 5000, 'hand', 20)`);
+  t(`the Arley at Slow (${w.kn.toFixed(1)} kn) hard over: the gear never acts (its cue up ${w.lim.toFixed(1)} s), her rudders go all the way over (${w.ang.toFixed(1)}°: 35), the load ${w.pk.toFixed(2)}`,
+    w.lim === 0 && w.ang > 34.9 && w.pk < 0.9 && w.rudders === '2->2', w);
+  // ([WP10b] final round) a screw shot away while the gear holds both rudders at Flank: the pool's share each screw left
+  // gets comes up at Pa's rate (sh.shK), so the rudder behind the one left isn't slammed by a doubled slipstream (it tore
+  // off in that very step, at 1.65-1.70 of its rating)
+  const sl = R(`gearRun(tpl('arley'), 4, 5600, 'hand', 10, (v, F, o) => { const sc = v.sh.thrust.find((p) => p.def.screw); let n = 0;
+    while (n < 30 && v.byId.has(sc.id) && !sc.broken) { n++; Combat.damage(v, sc, 2000, 'shot', F, null); tick(F, 1 / 120); }
+    o.lost = !v.byId.has(sc.id) || !!sc.broken; o.pk2 = 0;
+    tick(F, 5, () => { for (const q of v.sh.fl) if (q.f.kind === 'rudder' && !q.p.broken && v.byId.has(q.p.id)) o.pk2 = Math.max(o.pk2, q.F / (q.f.load * 1000)); });
+    o.kept = v.sh.rudders.filter((p) => !p.broken && v.byId.has(p.id)).length; })`);
+  t(`...one of her screws shot away at Flank, hard over with the gear holding both rudders: the screw left takes up the power over the spool, not in a step (both rudders aboard: ${sl.kept}, the load at most ${sl.pk2.toFixed(2)})`,
+    sl.lost && sl.kept === 2 && sl.pk2 <= 0.95, sl);
+  // ([WP10b] final round) S-turns at Half (the helm reversed every 2 s, the gear never needed): the 'limit' cue stays down
+  // (it was up 60 s of 60, on the clamped order, while the rudder swung free at a tenth of its load)
+  const zg = R(`gearRun(tpl('arley'), 2, 6200, 'hand', 0, (v, F, o) => { o.cue = 0; o.pk3 = 0; tick(F, 30, (t, i) => { v.ctl.h = Math.floor(i / 240) % 2 ? 1 : -1; if (v.sh.gearT > 0) o.cue++;
+    for (const q of v.sh.fl) if (q.f.kind === 'rudder' && !q.p.broken && v.byId.has(q.p.id)) o.pk3 = Math.max(o.pk3, q.F / (q.f.load * 1000)); }); o.cue /= 120; })`);
+  t(`the Arley at Half (${zg.kn.toFixed(1)} kn) in S-turns, her helm reversed every 2 s: the 'limit' cue up only while the gear holds a rudder short (${zg.cue.toFixed(2)} s of 30), the load at most ${zg.pk3.toFixed(2)}`,
+    zg.cue < 1.5 && zg.pk3 < 0.95, zg);
+  // ([WP10b] final round) a fast boat leaping a wave: her rudders' steering gear still reads the flow while her hull is clear
+  // of the water, so they land within what they can take (a player's Cyclon with two turbines, about 78 kn at Flank in a
+  // Rough sea on the heading hold, flies off a crest at 13.5 s: the window had been wide open in the air, the helm put the
+  // rudders 9° over and both tore off as she landed at 14.4 s)
+  const lp = R(`(() => { Ship.setSea('rough'); const v = build(tpl('cyclon').map((r) => (r.type === 'dieselM' ? { ...r, type: 'turbine' } : r)), 'ship', { e: 0, z: -40000, yaw: 0 }), F = fsim(v), S = v.sh;
+    v.sas = 'hold'; S.tel = 4; S.pow = 1; const R0 = S.rudders.filter((p) => p.def.foil).length, o = { air: 0, open: 0, pk: 0, kn: 0 };
+    tick(F, 15, (t) => { o.kn = Math.max(o.kn, kn(v)); if (t > 1 && !(S.fsub > 0)) { o.air++; for (let j = 0; j < S.rudders.length; j++) if (S.rudders[j].def.foil && !(S.gw[2 * j] > -90 && S.gw[2 * j + 1] < 90)) o.open++; }
+      for (const q of S.fl) if (q.f.kind === 'rudder' && !q.p.broken && v.byId.has(q.p.id)) o.pk = Math.max(o.pk, q.F / (q.f.load * 1000)); });
+    o.rudders = R0 + '->' + S.rudders.filter((p) => p.def.foil && !p.broken && v.byId.has(p.id)).length; o.air /= 120; Ship.setSea('calm'); return o; })()`);
+  t(`a player's boat leaping a wave (the Cyclon with two turbines, ${lp.kn.toFixed(0)} kn at Flank in a Rough sea): ${lp.air.toFixed(2)} s clear of the water, her steering gear holding the rudders all the while (an open window ${lp.open} steps), both aboard as she lands (${lp.rudders}), the load at most ${lp.pk.toFixed(2)}`,
+    lp.air > 0.3 && lp.open === 0 && lp.rudders === '2->2' && lp.pk < 1.2, lp);
+}
 
 // ================================================================ §contact
 // 6. Two ships collide: a Cyclon at 6 m/s rams another broadside on: they bounce (no NaN, no deep overlap after), the

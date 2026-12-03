@@ -215,6 +215,7 @@ const Flight = {
   revert() {
     if (this.mp) { MP.respawn(); return; }
     if (GroundAI.battle && GroundAI.revert(this)) return; // (a Practice Battle: back on its pad, the AI kept)
+    if (typeof Ship !== 'undefined' && Ship.battle && Ship.battleRevert(this)) return; // [WP10b] (the Naval Practice battle: back at her start, the computer's ships kept)
     store.set('rss.flight', null);
     const k = this.design.kind, place = typeof Spawns !== 'undefined' ? Spawns.solo(k).place : k === 'tank' ? GroundMode.soloPlace(k) : null; // (back where it starts: the spot picked in Sandbox, else as ever, Armour on its range)
     this.start(this.design, place ? { place } : undefined);
@@ -262,6 +263,7 @@ const Flight = {
   save() {
     if (this.mp || !this.running || this.ended || !this.active || !this.active.parts.length || this.active.dead) return; // (dead: crashed in one piece, death.js)
     if (typeof GroundAI !== 'undefined' && GroundAI.battle) return; // (a Practice Battle's vehicle is lent, and the battle can't be saved: nothing to resume)
+    if (typeof Ship !== 'undefined' && Ship.battle) return; // [WP10b] (the Naval Practice battle's ship too)
     if (this.carrierDown) return; // (a LAST FLIGHT: the tank is lost, its drone not saved)
     if (this.destroyed && !this.vessels.some((v) => v.control && !v.dead && v !== this.active)) return;
     store.set('rss.flight', this.serialize());
@@ -316,7 +318,7 @@ const Flight = {
 
   setWarp(i) {
     if (this.mp) { this.warpIdx = 0; this.updateHUD(true); return; } // everyone shares one clock
-    if (typeof GroundAI !== 'undefined' && (GroundAI.battle || GroundAI.range)) { this.warpIdx = 0; this.updateHUD(true); return; } // (the Tank Range's and the Practice Battle's bar takes the warp's place: their AI run on the sim's clock)
+    if ((typeof GroundAI !== 'undefined' && (GroundAI.battle || GroundAI.range)) || (typeof Ship !== 'undefined' && Ship.battle)) { this.warpIdx = 0; this.updateHUD(true); return; } // (the Tank Range's and the Practice Battle's bar takes the warp's place: their AI run on the sim's clock; [WP10b] the Naval Practice battle's too)
     i = clamp(i, 0, WARPS.length - 1);
     if (i > PHYS_WARP_MAX) {
       const ok = this.canRails();
@@ -759,6 +761,7 @@ const Flight = {
     if (this.catapult) this.catapult.state = 'done';
     if (this.mp && MP.onLocalDestroyed()) { this.updateHUD(true); return; }
     if (GroundAI.battle && GroundAI.onDestroyed(this)) return; // (the Practice Battle: its own respawn, keeping its AI)
+    if (typeof Ship !== 'undefined' && Ship.battle && Ship.battleLost(this)) return; // [WP10b] (the Naval Practice battle: its own respawn, keeping its ships)
     const ground = !!this._bodyGround; // (as it was: a knocked-out vehicle's HUD goes back to the flight's)
     this.endAfter(Silly.on('ghostCam') ? 5000 : 1600, () => { // leave time to enjoy the view
       if (!this.running || this.ended || !this.destroyed) return;
@@ -965,7 +968,7 @@ const Flight = {
 
   canRecover() {
     const v = this.active;
-    return !this.mp && !GroundAI.battle && v && v.parts.length && !v.dead && (v.landed || v.splashed || (v.hydro && v.afloat && isSea(v.kind))) && v.body === EARTH && v.speed() < 1.2 && this.time > 3 // (a Practice Battle's vehicles are free: nothing to recover)
+    return !this.mp && !GroundAI.battle && !(typeof Ship !== 'undefined' && Ship.battle) && v && v.parts.length && !v.dead && (v.landed || v.splashed || (v.hydro && v.afloat && isSea(v.kind))) && v.body === EARTH && v.speed() < 1.2 && this.time > 3 // (a Practice Battle's vehicles are free: nothing to recover)
       && !v.carrier && !(v.drone && !v.drone.dead); // (the big update: not a drone from a bay, nor its tank while it flies; the ships update: a ship stopped afloat)
   },
 
@@ -1138,7 +1141,7 @@ const Flight = {
     const touch = '<div><span class="tap">Touch</span><span>Left thumb: the stick is the rudder (sideways; let go and she holds her heading). The lever over it is the engine telegraph: drag it to a step, Flank at the top, Stop just under the middle, astern below; FLANK and STOP ring them at once; over it HOLD (the heading hold or hand steering), DC (damage control first on anything, flooding or fires) and CIWS (her close-in guns by themselves or holding fire). Right thumb: her guns as a tank\'s: FIRE, drag the view or slide on FIRE to aim, the binoculars for the sight, the shell chips and the weapon chip</span></div>';
     return `${T ? `<div class="help-grid">${touch}</div><details class="help-keys"><summary>Keys, with a keyboard</summary>` : ''}<div class="help-grid">
       <div>${P('fwd', 'back')}<span>Ring the engine telegraph a step ahead / astern (hold to keep ringing): Full astern, Half, Slow, Stop, Slow ahead, Half, Full, Flank</span></div>
-      <div>${P('left', 'right')}<span>Rudder to port / starboard (let go: she holds her new heading)</span></div>
+      <div>${P('left', 'right')}<span>Rudder to port / starboard (let go: she holds her new heading; at speed her steering gear puts it over only as far as it can take: 'limit' on the helm)</span></div>
       <div>${f('thrFull', 'thrCut')}<span>Flank speed / all stop</span></div>
       <div>${K('sHold')}<span>Heading hold on or off (off: hand steering, the rudder centres when you let go)</span></div>
       <div>${K('sView')}<span>Bridge view or chase view (while her guns aren't aiming)</span></div>

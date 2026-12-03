@@ -252,6 +252,25 @@ Built (`propel`'s foil loop): every `def.foil` part, copy by copy (`sh.fl`), at 
 slope `FOIL.slope`·2π·ar/(ar+2), stall at 22° falling over 65° to half, induced and stall drag, lift faded in over
 `sub`·chord of depth, a rudder in a screw's slipstream (`wash`), strain past `load` and a rip past `brk` 1.5 × it.
 `foil.n: 'z'` (a rudder or skeg, turned by `p.rud` about its stock) or `'y'` (a hydrofoil, at fixed incidence `inc`).
+**The steering gear [WP10b].** A rudder's own helm never tears it off: each step `propel` works out (`sh.gw`), from the flow it
+meets (q·U²·area, its depth, its angle of attack), the window of angles that keep its load under `FOIL.gear` 0.9 × its
+rating (`gearTab`: the foil loop's own √(C_L² + C_D²), its running most to 90°, ahead and astern; `gearAt`), and
+`Ship.pre` keeps the rudder inside it at `rudRate`: past it the gear can't put it further over and the load gives it
+back toward the flow (as a ram stalls; as a plane's g-limiter holds 0.9 of its rating). At normal speeds the window is
+wider than the throw; at Flank the Olivar's and the Arley's Large Rudders (which tore off past 1.5 within seconds of full
+helm, by hand or a held-heading step of more than about 31-45°) get the most they can take, a little wider turn. The helm line shows
+the angle amber with "limit" while it holds one short (`sh.gearT`: 0.6 s after, while the rudder stays within a degree of
+that edge): at its window's edge, or past it and being given back; a rudder still swinging over at `rudRate` toward an order
+past the edge is not held yet, so S-turns at Half never light it. Shots, blasts, collisions and flooding
+still break a rudder as ever, and a load past `brk` (a sudden flow the gear can't follow) still rips it. So that her
+own propulsion never makes such a flow, the shaft power her engines can give (`sh.Pa`, an outboard's `sh.ownA`) comes back
+no faster than twice their spool and goes at once: a helmsman back at the helm after one was lost (none: no power, §8.8)
+had, in one step, slammed the slipstream onto the held rudders of an Arley at Flank hard over and torn both off. A screw
+lost to damage hands its share of that power to the screws left at the same rate (`sh.shK`), never all at once: an Arley
+at Flank hard over that lost one had the other's thrust double, in one step, onto the rudder behind it, and it tore off.
+A hull clear of the water (a fast boat leaping a wave) still works out its rudders' windows, from the flow they will land
+in (no force and no strain while she flies), so they come down within what they can take: a player's two-turbine Cyclon
+at 78 kn in a Rough sea, the window wide open in the air, had her helm put both rudders 9° over and lost them on landing.
 Phase 2: a hydrofoil (`foil.kind: 'foil'`) and its struts cavitate: past the cavitation number's inception (σ = (p_atm +
 ρ·g·depth − p_v)/q under `FOIL.sig` 0.5) their drag gains `FOIL.cav`·(sig/σ − 1) (`cav` 0.13): a subcavitating foil's
 limit, so the Pegazus tops out at 48.6 kn on 20 MW (83 kn without it). The builder's top speed flies her too: below
@@ -305,7 +324,8 @@ Flight's `shipKey`/`helmKeys` (W/S, the throttle keys; Z flank, X stop) and the 
 `ctl.v` is for a craft driven that way (readControls keeps `ctl.v` 0 for a ship, so steps never double). The rudder:
 `ctl.h` × the rudders' throw (`rudMax`: a foil's `max` 35°, an outboard's or jet's `steer`); let go with `sas 'hold'`
 (the default) she holds the heading she had, led by her yaw rate (`HOLD`: lead 1.5 s, kp 2, kd 2.5·L/V); `sas 'manual'`
-centres it. Each rudder follows at `rudRate` 12 °/s. `Ship.heading(v, sh)`: rad clockwise from game north.
+centres it. Each rudder follows at `rudRate` 12 °/s, within its steering gear's window [WP10b] (§4.4). `Ship.heading(v, sh)`:
+rad clockwise from game north.
 **Remaining (WP10):** the AI drives the same interface: `sh.tel` and a heading order `sh.hold` (with `ctl.h` 0 and
 `man = false`), never keys (§9.1).
 
@@ -1035,6 +1055,83 @@ Battle's (mpui.js). The money tier picks the ships from `NAVAL_STOCK` (gmode.js,
 `{ 45000: ['cyclon', 'osca', 'zodiak'], 75000: ['vizby', 'pegazus', 'osca'], 120000: ['arley', 'olivar', 'vizby'], fallback: 'cyclon' }`.
 Allies steam in column with you and take zones; enemies the same. mpui.js: a **Naval practice** button beside Practice
 (`#mp-practice-naval`), disabled without the Earth map (the Sound needs it).
+**Hulls lying stopped [WP10b]** (given up, adrift, holding a zone, your ship at Stop; of either side) are met by their
+keel line, bow to stern, never by their reach (`avoidShips`: `stopOff`, `wayOf`, `longWay`, `lateFor`). Her helm steers her track
+`NBATTLE.gap` 40 m and `gapT` 3 s of her way clear of it (both half beams more), seen from where she will be `lead` 8 s
+on: the nearer edge of the bearings the hulls ahead block, overlapping ones merged, so two hulks with room between them
+for her are passed between. The side she picks is the end nearer her course (past an edge, that edge's, never crossing
+the hull to the other): with her course clear past one end of a hull she goes round that end, and an end whose edge lies
+beyond the ±90° her helm is given is never picked while the other's lies within it (the end nearer her bow had been the
+pick: from rest behind a hulk across her bow, her course clear 30° past one end and her bow a few degrees nearer the
+other, she went for the far end, which grew past 90° off her course as she closed, and she shuttled ahead and astern for
+five minutes). Under way (over `uwU` 3 m/s) she picks instead the end the least turn from her bow reaches, `uwK` 0.25
+of that end's angle off her course added (the turn back to it), but never one `side` 20° further round from her bow
+than the other (the rule below would take it back on the next think): picked from her course, an Arley at 10 m/s with a
+Cyclon lying across her bow 250 m ahead and her course clear past its far end turned 60° for that end, went astern 48 s
+and was past at 121 s, where turning round the near end she is past at 32 s. She keeps the side while any such hull is
+about (the other only when it is `side` 20° nearer her heading, never while her way is off for one), and the offset
+moves at `ease` 8°/s either way; when her side changes it starts from her bow, never sweeping her ordered heading back across the hull. With her course clear but a close hull (its
+nearest point within `wayN` 2 lengths of her bow) lying between her bow and her course, or her bow on it, she goes round
+it the same way rather than be steered for her course straight away (the side had been picked afresh each time her
+course came clear, and from rest behind a hulk lying across her bow she shuttled ahead and astern for five minutes). A
+close hull more than 80° off her course, which those edges never see, is still not swept across: when the short way
+round to her ordered heading would carry her bow over one within `wayN` 2 lengths, her helm goes hard over the long
+way until it no longer does (an Arley at 8 m/s turning 127° to port for her zone across an Olivar adrift 210 m off her
+port bow had gone Full astern too late and hit it); a hull wholly abaft her middle is not, as her bow's sweep never
+reaches it (an Olivar passing an Arley 30 m off her port quarter was put hard over the wrong way and came within 7 m
+of it). A
+wreck standing within her draft and `shoal` 3 m of the surface (one settled on a shallow bed with an end out of the
+water) is met the same way; one deeper is passed over. Her way comes off only for a hull whose keel line lies within
+both half beams and `wayM` 20 m of her track ahead of her bow: Slow within `wayN` 2 lengths or `way[0]` 40 s, her helm
+hard over (and while her own helm wants Stop with her still under way, Slow astern: stopped engines barely steer her,
+waterjets not at all); astern only while she can't turn clear in time (her length × `turn` × the sine of the least turn
+that clears it, toward her side, found every `wayD` 2°, and `lag` 0.5 length more) and within `way[2]` 60 m and `way[1]`
+20 s of her way, Half astern then Slow astern, and once backing on until that turn fits, with `wayH` half a length to
+spare till she makes sternway and then her sternway counted as the room it will still carry her, at `stopA` (the half
+length on top of her sternway's room had her back twice as far as she needed; with none at all, a ship stopped at the
+edge of the turn went ahead and astern by turns), her sternway then taken off at Half ahead; with a hull within `way[2]`
+of her stern's track, Stop instead; while her way can't come off at `stopA` before the hull on her track, Full astern.
+At speed her way also comes off, and once it has started coming off for this it comes off before she goes ahead again,
+for a hull on her track over the ground (her way's own heading: a turning ship skids outward of her bow) and on her
+heading's within the distance she needs to stop (at `stopA` 0.22 m/s² and `stopT` 5 s, from the stock ships' Half
+astern, and the larger of `wayM` and half her length more), unless she will turn clear of it in time. For `turnT` 12 s
+after the hull first lies on her track that is foretold, as her turn can't show yet (the stock ships hard over at 10
+m/s turn their way 10° only after 14-18 s and 140-190 m): she is late while the end of the hull she goes round (the
+gap on the last heading short of the one that clears it) is nearer than the way she will still run in that time, at no
+more than `turnV` 10 m/s (at her whole speed an Arley at 13 m/s went astern at once for a hull she turned past 20 m
+off), and `turnK` 3 lengths × the sine of the turn that clears it from her heading (a hull lying obliquely across her
+bow 250 m off is passed by turning, 11-13 m clear, where going astern at once had come within 9 m of it; one square
+across is not); the time runs from when her heading was last measured swinging the other way once her helm had been
+over toward her side for `turnH` 4 s (before that her heading may still be answering her helm's earlier swing; in a
+rough sea a Vizby's heading pushed off her turn for 7 s had been foretold as turning, was called late only 165 m off
+and hit the hull still backing), her helm's time kept whether or not a hull lies within that distance yet. Once her helm
+has been over `turnT` s with her heading and her way both still swinging the other way, her turn is not coming and she
+is late (a Vizby on waterjets slowing in column behind her leader, her helm hard over 14 s, still swung 1°/s the wrong
+way, and foretold afresh each think was called late only 84-113 m off at 8 m/s and came within 0.5-8 m of your ship;
+now 27-52 m, as at e839ebe). She is late at once, whatever the turn, while the edge she goes round lies beyond the
+±90° of her course her helm is given (a Vizby at 9 m/s with her bow already 76° off her course had held her way for an
+end 114-167° off it and hit the hull); and a side first picked under way whose edge lies across her bow from her
+ordered heading starts the offset from her bow, as a changed side does (it had eased from her course across her bow,
+her helm hard the wrong way for its first seconds). After it, it is measured (her way's heading's turn and her
+heading's over each second she made way ahead throughout, as a circle at her speed, clearing it within the gap, half
+her length to spare; a way turning slower than her heading counts at the mean of the two, as it catches up: a waterjet
+corvette capped at Slow still makes 7-8 m/s and turns on a circle three times the one her length suggests), never
+calling her late while her heading will clear it within `clrT` 6 s at its own rate (going astern then only swings her
+back onto it; a waterjet's bucket turns her the other way). Judged on no measurement, as no turn, a ship at 10 m/s
+with her course clear of a hull 400 m ahead had gone Half astern at once; judged only within her stopping distance
+till her turn showed, a ship 320 m from a hull lying 30° across her bow, 12° of turn short of clearing it, still went
+astern where she would have turned 52 m clear. A ship too slow for her stopping distance to be more than its margin is
+left to the turn's reckoning above. With her engines stopped by her own orders and a Stop wanted (her column's
+station, not a rung down from her speed; never a zone she holds), under `dftV` 2 m/s and her track ahead clear, a ship
+whose way over the ground still carries her onto such a hull (her keel line's nearest point to its keel line, less
+both half beams, within `dftT` 60 s at the speed she closes it) takes that way off, Slow astern for way ahead and Slow
+ahead for sternway but never the one after the other, until it is under `dftU` 0.3 m/s (`driftOn`; at any speed, and
+for a Stop that was only a rung down, column followers in seeded battles had gone astern at 5-11 m/s and back ahead
+four to eight times a minute): a Vizby in column whose lead lay stopped, her helm hard over and useless at 0.5-2.5
+m/s, had skidded her stern onto it over three minutes, mooring under 0.5 m/s having stopped her short only by chance.
+**Her guns [WP10b]** hold their fire while a ship of her side lies within `AI.ffW` 60 m and 1 % of the range (and her
+reach) of the line to her target or of the line to the point they are laid on (the fall of shot walks that point up to a
+quarter of the range off the target).
 
 ---
 
