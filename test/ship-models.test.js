@@ -1519,16 +1519,22 @@ const counts = {};
     const B0 = {};
     for (const r of Object.keys(S.BUILD)) { B0[r] = S.BUILD[r]; S.BUILD[r] = function (...a) { builds++; return B0[r].apply(this, a); }; }
     const vm = new P3x.VesselMesh(A, { ship: true, name: 'Olivar Perri', salt: 0 }), v = { parts: A, wreck: false };
-    const atFirst = builds, stub = !!vm.farOnly, rig0 = vm.list.length;
+    const atFirst = builds, stub = !!vm.farOnly, rig0 = vm.list.length, m0 = SLx.stats.merges;
     P3x.shipFrame(); vm.sync(v, q(5));
-    const firstSight = builds, farShown = meshesShown(vm);
+    const firstSight = builds, merged0 = SLx.stats.merges - m0, shown0 = meshesShown(vm);
+    // (her far mesh's job, queued at first sight and run first: here on its own, a step at a time, then shown at her next frame)
+    const Jf = SLx.q.find((J) => J.vm === vm && J.kind === 'far'), first = !!Jf && [...SLx.q].sort((a, b) => (b.kind === 'far') - (a.kind === 'far'))[0] === Jf;
+    let fk = 0;
+    while (Jf && !Jf.done && fk < 500) { fk++; if (Jf.it.next().done) { Jf.done = true; SLx.q.splice(SLx.q.indexOf(Jf), 1); vm.sl.jobs.far = null; } }
+    P3x.shipFrame(); vm.sync(v, q(5));
+    const farShown = meshesShown(vm), farIs = vm.group.children.filter((o) => o.isMesh && o.visible).map((o) => o.userData.layer).join();
     let n = 0, worst = 0;
     while (vm.farOnly && n++ < 2000) { P3x.shipFrame(); vm.sync(v, q(5)); const t0 = process.hrtime.bigint(); P3x.shipTick(3); worst = Math.max(worst, Number(process.hrtime.bigint() - t0) / 1e6); }
     frames(vm, v, q(5), 10);
     const after = vm.shipInfo();
     for (const r of Object.keys(B0)) S.BUILD[r] = B0[r];
-    t(`7f the far-only stub: a ship whose models aren't built builds none at first sight (the constructor: ${atFirst}, her first frame: ${firstSight - atFirst}) and draws her far mesh alone; her job builds them a part a step (${n} frames, the longest ${worst.toFixed(1)} ms), then her rigs and layers`,
-      stub && rig0 === 0 && atFirst === 0 && firstSight === 0 && farShown === 1 && !vm.farOnly && builds > 0 && vm.list.length > 20 && after.layers.body > 0 && after.tier === 'T1', short({ stub, rig0, atFirst, firstSight, farShown, builds, n, after }));
+    t(`7f the far-only stub: a ship whose models aren't built builds none at first sight (the constructor: ${atFirst}, her first frame: ${firstSight - atFirst}) and merges nothing then (${merged0}); her far mesh (a job of ${fk} steps, first in the queue) alone at her next frame; her job builds them a part a step (${n} frames, the longest ${worst.toFixed(1)} ms), then her rigs and layers`,
+      stub && rig0 === 0 && atFirst === 0 && firstSight === 0 && merged0 === 0 && shown0 === 0 && first && fk > 0 && farShown === 1 && farIs === 'far' && !vm.farOnly && builds > 0 && vm.list.length > 20 && after.layers.body > 0 && after.tier === 'T1', short({ stub, rig0, atFirst, firstSight, merged0, shown0, first, fk, farShown, farIs, builds, n, after }));
     vm.dispose();
     clear();
     const ms = P3x.shipWarm(parts('olivar'), 0, 'Olivar Perri'), vm2 = new P3x.VesselMesh(parts('olivar'), { ship: true, name: 'Olivar Perri', salt: 0 });

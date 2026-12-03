@@ -4331,7 +4331,7 @@ void main() {
     labelFn: null, // (tests) in place of WP16b's labelPatch
     tint: false, // (tests, pictures: each ship tinted by her tier, Render3D.shipTint)
     all: new Set(), // every live ship layer's VesselMesh (Render3D.info().ships)
-    stats: { ms: 0, worst: 0, steps: 0, reveals: 0, frames: 0, built: 0 },
+    stats: { ms: 0, worst: 0, steps: 0, reveals: 0, frames: 0, built: 0, merges: 0 }, // (merges: layers' merges begun, for the tests)
   };
   const SL_DEF = { type: 'shipLayer' }; // (the layers' own materials: no paint of a part's)
   const TIERS = { high: { on: [20, 2, 0.7], off: [17, 1.7, 0.6] }, low: { on: [Infinity, 3, 1.1], off: [Infinity, 2.5, 0.9] } };
@@ -4490,6 +4490,7 @@ void main() {
     return k;
   }
   function* slMerge(pieces, nb, opts) {
+    SL.stats.merges++;
     // vertex count: every source vertex a piece takes (remapped)
     let nv = 0, ni = 0, work = 0;
     for (const pc of pieces) {
@@ -4587,9 +4588,15 @@ void main() {
     if (rig.pivot && rig.pivot.isObject3D) mv.add(rig.pivot);
     return { mv, caps };
   }
-  function slEntries(vm) {
-    const out = [], tg = vm.tgOf || null, under = slUnder(vm);
-    for (const rig of vm.list) {
+  // (as steps: a yield every few rigs; kept on her state while her rigs, her losses and her dressing are as they were, so
+  // the body's, the lids' and the fine chunks' jobs walk her once)
+  function* slEntriesSteps(vm) {
+    const S = vm.sl, key = S ? (S.gen || 0) + '|' + S.dressV : null, C = S && S.ents;
+    if (C && C.key === key && C.list.length === vm.list.length && C.list.every((r, i) => r === vm.list[i])) return C.out;
+    const out = [], tg = vm.tgOf || null, under = slUnder(vm), list = vm.list.slice();
+    let n = 0;
+    for (const rig of list) {
+      if (S && ++n % 6 === 0) { S.what = 'entries'; yield; }
       const p = rig.part;
       if (!rig.ship || p.def.inner || under.has(p)) continue; // (a part under water stays a rig: hidden below T1, whole)
       const ring = !!(tg && tg.get(p.id));
@@ -4613,8 +4620,10 @@ void main() {
         out.push({ mesh: o, rig, M: new THREE.Matrix4(), key: slKey(m), kind: m.userData.glass ? 'glass' : 'body', cap: null, cast: !rig.small && shipCasts(o), R: o.userData.runs || null, mat: m, dress: true });
       }
     }
+    if (S) { S.ents = { key, list, out }; S.what = 'entries'; }
     return out;
   }
+  const slEntries = (vm) => drain(slEntriesSteps(vm));
   // a source's ranges per class (index entries): runs as model() gives them, all of it mid without
   function slRuns(e) {
     const g = e.mesh.geometry, n = g.index ? g.index.count : g.attributes.position.count, R = e.R && e.R.own ? e.R : null;
@@ -4648,14 +4657,15 @@ void main() {
     if (!SL.q.length) return 0;
     const t0 = performance.now();
     SL.due = t0 + (ms == null ? SL.ms : ms);
-    SL.q.sort((a, b) => (b.vm.sl.k || 0) - (a.vm.sl.k || 0) || (a.kind === 'far' ? -1 : 0));
-    const L = (SL.stats.last = []); // (this tick's steps: [kind, ms], for the tests)
+    SL.q.sort((a, b) => (b.kind === 'far') - (a.kind === 'far') || (b.vm.sl.k || 0) - (a.vm.sl.k || 0)); // (a far mesh first: a stub draws nothing else)
+    const L = (SL.stats.last = []); // (this tick's steps: [kind, ms, what], for the tests)
     while (SL.q.length && !slLate()) {
       const J = SL.q[0], s0 = performance.now();
       let r;
+      J.vm.sl.what = '';
       try { r = J.it.next(); } catch (err) { console.error('Parts3D: a ship layer job failed (her rigs drawn instead)', err); r = { done: true, value: null }; J.vm.sl.broken = true; }
       SL.stats.steps++;
-      L.push([J.kind, performance.now() - s0]);
+      L.push([J.kind, performance.now() - s0, J.vm.sl.what || '']);
       if (r.done) { SL.q.shift(); J.done = true; if (J.vm.sl.jobs[J.kind] === J) J.vm.sl.jobs[J.kind] = null; }
     }
     SL.due = Infinity;
@@ -4669,7 +4679,7 @@ void main() {
   // ---- her layer's state
   function slNew(vm) {
     const S = { vm, tier: 3, k: 0, kd: 0, cam: null, high: true, jobs: {}, far: null, body: null, glass: null, caps: null, fine: null, labels: null, pend: [],
-      dress: 0, dressV: 0, lowSince: null, dirty: true, sig: '', wreck: false, broken: false, under: null, fineOn: new Set() };
+      dress: 0, dressV: 0, lowSince: null, dirty: true, sig: '', wreck: false, broken: false, under: null, fineOn: new Set(), ents: null, what: '' };
     SL.all.add(vm);
     return S;
   }
@@ -4702,7 +4712,7 @@ void main() {
 
   // the body (and glass) layer: every static source's classes merged per material
   function* slBodyJob(vm, near) {
-    const S = vm.sl, E = slEntries(vm), dressV = S.dressV, gen = S.gen || 0, by = new Map();
+    const S = vm.sl, dressV = S.dressV, gen = S.gen || 0, E = yield* slEntriesSteps(vm), by = new Map();
     for (const e of E) if (e.kind !== 'cap') { const k = e.kind + '#' + e.key; let L = by.get(k); if (!L) by.set(k, (L = [])); L.push(e); }
     const out = { kind: 'body', meshes: [], src: new Set(), near, dressV, bytes: 0, tails: [] }, glass = { kind: 'glass', meshes: [], src: new Set(), near: true, dressV, bytes: 0 };
     for (const [k, L] of by) {
@@ -4737,7 +4747,7 @@ void main() {
   }
   // the lids: per launcher and material, its lids in order (all their classes), drawn as far as p.ammo goes
   function* slCapsJob(vm) {
-    const S = vm.sl, E = slEntries(vm).filter((e) => e.kind === 'cap'), gen = S.gen || 0, by = new Map();
+    const S = vm.sl, gen = S.gen || 0, E = (yield* slEntriesSteps(vm)).filter((e) => e.kind === 'cap'), by = new Map();
     for (const e of E) { const k = e.rig.part.id + '#' + e.key; let L = by.get(k); if (!L) by.set(k, (L = [])); L.push(e); }
     const out = { kind: 'caps', meshes: [], src: new Set(), bytes: 0 };
     for (const L of by.values()) {
@@ -4762,7 +4772,7 @@ void main() {
   }
   // the fine runs in chunks of SL.chunk m along her length, per material
   function* slFineJob(vm) {
-    const S = vm.sl, E = slEntries(vm).filter((e) => e.kind === 'body'), dressV = S.dressV, gen = S.gen || 0, by = new Map(), v = new THREE.Vector3();
+    const S = vm.sl, dressV = S.dressV, gen = S.gen || 0, E = (yield* slEntriesSteps(vm)).filter((e) => e.kind === 'body'), by = new Map(), v = new THREE.Vector3();
     let x0 = Infinity;
     for (const e of E) { const R = slRuns(e); if (!(R.fine[1] > 0)) continue; e.g = e.mesh.geometry; if (!e.g.boundingBox) e.g.computeBoundingBox(); v.copy(e.g.boundingBox.min).add(e.g.boundingBox.max).multiplyScalar(0.5).applyMatrix4(e.M); e.cx = v.x; x0 = Math.min(x0, v.x); }
     for (const e of E) { if (e.cx == null) continue; const c = Math.floor((e.cx - x0) / SL.chunk), k = c + '#' + e.key; let L = by.get(k); if (!L) by.set(k, (L = [])); L.push(e); }
@@ -4830,22 +4840,25 @@ void main() {
     L.meshes.length = 0;
     slLruTrim();
   }
-  // the far mesh: every part's stand-in, one shipVC mesh
-  function slFarBuild(vm, parts) {
-    const pieces = [];
+  // the far mesh: every part's stand-in, one shipVC mesh; a job (first in the queue) like every layer, so nothing is merged
+  // at her first sight (a stub shows nothing for the frame or two it takes)
+  function* slFarJob(vm) {
+    const S = vm.sl, gen = S.gen || 0, parts = vm.sparts, pieces = [];
+    let n = 0;
     for (const p of parts) {
       if (!p.def || p.def.inner) continue;
+      if (++n % 8 === 0) { S.what = 'far parts'; yield; }
       const g = slFarOf(p, p.def.ship && ctxUse(p.def) ? vm.ctxOf(p) : undefined);
       if (!g) continue;
       for (const M of partMats(p)) pieces.push({ g, M, take: [[[0, g.index.count]]], part: p });
     }
-    const r = drain(slMerge(pieces, 1, { color: true }));
+    S.what = 'far merge';
+    const r = yield* slMerge(pieces, 1, { color: true });
+    if (gen !== (S.gen || 0) || S.vm.disposed) { r.geo.dispose(); return; } // (a part lost meanwhile: built again)
     const m = makeMat('shipVC', SL_DEF, false, null, null);
-    m.userData.layer = true;
-    if (vm.sl.wreck) slChar(m, true);
+    m.userData.layer = true; m.envMap = api.envMap;
     const mesh = slMesh(r.geo, m, 'far');
-    vm.group.add(mesh);
-    return { kind: 'far', meshes: [{ mesh, parts: r.parts }], src: new Set(), bytes: r.bytes, mat: m };
+    S.pend.unshift({ kind: 'far', meshes: [{ mesh, parts: r.parts, own: true }], src: new Set(), bytes: r.bytes, mat: m }); // (shown before any other layer of hers)
   }
   // a far-only stub's job: the models a step a part, then her rigs (hidden) a few a step; ready when all are there
   function* slStubJob(vm) {
@@ -4854,13 +4867,16 @@ void main() {
       if (d.inner) continue;
       const ctx = d.ship && ctxUse(d) ? vm.ctxOf(p) : undefined;
       if (modelCached(d, !!p.flip, p.skin, ctx)) continue;
+      vm.sl.what = 'model ' + d.type;
       if (d.ship) yield* modelSteps(d, p.skin, ctx); else model(d, !!p.flip, p.skin);
+      vm.sl.what = 'model ' + d.type;
       yield;
     }
     for (const p of vm.sparts) { // (a rig a step: a part's materials may paint its textures)
       if (vm.items.has(p)) continue;
       const rig = vm.add(p);
       rig.root.visible = false;
+      vm.sl.what = 'rig ' + p.def.type;
       yield;
     }
     vm.pylons(vm.sparts);
@@ -4879,8 +4895,8 @@ void main() {
     const w = !!v.wreck;
     if (w !== S.wreck) { S.wreck = w; if (S.mats) for (const m of S.mats.values()) slChar(m, w); if (S.far) slChar(S.far.mat, w); }
     if (S.env !== api.envMap) { S.env = api.envMap; for (const m of S.mats ? S.mats.values() : []) m.envMap = S.env; if (S.far) S.far.mat.envMap = S.env; } // (the sky's light, as every rig's)
-    if (!S.far && vm.sparts) S.far = slFarBuild(vm, vm.sparts);
-    if (vm.farOnly) { for (const it of S.far.meshes) it.mesh.visible = true; return; }
+    if (!S.far && !S.jobs.far && !S.pend.some((L) => L.kind === 'far') && vm.sparts) slQueue(vm, 'far', slFarJob(vm));
+    if (vm.farOnly) { slReveal(vm); if (S.far) for (const it of S.far.meshes) it.mesh.visible = true; return; }
     if (S.broken) return;
     // the jobs her tier wants
     const t = S.tier, now = performance.now();
@@ -4899,17 +4915,21 @@ void main() {
         if (S.fine) { slLayerFree(S.fine); S.fine = null; S.fineOf = null; S.dirty = true; }
       }
     }
-    // a built layer revealed (one a frame across every ship: its first draw uploads it)
-    if (S.pend.length && SL.reveal === 0) {
-      const L = S.pend.shift();
-      SL.reveal++; SL.stats.reveals++;
-      const old = S[L.kind];
-      if (L.kind === 'labels') slLabelsFree(old); else slLayerFree(old);
-      for (const it of L.meshes) { vm.group.add(it.mesh); if (L.kind === 'labels') { const e = SL.lru.get(it.lru); if (e) e.n++; } } // (a job's meshes join her group only now: a job dropped half way leaves nothing behind)
-      S[L.kind] = L;
-      if (L.kind === 'fine') S.fineOf = null;
-      S.dirty = true;
-    }
+    slReveal(vm);
+  }
+  // a built layer revealed (one a frame across every ship: its first draw uploads it)
+  function slReveal(vm) {
+    const S = vm.sl;
+    if (!S.pend.length || SL.reveal !== 0) return;
+    const L = S.pend.shift();
+    SL.reveal++; SL.stats.reveals++;
+    const old = S[L.kind];
+    if (L.kind === 'labels') slLabelsFree(old); else slLayerFree(old);
+    for (const it of L.meshes) { vm.group.add(it.mesh); if (L.kind === 'labels') { const e = SL.lru.get(it.lru); if (e) e.n++; } } // (a job's meshes join her group only now: a job dropped half way leaves nothing behind)
+    S[L.kind] = L;
+    if (L.kind === 'fine') S.fineOf = null;
+    if (L.kind === 'far') { slChar(L.mat, S.wreck); L.mat.envMap = S.env !== undefined ? S.env : api.envMap; if (S.tinted != null) { S.tinted = undefined; } }
+    S.dirty = true;
   }
   // what every mesh of hers draws this frame
   function slApply(vm, v) {
@@ -5060,7 +5080,7 @@ void main() {
     for (const L of S.pend) if (L.kind === 'labels') slLabelsFree(L); else slLayerFree(L);
     S.pend.length = 0;
     if (S.mats) for (const m of S.mats.values()) m.dispose();
-    S.mats = null;
+    S.mats = null; S.ents = null;
     S.dress = 0; S.dirty = true;
   }
   // what she costs (Render3D.info().ships): her tier, her draws and shadow draws, triangles and bytes of what is drawn

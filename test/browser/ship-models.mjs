@@ -657,8 +657,9 @@ try {
     // mesh at once and her whole layers within 2 s, no frame over the base + 16 ms (JS: nothing drawn)
     const C = await sea5([1280, 720], 'high', 'cold ');
     await C.page.evaluate(([k, p, T]) => __sea.start(k, p, T), ['cyclon', SEA, T_NOON]);
-    // (the hangar's rebuild twice: the first paints her parts' 2D art into their textures, cached for the second: a cached rebuild)
-    const cold = await C.page.evaluate(() => { __sl.frame(true); const t = (Render3D.info().t || {}).shipWarm || null, parts = partsFromDesign(templateRows(TEMPLATES.arley)), hb = []; for (let i = 0; i < 2; i++) { const t0 = performance.now(), vm = new Parts3D.VesselMesh(parts, { builder: true, ship: true, name: 'Arley Berk' }); hb.push(performance.now() - t0); vm.dispose(); } return { warm: t, hangar: hb[1], hangar0: hb[0] }; });
+    // (the hangar's rebuild six times: the first paints her parts' 2D art into their textures, cached for the rest: a cached
+    // rebuild is their median, as one build alone can catch a collection or the machine's other work)
+    const cold = await C.page.evaluate(() => { __sl.frame(true); const t = (Render3D.info().t || {}).shipWarm || null, parts = partsFromDesign(templateRows(TEMPLATES.arley)), hb = []; for (let i = 0; i < 6; i++) { const t0 = performance.now(), vm = new Parts3D.VesselMesh(parts, { builder: true, ship: true, name: 'Arley Berk' }); hb.push(+(performance.now() - t0).toFixed(1)); vm.dispose(); } const c = hb.slice(1).sort((a, b) => a - b); return { warm: t, hangar: c[2], hangar0: hb[0], builds: hb }; });
     const cdp = await C.ctx.newCDPSession(C.page);
     await C.page.evaluate(() => { __sea.warm(30); const S = Parts3D._ship; for (const k of [...S.models.keys()]) if (/^(bridgeL|deckhouseL|hbMidL|hbBowL|hbSternL|hangar|helipad|mastLattice|funnel|nRadarFC|nRadarAir)\b/.test(k)) S.models.delete(k); });
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
