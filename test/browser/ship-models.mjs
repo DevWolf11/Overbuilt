@@ -45,8 +45,10 @@
 // parts, 0.5-9 % of their pixels, every one on the grid's lines, the part's own pixels identical). The sea's, the phones'
 // and the pairs' still vary a little with how loaded the machine is (0-4.5 % of their pixels between two runs hours
 // apart), never on a ship's hull or superstructure: the far shore's detail at the horizon, funnel smoke, the HUD's minimap
-// and crew label (her own camera) and a turning radar's angle (warm() draws as many frames as the background work needs).
-// So read a FAIL there with --sheets (WP16a a1's base and head: every differing pixel was one of those). No console errors
+// and crew label (her own camera); a turning radar's angle no longer ([WP16a a2]: draw() sets every turning radar, rotor
+// and prop back to rest before a picture, since warm() draws as many frames as the background work needs, which differs
+// between trees). So read a FAIL there with --sheets (WP16a a1's base and head: every differing pixel was one of those).
+// No console errors
 // (App.frame swallows them).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -152,7 +154,13 @@ const HELPERS = () => {
       Flight.impactCam = { at: { x: at.x, y: at.y, z: at.z }, look: { x: lk.x, y: lk.y, z: lk.z }, until: 1e15, t0: 0 };
     },
     free() { Flight.impactCam = null; document.body.classList.remove('impactcam'); },
-    draw(n = 6) { for (let i = 0; i < n; i++) { Flight.updateCamera(); Render3D.renderFlight(Flight, 1 / 60, true); } },
+    // (every turning radar, rotor and prop of every craft set back to its rest angle first: their angle grows by a step
+    // every frame drawn, and warm() draws as many frames as the background work needs, which differs between two trees,
+    // so without this a picture's radar would face wherever that run left it; after it, n frames on from rest)
+    draw(n = 6) {
+      for (const v of Flight.vessels || []) { const vm = Render3D.meshOf(v); if (vm && vm.list) for (const rig of vm.list) if (typeof rig.fspin === 'number') rig.fspin = 0; }
+      for (let i = 0; i < n; i++) { Flight.updateCamera(); Render3D.renderFlight(Flight, 1 / 60, true); }
+    },
     // her own camera as she launched: the flight run n steps of 1/60 s (the same steps on every run, never the wall
     // clock), each frame drawn paused: the water's ripples drift only on frames drawn unpaused (render3d: S.waterT), so
     // every sea picture of a run, whatever ships it takes and in whatever order, has the ripples where the first has them
