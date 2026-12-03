@@ -198,6 +198,78 @@ r = await ev(() => {
   return { n, hulls, out };
 });
 ok(`every ship hull is lofted (clashing as its loft: ${r.hulls}) and every other ship part's model lies inside its box (${r.n} parts)`, r.hulls >= 3 && r.n >= 3 && !r.out.length, JSON.stringify(r));
+// 3f. [WP16b] the hulls' dressing (shipDress: rails, bulwarks, bitts, fairleads, cleats, hatches, vents, windlasses,
+// anchors and chains, bilge keels, the transom's fittings, the one-piece hulls' own, and the shafts and A-brackets hung on
+// each screw), on every stock ship and on each hull class's cluttered deck (a stock ship's hulls with a console every 1.6 m
+// down the centre line and both sides): every vertex a hull hangs within that hull's side outline (keel to 1.3 m over the
+// deck line; 0.4 m aft of a transom at most), |z| within its depth's half (1.5 cm), none inside another part's box (a
+// screw's shafts too), none within 1 m of the bridge eye (as render3d's bridgeEye puts it, before eyeOut); tall rods (the
+// ensign staff, the RIB's arch) exempt and listed; the same geometry built twice
+r = await ev(() => {
+  const S = Parts3D._ship, designs = [], byCls = new Map();
+  for (const k in TEMPLATES) if (TEMPLATES[k].kind === 'ship') {
+    const ps = partsFromDesign(templateRows(TEMPLATES[k]));
+    designs.push([k, ps]);
+    for (const p of ps) if (p.def.shull && !((p.rot || 0) & 3) && !byCls.has(p.def.shull.cls)) byCls.set(p.def.shull.cls, k);
+  }
+  // a cluttered deck per hull class: a stock ship's hulls (as she joins them) with a console every 1.6 m along the centre
+  // line and down each side, every deck place filled
+  for (const [c, k] of byCls) {
+    const hs = partsFromDesign(templateRows(TEMPLATES[k])).filter((p) => p.def.shull), add = [];
+    for (const h of hs) {
+      if ((h.rot || 0) & 3) continue;
+      const D = shHullDress(h.def), H = shullOf(h.def);
+      for (let x = H.x0 + 0.8; x < H.x1 - 0.8; x += 1.6) { const [yd, bd] = D.edge(x); for (const z of bd > 1.4 ? [0, bd - 0.6, 0.6 - bd] : [0]) add.push(makePart('consoleS', h.x + x, h.y + yd + 0.7, { z: partZ(h) + z })); }
+    }
+    designs.push([k + '+clutter(' + c + ')', hs.concat(add)]);
+  }
+  const bad = [], tall = new Set(), seen = { designs: 0, verts: 0, screw: 0 };
+  let same = true;
+  for (const [k, ps] of designs) {
+    seen.designs++;
+    const vm = new Parts3D.VesselMesh(ps, {}), hash = [];
+    for (let pass = 0; pass < 2; pass++) {
+      for (const rig of vm.list) S.dropDress(rig);
+      S.drain(S.shipDress(vm, ps));
+      let h = 0;
+      for (const rig of vm.list) for (const m of rig.dressMeshes || []) { const P = m.geometry.attributes.position.array; for (let i = 0; i < P.length; i++) h = (Math.imul(h, 31) + Math.round(P[i] * 1e4)) | 0; }
+      hash.push(h);
+    }
+    if (hash[0] !== hash[1]) { same = false; bad.push(`${k}: not the same twice`); }
+    const c = findControlPart(ps), R0 = c ? partRect(c) : null, eye = c ? [R0.r, R0.t + 1.2, partZ(c)] : null;
+    const others = ps.filter((p) => !p.def.shull && !p.def.inner).map((p) => ({ p, b: shipBox(p) }));
+    for (const rig of vm.list) {
+      const p = rig.part, d = p.def;
+      for (const m of rig.dressMeshes || []) {
+        const P = m.geometry.attributes.position;
+        if (!d.shull) seen.screw += P.count; // (a screw's shafts and A-brackets: under the hull, hung on the screw: out of other parts' boxes)
+        if (d.shull && m.userData.tall) { tall.add(`${d.type}:${P.count}`); continue; }
+        const H = d.shull ? shullOf(d) : null, R = H && H.rings, hd = partDepth(p) / 2, z0 = partZ(p), turned = !H || (p.rot || 0) & 3;
+        const ring = (x) => { if (!R) return null; if (x <= R[0].x) return R[0]; for (let i = 1; i < R.length; i++) if (x <= R[i].x) { const a = R[i - 1], b = R[i], t = (x - a.x) / (b.x - a.x || 1); return { yk: a.yk + (b.yk - a.yk) * t, yd: a.yd + (b.yd - a.yd) * t }; } return R[R.length - 1]; };
+        let worst = null;
+        for (let i = 0; i < P.count; i++) {
+          seen.verts++;
+          const vx = P.getX(i), vy = P.getY(i), vz = P.getZ(i);
+          let why = null;
+          if (!turned) {
+            const x = vx - p.x, y = vy - p.y, z = vz - z0, rr = ring(x);
+            if (x < H.x0 - 0.4 - 0.015 || x > H.x1 + 0.015) why = `x ${x.toFixed(3)} past ${H.x0.toFixed(2)}..${H.x1.toFixed(2)}`;
+            else if (y < rr.yk - 0.015) why = `y ${y.toFixed(3)} under the keel ${rr.yk.toFixed(3)} at x ${x.toFixed(2)}`;
+            else if (y > rr.yd + 1.3 + 0.015) why = `y ${y.toFixed(3)} over the deck ${rr.yd.toFixed(3)} + 1.3 at x ${x.toFixed(2)}`;
+            else if (Math.abs(z) > hd + 0.015) why = `|z| ${Math.abs(z).toFixed(3)} past ${hd}`;
+          }
+          if (!why) for (const o of others) { const B = o.b; if (o.p === p) continue; if (vx > B[0] + 0.01 && vx < B[1] - 0.01 && vy > B[2] + 0.01 && vy < B[3] - 0.01 && vz > B[4] + 0.01 && vz < B[5] - 0.01) { why = `inside ${o.p.def.type}'s box`; break; } }
+          if (!why && eye && Math.hypot(vx - eye[0], vy - eye[1], vz - eye[2]) < 1) why = 'within 1 m of the bridge eye';
+          if (why) { worst = `${k} ${d.type}@${p.x}: ${why} (${vx.toFixed(2)},${vy.toFixed(2)},${vz.toFixed(2)})`; break; }
+        }
+        if (worst) bad.push(worst);
+      }
+    }
+    vm.dispose();
+  }
+  return { ...seen, same, tall: [...tall], bad: bad.slice(0, 12), nBad: bad.length };
+});
+ok(`the hulls' dressing stands on its hulls, out of other parts and the bridge eye, the same twice (${r.designs} designs, ${r.verts} vertices, ${r.screw} on screws; tall: ${r.tall.join(' ')})`, r.designs >= 12 && r.verts > 20000 && r.screw > 0 && r.same && !r.nBad, JSON.stringify(r));
 await ev(() => App.setPreview3D(false));
 
 // 4. cheap enough to run on every pointer move: snap against a whole jet

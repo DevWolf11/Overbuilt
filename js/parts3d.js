@@ -2519,13 +2519,13 @@ const Parts3D = (() => {
       }
     }
     out.push(...g.pieces('mid'));
-    // the grab line along the top, outboard, on pads every 0.6 m (Ø 4 cm, 3.5 cm over the tube)
+    // the grab line (Ø 4 cm) lying along the tube's outboard shoulder, 30° up from its widest: clear of the deck's plane
+    // by over 3 cm (it hung a centimetre over it on pads, a relief the tiers would flicker)
     for (const s of [-1, 1]) {
-      const P = hullResample(T.pts.map(([x, y, z]) => [x, y, s * z]), 0.6).filter((q, i, A) => i > 0 && i < A.length - 1), up = r + 0.055;
+      const P = hullResample(T.pts.map(([x, y, z]) => [x, y, s * z]), 0.6).filter((q, i, A) => i > 0 && i < A.length - 1), up = r + 0.02;
       if (P.length < 2) continue;
-      const L = P.map(([x, y, z]) => [x, y + up * 0.8, z + s * up * 0.6]);
+      const L = P.map(([x, y, z]) => [x, y + up * 0.5, z + s * up * 0.866]);
       hullSweep(g, L, 0.02, 6, () => SC.k(grey, 0.5), [true, true]);
-      for (let i = 0; i < P.length; i += 2) { const [x, y, z] = P[i]; g.place([x, y + r * 0.8, z + s * r * 0.6], 0).box(-0.06, 0.06, -0.02, 0.06, -0.04, 0.04, SC.k(grey, 0.5), '-y').frame(); }
     }
     return out.concat(g.pieces('fine'));
   }
@@ -2618,62 +2618,26 @@ const Parts3D = (() => {
     const ps = parts.filter((p) => p && p.def && vm.items.get(p));
     const hulls = ps.filter((p) => p.def.shull);
     if (!hulls.length) return;
-    const others = ps.filter((p) => !p.def.shull && !p.def.inner).map((p) => ({ p, b: shipBox(p) }));
-    const blocked = (b, skip) => { for (const o of others) { if (o.p === skip) continue; const B = o.b; if (b[0] < B[1] + 0.2 && b[1] > B[0] - 0.2 && b[2] < B[3] + 0.2 && b[3] > B[2] - 0.2 && b[4] < B[5] + 0.2 && b[5] > B[4] - 0.2) return true; } return false; };
+    const others = shDressBoxes(ps), blocked = (b) => shBlocked(others, b);
     // the ship's hulls along x (unturned ones: a turned hull, a flying boat's on a plane, is dressed on its own)
     let hx0 = Infinity, hx1 = -Infinity;
     for (const p of hulls) { const R = partRect(p); hx0 = Math.min(hx0, R.l); hx1 = Math.max(hx1, R.r); }
     const mid0 = hx0 + 0.3 * (hx1 - hx0), mid1 = hx1 - 0.3 * (hx1 - hx0);
     const M4 = (p) => new THREE.Matrix4().makeRotationZ(((p.rot || 0) & 3) * (Math.PI / 2)).setPosition(p.x, p.y, partZ(p));
     const hang = (p, list) => { const rig = vm.items.get(p); if (!rig || !list.length) return; const M = M4(p); for (const pc of list) pc[0].applyMatrix4(M); dressRig(vm, rig, list); };
-    // rails: every unturned hull's runs gathered per side and height in the vessel's frame, joined where they meet, cut
-    // where a part stands; the stanchions laid along each joined run, each hung on the hull it stands on
-    const runs = new Map();
-    for (const p of hulls) {
-      const d = p.def, D = shHullDress(d), c = (ctxUse(d) && vm.ctxOf(p)) || {}; // (no context worked out where no CTX_USE row asks)
-      if (c.stealth || (p.rot || 0) & 3) continue;
-      for (const [x0, x1, side, h, n, step] of D.rails) {
-        const k = side + '|' + h + '|' + n + '|' + step;
-        if (!runs.has(k)) runs.set(k, []);
-        runs.get(k).push({ p, a: p.x + x0, b: p.x + x1, side, h, n, step, D });
-      }
-    }
+    // rails (parts.js shRailRuns: the runs joined across joints and cut where parts stand, as the 2D art draws them): each
+    // part's stanchions as boxes and its lifelines as one tube along them, in the part's frame
     const pieceFor = new Map(); // part -> [pieces]
     const add = (p, list) => { if (!list || !list.length) return; let L = pieceFor.get(p); if (!L) pieceFor.set(p, (L = [])); L.push(...list); };
     const railG = new Map(); // part -> { g: its stanchions' SG, paint, Mi: its frame undone }
-    // the deck fittings' feet in the vessel's frame (unturned hulls): no stanchion stands in a fairlead or a cleat
-    const feet = [];
-    for (const p of hulls) if (!((p.rot || 0) & 3)) for (const it of shHullDress(p.def).items) { const f = it.foot, z = partZ(p); feet.push([p.x + f[0] - 0.06, p.x + f[1] + 0.06, z + f[2] - 0.06, z + f[3] + 0.06]); }
-    const onFoot = (x, z) => feet.some((f) => x > f[0] && x < f[1] && z > f[2] && z < f[3]);
     const railOf = (p) => { let r = railG.get(p); if (!r) railG.set(p, (r = { g: SG(null), paint: SC.paint(skinFor(shipSkin(p.skin, p.def), p.def)), Mi: M4(p).invert() })); return r; };
-    for (const R of runs.values()) {
-      R.sort((u, v) => u.a - v.a);
-      const spans = [];
-      for (const r of R) { const last = spans[spans.length - 1]; if (last && r.a <= last.b + 0.05) { last.b = Math.max(last.b, r.b); last.segs.push(r); } else spans.push({ a: r.a, b: r.b, segs: [r] }); }
-      for (const sp of spans) {
-        const r0 = sp.segs[0], { side, h, n, step } = r0, at = (x) => { const sg = sp.segs.find((q) => x >= q.a - 1e-6 && x <= q.b + 1e-6) || sp.segs[0], [yd, bd] = sg.D.edge(x - sg.p.x); return { y: sg.p.y + yd, z: partZ(sg.p) + side * Math.max(0.1, bd - 0.1), p: sg.p }; };
-        // the free stretches: the run less every other part's box over it (and 0.2 m round)
-        let free = [[sp.a, sp.b]];
-        for (const o of others) {
-          const B = o.b, y = at(Math.min(Math.max((B[0] + B[1]) / 2, sp.a), sp.b));
-          if (!(B[5] + 0.2 > y.z - 0.05 && B[4] - 0.2 < y.z + 0.05 && B[3] + 0.2 > y.y && B[2] - 0.2 < y.y + h)) continue;
-          const c0 = B[0] - 0.2, c1 = B[1] + 0.2;
-          free = free.flatMap(([u, v]) => (c1 <= u || c0 >= v ? [[u, v]] : [[u, Math.min(v, c0)], [Math.max(u, c1), v]].filter(([a, b]) => b - a > 1e-6)));
-        }
-        for (const [u, v] of free) {
-          if (v - u < 1.5) continue;
-          const k = Math.max(1, Math.round((v - u) / step)), st = [];
-          for (let j = 0; j <= k; j++) st.push(at(u + ((v - u) * j) / k));
-          // the stanchions, and the lifelines as one tube a part along its stanchions (to the next one past it)
-          for (let j = 0; j <= k; ) {
-            const p0 = st[j].p, { g, paint, Mi: M } = railOf(p0), pts = [];
-            let j1 = j;
-            while (j1 <= k && st[j1].p === p0) j1++;
-            for (let i = j; i <= Math.min(j1, k); i++) { const q = st[i], xv = u + ((v - u) * i) / k, loc = new THREE.Vector3(xv, q.y, q.z).applyMatrix4(M); pts.push([loc.x, loc.y, loc.z]); if (i < j1 && !onFoot(xv, q.z)) g.box(loc.x - 0.03, loc.x + 0.03, loc.y, loc.y + h, loc.z - 0.03, loc.z + 0.03, paint, '-y'); }
-            if (pts.length > 1) for (let m = 1; m <= n; m++) { const yy = (h * m) / n - (m === n ? 0.05 : 0); hullSweep(g, pts.map((q) => [q[0], q[1] + yy, q[2]]), 0.02, 6, () => paint, null); }
-            j = j1;
-          }
-        }
+    const RR = shRailRuns(ps, (p) => !!((ctxUse(p.def) && vm.ctxOf(p)) || {}).stealth); // (no context worked out where no CTX_USE row asks)
+    for (const [p, list] of RR) {
+      const { g, paint, Mi: M } = railOf(p), loc = (q) => { const v = new THREE.Vector3(q[0], q[1], q[2]).applyMatrix4(M); return [v.x, v.y, v.z]; };
+      for (const { st, pts, n, h } of list) {
+        for (const q of st) if (q[3]) { const l = loc(q); g.box(l[0] - 0.03, l[0] + 0.03, l[1], l[1] + h, l[2] - 0.03, l[2] + 0.03, paint, '-y'); }
+        const P = pts.map(loc);
+        if (P.length > 1) for (let m = 1; m <= n; m++) { const yy = (h * m) / n - (m === n ? 0.05 : 0); hullSweep(g, P.map((q) => [q[0], q[1] + yy, q[2]]), 0.02, 6, () => paint, null); }
       }
     }
     for (const [p, r] of railG) add(p, r.g.pieces('fine'));
@@ -2685,15 +2649,19 @@ const Parts3D = (() => {
       // a bow's bulwark (near): a plate on the deck edge, flush with the topsides under it, 8 cm thick, capped
       if (D.bulwark && !stealth) {
         const B = D.bulwark, R = H.rings.filter((r) => r.x >= B.x0 - 1e-6 && r.bd > 0.2), g = SG(S);
-        if (R.length >= 2 && !inBox([R[0].x, R[R.length - 1].x, -R[0].bd, R[0].bd, R[0].yd, R[R.length - 1].yd + B.h])) {
+        if (R.length >= 2) {
           for (const s of [-1, 1]) {
+            // (culled a ring bay at a time, each side its own: a gun on the foredeck takes the bays beside it alone)
+            const ok = [];
+            for (let i = 0; i + 1 < R.length; i++) { const a = R[i], b = R[i + 1], z0 = Math.min(a.bd, b.bd) - 0.08, z1 = Math.max(a.bd, b.bd); ok.push(!inBox([a.x, b.x, s > 0 ? z0 : -z1, s > 0 ? z1 : -z0, Math.min(a.yd, b.yd), Math.max(a.yd, b.yd) + B.h])); }
             for (let i = 0; i + 1 < R.length; i++) {
+              if (!ok[i]) continue;
               const a = R[i], b = R[i + 1], ao = [a.x, a.yd, s * a.bd], bo = [b.x, b.yd, s * b.bd], ai = [a.x, a.yd, s * (a.bd - 0.08)], bi = [b.x, b.yd, s * (b.bd - 0.08)], up = (q) => [q[0], q[1] + B.h, q[2]], col = SC.k(paint, 1.02);
               g.region(); { const n = [0, 0, s]; const ix = [ao, bo, up(bo), up(ao)].map((q) => g.v(q, n, col)); g.tw(ix[0], ix[1], ix[2], n).tw(ix[0], ix[2], ix[3], n); }
               g.region(); { const n = [0, 0, -s]; const ix = [ai, bi, up(bi), up(ai)].map((q) => g.v(q, n, SC.k(paint, 0.92))); g.tw(ix[0], ix[1], ix[2], n).tw(ix[0], ix[2], ix[3], n); }
               g.region(); { const n = [0, 1, 0]; const ix = [up(ao), up(bo), up(bi), up(ai)].map((q) => g.v(q, n, col)); g.tw(ix[0], ix[1], ix[2], n).tw(ix[0], ix[2], ix[3], n); }
+              for (const [r, sg, end] of [[a, -1, i === 0 || !ok[i - 1]], [b, 1, i + 2 === R.length || !ok[i + 1]]]) if (end) { const n = [sg, 0, 0]; g.region(); const ix = [[r.x, r.yd, s * r.bd], [r.x, r.yd, s * (r.bd - 0.08)], [r.x, r.yd + B.h, s * (r.bd - 0.08)], [r.x, r.yd + B.h, s * r.bd]].map((q) => g.v(q, n, paint)); g.tw(ix[0], ix[1], ix[2], n).tw(ix[0], ix[2], ix[3], n); }
             }
-            for (const [r, sg] of [[R[0], -1], [R[R.length - 1], 1]]) { const n = [sg, 0, 0]; g.region(); const ix = [[r.x, r.yd, s * r.bd], [r.x, r.yd, s * (r.bd - 0.08)], [r.x, r.yd + B.h, s * (r.bd - 0.08)], [r.x, r.yd + B.h, s * r.bd]].map((q) => g.v(q, n, paint)); g.tw(ix[0], ix[1], ix[2], n).tw(ix[0], ix[2], ix[3], n); }
           }
           list.push(...g.pieces('near'));
         }
@@ -2708,7 +2676,7 @@ const Parts3D = (() => {
         else if (it.k === 'cleat') list.push(...FIT.cleat(o));
         else if (it.k === 'hatch') list.push(...FIT.hatch(it.w, it.w, o));
         else if (it.k === 'vent') list.push(...FIT.vent('mushroom', o));
-        else if (it.k === 'windlass') { const g = SG(null), k = D.k; g.place([it.x, it.y, it.z], 0).box(-0.6 * k, 0.6 * k, 0, 0.12 * k, -0.8 * k, 0.8 * k, SC.steelDark, '-y').cyl([0, 0.5 * k, -0.75 * k], [0, 0.5 * k, 0.75 * k], 0.28 * k, 0.28 * k, SC.steelDark, { seg: 12 }); for (const z of [-0.55, 0.55]) g.box(-0.4 * k, 0.4 * k, 0.12 * k, 0.5 * k, z * k - 0.06 * k, z * k + 0.06 * k, SC.steelDark); list.push(...g.pieces('near')); }
+        else if (it.k === 'windlass') { const g = SG(null), k = it.kw || D.k; g.place([it.x, it.y, it.z], 0).box(-0.6 * k, 0.6 * k, 0, 0.12 * k, -0.8 * k, 0.8 * k, SC.steelDark, '-y').cyl([0, 0.5 * k, -0.75 * k], [0, 0.5 * k, 0.75 * k], 0.28 * k, 0.28 * k, SC.steelDark, { seg: 12 }); for (const z of [-0.55, 0.55]) g.box(-0.4 * k, 0.4 * k, 0.12 * k, 0.5 * k, z * k - 0.06 * k, z * k + 0.06 * k, SC.steelDark); list.push(...g.pieces('near')); }
       }
       // the anchors in their hawse pipes (a dark lip 8 cm proud of the side, the anchor stowed under it) and their chains
       if (!stealth) D.anchors.forEach((A, i) => {
@@ -2786,21 +2754,22 @@ const Parts3D = (() => {
       yield;
     }
     // the shafts and A-brackets to each screw, hung on the screw's rig: the shaft forward from its boss into the hull,
-    // two struts from just ahead of the propeller up to the hull's bottom (red: under the waterline)
+    // two struts from just ahead of the propeller up to the hull's bottom (red: under the waterline; no boss round the shaft:
+    // its faces a few cm off the shaft's read as a relief under 3 cm)
     for (const q of ps) {
       const d = q.def;
       if (d.style !== 'screw' || (q.rot || 0) & 3) continue;
       const hz = partZ(q), x0 = q.x + d.w * 0.5, y = q.y, hb = Math.min(0.2, d.w * 0.32) * 0.45, hull = (x) => hulls.find((h) => { const R = partRect(h); return x >= R.l && x <= R.r && !(h.rot & 3); });
       const bottom = (x) => { const h = hull(x); if (!h) return null; const P = shullRing(h.def.shull, x - h.x).P, K = SHULL_K, z = Math.abs(hz - partZ(h)); let yb = null; for (let j = K - 1; j >= (K + 1) / 2; j--) { const a = j === K - 1 ? 0 : j + 1, ya = P[2 * a], za = Math.abs(P[2 * a + 1]), y2 = P[2 * j], zb = Math.abs(P[2 * j + 1]); if ((za - z) * (zb - z) <= 0 && za !== zb) { yb = h.y + ya + ((y2 - ya) * (z - za)) / (zb - za); break; } } return yb; };
-      let xe = null;
-      for (let x = x0; x < x0 + 14; x += 0.25) { const yb = bottom(x); if (yb != null && yb <= y + hb) { xe = x + 0.3; break; } }
+      // (the shaft rises forward at up to 1 in 5 to where it meets her bottom: a screw hung under the keel too)
+      let xe = null, sl = 0;
+      for (let x = x0 + 0.25; x < x0 + 16; x += 0.25) { const yb = bottom(x); if (yb == null) continue; const need = (yb - y - hb) / (x - x0); if (need <= 0.2) { xe = x + 0.3; sl = Math.max(0, need); break; } }
       if (xe == null) continue;
-      const g = SG(null), xs = x0 + 0.55, yb = bottom(xs);
-      g.cyl([x0 - 0.02, y, hz], [xe, y, hz], hb, hb, SC.steelDark, { seg: 10, caps: [true, false] });
+      const g = SG(null), xs = x0 + 0.55, ys = y + sl * (xs - x0), yb = bottom(xs);
+      g.cyl([x0 - 0.02, y, hz], [xe, y + sl * (xe - x0), hz], hb, hb, SC.steelDark, { seg: 10, caps: [true, false] });
       list0: {
-        if (yb == null || yb - y < 0.25) break list0;
-        g.cyl([xs - 0.12, y, hz], [xs + 0.12, y, hz], hb * 1.6, hb * 1.6, SC.red, { seg: 10 });
-        for (const s of [-1, 1]) g.cyl([xs, y + hb, hz], [xs + 0.3, yb + 0.25, hz + s * Math.min(0.9, (yb - y) * 0.7)], 0.06, 0.06, SC.red, { seg: 6, smooth: false });
+        if (yb == null || yb - ys < 0.25) break list0;
+        for (const s of [-1, 1]) g.cyl([xs, ys + hb, hz], [xs + 0.3, yb + 0.25, hz + s * Math.min(0.9, (yb - ys) * 0.7)], 0.06, 0.06, SC.red, { seg: 6, smooth: false });
       }
       const rig = vm.items.get(q);
       if (rig) dressRig(vm, rig, g.pieces('near'));

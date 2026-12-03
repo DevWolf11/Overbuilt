@@ -374,7 +374,7 @@ const CAPS_B = { // [WP16b] hulls and their dressing (the far loft midOnly, the 
   lcHull: { midOnly: 1250, mid: 12, near: 1500, fine: 0 },
   pontoon: { midOnly: 710, mid: 0, near: 740, fine: 0 },
   stepHull: { midOnly: 1190, mid: 0, near: 1310, fine: 0 },
-  dress: { midOnly: 0, mid: 0, near: 6000, fine: 9000 },
+  dress: { midOnly: 0, mid: 0, near: 6000, fine: 10000 },
 };
 const CAPS_C = { // [WP16c] superstructure, drive, kit
   bridgeM: { old: true, midOnly: 0, mid: 22, near: 0, fine: 0 },
@@ -1543,6 +1543,7 @@ const counts = {};
     t(`7d picking: ${rays.length} rays at every part from nine sides pick what they pick with her rigs alone (${same} the same; ${mergedHit} on parts whose meshes are merged away)`, same === rays.length && mergedHit > rays.length / 4, short({ same, n: rays.length, mergedHit }));
 
     // ---- 7e the bake: a wreck folds her rigs alone (whatever her tier hid), her layers kept and charred with her
+    frames(vm, v, q(30)); // [WP16b] (seen at T0 first, her fine chunks built: her hulls' rails are fine pieces, and layers short of a class are baked whole, let go)
     v.wreck = true; frames(vm, v, q(0.2), 3); // (at T3: every rig hidden for its tier)
     const want3 = [];
     for (const r of vm.list) S.bakeList(r, want3);
