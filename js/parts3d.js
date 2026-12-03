@@ -2049,6 +2049,10 @@ const Parts3D = (() => {
     const H = shullOf(d), R = H.rings, nr = R.length, D = shHullDress(d), bt = shullBand(d), lo = H.wl - bt / 2, hi = H.wl + bt / 2, camo = !!(S && S.camo);
     const pos = TR.pos, nt = TR.code.length, xs = TR.xs, C = D.cut, cls = d.shull.cls;
     const paint = SC.paint(S), SP = !camo && S && S.band ? shStripe(d) : null, bandC = SP ? S.band.map((c) => hexLin(c)) : null;
+    // a landing craft's ramp read on her fore end plate (its frame, its panels between four stiffeners), and a flying boat's step (its face
+    // between the two rings that make it, and the side over it to the boot-top, dark as the 2D art's)
+    const RP = near && d.shull.ends && d.shull.ends.fore === 'ramp' ? (() => { const q = shRampLay(d); q.ribs = [1, 2, 3, 4].map((i) => q.y + (q.h * i) / 5); return q; })() : null;
+    const STEP = near && cls === 'one' && d.shull.step != null ? (() => { let a = -Infinity, b = Infinity; for (let i = 0; i + 1 < R.length; i++) if (R[i].x <= d.shull.step && R[i + 1].x >= d.shull.step) { a = R[i].x; b = R[i + 1].x; } return b - a < 0.5 ? [a, b] : null; })() : null;
     let ytop = -Infinity, ybot = Infinity;
     for (const r of R) { ytop = Math.max(ytop, r.yd); ybot = Math.min(ybot, r.yk); }
     // the triangles' groups: 0 deck, 1 side, 2 bottom, 3 the aft end's plate, 4 the fore end's, 5 a joint's end; slabs
@@ -2087,6 +2091,7 @@ const Parts3D = (() => {
       if (cls !== 'one') for (const x of frames) for (const c of [x - 0.3, x + 0.3]) lines[0].push({ t: 'x', c }); // (a small craft's deck: no frame bands, within 1.5 k)
       const T = D.transom;
       if (T && T.gate && !stealth) { for (const c of [-T.gate.z, T.gate.z]) lines[3].push({ t: 'z', c }); for (const c of [T.gate.y0, T.gate.y1]) lines[3].push({ t: 'y', c }); }
+      if (RP) { for (const c of [-RP.z + 0.12, RP.z - 0.12]) lines[4].push({ t: 'z', c }); lines[4].push({ t: 'y', c: RP.y + RP.h - 0.12 }); for (const c of RP.ribs) lines[4].push({ t: 'y', c }); }
     }
     for (const L of lines.flat().concat(local.map((l) => l.L))) L.n = LT[L.t];
     const tailLines = lines.map((Ls) => Ls.filter((L) => !L.plate));
@@ -2101,11 +2106,13 @@ const Parts3D = (() => {
         if (cls !== 'one') for (const x of frames) if (Math.abs(c[0] - x) < 0.3) return SC.deck;
         return wear(SC.nonSkid, Math.floor((c[0] - x0) / fsp), 0, 0, 0.7);
       }
+      if (STEP && g !== 0 && c[0] > STEP[0] && c[0] < STEP[1] && y < hi) return SC.k(y < lo ? SC.red : SC.boot, 0.5);
       if (y < lo) return SC.red;
       if (y < hi) return SC.boot;
       if (SP) for (const [c0, c1, ci] of bands) { const v = c[0] - SP.k * c[1]; if (v > c0 && v < c1) return bandC[ci]; }
       if (!near) return paint;
       let col = SC.k(paint, plateTone(c[0], g === 1 ? ydAt(c[0], i) - y : 0, g === 1 ? Math.sign(c[2]) : g));
+      if (RP && g === 4) return Math.abs(c[2]) > RP.z - 0.12 || y > RP.y + RP.h - 0.12 ? SC.k(col, 0.84) : SC.k(col, RP.ribs.filter((r) => y > r).length % 2 ? 0.89 : 0.96); // (its panels between the stiffeners in two tones)
       if (g === 3) { col = SC.k(col, 0.95); const T = D.transom; if (T && T.gate && !stealth && Math.abs(c[2]) < T.gate.z && y > T.gate.y0 && y < T.gate.y1) col = SC.k(col, 0.93); return col; }
       if (g !== 1 || stealth) return col;
       const gd = ydAt(c[0], i) - y;
@@ -2836,13 +2843,13 @@ const Parts3D = (() => {
       const one = d.shull.cls === 'one', Rn = H.rings;
       if (one && d.shull.tubes) { // a RIB: two jockey seats amidships, an A-frame arch over the transom (tall tubes) with its light and radome
         const g = SG(null), y = Rn[Rn.length >> 1].yd;
-        for (const x of [0.2, -0.7]) if (!inBox([x - 0.3, x + 0.3, -0.3, 0.3, y, y + 0.95])) g.box(x - 0.25, x + 0.25, y, y + 0.55, -0.22, 0.22, SC.rubber, '-y').box(x - 0.25, x + 0.25, y + 0.55, y + 0.9, -0.24, 0.24, SC.k(SC.rubber, 1.15));
+        for (const x of [0.2, -0.7]) if (!inBox([x - 0.3, x + 0.3, -0.3, 0.3, y, y + 0.95])) g.box(x - 0.25, x + 0.25, y, y + 0.55, -0.22, 0.22, SC.enamel, '-y').box(x - 0.25, x + 0.25, y + 0.55, y + 0.9, -0.24, 0.24, SC.rubber); // (a white moulded pedestal, its dark cushion on top: two black boxes read as nothing at 30 m)
         list.push(...g.pieces('near'));
         const xa = H.x0 + 0.55, [ya, ba] = shHullDress(d).edge(xa), zb = Math.max(0.3, ba - shTubeLay(d).r - 0.15), top = ya + 1.9;
         if (!inBox([xa - 0.1, xa + 0.1, -zb, zb, ya, top])) {
           const g2 = SG(null);
-          for (const s of [-1, 1]) g2.cyl([xa, ya, s * zb], [xa, top, s * zb], 0.03, 0.03, SC.white, { seg: 6, smooth: false });
-          g2.cyl([xa, top - 0.03, -zb], [xa, top - 0.03, zb], 0.03, 0.03, SC.white, { seg: 6, smooth: false, caps: [false, false] });
+          for (const s of [-1, 1]) g2.cyl([xa, ya, s * zb], [xa, top, s * zb], 0.045, 0.045, SC.white, { seg: 6, smooth: false }); // (Ø 9 cm: a stainless arch's legs)
+          g2.cyl([xa, top - 0.045, -zb], [xa, top - 0.045, zb], 0.045, 0.045, SC.white, { seg: 6, smooth: false, caps: [false, false] });
           g2.cyl([xa, top, 0], [xa, top + 0.12, 0], 0.17, 0.17, SC.white, { seg: 10 }).cyl([xa, top + 0.12, 0.3], [xa, top + 0.32, 0.3], 0.025, 0.025, SC.lamp, { seg: 6, smooth: false });
           list.push(...g2.pieces('fine', { tall: true })); DRESS_TALL.add('arch');
         }
@@ -2854,10 +2861,14 @@ const Parts3D = (() => {
           g.box(xa, xa + 0.08, y, y + 0.9, -(bd - 0.1), bd - 0.1, SC.k(paint, 0.97), '-y+z-z');
           list.push(...g.pieces('near'));
           const g2 = SG(null);
-          g2.place([xa + 0.6, y, 0], 0).box(-0.3, 0.3, 0, 0.12, -0.45, 0.45, SC.steelDark, '-y').cyl([0, 0.4, -0.35], [0, 0.4, 0.35], 0.22, 0.22, SC.steelDark, { seg: 10 }).frame();
+          // (the winch over the well walls' top, its cheeks yellow and its drum dark, as a landing craft's kedge winch: under them
+          // it was hidden from the side)
+          g2.place([xa + 0.6, y, 0], 0).box(-0.3, 0.3, 0, 0.12, -0.45, 0.45, SC.steelDark, '-y').cyl([0, 0.78, -0.36], [0, 0.78, 0.36], 0.26, 0.26, SC.steelDark, { seg: 10 });
+          for (const z of [-0.42, 0.42]) g2.slab([[-0.34, 0.12], [0.34, 0.12], [0.22, 1.1], [-0.22, 1.1]], z - 0.05, z + 0.05, SC.yellow);
+          g2.frame();
           list.push(...g2.pieces('near'));
           const g3 = SG(null);
-          for (const s of [-1, 1]) g3.rod([xa + 0.6, y + 0.4, s * 0.3], [xa + 1.8, y + 0.62, s * 0.3], 0.025, SC.steelDark, 6);
+          for (const s of [-1, 1]) g3.rod([xa + 0.6, y + 0.78, s * 0.3], [xa + 1.8, y + 0.62, s * 0.3], 0.025, SC.steelDark, 6);
           list.push(...g3.pieces('fine'));
         }
       }

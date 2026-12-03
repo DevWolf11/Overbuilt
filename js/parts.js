@@ -6660,8 +6660,10 @@ function shStripe(d) {
   return { k, bands: [[c - 0.6 * s, c + 0.6 * s, 0], [c - 1.15 * s, c - 0.8 * s, 1]] };
 }
 function shTubeLay(d) {
-  const H = shullOf(d), r = Math.min(0.25, d.h * 0.16), pts = [];
-  for (const q of H.rings) if (q.x >= H.x0 + r && q.x <= H.x1 - r * 0.8) pts.push([q.x, q.yd - r, Math.max(0.02, q.bd - r)]);
+  // (a fat tube on the gunwale, as a RIB's is: its top 0.8 r over the deck and its side out past the hull's, within the
+  // part's depth; it lay tangent inside the deck edge, three quarters of it inside her own hull)
+  const H = shullOf(d), r = Math.min(0.25, d.h * 0.16), pts = [], zo = (d.depth || d.h) / 2 - r - 0.01;
+  for (const q of H.rings) if (q.x >= H.x0 + r && q.x <= H.x1 - r * 0.8) pts.push([q.x, q.yd - 0.2 * r, Math.max(0.02, Math.min(q.bd - 0.45 * r, zo))]);
   return { r, pts };
 }
 function shRampLay(d) { const H = shullOf(d), q = H.rings[H.nr - 1]; return { x: q.x, y: q.yk, h: q.yd - q.yk, z: Math.max(0.1, q.bd - 0.05), t: 0.08 }; }
