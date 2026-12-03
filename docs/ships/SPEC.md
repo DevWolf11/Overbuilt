@@ -1075,9 +1075,11 @@ nearest point within `wayN` 2 lengths of her bow) lying between her bow and her 
 it the same way rather than be steered for her course straight away (the side had been picked afresh each time her
 course came clear, and from rest behind a hulk lying across her bow she shuttled ahead and astern for five minutes). A
 close hull more than 80° off her course, which those edges never see, is still not swept across: when the short way
-round to her ordered heading would carry her bow over one within `wayN` 2 lengths, her helm goes hard over the long way
-until it no longer does (an Arley at 8 m/s turning 127° to port for her zone across an Olivar adrift 210 m off her port
-bow had gone Full astern too late and hit it). A
+round to her ordered heading would carry her bow over one within `wayN` 2 lengths, her helm goes hard over the long
+way until it no longer does (an Arley at 8 m/s turning 127° to port for her zone across an Olivar adrift 210 m off her
+port bow had gone Full astern too late and hit it); a hull wholly abaft her middle is not, as her bow's sweep never
+reaches it (an Olivar passing an Arley 30 m off her port quarter was put hard over the wrong way and came within 7 m
+of it). A
 wreck standing within her draft and `shoal` 3 m of the surface (one settled on a shallow bed with an end out of the
 water) is met the same way; one deeper is passed over. Her way comes off only for a hull whose keel line lies within
 both half beams and `wayM` 20 m of her track ahead of her bow: Slow within `wayN` 2 lengths or `way[0]` 40 s, her helm

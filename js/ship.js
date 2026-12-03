@@ -5398,6 +5398,7 @@ const Ship = (() => {
     for (let i = 0; i < n; i += 6) {
       if (Math.abs(wrapAngle(STK[i + 5] - hdg)) <= 80 * DEG) continue; // (stopOff's)
       const x1 = STK[i + 1] * c + STK[i] * s, y1 = STK[i] * c - STK[i + 1] * s, x2 = STK[i + 3] * c + STK[i + 2] * s, y2 = STK[i + 2] * c - STK[i + 3] * s;
+      if (x1 <= 0 && x2 <= 0) continue; // ([WP10b] wholly abaft her middle: her bow's sweep never reaches it; an Olivar passing an Arley 30 m off her port quarter was put hard over the wrong way for her zone, and came within 7 m of it)
       const ex = x2 - x1, ey = y2 - y1, L2 = ex * ex + ey * ey, t = L2 > 1e-9 ? clamp(-(x1 * ex + y1 * ey) / L2, 0, 1) : 0, rm = Math.hypot(x1 + ex * t, y1 + ey * t);
       if (rm > nr) continue;
       const w = wv + STK[i + 4], hw = rm > w ? Math.asin(w / rm) : Math.PI / 2, b1 = Math.atan2(y1, x1), b2 = Math.atan2(y2, x2);
