@@ -213,7 +213,8 @@ const SHIP = {
     // larger of `wayM` and `lag` × her length more) unless she will turn clear of it in time (lateFor; [WP10b] fin-r-2:
     // for `turnT` s after it comes onto her track, foretold: the end she goes round within the way she will run in that
     // time at no more than `turnV` m/s and `turnK` × her length × the sine of the turn that clears it, the time counted
-    // from when her heading last swung the other way with her helm over toward her side for `turnH` s; then by her
+    // from when her heading last swung the other way with her helm over toward her side for `turnH` s, and late once her
+    // helm has been over `turnT` s with her heading and her way both still swinging the other way; then by her
     // measured turn, and never while her heading clears it
     // within `clrT` s). [WP10b] s1b-3: a close hull more than 80° off her course that her turn to the side would sweep
     // her bow across is gone round the long way (longWay). [WP10b] her engines stopped by her orders and her track ahead
@@ -5593,16 +5594,17 @@ const Ship = (() => {
       const ok = Number.isFinite(a.cg0) && now - a.cgAt < 2 && now > a.cgAt && a.cgU > 1 && u > 1, ps = heading(v, S);
       a.cgR = ok ? wrapAngle(cg - a.cg0) / (now - a.cgAt) : null; a.psR = ok ? wrapAngle(ps - a.ps0) / (now - a.cgAt) : null; a.cg0 = cg; a.ps0 = ps; a.cgAt = now; a.cgU = u;
     }
+    const hs = Number.isFinite(S.hold) && wrapAngle(S.hold - heading(v, S)) * sg > 0; // ([WP10b] s1s-2: her helm over toward her side, since a.hwT; kept whether or not a hull is yet within her stopping distance (a Vizby slowing in column, her helm hard over for 15 s, out of it for 5 s, had her clock begun again on its return and was called late only 113 m off at 7.7 m/s: 0.5 m from it))
+    if (!hs) a.hwT = null; else if (a.hwT == null || !(now - a.hwAt <= 1) || now < a.hwAt) a.hwT = now;
+    a.hwAt = now;
     if (g == null) return false; // (her heading's track clear too: she is turning away)
     if (!(now - a.ltAt <= 1) || now < a.ltAt) a.ltT = now; // ([WP10b] fin-r-2: since when a hull has lain on her track; s1b-4: on it, not merely about; from rest too, her way still gathering)
     a.ltAt = now;
     if (!(u > 1)) return false;
     const M = Math.max(NB.wayM, NB.lag * L), D = (V * V) / (2 * NB.stopA) + M + V * NB.stopT, gc = gapOn(STK, cg, n, wv, bow);
     if (D - M <= M || gc == null || gc >= D || g >= D) return false; // (on her heading's track and her way's, within it; ([WP10b] fin-r-2) not while that distance is mostly the margin M: a ship that slow is wayOf's alone)
-    const hs = Number.isFinite(S.hold) && wrapAngle(S.hold - heading(v, S)) * sg > 0; // ([WP10b] s1s-2: her helm over toward her side, since a.hwT)
-    if (!hs) a.hwT = null; else if (a.hwT == null || !(now - a.hwAt <= 1) || now < a.hwAt) a.hwT = now;
-    a.hwAt = now;
     if (hs && now - a.hwT >= NB.turnH && a.psR != null && a.psR * sg < 0) a.wrT = now; // ([WP10b] s1s-2: her heading still measured swinging the other way: her turn not yet begun)
+    if (hs && now - a.hwT >= NB.turnT && a.psR != null && a.psR * sg < 0 && a.cgR != null && a.cgR * sg < 0) return true; // ([WP10b] s1s-2: her helm over toward her side turnT s and her heading and her way both still swinging the other way: her turn is not coming (a Vizby on waterjets slowing astern in column, her helm hard to port 14 s, still swinging 1°/s to starboard, foretold afresh each think was called late only 84 m off at 8 m/s and touched)
     if (beyond) return true; // ([WP10b] s1s-1: the edge she goes round lies beyond the ±90° of her course her helm is given: no turn of hers clears it)
     const el = now - (a.wrT > a.ltT ? a.wrT : a.ltT);
     if (el < NB.turnT || a.cgR == null) { // ([WP10b] fin-r-2: foretold, to the end she goes round)

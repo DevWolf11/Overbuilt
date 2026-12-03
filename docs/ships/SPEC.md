@@ -1104,7 +1104,11 @@ bow 250 m off is passed by turning, 11-13 m clear, where going astern at once ha
 across is not); the time runs from when her heading was last measured swinging the other way once her helm had been
 over toward her side for `turnH` 4 s (before that her heading may still be answering her helm's earlier swing; in a
 rough sea a Vizby's heading pushed off her turn for 7 s had been foretold as turning, was called late only 165 m off
-and hit the hull still backing). She is late at once, whatever the turn, while the edge she goes round lies beyond the
+and hit the hull still backing), her helm's time kept whether or not a hull lies within that distance yet. Once her helm
+has been over `turnT` s with her heading and her way both still swinging the other way, her turn is not coming and she
+is late (a Vizby on waterjets slowing in column behind her leader, her helm hard over 14 s, still swung 1°/s the wrong
+way, and foretold afresh each think was called late only 84-113 m off at 8 m/s and came within 0.5-8 m of your ship;
+now 27-52 m, as at e839ebe). She is late at once, whatever the turn, while the edge she goes round lies beyond the
 ±90° of her course her helm is given (a Vizby at 9 m/s with her bow already 76° off her course had held her way for an
 end 114-167° off it and hit the hull); and a side first picked under way whose edge lies across her bow from her
 ordered heading starts the offset from her bow, as a changed side does (it had eased from her course across her bow,
