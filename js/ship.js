@@ -213,10 +213,11 @@ const SHIP = {
     // larger of `wayM` and `lag` × her length more) unless she will turn clear of it in time (lateFor; [WP10b] fin-r-2:
     // for `turnT` s after it comes onto her track, foretold: the end she goes round within the way she will run in that
     // time at no more than `turnV` m/s and `turnK` × her length × the sine of the turn that clears it, the time counted
-    // from when her heading last swung the other way; then by her measured turn, and never while her heading clears it
+    // from when her heading last swung the other way with her helm over toward her side for `turnH` s; then by her
+    // measured turn, and never while her heading clears it
     // within `clrT` s). [WP10b] s1b-3: a close hull more than 80° off her course that her turn to the side would sweep
     // her bow across is gone round the long way (longWay)
-    gapT: 3, lead: 8, side: 20, wayM: 20, wayN: 2, turn: 1, lag: 0.5, wayH: 0.5, wayD: 2, stopA: 0.22, stopT: 5, turnT: 12, turnK: 3, clrT: 6, turnV: 10, uwU: 3, uwK: 0.25,
+    gapT: 3, lead: 8, side: 20, wayM: 20, wayN: 2, turn: 1, lag: 0.5, wayH: 0.5, wayD: 2, stopA: 0.22, stopT: 5, turnT: 12, turnK: 3, clrT: 6, turnV: 10, turnH: 4, uwU: 3, uwK: 0.25,
     shoal: 3 }, // ([WP10b] S1: a wreck standing within her draft and `shoal` m of the surface is met as a hull lying stopped)
   // ---- waves (§5.1): at Moderate, [amplitude m, period s, direction ° from the swell's heading, phase rad]
   SEA: { calm: { a: 0.3, t: 0.75 }, moderate: { a: 1.0, t: 1.0 }, rough: { a: 2.5, t: 1.36 } }, // amplitude and period factors
@@ -5538,12 +5539,15 @@ const Ship = (() => {
   // the way she will run before her turn shows was her whole speed × turnT, and an Arley at 13 m/s, a Pegazus lying
   // 30° across her bow 250 m ahead, was late at once (157 m of it), went astern 43 s and was past at 98 s, where
   // 759159b turned and passed it 20 m off at 34 s; a ship that fast turns sooner, not later. [WP10b] s1s-2: and that
-  // time counts from when her heading last swung the other way (measured, as below): in a rough sea a Vizby at 10 m/s,
-  // her helm hard to port for a Higgens lying 290 m ahead, was swung 4° to starboard by the sea for 7 s; foretold as
-  // turning she was called late only at 12 s, 165 m off, and hit it at 34 s still backing (22 hits); the clock held
-  // while her heading went the wrong way, she is late at 8 s and 196 m and passes it 17 m off. [WP10b] s1b-4: and from when a
-  // hull first lay on her track, not when one was first about: a hull she had steered clear of, then met again on her
-  // track, began with its foretold time already spent
+  // time counts from when her heading last swung the other way (measured, as below) with her helm over toward her side
+  // for NBATTLE.turnH s (before that her heading may still be answering an earlier helm: an Olivar at 12 m/s whose
+  // ordered heading eased across her bow from her course to the hull's end was called late the moment it crossed, went
+  // astern 120 s with 5 reversals and was never past, where with her helm's own swing let be she passed): in a rough
+  // sea a Vizby at 10 m/s, her helm hard to port for a Higgens lying 290 m ahead, was swung 4° to starboard by the sea
+  // for 7 s; foretold as turning she was called late only at 12 s, 165 m off, and hit it at 34 s still backing (22
+  // hits); the clock held while her heading went the wrong way, she is late at 8 s and 196 m and passes it 17 m off.
+  // [WP10b] s1b-4: and from when a hull first lay on her track, not when one was first about: a hull she had steered
+  // clear of, then met again on her track, began with its foretold time already spent
   function lateFor(v, a, F, u, sg, n, wv, bow, L, g, dt) {
     const NB = SHIP.NBATTLE, S = v.sh, ve = v.vx * S.E.x + v.vy * S.E.y + v.vz * S.E.z, vn = v.vx * S.N.x + v.vy * S.N.y + v.vz * S.N.z, V = Math.hypot(ve, vn), cg = Math.atan2(ve, vn), now = clockOf(F);
     if (!(now - a.cgAt < 1) || now < a.cgAt) { // (her turn, her way's heading's and her heading's, over a second she made way ahead at over 1 m/s at both ends of: null till then)
@@ -5555,7 +5559,10 @@ const Ship = (() => {
     a.ltAt = now;
     const M = Math.max(NB.wayM, NB.lag * L), D = (V * V) / (2 * NB.stopA) + M + V * NB.stopT, gc = gapOn(STK, cg, n, wv, bow);
     if (D - M <= M || gc == null || gc >= D || g >= D) return false; // (on her heading's track and her way's, within it; ([WP10b] fin-r-2) not while that distance is mostly the margin M: a ship that slow is wayOf's alone)
-    if (a.psR != null && a.psR * sg < 0) a.wrT = now; // ([WP10b] s1s-2: her heading measured swinging the other way: her turn not yet begun)
+    const hs = Number.isFinite(S.hold) && wrapAngle(S.hold - heading(v, S)) * sg > 0; // ([WP10b] s1s-2: her helm over toward her side, since a.hwT)
+    if (!hs) a.hwT = null; else if (a.hwT == null || !(now - a.hwAt <= 1) || now < a.hwAt) a.hwT = now;
+    a.hwAt = now;
+    if (hs && now - a.hwT >= NB.turnH && a.psR != null && a.psR * sg < 0) a.wrT = now; // ([WP10b] s1s-2: her heading still measured swinging the other way: her turn not yet begun)
     const el = now - (a.wrT > a.ltT ? a.wrT : a.ltT);
     if (el < NB.turnT || a.cgR == null) { // ([WP10b] fin-r-2: foretold, to the end she goes round)
       const ge = dt > NB.wayD * DEG ? gapOn(STK, heading(v, S) + sg * (dt - NB.wayD * DEG), n, wv, bow) : null;

@@ -1098,7 +1098,8 @@ after the hull first lies on her track that is foretold, as her turn can't show 
 gap on the last heading short of the one that clears it) is nearer than the way she will still run in that time, at no
 more than `turnV` 10 m/s (at her whole speed an Arley at 13 m/s went astern at once for a hull she turned past 20 m off),
 and `turnK` 3 lengths × the sine of the turn that clears it from her heading; the time runs from when her heading was
-last measured swinging the other way (in a rough sea a Vizby's heading pushed off her turn for 7 s had been foretold as
+last measured swinging the other way once her helm had been over toward her side for `turnH` 4 s (before that her
+heading may still be answering her helm's earlier swing; in a rough sea a Vizby's heading pushed off her turn for 7 s had been foretold as
 turning, was called late only 165 m off and hit the hull still backing) (a hull lying obliquely across her bow 250 m off is passed by
 turning, 11-13 m clear, where going astern at once had come within 9 m of it; one square across is not). After it, it is
 measured (her way's heading's turn and her heading's over each second she made way ahead throughout, as a circle at her
