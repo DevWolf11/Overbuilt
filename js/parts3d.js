@@ -4369,10 +4369,12 @@ void main() {
     return true;
   }
   // Every part model a ship can show, built now (the flight's load: the player's ship and the ships the flight can
-  // bring): parts as Flight or Ship make them, worked out in a context of their own (a throwaway table: the same keys);
-  // its far stand-ins too. The time it took (ms).
-  function shipWarm(parts, salt, name) {
+  // bring): parts as Flight or Ship make them, worked out in a context of their own (a throwaway table on copies of the
+  // parts, the same keys: the live parts' own context, with her real salt and name, is her VesselMesh's to make); its far
+  // stand-ins too. The time it took (ms).
+  function shipWarm(parts0, salt, name) {
     need(); ensureShared();
+    const parts = parts0.map((p) => (p && p.def ? { ...p } : p)); // (copies: a context kept on a live part would hold this salt over her own)
     const t0 = performance.now(), T = shipCtxKeep(parts, salt || 0, name || '', true);
     for (const p of parts) {
       const d = p.def;
@@ -4676,7 +4678,11 @@ void main() {
       const J = SL.q[0], s0 = performance.now();
       let r;
       J.vm.sl.what = '';
-      try { r = J.it.next(); } catch (err) { console.error('Parts3D: a ship layer job failed (her rigs drawn instead)', err); r = { done: true, value: null }; J.vm.sl.broken = true; }
+      try { r = J.it.next(); } catch (err) {
+        r = { done: true, value: null };
+        if (J.kind === 'dress') { console.error('Parts3D: a ship\'s dressing failed (she goes without the rest of it)', err); const S2 = J.vm.sl; S2.dress = 2; S2.dressV++; S2.dirty = true; } // (what was hung kept; her merge goes on)
+        else { console.error('Parts3D: a ship layer job failed (her rigs drawn instead)', err); J.vm.sl.broken = true; }
+      }
       SL.stats.steps++;
       L.push([J.kind, performance.now() - s0, J.vm.sl.what || '']);
       if (r.done) { SL.q.shift(); J.done = true; if (J.vm.sl.jobs[J.kind] === J) J.vm.sl.jobs[J.kind] = null; }
@@ -4886,7 +4892,7 @@ void main() {
       yield;
     }
     for (const p of vm.sparts) { // (a rig a step: a part's materials may paint its textures)
-      if (vm.items.has(p)) continue;
+      if (vm.items.has(p) || !vm.sparts.includes(p)) continue; // (one lost meanwhile: none)
       const rig = vm.add(p);
       rig.root.visible = false;
       vm.sl.what = 'rig ' + p.def.type;
@@ -4904,6 +4910,11 @@ void main() {
       const T = o.quality === 'low' ? TIERS.low : TIERS.high, t = slTierOf(S.tier, o.k, o.kd, T);
       S.k = o.k; S.kd = o.kd; S.cam = o.cam || null; S.high = T === TIERS.high; S.pxk = o.pxk || 0;
       if (t !== S.tier) { S.tier = t; S.dirty = true; }
+    }
+    if (vm.sparts !== S.pArr) { // (her parts changed: one lost with no rig yet, while a far-only stub, collapsed here; a rig's goes by prune)
+      const now = new Set(vm.sparts);
+      if (S.pSet) for (const p of S.pSet) if (!now.has(p) && !vm.items.has(p)) slLose(vm, p);
+      S.pSet = now; S.pArr = vm.sparts;
     }
     const w = !!v.wreck;
     if (w !== S.wreck) { S.wreck = w; if (S.mats) for (const m of S.mats.values()) slChar(m, w); if (S.far) slChar(S.far.mat, w); }
@@ -5050,14 +5061,16 @@ void main() {
     }
     return rig.slK.get(mesh) || 'moving';
   }
-  // her parts under water (their box's top below her hulls' design waterline): hidden below T1
+  // her parts under water (their box's top below her hulls' design waterline): hidden below T1. Never on a hydrofoil (one
+  // with a foil of kind 'foil' aboard): foilborne her ride control lifts her keel clear, and her struts, foils and rudders stand
+  // out of the water her design waterline puts them under
   function slUnder(vm) {
     const S = vm.sl;
     if (S.under && S.underN === vm.list.length) return S.under;
     const out = new Set();
     let wl = Infinity;
-    for (const r of vm.list) { const d = r.part.def; if (d.shull && !((r.part.rot || 0) & 3)) wl = Math.min(wl, r.part.y + d.shull.wl); }
-    if (wl < Infinity) for (const r of vm.list) if (r.ship && !r.part.def.shull && partRect(r.part).t < wl - 0.05) out.add(r.part);
+    for (const r of vm.list) { const d = r.part.def; if (d.shull && !((r.part.rot || 0) & 3)) wl = Math.min(wl, r.part.y + d.shull.wl); if (d.foil && d.foil.kind === 'foil') { wl = -Infinity; break; } }
+    if (Number.isFinite(wl)) for (const r of vm.list) if (r.ship && !r.part.def.shull && partRect(r.part).t < wl - 0.05) out.add(r.part);
     S.under = out; S.underN = vm.list.length;
     return out;
   }
@@ -5076,12 +5089,16 @@ void main() {
       it.lost = (it.lost || 0) + rs.reduce((a, r) => a + r[1], 0);
     }
   }
-  function slLose(vm, rig) {
+  // a part lost (its rig's, or one a far-only stub had no rig for yet): its triangles collapsed in every layer; a job
+  // building meanwhile is started again (the stub's goes on), and so is the dressing's when it hasn't landed: its hooks
+  // walked the parts as they were, and one may hold the lost part's rig between its steps
+  function slLose(vm, part) {
     const S = vm.sl;
-    S.gen = (S.gen || 0) + 1; // (a job building meanwhile is started again)
-    for (const k of Object.keys(S.jobs)) { const J = S.jobs[k]; if (J && k !== 'dress' && k !== 'stub') { J.done = true; const i = SL.q.indexOf(J); if (i >= 0) SL.q.splice(i, 1); S.jobs[k] = null; } }
+    S.gen = (S.gen || 0) + 1;
+    for (const k of Object.keys(S.jobs)) { const J = S.jobs[k]; if (J && k !== 'stub') { J.done = true; const i = SL.q.indexOf(J); if (i >= 0) SL.q.splice(i, 1); S.jobs[k] = null; } }
+    if (S.dress === 1) S.dress = 0; // (dressed again from her parts as they are now, at her next sync at T1 or nearer: dressSteps drops what it had hung)
     S.pend.length = 0;
-    for (const k of ['far', 'body', 'glass', 'caps', 'fine', 'labels']) slCollapse(S[k], rig.part);
+    for (const k of ['far', 'body', 'glass', 'caps', 'fine', 'labels']) slCollapse(S[k], part);
     S.under = null; S.dirty = true;
   }
   function slFree(vm) {
@@ -5270,7 +5287,7 @@ void main() {
       for (let i = this.list.length - 1; i >= 0; i--) {
         const rig = this.list[i];
         if (rig.seen === stamp) continue;
-        if (this.sl) slLose(this, rig); // [WP16a a2] (its triangles in her layers collapsed, nothing rebuilt)
+        if (this.sl) slLose(this, rig.part); // [WP16a a2] (its triangles in her layers collapsed, nothing rebuilt)
         freeRig(rig);
         this.items.delete(rig.part);
         this.list.splice(i, 1);
