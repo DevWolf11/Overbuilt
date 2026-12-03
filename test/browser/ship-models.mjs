@@ -223,7 +223,7 @@ const HELPERS = () => {
     },
     // the same paused frame with her layers merged and with her rigs alone (and merged again: the noise)
     pair() {
-      Render3D.shipMerge = true; this.settle(); const A = this.shot();
+      Render3D.shipMerge = true; this.settle(); this.frame(false, 0); const A = this.shot(); // (one frame drawn first: the first drawn after a run of undrawn ones can differ from the next, merged or not)
       Render3D.shipMerge = false; this.frame(true, 0); const B = this.shot();
       Render3D.shipMerge = true; this.frame(true, 0); const C = this.shot();
       const me = (s) => s.ships.find((x) => x.active) || s.ships[0] || {};
