@@ -196,19 +196,19 @@ const SHIP = {
     reach: 80, gap: 40, back2: 500, withYou: [2, 20, 3000], telT: 2, mate: 40, still: 1, ease: 8, edge: 400, adrift: 90,
     scuttle: 20, sink: 45, sinkK: [1.9, 0.75, 1.1], sinkMax: 25, // [WP10b] finish2: a ship given up is scuttled `scuttle` s on and goes down within `sink` s of it (the keel holes sinkK sizes, at most sinkMax m²; fateStep)
     way: [40, 20, 60], wayL: 700, // [WP10b] finish2: a hull lying stopped on her track ahead: Slow while she'd be on it within way[0] s, astern within way[1] s or way[2] m of it; a start's way ahead clear of such hulls wayL m out
-    // [WP10b] S1: such a hull's keel line, not its reach: her helm steers her track `gap` m and `gapT` s of her way clear
-    // of it (both half beams more), seen from where she'll be `lead` s on, on the side her bow is on (between the edges,
-    // the other only when `side`° nearer her heading, never while her way is off for one), the offset moving at `ease`
-    // °/s; her way comes off only
-    // while it lies within `wayM` m (and both half beams) of her track now: Slow within `wayN` × her length or way[0] s,
-    // her helm hard over, or while she can't turn clear in time (her turn's advance: `turn` × her length × the sine of
-    // the least turn that clears it, found every `wayD`°, `lag` × her length more); astern only then and within way[2] m
-    // and way[1] s of her way, backing until she has `wayH` × her length more room than that, and never with a hull within
-    // way[2] m of her stern's track (her sternway counted as the room it still carries her at `stopA` m/s², then taken
-    // off at Half ahead). A close hull (within `wayN` × her length of her bow) between her bow and her course is gone
-    // round on her bow's side as one on her course is. At speed her way also comes off for one on her track and her way's
-    // within her stopping distance (at `stopA` m/s² and `stopT` s, and the larger of `wayM` and `lag` × her length more)
-    // unless her way is turning clear of it at her own rate (lateFor)
+    // [WP10b] S1: such a hull's keel line, not its reach: her helm steers her track `gap` m and `gapT` s of her way
+    // clear of it (both half beams more), seen from where she'll be `lead` s on, round the end nearer her course
+    // ([WP10b] fin-r-1), kept (the other only when `side`° nearer her heading, never while her way is off for one), the
+    // offset moving at `ease` °/s; her way comes off only while it lies within `wayM` m (and both half beams) of her
+    // track now: Slow within `wayN` × her length or way[0] s, her helm hard over, or while she can't turn clear in time
+    // (her turn's advance: `turn` × her length × the sine of the least turn that clears it, found every `wayD`°, `lag`
+    // × her length more); astern only then and within way[2] m and way[1] s of her way, backing until she has `wayH` ×
+    // her length more room than that, and never with a hull within way[2] m of her stern's track (her sternway counted
+    // as the room it still carries her at `stopA` m/s², then taken off at Half ahead). A close hull (within `wayN` ×
+    // her length of her bow) between her bow and her course is gone round as one on her course is. At speed her way
+    // also comes off for one on her track and her way's within her stopping distance (at `stopA` m/s² and `stopT` s,
+    // and the larger of `wayM` and `lag` × her length more) unless her way is turning clear of it at her own rate
+    // (lateFor)
     gapT: 3, lead: 8, side: 20, wayM: 20, wayN: 2, turn: 1, lag: 0.5, wayH: 0.5, wayD: 2, stopA: 0.22, stopT: 5,
     shoal: 3 }, // ([WP10b] S1: a wreck standing within her draft and `shoal` m of the surface is met as a hull lying stopped)
   // ---- waves (§5.1): at Moderate, [amplitude m, period s, direction ° from the swell's heading, phase rad]
@@ -5371,11 +5371,12 @@ const Ship = (() => {
   // [WP10b] S1: the heading offset (rad from hdg, + to starboard) that keeps her track clear of every stopped hull's keel
   // line (centre within 80° of hdg) by both half beams, NBATTLE.gap m and gapT s of her way: the bearings each one's
   // ahead part blocks (its ends' bearings, each side widened by asin(room / its nearest point's distance)), those that
-  // overlap merged; within such a span, its edge on the side she keeps while any such hull is about (a.stSide): the one
-  // her bow is on, never across the hull from it. Clear of them all: none. Two hulks with room between them for her: her
-  // way lies between. ([WP10b] final: her course clear, but a close hull's span (its nearest point within NBATTLE.wayN ×
-  // her length of her bow) lying between her bow and her course, or her bow on it: that span, as for one on her course,
-  // so she goes round it on the side her bow is on and never sweeps her track back across it to her course. The side had
+  // overlap merged; within such a span, its edge on the side she keeps while any such hull is about (a.stSide): past an
+  // edge, that one, never across the hull from her bow; between them, the end nearer her course ([WP10b] fin-r-1, below).
+  // Clear of them all: none. Two hulks with room between them for her: her way lies between. ([WP10b] final: her course
+  // clear, but a close hull's span (its nearest point within NBATTLE.wayN × her length of her bow) lying between her bow
+  // and her course, or her bow on it: that span, as for one on her course, so she goes round its end nearer her course,
+  // or round the end her bow is past, and never sweeps her track back across it to her course. The side had
   // been picked afresh each time her course came clear: an Arley from rest 240 m behind an Olivar lying across her bow,
   // backed off to where her course just cleared the hulk's far end, was steered 43° across it for its far end (a turn she
   // couldn't make in the room), backed again, picked the other side, and shuttled ahead and astern for five minutes)
@@ -5408,13 +5409,21 @@ const Ship = (() => {
       lo = BI[j]; hi = BI[j + 1]; grew = true;
       while (grew) { grew = false; for (let i = 0; i < BI.length; i += 3) if (BI[i] < hi && BI[i + 1] > lo && (BI[i] < lo || BI[i + 1] > hi)) { lo = Math.min(lo, BI[i]); hi = Math.max(hi, BI[i + 1]); grew = true; } }
     }
-    // (the side is the one her bow is on: past an edge, that edge's; between them, the nearer to her heading, the other
-    // only when NBATTLE.side° nearer and never while her way is off for one (close quarters). Never the edge nearer her
-    // wanted course across the hull from her bow: an allied Vizby steering 55° to starboard of your ship stopped on her
-    // way, as her course swung 45° to port (a torpedo's track combed, back in column), crossed to the port edge and her
-    // helm put her bow onto your stern, 9,211 of damage each way)
-    const band = NB.side * DEG, past = hp >= hi ? 1 : hp <= lo ? -1 : 0, near = past || (hi - hp <= hp - lo ? 1 : -1);
-    if (!a.stSide || past || (a.way == null && near !== a.stSide && Math.abs((a.stSide > 0 ? hi : lo) - hp) > Math.abs((a.stSide > 0 ? lo : hi) - hp) + band)) a.stSide = near;
+    // (the side: past an edge, that edge's; between them, picked afresh, the end nearer her course ([WP10b] fin-r-1):
+    // with her course clear past one end of a hull, that end, and never an end whose edge lies beyond the ±90° her helm
+    // is given while the other's lies within it (the nearer end's edge is the nearer to her course). Once picked it is
+    // kept: the other only when NBATTLE.side° nearer her heading and never while her way is off for one (close
+    // quarters). Never the edge nearer her wanted course across the hull from her bow: an allied Vizby steering 55° to
+    // starboard of your ship stopped on her way, as her course swung 45° to port (a torpedo's track combed, back in
+    // column), crossed to the port edge and her helm put her bow onto your stern, 9,211 of damage each way. [WP10b]
+    // fin-r-1: the pick had been the end nearer her bow (d50a717; at speed too it sent ships with their course clear
+    // round the far end): an Olivar from rest 200-260 m behind an Arley lying across her bow, her course clear 29-37°
+    // past its starboard end and her bow a few degrees nearer its port end, went for the port end, which grew to
+    // 100-117° off her course as she closed, past any heading she could be given; she went ahead and astern seven times
+    // and was never past in five minutes, where 759159b had her past at 68-72 s)
+    const band = NB.side * DEG, past = hp >= hi ? 1 : hp <= lo ? -1 : 0, E = (sd) => (sd > 0 ? hi : lo);
+    if (!a.stSide || past) a.stSide = past || (Math.abs(hi) <= Math.abs(lo) ? 1 : -1);
+    else if (a.way == null && Math.abs(E(a.stSide) - hp) > Math.abs(E(-a.stSide) - hp) + band) a.stSide = -a.stSide;
     a.stEdge = a.stSide > 0 ? hi : lo;
     return a.way != null ? a.stSide * Math.PI / 2 : a.stEdge; // (one on her track close ahead and on her course, her way off for it: hard over)
   }

@@ -1055,32 +1055,36 @@ Battle's (mpui.js). The money tier picks the ships from `NAVAL_STOCK` (gmode.js,
 `{ 45000: ['cyclon', 'osca', 'zodiak'], 75000: ['vizby', 'pegazus', 'osca'], 120000: ['arley', 'olivar', 'vizby'], fallback: 'cyclon' }`.
 Allies steam in column with you and take zones; enemies the same. mpui.js: a **Naval practice** button beside Practice
 (`#mp-practice-naval`), disabled without the Earth map (the Sound needs it).
-**Hulls lying stopped [WP10b]** (given up, adrift, holding a zone, your ship at Stop; of either side) are met by their keel
-line, bow to stern, never by their reach (`avoidShips`: `stopOff`, `wayOf`). Her helm steers her track `NBATTLE.gap` 40 m
-and `gapT` 3 s of her way clear of it (both half beams more), seen from where she will be `lead` 8 s on: the nearer edge
-of the bearings the hulls ahead block, overlapping ones merged, so two hulks with room between them for her are passed
-between. She keeps to the side her bow is on, never crossing the hull to the other edge (past an edge, that edge's;
-between them, the other only when `side` 20° nearer her heading, never while her way is off for one), and the offset
-moves at `ease` 8°/s either way; when her side changes it starts from her bow, never sweeping her ordered heading back
-across the hull. With her course clear but a close hull (its nearest point within `wayN` 2 lengths of her bow) lying
-between her bow and her course, or her bow on it, she goes round it the same way, on her bow's side, rather than sweep
-her track across it to her course (the side had been picked afresh each time her course came clear, and from rest behind
-a hulk lying across her bow she shuttled ahead and astern for five minutes). A wreck standing within her draft and
-`shoal` 3 m of the surface (one settled on a shallow bed with an end out of the water) is met the same way; one deeper
-is passed over. Her way comes off only for a hull whose keel line lies within both half
-beams and `wayM` 20 m of her track ahead of her bow: Slow within `wayN` 2 lengths or `way[0]` 40 s, her helm hard over
-(and while her own helm wants Stop with her still under way, Slow astern: stopped engines barely steer her, waterjets not
-at all);
-astern only while she can't turn clear in time (her length × `turn` × the sine of the least turn that clears it, toward
-her side, found every `wayD` 2°, and `lag` 0.5 length more) and within `way[2]` 60 m and `way[1]` 20 s of her way, Half
-astern then Slow astern, and once backing on until she has `wayH` half a length more room than that turn needs (her
-sternway counted as the room it will still carry her, at `stopA`), her sternway then taken off at Half ahead; with a hull
-within `way[2]` of her stern's track, Stop instead. At speed her way also comes off, Half astern, for a hull on her track
-over the ground (her way's own heading: a turning ship skids outward of her bow) and on her heading's within the distance
-she needs to stop (at `stopA` 0.22 m/s² and `stopT` 5 s, from the stock ships' Half astern, and the larger of `wayM` and
-half her length more), unless her way is already turning clear of it (its heading's turn over the last second, as a
-circle at her speed, clearing it within the gap): a waterjet corvette capped at Slow still makes 7-8 m/s and turns on a
-circle three times the one her length suggests.
+**Hulls lying stopped [WP10b]** (given up, adrift, holding a zone, your ship at Stop; of either side) are met by their
+keel line, bow to stern, never by their reach (`avoidShips`: `stopOff`, `wayOf`). Her helm steers her track
+`NBATTLE.gap` 40 m and `gapT` 3 s of her way clear of it (both half beams more), seen from where she will be `lead` 8 s
+on: the nearer edge of the bearings the hulls ahead block, overlapping ones merged, so two hulks with room between them
+for her are passed between. The side she picks is the end nearer her course (past an edge, that edge's, never crossing
+the hull to the other): with her course clear past one end of a hull she goes round that end, and an end whose edge lies
+beyond the ±90° her helm is given is never picked while the other's lies within it (the end nearer her bow had been the
+pick: from rest behind a hulk across her bow, her course clear 30° past one end and her bow a few degrees nearer the
+other, she went for the far end, which grew past 90° off her course as she closed, and she shuttled ahead and astern for
+five minutes; and at speed, unable to stop before it, the end nearer her bow sent ships with their course clear round
+the far end). She keeps the side while any such hull is about (the other only when it is `side` 20° nearer her heading,
+never while her way is off for one), and the offset moves at `ease` 8°/s either way; when her side changes it starts
+from her bow, never sweeping her ordered heading back across the hull. With her course clear but a close hull (its
+nearest point within `wayN` 2 lengths of her bow) lying between her bow and her course, or her bow on it, she goes round
+it the same way rather than be steered for her course straight away (the side had been picked afresh each time her
+course came clear, and from rest behind a hulk lying across her bow she shuttled ahead and astern for five minutes). A
+wreck standing within her draft and `shoal` 3 m of the surface (one settled on a shallow bed with an end out of the
+water) is met the same way; one deeper is passed over. Her way comes off only for a hull whose keel line lies within
+both half beams and `wayM` 20 m of her track ahead of her bow: Slow within `wayN` 2 lengths or `way[0]` 40 s, her helm
+hard over (and while her own helm wants Stop with her still under way, Slow astern: stopped engines barely steer her,
+waterjets not at all); astern only while she can't turn clear in time (her length × `turn` × the sine of the least turn
+that clears it, toward her side, found every `wayD` 2°, and `lag` 0.5 length more) and within `way[2]` 60 m and `way[1]`
+20 s of her way, Half astern then Slow astern, and once backing on until she has `wayH` half a length more room than
+that turn needs (her sternway counted as the room it will still carry her, at `stopA`), her sternway then taken off at
+Half ahead; with a hull within `way[2]` of her stern's track, Stop instead. At speed her way also comes off, Half
+astern, for a hull on her track over the ground (her way's own heading: a turning ship skids outward of her bow) and on
+her heading's within the distance she needs to stop (at `stopA` 0.22 m/s² and `stopT` 5 s, from the stock ships' Half
+astern, and the larger of `wayM` and half her length more), unless her way is already turning clear of it (its heading's
+turn over the last second, as a circle at her speed, clearing it within the gap): a waterjet corvette capped at Slow
+still makes 7-8 m/s and turns on a circle three times the one her length suggests.
 **Her guns [WP10b]** hold their fire while a ship of her side lies within `AI.ffW` 60 m and 1 % of the range (and her
 reach) of the line to her target or of the line to the point they are laid on (the fall of shot walks that point up to a
 quarter of the range off the target).

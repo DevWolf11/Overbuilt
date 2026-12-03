@@ -663,6 +663,23 @@ R(`var colRam = (S) => { const out = { hits: 0, gap: Infinity, astern: 0 }, dmg 
     o.every((r) => r.hits === 0 && r.gap > 10), o);
 }
 
+// 4s. [WP10b] fin-r-1: from rest close behind a hull lying stopped across her bow, her course clear past one end of it,
+// she goes round that end (review: d50a717 picked the end nearer her bow, the far one from her course, an edge that grew
+// past the 90° her helm is given as she closed: an Olivar 200-260 m behind an Arley adrift, her course to zone B 29-37°
+// off her bow, went ahead and astern seven times, 143-155 s astern, never past in 300 s; on 759159b she was past at
+// 68-72 s, never astern). The Olivar from rest 260 m behind her side's Arley adrift across her bow, 240 m behind it 100 m
+// further north, and 200 m behind it there: no hits, the hulls apart, at most two telegraph reversals, past within two
+// minutes
+{
+  const o = J(`(() => JSON.stringify([
+    passScene({ seed: 21, secs: 120, ram: ['olivar', 23000, 5000, 180, 0, 'B'], hulks: [['arley', 22740, 5000, 90, 'adrift']] }),
+    passScene({ seed: 21, secs: 120, ram: ['olivar', 23000, 5100, 180, 0, 'B'], hulks: [['arley', 22760, 5100, 90, 'adrift']] }),
+    passScene({ seed: 21, secs: 120, ram: ['olivar', 23000, 5100, 180, 0, 'B'], hulks: [['arley', 22800, 5100, 90, 'adrift']] })]))()`);
+  const who = ['the Olivar 260 m behind an Arley', '...240 m behind it 100 m north', '...200 m behind it'];
+  t(`from rest behind a hull lying stopped, her course clear past one end, she goes round that end: ${o.map((r, i) => `${who[i]}: ${r.telRev} telegraph reversals (${r.astern} s astern), past at ${r.past} s, ${r.gap} m between the hulls, ${r.hits} hits`).join('; ')}`,
+    o.every((r) => r.hits === 0 && r.gap > 10 && r.telRev <= 2 && r.past != null && r.past < 120), o);
+}
+
 // ================================================================ ships lost and back
 // 5. An enemy ship you sink: her side loses 30 + her price / $2,500 tickets, she is your kill, the feed says it; she
 // comes back NBATTLE.back s later at her side's start, out of your side's sight where it can be
