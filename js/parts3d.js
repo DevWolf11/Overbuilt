@@ -2734,20 +2734,31 @@ const Parts3D = (() => {
       const inBox = (f) => { const a = new THREE.Vector3(f[0], f[4], f[2]).applyMatrix4(M), b = new THREE.Vector3(f[1], f[5], f[3]).applyMatrix4(M); return blocked([Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.y, b.y), Math.max(a.y, b.y), Math.min(a.z, b.z), Math.max(a.z, b.z)]); };
       // a bow's bulwark (near): a plate on the deck edge, flush with the topsides under it, 8 cm thick, capped
       if (D.bulwark && !stealth) {
-        const B = D.bulwark, R = H.rings.filter((r) => r.x >= B.x0 - 1e-6 && r.bd > 0.2), g = SG(S);
+        // (every ring forward of its start whose plate fits inside the deck edge, 8 cm, the stem's own too: the sides meet at
+        // the stem in a stem plate across, as a forecastle's do, where a ring with less than 0.2 m left the bow open)
+        const B = D.bulwark, R = H.rings.filter((r) => r.x >= B.x0 - 1e-6 && r.bd > 0.1), g = SG(S);
         if (R.length >= 2) {
+          // (culled a ring bay at a time, each side its own: a gun on the foredeck takes the bays beside it alone)
+          const OK = new Map();
+          for (const s of [-1, 1]) { const ok = []; for (let i = 0; i + 1 < R.length; i++) { const a = R[i], b = R[i + 1], z0 = Math.min(a.bd, b.bd) - 0.08, z1 = Math.max(a.bd, b.bd); ok.push(!inBox([a.x, b.x, s > 0 ? z0 : -z1, s > 0 ? z1 : -z0, Math.min(a.yd, b.yd), Math.max(a.yd, b.yd) + B.h])); } OK.set(s, ok); }
+          const nb = R.length - 1, st = R[nb], close = OK.get(-1)[nb - 1] && OK.get(1)[nb - 1] && st.x >= B.x1 - 0.6 && !inBox([st.x - 0.08, st.x, -st.bd, st.bd, st.yd, st.yd + B.h]);
           for (const s of [-1, 1]) {
-            // (culled a ring bay at a time, each side its own: a gun on the foredeck takes the bays beside it alone)
-            const ok = [];
-            for (let i = 0; i + 1 < R.length; i++) { const a = R[i], b = R[i + 1], z0 = Math.min(a.bd, b.bd) - 0.08, z1 = Math.max(a.bd, b.bd); ok.push(!inBox([a.x, b.x, s > 0 ? z0 : -z1, s > 0 ? z1 : -z0, Math.min(a.yd, b.yd), Math.max(a.yd, b.yd) + B.h])); }
+            const ok = OK.get(s);
             for (let i = 0; i + 1 < R.length; i++) {
               if (!ok[i]) continue;
               const a = R[i], b = R[i + 1], ao = [a.x, a.yd, s * a.bd], bo = [b.x, b.yd, s * b.bd], ai = [a.x, a.yd, s * (a.bd - 0.08)], bi = [b.x, b.yd, s * (b.bd - 0.08)], up = (q) => [q[0], q[1] + B.h, q[2]], col = SC.k(paint, 1.02);
               g.region(); { const n = [0, 0, s]; const ix = [ao, bo, up(bo), up(ao)].map((q) => g.v(q, n, col)); g.tw(ix[0], ix[1], ix[2], n).tw(ix[0], ix[2], ix[3], n); }
               g.region(); { const n = [0, 0, -s]; const ix = [ai, bi, up(bi), up(ai)].map((q) => g.v(q, n, SC.k(paint, 0.92))); g.tw(ix[0], ix[1], ix[2], n).tw(ix[0], ix[2], ix[3], n); }
               g.region(); { const n = [0, 1, 0]; const ix = [up(ao), up(bo), up(bi), up(ai)].map((q) => g.v(q, n, col)); g.tw(ix[0], ix[1], ix[2], n).tw(ix[0], ix[2], ix[3], n); }
-              for (const [r, sg, end] of [[a, -1, i === 0 || !ok[i - 1]], [b, 1, i + 2 === R.length || !ok[i + 1]]]) if (end) { const n = [sg, 0, 0]; g.region(); const ix = [[r.x, r.yd, s * r.bd], [r.x, r.yd, s * (r.bd - 0.08)], [r.x, r.yd + B.h, s * (r.bd - 0.08)], [r.x, r.yd + B.h, s * r.bd]].map((q) => g.v(q, n, paint)); g.tw(ix[0], ix[1], ix[2], n).tw(ix[0], ix[2], ix[3], n); }
+              for (const [r, sg, end] of [[a, -1, i === 0 || !ok[i - 1]], [b, 1, (i + 2 === R.length && !close) || (i + 2 < R.length && !ok[i + 1])]]) if (end) { const n = [sg, 0, 0]; g.region(); const ix = [[r.x, r.yd, s * r.bd], [r.x, r.yd, s * (r.bd - 0.08)], [r.x, r.yd + B.h, s * (r.bd - 0.08)], [r.x, r.yd + B.h, s * r.bd]].map((q) => g.v(q, n, paint)); g.tw(ix[0], ix[1], ix[2], n).tw(ix[0], ix[2], ix[3], n); }
             }
+          }
+          if (close) { // the stem plate: its face flush with the stem's end of the side plates, 8 cm deep, capped
+            const x1 = st.x, x0 = st.x - 0.08, y0 = st.yd, y1 = st.yd + B.h, z = st.bd, col = SC.k(paint, 1.02), zi = Math.max(0, z - 0.08);
+            const quad = (q, n, c) => { g.region(); const ix = q.map((v) => g.v(v, n, c)); g.tw(ix[0], ix[1], ix[2], n).tw(ix[0], ix[2], ix[3], n); };
+            quad([[x1, y0, z], [x1, y0, -z], [x1, y1, -z], [x1, y1, z]], [1, 0, 0], paint);
+            quad([[x0, y0, -zi], [x0, y0, zi], [x0, y1, zi], [x0, y1, -zi]], [-1, 0, 0], SC.k(paint, 0.92));
+            quad([[x0, y1, -z], [x0, y1, z], [x1, y1, z], [x1, y1, -z]], [0, 1, 0], col);
           }
           list.push(...g.pieces('near'));
         }
