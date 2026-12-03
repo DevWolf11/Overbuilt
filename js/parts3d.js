@@ -2706,9 +2706,15 @@ const Parts3D = (() => {
       } else g = yield* cutColourSteps(g, K.ink.map((P) => P.map(([u, v]) => [F.u0 + u, F.y0 + v])), ink, 'end-');
       for (const pc of camoSplit(g, S, 'near')) { pc[0].userData.stroke = stroke; out.push(pc); }
     }
+    // (lifted LP_LIFT off the plating along its normals: the patch takes the place of the loft's tail, but a part whose face
+    // lies flush in the same plating (the Arley's aft VLS on her transom) drew over the name in streaks, its triangles and
+    // the glyphs' never giving the same depth; 3 mm wins against such a face to some 3 km on the log depth buffer, under a
+    // tenth of a pixel of step at 30 m)
+    for (const pc of out) { const P = pc[0].attributes.position, N = pc[0].attributes.normal; if (!N) continue; for (let i = 0; i < P.count; i++) P.setXYZ(i, P.getX(i) + LP_LIFT * N.getX(i), P.getY(i) + LP_LIFT * N.getY(i), P.getZ(i) + LP_LIFT * N.getZ(i)); P.needsUpdate = true; }
     out.stroke = stroke;
     return out;
   }
+  const LP_LIFT = 0.003;
 
   // ---- [WP16b] shipDress: each hull part's dressing (parts.js shHullDress: the same numbers its 2D art draws from), in
   // the vessel's frame, culled by every other part's box (0.2 m round it): rails split where parts stand (end stanchions,
@@ -6326,7 +6332,7 @@ void main() {
     // (and for a2, which builds in background jobs: modelSteps, drain, isSteps, far, ctxOf, shipCasts, runs)
     _ship: { model, modelSteps, drain, isSteps, recipe, node, BUILD, ctxUse, ctxPick, ctxAlone, ctxOf: (p) => shipCtxOf(p), CTX_FORCE, runs: runSpan, coverage, walk: walkModel, SG, SC, FIT,
       paintFree: (m) => PAINT_FREE.has(m), cutColour, cutColourSteps, camoSplit, convexParts, wear, far, CTX_USE, FAR, CLS: SHIP_CLS, KINDS: SHIP_KINDS, models, dressRig, dropDress, bakeList, shipCasts, ghostCtx,
-      hull: { geo: (d, S, o) => drain(shipHullGeo(d, S, o)), labelPatch: (...a) => drain(labelPatch(...a)), lpSteps: labelPatch, clear: () => HL_GEO.clear(), tall: DRESS_TALL, dressOff: (on) => { DRESS_OFF = !!on; } }, // [WP16b] (the hulls' lofts, label patches and tall dressing: for the tests)
+      hull: { geo: (d, S, o) => drain(shipHullGeo(d, S, o)), labelPatch: (...a) => drain(labelPatch(...a)), lpSteps: labelPatch, lift: LP_LIFT, clear: () => HL_GEO.clear(), tall: DRESS_TALL, dressOff: (on) => { DRESS_OFF = !!on; } }, // [WP16b] (the hulls' lofts, label patches and tall dressing: for the tests)
       shipDress: (vm, parts) => shipDress(vm, parts), superDress: (vm, parts) => superDress(vm, parts), dressCalls: () => DRESS.calls, dressTest: (f) => { DRESS.test = f || null; },
       // [WP16a a2] the ship layer's insides (tests: test/ship-models.test.js section 7, browser/ship-models.mjs)
       SL, TIERS, tierOf: slTierOf, entries: slEntries, farHull, farOf: slFarOf, partMats, modelCached, slInfo, shownPick, slApply: (vm) => slApply(vm),

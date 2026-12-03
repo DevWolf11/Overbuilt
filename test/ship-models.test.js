@@ -1867,14 +1867,14 @@ const counts = {};
     for (const k of Object.keys(PARTS)) {
       const d = PARTS[k];
       if (!d.shull) continue;
-      const chk = onTris(d), see = (g, what) => { const w = chk(g.attributes.position); worst = Math.max(worst, w); if (!(w <= 1e-3)) off.push(`${k} ${what} ${w.toFixed(4)}`); };
+      const chk = onTris(d), see = (g, what, lift = 0) => { const w = chk(g.attributes.position); worst = Math.max(worst, w - lift); if (!(Math.abs(w - lift) <= 1e-3)) off.push(`${k} ${what} ${w.toFixed(4)}`); }; // (a label patch lifted S.hull.lift off the plating, no more)
       for (const stealth of d.shull.cls === 'one' ? [false] : [false, true]) for (const near of [false, true]) for (const sk of [null, 'patrolWhite']) { see(S.hull.geo(d, sk ? ctx.SKINS[sk] : null, { near, stealth }), `${near ? 'near' : 'far'}${stealth ? ' stealth' : ''} ${sk || ''}`); nGeo++; }
       for (const [where, text] of [['fore', '146'], ['aft', 'ARLEY BERK']]) for (const sk of ['navyGrey', 'navySplinter']) {
         const lp = S.hull.labelPatch(d, where, text, { S: ctx.SKINS[sk], skin: sk });
-        if (lp) for (const pc of lp) { see(pc[0], `${where} label ${sk}`); nLab++; }
+        if (lp) for (const pc of lp) { see(pc[0], `${where} label ${sk}`, S.hull.lift); nLab++; }
       }
     }
-    t(`[WP16b] what is drawn is what is hit: every vertex of ${nGeo} hull lofts and ${nLab} label patch pieces on a shullTris triangle within 1 mm (worst ${worst.toExponential(1)} m)`, !off.length && nGeo >= 50 && nLab >= 12, off.slice(0, 6).join('; '));
+    t(`[WP16b] what is drawn is what is hit: every vertex of ${nGeo} hull lofts and ${nLab} label patch pieces on a shullTris triangle within 1 mm (the patches ${S.hull.lift * 1000} mm off it) (worst ${worst.toExponential(1)} m)`, !off.length && nGeo >= 50 && nLab >= 12, off.slice(0, 6).join('; '));
   }
 
   // ---- 7i nothing else: the hangar's and every other vessel's VesselMesh has no ship layer; a design with no ship part
