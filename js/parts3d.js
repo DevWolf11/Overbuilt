@@ -4330,7 +4330,7 @@ void main() {
     chunk: 40, // m of her length a fine chunk
     bits: 16, // compact attributes: 16 (normals Int16, colours Uint16) or 8 (Int8, Uint8)
     ms: 3, // ms of JS a frame for the jobs, every ship's together
-    lru: new Map(), // label patches by key: { geo, n (meshes using it) }, 16 at most
+    lru: new Map(), // label patches by key: { geos: [{ geo, kind }], stroke, n (meshes using it) }, 16 at most
     labelFn: null, // (tests) in place of WP16b's labelPatch
     tint: false, // (tests, pictures: each ship tinted by her tier, Render3D.shipTint)
     all: new Set(), // every live ship layer's VesselMesh (Render3D.info().ships)
@@ -4866,23 +4866,37 @@ void main() {
         if (!it) {
           let g = fn(d, where, text, style);
           if (isSteps(g)) g = yield* g;
-          if (Array.isArray(g)) g = g.length ? merge(g.map((pc) => pc[0])) : null;
-          if (!g || !g.isBufferGeometry) continue;
-          if (!g.index) { const n = g.attributes.position.count, I = new (n > 65535 ? Uint32Array : Uint16Array)(n); for (let i = 0; i < n; i++) I[i] = i; g.setIndex(new THREE.BufferAttribute(I, 1)); }
-          if (!g.attributes.normal) g.computeVertexNormals();
-          it = { geo: g, n: 0 };
+          // (a geometry (shipVC), or pieces [geo, kind, ...]: on a camouflage skin the region's paint shipCamo, its glyphs
+          // shipVC; kept per kind, each drawn with the hull part's own material of that kind)
+          const list = Array.isArray(g) ? g.filter((pc) => pc && pc[0] && pc[0].isBufferGeometry).map((pc) => ({ geo: pc[0], kind: SHIP_KINDS.has(pc[1]) ? pc[1] : 'shipVC' })) : g && g.isBufferGeometry ? [{ geo: g, kind: 'shipVC' }] : [];
+          const by = new Map();
+          for (const e of list) { let L = by.get(e.kind); if (!L) by.set(e.kind, (L = [])); L.push(e.geo); }
+          const geos = [];
+          let stroke = Array.isArray(g) && g.stroke > 0 ? g.stroke : 0;
+          for (const [kind, L] of by) {
+            for (const g2 of L) if (g2.userData.stroke > stroke) stroke = g2.userData.stroke;
+            const geo = L.length > 1 ? merge(L) : L[0];
+            if (!geo.index) { const n = geo.attributes.position.count, I = new (n > 65535 ? Uint32Array : Uint16Array)(n); for (let i = 0; i < n; i++) I[i] = i; geo.setIndex(new THREE.BufferAttribute(I, 1)); }
+            if (!geo.attributes.normal) geo.computeVertexNormals();
+            geos.push({ geo, kind });
+          }
+          if (!geos.length) continue;
+          it = { geos, stroke, n: 0 };
           SL.lru.set(key, it);
           slLruTrim();
         } else { SL.lru.delete(key); SL.lru.set(key, it); }
         if (gen !== (S.gen || 0) || S.vm.disposed) { slLabelsFree(out); return; }
-        const K = S.mats || (S.mats = new Map());
-        let m = K.get('label');
-        if (!m) { m = makeMat('shipVC', SL_DEF, false, null, null); m.userData.layer = true; K.set('label', m); if (S.wreck) slChar(m, true); }
-        for (const M of partMats(p)) {
-          const mesh = new THREE.Mesh(it.geo, m);
-          mesh.matrixAutoUpdate = false; mesh.matrix.copy(M); mesh.castShadow = false; mesh.receiveShadow = true; mesh.raycast = noop; mesh.visible = false;
-          mesh.userData.layer = 'label';
-          out.meshes.push({ mesh, part: p, where, stroke: it.geo.userData.stroke > 0 ? it.geo.userData.stroke : where === 'fore' ? 0.3 : 0.15, lru: key, on: false });
+        const K = S.mats || (S.mats = new Map()), Ms = partMats(p), stroke = it.stroke > 0 ? it.stroke : where === 'fore' ? 0.3 : 0.15;
+        for (const { geo, kind } of it.geos) {
+          const mk = 'label|' + p.id + '|' + kind; // (the part's own material of its kind: a camouflage shifted by its place, as its hull's)
+          let m = K.get(mk);
+          if (!m) { m = makeMat(kind, d, p.flip, p.skin, p); m.userData.layer = true; if (m.isMeshStandardMaterial) m.envMap = api.envMap; K.set(mk, m); if (S.wreck) slChar(m, true); }
+          for (let mi = 0; mi < Ms.length; mi++) {
+            const mesh = new THREE.Mesh(geo, m);
+            mesh.matrixAutoUpdate = false; mesh.matrix.copy(Ms[mi]); mesh.castShadow = false; mesh.receiveShadow = true; mesh.raycast = noop; mesh.visible = false;
+            mesh.userData.layer = 'label';
+            out.meshes.push({ mesh, part: p, where, mi, stroke, lru: key, on: false });
+          }
         }
       }
       yield;
@@ -4890,7 +4904,7 @@ void main() {
     S.pend.push(out);
   }
   function slLruTrim() {
-    for (const [k, it] of SL.lru) { if (SL.lru.size <= 16) break; if (it.n > 0) continue; it.geo.dispose(); SL.lru.delete(k); }
+    for (const [k, it] of SL.lru) { if (SL.lru.size <= 16) break; if (it.n > 0) continue; for (const e of it.geos) e.geo.dispose(); SL.lru.delete(k); }
   }
   function slLabelsFree(L) {
     if (!L) return;
@@ -5139,6 +5153,37 @@ void main() {
     for (const k of ['far', 'body', 'glass', 'caps', 'fine', 'labels']) slCollapse(S[k], part);
     S.under = null; S.dirty = true;
   }
+  // Before a bake (her rigs folded into one mesh and freed: no layer is built from them again): whether her layers already
+  // draw, at every tier, every class her static pieces have; when they don't (her body built at T2 without its near runs,
+  // her fine chunks not built, a source drawn in part beside a layer), her static meshes are baked whole as her rigs would
+  // be (marked tierHidden, so bakeList walks them) and her body, glass, fine chunks and labels let go after it: a wreck
+  // looks the same whatever her tier was when she was baked. Her lids (redrawn from their own classes) and far mesh stay;
+  // every job but the far mesh's dropped either way (one landing now would be drawn over the bake). Returns whole.
+  function slBakePrep(vm) {
+    const S = vm.sl;
+    let whole = !SL.on || S.broken;
+    if (!whole) {
+      const E = slEntries(vm);
+      let near = false, fine = false;
+      for (const e of E) { if (e.kind === 'cap') continue; const R = slRuns(e); if (R.near[1] > 0 || R.tail[1] > 0) near = true; if (R.fine[1] > 0) fine = true; }
+      whole = (near && !(S.body && S.body.near)) || (fine && !(S.fine && S.fine.dressV === S.dressV));
+      if (!whole) for (const rig of vm.list) for (const L of [rig.meshes, rig.dressMeshes]) if (L) for (const m of L) if (m.userData.merged && m.visible) whole = true;
+    }
+    if (whole) {
+      const caps = S.caps ? S.caps.src : null;
+      for (const rig of vm.list) if (rig.ship) for (const L of [rig.meshes, rig.dressMeshes]) if (L) for (const m of L) if (!(caps && caps.has(m))) m.userData.tierHidden = true;
+    }
+    S.gen = (S.gen || 0) + 1;
+    for (const k of Object.keys(S.jobs)) { const J = S.jobs[k]; if (J && k !== 'far') { J.done = true; const i = SL.q.indexOf(J); if (i >= 0) SL.q.splice(i, 1); S.jobs[k] = null; } }
+    S.pend = S.pend.filter((L) => L.kind === 'far');
+    return whole;
+  }
+  function slBakeDone(vm, whole) {
+    const S = vm.sl;
+    if (whole) { for (const k of ['body', 'glass', 'fine']) { slLayerFree(S[k]); S[k] = null; } slLabelsFree(S.labels); S.labels = null; S.fineOf = null; }
+    S.dirty = true;
+    slApply(vm);
+  }
   function slFree(vm) {
     const S = vm.sl;
     if (!S) return;
@@ -5210,20 +5255,38 @@ void main() {
       if (this.builder && this.ship) this.hangarLabels(); // [WP16a a2] (the hangar: her number and name, when WP16b's patches are in)
     }
     // [WP16a a2] the hangar's label patches (her number on a closed bow, her name on a closed stern: WP16b's labelPatch),
-    // built at once and always shown (the hangar draws [mid | near | fine]); their hull parts' label tails left out
+    // built at once; hangarLabelSync shows them with their hull parts (each sync)
     hangarLabels() {
-      if (this.hl) { slLabelsFree(this.hl); for (const rig of this.list) for (const m of rig.meshes) if (m.userData.runs && m.userData.runs.own) m.userData.range = runSpan(m.userData.runs, 'mid', 'fine'); }
+      if (this.hl) slLabelsFree(this.hl);
       this.hl = null;
-      if (!(SL.labelFn || typeof labelPatch === 'function')) return;
+      if (!(SL.labelFn || typeof labelPatch === 'function')) { this.hangarLabelSync(); return; }
       const S = (this.sl0 = this.sl0 || { vm: this, jobs: {}, pend: [], gen: 0 }), keep = this.sl;
       this.sl = S;
       try { drain(slLabelJob(this)); } finally { this.sl = keep; }
       const L = S.pend.pop();
-      if (!L) return;
-      this.hl = L;
+      if (L) {
+        this.hl = L;
+        for (const it of L.meshes) { this.group.add(it.mesh); const e = SL.lru.get(it.lru); if (e) e.n++; }
+      }
+      this.hangarLabelSync();
+    }
+    // [WP16a a2] the hangar's patches where their hull parts are now (a part moved or turned is a sync, not a rebuild),
+    // shown while the part is solid and out of X-ray (see-through or X-ray: the hull's own region drawn instead); a hull
+    // part's label tail left out exactly while its patch shows ([mid | near | fine] else, X-ray's [mid])
+    hangarLabelSync() {
       const on = new Set();
-      for (const it of L.meshes) { this.group.add(it.mesh); const e = SL.lru.get(it.lru); if (e) e.n++; it.mesh.visible = true; on.add(it.part); }
-      for (const rig of this.list) if (on.has(rig.part)) for (const m of rig.meshes) { const R = m.userData.runs; if (R && R.own && R.tail && R.tail[1] > 0) m.userData.range = runSpan(R, 'mid', 'near', true); }
+      if (this.hl) for (const it of this.hl.meshes) {
+        const rig = this.items.get(it.part), show = !!rig && rig.root.visible && !rig.xray && !(rig.opacity < 1);
+        it.mesh.visible = show;
+        if (!show) continue;
+        on.add(it.part);
+        const Ms = partMats(it.part);
+        it.mesh.matrix.copy(Ms[it.mi] || Ms[0]); it.mesh.matrixWorldNeedsUpdate = true;
+      }
+      for (const rig of this.list) if (rig.ship) for (const m of rig.meshes) {
+        const R = m.userData.runs;
+        if (R && R.own && R.tail && R.tail[1] > 0) m.userData.range = rig.xray ? runSpan(R, 'mid', 'mid') : on.has(rig.part) ? runSpan(R, 'mid', 'near', true) : runSpan(R, 'mid', 'fine');
+      }
     }
     // [WP16a a2] what her ship layer draws and costs (Render3D.info().ships); null for any other vessel
     shipInfo() { return slInfo(this); }
@@ -5353,6 +5416,7 @@ void main() {
     // wreck has stood for 6 s; never in the hangar or X-ray. False: refused (not a wreck as last synced, or baked).
     bake() {
       if (this.baked || this.builder || this.xray || !this.wreck || this.farOnly) return false;
+      const whole = this.sl ? slBakePrep(this) : false; // [WP16a a2] (her layers short of a class a nearer tier wants: her static meshes baked whole)
       const list = [];
       for (const rig of this.list) bakeList(rig, list);
       const { geo, at } = bakeGeometry(list), mesh = new THREE.Mesh(geo, bakeMat());
@@ -5369,7 +5433,7 @@ void main() {
       this.baked = mesh;
       this.bakeAt = at;
       this.group.add(mesh);
-      if (this.sl) { this.sl.dirty = true; slApply(this); } // [WP16a a2] (the layers kept, charred; the baked rigs by her tier)
+      if (this.sl) slBakeDone(this, whole); // [WP16a a2] (the layers kept, charred, unless baked whole; the baked mesh by her tier)
       return true;
     }
     // Back to rigs (sync builds them again): a baked vessel that is no longer a wreck, or has lost or gained parts
@@ -5406,6 +5470,7 @@ void main() {
       this.pylons(parts);
       if (!this.sl) this.dress(parts); // [WP16a] (a ship's dressing: nothing without a ship part; [WP16a a2] in flight her layer's job)
       if (this.builder) this.setXray(api.xray); // (returns at once when nothing changed; a set's host found once its rig is built)
+      if (this.builder && this.ship) this.hangarLabelSync(); // [WP16a a2] (her label patches with their hull parts)
       if (this.xray) for (const r of this.list) if (r.part.def.mods) modsMesh(r, parts);
       if (api.envMap !== this.env) {
         this.env = api.envMap;
@@ -5551,6 +5616,7 @@ void main() {
       if (!rig || rig.opacity === a) return;
       rig.opacity = a;
       fade(rig);
+      if (this.hl) this.hangarLabelSync(); // [WP16a a2] (see-through: its hull's own region drawn, not its patch)
     }
 
     // Builder: X-ray. The ground update's armour goes see-through, what is inside it (inner parts, in their kind's colour;
@@ -5571,6 +5637,7 @@ void main() {
     dispose() {
       if (this.sl) { slFree(this); SL.all.delete(this); this.disposed = true; } // [WP16a a2]
       if (this.hl) { slLabelsFree(this.hl); this.hl = null; }
+      if (this.sl0 && this.sl0.mats) { for (const m of this.sl0.mats.values()) m.dispose(); this.sl0.mats = null; }
       this.unbake(); // (the baked mesh's own geometry; its material is shared)
       for (const rig of this.list) freeRig(rig);
       this.list.length = 0;

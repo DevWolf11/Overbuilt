@@ -1353,8 +1353,29 @@ const counts = {};
     });
     tri.sort(); sh.sort();
     const H = hasher(); H.s(tri.join('\n')); const H2 = hasher(); H2.s(sh.join('\n'));
-    return { n: tri.length, h: H.get(), ns: sh.length, hs: H2.get() };
+    return { n: tri.length, h: H.get(), ns: sh.length, hs: H2.get(), tri, sh };
   }
+  // two drawn sets the same: hash-equal, or the same triangles but for corners a rounding apart (a merged vertex is moved
+  // in Float32 by one matrix, a rig's by three's chain of them: a corner within 0.05 mm of a half-mm lands either side)
+  function sameSet(A, B) {
+    if (A.length !== B.length) return false;
+    const a = new Map(), b = [];
+    for (const x of A) a.set(x, (a.get(x) || 0) + 1);
+    for (const x of B) { const n = a.get(x) || 0; if (n > 0) a.set(x, n - 1); else b.push(x); }
+    const left = [];
+    for (const [x, n] of a) for (let i = 0; i < n; i++) left.push(x);
+    const parse = (x) => { const [k, r] = x.split('>'); return { k, c: r.split(';').map((v) => { const [p, c] = v.split(':'); return { p: p.split(',').map(Number), c }; }) }; };
+    const L = left.map(parse), used = new Array(L.length).fill(false);
+    for (const x of b) {
+      const B2 = parse(x);
+      const i = L.findIndex((T, j) => !used[j] && T.k === B2.k && T.c.every((v, q2) => v.c === B2.c[q2].c && v.p.every((u, w) => Math.abs(u - B2.c[q2].p[w]) <= 1)));
+      if (i < 0) return false;
+      used[i] = true;
+    }
+    return true;
+  }
+  const sameDrawn = (A, B) => (A.h === B.h || sameSet(A.tri, B.tri)) && (A.hs === B.hs || sameSet(A.sh, B.sh));
+  const slim = (D) => ({ n: D.n, h: D.h, ns: D.ns, hs: D.hs });
   const meshesShown = (vm) => { let n = 0; vm.group.traverse((o) => { if (!o.isMesh) return; for (let a = o; a && a !== vm.group; a = a.parent) if (!a.visible) return; n++; }); return n; };
 
   // ---- 7a the tiers: a camera creeping in from 3 km to 2 m and back out switches each tier once each way, at its own
@@ -1383,7 +1404,7 @@ const counts = {};
       const off = drawn(vm), dOff = meshesShown(vm);
       P3x.shipMerge = true; frames(vm, v, q(k), 2);
       row[tier] = { tier: I.tier, draws: dOn, rigs: dOff, tris: I.tris, shadow: I.shadow, bytes: I.bytes };
-      if (I.tier !== tier || (tier !== 'T3' && (on.h !== off.h || on.hs !== off.hs))) eqBad.push({ key, tier, got: I.tier, on, off });
+      if (I.tier !== tier || (tier !== 'T3' && !sameDrawn(on, off))) eqBad.push({ key, tier, got: I.tier, on: slim(on), off: slim(off) });
     }
     counts7[key] = row;
     vm.dispose();
@@ -1435,7 +1456,7 @@ const counts = {};
     // (every body mesh's runs added up: on a camouflage skin the painted walls are the shipCamo mesh's mid)
     const R = body && body.meshes.reduce((a, it) => { const r = it.mesh.userData.slRuns; a.midOnly[1] += r.midOnly[1]; a.mid[1] += r.mid[1]; a.near[1] += r.near[1]; a.order = a.order && r.midOnly[0] <= r.mid[0] && r.mid[0] + r.mid[1] <= r.near[0]; return a; }, { midOnly: [0, 0], mid: [0, 0], near: [0, 0], order: true });
     const camoL = body && body.meshes.find((it) => it.mesh.material.map);
-    const capsOk = Sx.caps && Sx.caps.meshes.length === 3 && Sx.caps.meshes.every((it) => it.mesh.userData.ends.length === 3);
+    const capsOk = Sx.caps && Sx.caps.meshes.length === 3 && Sx.caps.meshes.every((it) => it.mesh.userData.lidN === 3);
     // lids as the missiles go (3, 2, 1, 0): drawn as far as the first p.ammo lids
     const lids = [];
     for (const n of [3, 2, 1, 0]) { for (const p of T3) p.ammo = n; frames(vm, v, q(30, camNear), 1); lids.push(Sx.caps.meshes.map((it) => (it.mesh.visible ? it.mesh.geometry.drawRange.count : 0))); }
@@ -1450,7 +1471,7 @@ const counts = {};
       short({ R, lids, chunks, camoOk, caps: Sx.caps && Sx.caps.meshes.length }));
     // equivalence on the test parts too, every tier
     const eq = [];
-    for (const [k, cam] of [[1, camNear], [5, camNear], [30, camNear], [30, { x: -40, y: 0, z: 6 }]]) { P3x.shipMerge = true; frames(vm, v, q(k, cam)); const a = drawn(vm); P3x.shipMerge = false; frames(vm, v, q(k, cam), 2); const b = drawn(vm); P3x.shipMerge = true; if (a.h !== b.h || a.hs !== b.hs) eq.push({ k, a, b }); }
+    for (const [k, cam] of [[1, camNear], [5, camNear], [30, camNear], [30, { x: -40, y: 0, z: 6 }]]) { P3x.shipMerge = true; frames(vm, v, q(k, cam)); const a = drawn(vm); P3x.shipMerge = false; frames(vm, v, q(k, cam), 2); const b = drawn(vm); P3x.shipMerge = true; if (!sameDrawn(a, b)) eq.push({ k, a: slim(a), b: slim(b) }); }
     frames(vm, v, q(30, camNear));
     t(`7c ...and what it draws at T2, T1 and T0 (every chunk near, and the far one off) is what its rigs (and their dressing, landed as a job) alone draw, the shadow casters too (${skin})`, !eq.length && Sx.dress === 2, short({ eq, dress: Sx.dress }));
     // the shadow range: midOnly and mid only; glass with no mid run, lids, chunks, labels and the far mesh never
