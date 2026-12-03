@@ -199,7 +199,8 @@ const SHIP = {
     // [WP10b] S1: such a hull's keel line, not its reach: her helm steers her track `gap` m and `gapT` s of her way
     // clear of it (both half beams more), seen from where she'll be `lead` s on, round the end nearer her course
     // ([WP10b] fin-r-1; [WP10b] s1b-1: under way at over `uwU` m/s, the end nearer her bow, `uwK` of that end's angle off
-    // her course added), kept (the other only when `side`° cheaper, never while her way is off for one), the
+    // her course added, never one `side`° further round from her bow than the other), kept (the other only when `side`°
+    // nearer her heading, never while her way is off for one), the
     // offset moving at `ease` °/s; her way comes off only while it lies within `wayM` m (and both half beams) of her
     // track now: Slow within `wayN` × her length or way[0] s, her helm hard over, or while she can't turn clear in time
     // (her turn's advance: `turn` × her length × the sine of the least turn that clears it, found every `wayD`°, `lag`
@@ -5453,13 +5454,16 @@ const Ship = (() => {
     // lying across her bow 250 m ahead and her course clear past its far end, turned 60° for it, was called late, went
     // astern 48 s with 3 reversals and was past at 121 s, where 759159b held on round the near end and was past at
     // 32 s. Under way the end is the one the least turn from her bow reaches, NBATTLE.uwK of its angle off her course
-    // added (the turn back), and the other is taken only when NBATTLE.side° cheaper by the same measure: the flip rule
-    // had measured from her bow alone and undid the pick on the next think. From rest, as before: the end nearer her
-    // course)
+    // added (the turn back), and never an end NBATTLE.side° further round from her bow than the other: the rule that
+    // takes her to the other end (it once lies that much nearer her bow) took such a pick back on the next think
+    // ([WP10b] s1b-2). That rule stays her bow's alone: measured with the turn back to her course too, a Vizby at 6 m/s
+    // whose bow had swung to the port end of an Arley adrift ahead, her course to starboard across it, kept starboard
+    // and came within 0.6 m of it (navalpractice 4o). From rest, as before: the end nearer her course)
     const band = NB.side * DEG, past = hp >= hi ? 1 : hp <= lo ? -1 : 0, E = (sd) => (sd > 0 ? hi : lo), R = Math.PI / 2, uw = u > NB.uwU;
     const cost = (sd) => (uw ? Math.abs(E(sd) - hp) + NB.uwK * Math.abs(E(sd)) : Math.abs(E(sd))) + (Math.abs(E(sd)) > R + band && Math.abs(E(-sd)) <= R ? Math.PI : 0); // ([WP10b] s1b-1: under way, the least turn from her bow, and a little of the turn back to her course)
-    if (!a.stSide || past) a.stSide = past || (cost(1) <= cost(-1) ? 1 : -1);
-    else if (a.way == null && (uw ? cost(a.stSide) > cost(-a.stSide) + band : Math.abs(E(a.stSide) - hp) > Math.abs(E(-a.stSide) - hp) + band)) a.stSide = -a.stSide;
+    const far = (sd) => Math.abs(E(sd) - hp) > Math.abs(E(-sd) - hp) + band; // (that end band further round from her bow than the other)
+    if (!a.stSide || past) { a.stSide = past || (cost(1) <= cost(-1) ? 1 : -1); if (!past && uw && far(a.stSide)) a.stSide = -a.stSide; } // ([WP10b] s1b-2: never one the rule below takes back on the next think)
+    else if (a.way == null && far(a.stSide)) a.stSide = -a.stSide;
     a.stEdge = a.stSide > 0 ? hi : lo;
     return a.way != null ? a.stSide * Math.PI / 2 : a.stEdge; // (one on her track close ahead and on her course, her way off for it: hard over)
   }
