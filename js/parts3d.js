@@ -2637,11 +2637,11 @@ const Parts3D = (() => {
       for (const { st, pts, n, h } of list) {
         for (const q of st) if (q[3]) { const l = loc(q); g.box(l[0] - 0.03, l[0] + 0.03, l[1], l[1] + h, l[2] - 0.03, l[2] + 0.03, paint, '-y'); }
         const P = pts.map(loc);
-        if (P.length > 1) for (let m = 1; m <= n; m++) { const yy = (h * m) / n - (m === n ? 0.05 : 0); hullSweep(g, P.map((q) => [q[0], q[1] + yy, q[2]]), 0.02, 6, () => paint, null); }
+        if (P.length > 1) for (let m = 1; m <= n; m++) { const yy = (h * m) / n - (m === n ? 0.05 : 0); hullSweep(g, P.map((q) => [q[0], q[1] + yy, q[2]]), 0.02, 4, () => paint, null); } // (a 2 cm wire: four sides, a fraction of a pixel wherever the fine runs draw)
       }
+      add(p, railG.get(p).g.pieces('fine'));
+      yield; // (a part's rails a slice)
     }
-    for (const [p, r] of railG) add(p, r.g.pieces('fine'));
-    yield;
     // each hull part's own fittings, in its frame (hung through its place)
     for (const p of hulls) {
       const d = p.def, D = shHullDress(d), c = (ctxUse(d) && vm.ctxOf(p)) || {}, stealth = !!c.stealth, S = skinFor(shipSkin(p.skin, d), d), paint = SC.paint(S), M = M4(p), H = shullOf(d), list = [];
