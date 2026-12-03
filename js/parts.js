@@ -6670,7 +6670,7 @@ function shRampLay(d) { const H = shullOf(d), q = H.rings[H.nr - 1]; return { x:
 // SH_FONT: a stencil of straight strokes in a cell 0.6 wide and 1 tall (u right, v up), each stroke a bar of the stroke's
 // width with square ends: the digits, the capitals, '-' and ' ' (a gap). Points by letter (SH_FONT_P), strokes as pairs.
 const SH_FONT_P = { a: [0, 1], b: [0.6, 1], c: [0, 0.5], d: [0.6, 0.5], e: [0, 0], f: [0.6, 0], t: [0.3, 1], m: [0.3, 0.5], o: [0.3, 0], h: [0.42, 1], i: [0.6, 0.78], j: [0.6, 0.22],
-  k: [0.42, 0], s: [0.1, 0.8], u: [0.45, 0.5], r: [0.12, 0.5], v: [0.48, 0.5], w: [0.3, 0.42], q: [0.36, 0.26], l: [0.1, 1], n: [0.5, 1], y: [0.1, 0], z: [0.5, 0], g: [0, 0.3], p: [0.6, 0.5] };
+  k: [0.42, 0], s: [0.04, 0.74], u: [0.45, 0.5], r: [0.12, 0.5], v: [0.48, 0.5], w: [0.3, 0.42], q: [0.36, 0.26], l: [0.1, 1], n: [0.5, 1], y: [0.1, 0], z: [0.5, 0], g: [0, 0.3], p: [0.6, 0.5] };
 const SH_FONT = (() => {
   const G = { 0: 'ab bf fe ea', 1: 'to ts', 2: 'ab bd dc ce ef', 3: 'ab bf fe rd', 4: 'ac cd bf', 5: 'ba ac cd df fe', 6: 'ba ae ef fd dc', 7: 'ab bo', 8: 'ab bf fe ea cd', 9: 'ab bf fe ac cd',
     A: 'ea ab bf cd', B: 'ea ah hi id dc dj jk ke', C: 'ba ae ef', D: 'ea ah hi ij jk ke', E: 'ba ae ef cu', F: 'ba ae cu', G: 'ba ae ef fd dm', H: 'ae bf cd', I: 'to ln yz', J: 'bf fe eg',
@@ -6742,18 +6742,19 @@ function shNumLay(d) {
   if (E.fore !== 'closed' || !(S.cls === 'X' || S.cls === 'L' || S.cls === 'M')) return null;
   const H = shullOf(d), R = H.rings, nr = R.length, n = S.cls === 'M' ? 2 : 3, mid = R[nr >> 1], fb = Math.max(0.5, mid.yd - H.wl), bt = shullBand(d);
   let h = Math.max(0.9, 0.3 * fb);
-  const sw = Math.max(0.3, 0.14 * h), k = bt / 0.4, yh = R[nr - 1].yd - 0.75 * k, sx = shullStem(R, yh - 0), SP = shStripe(d);
+  const swOf = (hh) => Math.min(Math.max(0.3, 0.14 * hh), 0.16 * hh); // (0.3 m strokes where the cell has room: never over 0.16 of the height, so a digit's counter stays open (a quarter of its cell at least))
+  const sw = swOf(h), k = bt / 0.4, yh = R[nr - 1].yd - 0.75 * k, sx = shullStem(R, yh - 0), SP = shStripe(d);
   let x1 = (sx != null ? sx : H.x1) - 1.1 * k - 0.6 * k - 0.8;
   if (SP) x1 = Math.min(x1, SP.bands[1][0] - 0.8 * h * SP.k - 0.6);
   const w = shTextQuads('8'.repeat(n), h, sw).w, x0 = Math.max(H.x0 + 0.6, x1 - w);
   if (x1 - x0 < w * 0.98) { const f = (x1 - x0) / w; h *= f; }
-  const ww = shTextQuads('8'.repeat(n), h, Math.max(0.3, 0.14 * h)).w;
+  const ww = shTextQuads('8'.repeat(n), h, swOf(h)).w;
   let ydm = Infinity;
   for (const r of R) if (r.x >= x1 - ww - 0.5 && r.x <= x1 + 0.5) ydm = Math.min(ydm, r.yd);
   const y1 = ydm - Math.max(0.35, 0.15 * fb), y0 = Math.max(H.wl + bt / 2 + 0.25, y1 - h);
   h = y1 - y0;
   if (!(h > 0.5)) return null;
-  const sw2 = Math.max(0.3, 0.14 * h), W = shTextQuads('8'.repeat(n), h, sw2).w;
+  const sw2 = swOf(h), W = shTextQuads('8'.repeat(n), h, sw2).w;
   return { x0: x1 - W, x1, y0, y1, h, sw: sw2, n };
 }
 // The name on a closed stern's transom (M, L, X), read from astern along +z: the region it may fill { z0, z1, y0, y1 }
