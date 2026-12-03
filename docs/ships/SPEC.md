@@ -1077,27 +1077,29 @@ both half beams and `wayM` 20 m of her track ahead of her bow: Slow within `wayN
 hard over (and while her own helm wants Stop with her still under way, Slow astern: stopped engines barely steer her,
 waterjets not at all); astern only while she can't turn clear in time (her length × `turn` × the sine of the least turn
 that clears it, toward her side, found every `wayD` 2°, and `lag` 0.5 length more) and within `way[2]` 60 m and `way[1]`
-20 s of her way, Half astern then Slow astern, and once backing on until she has `wayH` half a length more room than
-that turn needs (her sternway counted as the room it will still carry her, at `stopA`), her sternway then taken off at
-Half ahead; with a hull within `way[2]` of her stern's track, Stop instead; while her way can't come off at `stopA`
-before the hull on her track, Full astern. At speed her way also comes off, and once it has started coming off for this
-it comes off before she goes ahead again, for a hull on her track over the ground (her way's own heading: a turning ship
-skids outward of her bow) and on her heading's within the distance she needs to stop (at `stopA` 0.22 m/s² and `stopT`
-5 s, from the stock ships' Half astern, and the larger of `wayM` and half her length more), unless she will turn clear
-of it in time. For `turnT` 12 s after the hull comes about that is foretold, as her turn can't show yet (the stock ships
-hard over at 10 m/s turn their way 10° only after 14-18 s and 140-190 m): she is late while the end of the hull she goes
-round (the gap on the last heading short of the one that clears it) is nearer than the way she will still run in that
-time and `turnK` 3 lengths × the sine of the turn that clears it from her heading (a hull lying obliquely across her bow
-250 m off is passed by turning, 11-13 m clear, where going astern at once had come within 9 m of it; one square across
-is not). After it, it is measured (her way's heading's turn and her heading's over each second she made way ahead
-throughout, as a circle at her speed, clearing it within the gap, half her length to spare; a way turning slower than
-her heading counts at the mean of the two, as it catches up: a waterjet corvette capped at Slow still makes 7-8 m/s and
-turns on a circle three times the one her length suggests), never calling her late while her heading will clear it
-within `clrT` 6 s at its own rate (going astern then only swings her back onto it; a waterjet's bucket turns her the
-other way). Judged on no measurement, as no turn, a ship at 10 m/s with her course clear of a hull 400 m ahead had gone
-Half astern at once; judged only within her stopping distance till her turn showed, a ship 320 m from a hull lying 30°
-across her bow, 12° of turn short of clearing it, still went astern where she would have turned 52 m clear. A ship too
-slow for her stopping distance to be more than its margin is left to the turn's reckoning above.
+20 s of her way, Half astern then Slow astern, and once backing on until that turn fits, with `wayH` half a length to
+spare till she makes sternway and then her sternway counted as the room it will still carry her, at `stopA` (the half
+length on top of her sternway's room had her back twice as far as she needed; with none at all, a ship stopped at the
+edge of the turn went ahead and astern by turns), her sternway then taken off at Half ahead; with a hull within `way[2]`
+of her stern's track, Stop instead; while her way can't come off at `stopA` before the hull on her track, Full astern.
+At speed her way also comes off, and once it has started coming off for this it comes off before she goes ahead again,
+for a hull on her track over the ground (her way's own heading: a turning ship skids outward of her bow) and on her
+heading's within the distance she needs to stop (at `stopA` 0.22 m/s² and `stopT` 5 s, from the stock ships' Half
+astern, and the larger of `wayM` and half her length more), unless she will turn clear of it in time. For `turnT` 12 s
+after the hull comes about that is foretold, as her turn can't show yet (the stock ships hard over at 10 m/s turn their
+way 10° only after 14-18 s and 140-190 m): she is late while the end of the hull she goes round (the gap on the last
+heading short of the one that clears it) is nearer than the way she will still run in that time and `turnK` 3 lengths ×
+the sine of the turn that clears it from her heading (a hull lying obliquely across her bow 250 m off is passed by
+turning, 11-13 m clear, where going astern at once had come within 9 m of it; one square across is not). After it, it is
+measured (her way's heading's turn and her heading's over each second she made way ahead throughout, as a circle at her
+speed, clearing it within the gap, half her length to spare; a way turning slower than her heading counts at the mean of
+the two, as it catches up: a waterjet corvette capped at Slow still makes 7-8 m/s and turns on a circle three times the
+one her length suggests), never calling her late while her heading will clear it within `clrT` 6 s at its own rate
+(going astern then only swings her back onto it; a waterjet's bucket turns her the other way). Judged on no measurement,
+as no turn, a ship at 10 m/s with her course clear of a hull 400 m ahead had gone Half astern at once; judged only
+within her stopping distance till her turn showed, a ship 320 m from a hull lying 30° across her bow, 12° of turn short
+of clearing it, still went astern where she would have turned 52 m clear. A ship too slow for her stopping distance to
+be more than its margin is left to the turn's reckoning above.
 **Her guns [WP10b]** hold their fire while a ship of her side lies within `AI.ffW` 60 m and 1 % of the range (and her
 reach) of the line to her target or of the line to the point they are laid on (the fall of shot walks that point up to a
 quarter of the range off the target).

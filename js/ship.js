@@ -202,16 +202,16 @@ const SHIP = {
     // offset moving at `ease` °/s; her way comes off only while it lies within `wayM` m (and both half beams) of her
     // track now: Slow within `wayN` × her length or way[0] s, her helm hard over, or while she can't turn clear in time
     // (her turn's advance: `turn` × her length × the sine of the least turn that clears it, found every `wayD`°, `lag`
-    // × her length more); astern only then and within way[2] m and way[1] s of her way, backing until she has `wayH` ×
-    // her length more room than that, and never with a hull within way[2] m of her stern's track (her sternway counted
-    // as the room it still carries her at `stopA` m/s², then taken off at Half ahead; at Full astern while her way
-    // can't come off at `stopA` before the hull). A close hull (within `wayN` × her length of her bow) between her bow
-    // and her course is gone round as one on her course is. At speed her way also comes off for one on her track and
-    // her way's within her stopping distance (at `stopA` m/s² and `stopT` s, and the larger of `wayM` and `lag` × her
-    // length more) unless she will turn clear of it in time (lateFor; [WP10b] fin-r-2: for `turnT` s after it comes
-    // about, foretold: the end she goes round within the way she will run in that time and `turnK` × her length × the
-    // sine of the turn that clears it; then by her measured turn, and never while her heading clears it within `clrT`
-    // s)
+    // × her length more); astern only then and within way[2] m and way[1] s of her way, backing until that turn fits
+    // (with `wayH` × her length to spare till she makes sternway; then her sternway counted as the room it still
+    // carries her at `stopA` m/s², and taken off at Half ahead), and never with a hull within way[2] m of her stern's
+    // track (at Full astern while her way can't come off at `stopA` before the hull). A close hull (within `wayN` × her
+    // length of her bow) between her bow and her course is gone round as one on her course is. At speed her way also
+    // comes off for one on her track and her way's within her stopping distance (at `stopA` m/s² and `stopT` s, and the
+    // larger of `wayM` and `lag` × her length more) unless she will turn clear of it in time (lateFor; [WP10b] fin-r-2:
+    // for `turnT` s after it comes about, foretold: the end she goes round within the way she will run in that time and
+    // `turnK` × her length × the sine of the turn that clears it; then by her measured turn, and never while her
+    // heading clears it within `clrT` s)
     gapT: 3, lead: 8, side: 20, wayM: 20, wayN: 2, turn: 1, lag: 0.5, wayH: 0.5, wayD: 2, stopA: 0.22, stopT: 5, turnT: 12, turnK: 3, clrT: 6,
     shoal: 3 }, // ([WP10b] S1: a wreck standing within her draft and `shoal` m of the surface is met as a hull lying stopped)
   // ---- waves (§5.1): at Moderate, [amplitude m, period s, direction ° from the swell's heading, phase rad]
@@ -5431,15 +5431,21 @@ const Ship = (() => {
     return a.way != null ? a.stSide * Math.PI / 2 : a.stEdge; // (one on her track close ahead and on her course, her way off for it: hard over)
   }
   // [WP10b] S1: her way (the telegraph's cap, null: none) for the stopped hulls whose keel line lies within both half
-  // beams and NBATTLE.wayM m of her track ahead of her bow, g m off it (to its side): Slow while within wayN × her length
-  // or way[0] s at her speed (stopOff puts her helm hard over meanwhile); while she can't turn clear in time (the turn
-  // that clears them, her length × NBATTLE.turn × its sine and NBATTLE.lag × her length more, as far as g): Slow, and
-  // astern within way[2] m and way[1] s of her way (Half astern to take it off, then Slow astern), and once backing, on
-  // until she has wayH × her length more room than that turn needs (a.wayA); a hull within way[2] m of her stern's track:
-  // Stop instead. ([WP10b] final: the turn is the least that clears them, toward the side she keeps (else toward h),
-  // found every NBATTLE.wayD° to a right angle: it had been the whole turn to h, and an Arley 228 m behind a hulk lying
-  // across her bow, her course 26° to starboard of it and 8° to starboard enough to clear its near end, was held unable
-  // to turn and backed; and she had backed only until that turn fitted, gone ahead with no room to spare and backed again)
+  // beams and NBATTLE.wayM m of her track ahead of her bow, g m off it (to its side): Slow while within wayN × her
+  // length or way[0] s at her speed (stopOff puts her helm hard over meanwhile); while she can't turn clear in time
+  // (the turn that clears them, her length × NBATTLE.turn × its sine and NBATTLE.lag × her length more, as far as g):
+  // Slow, and astern within way[2] m and way[1] s of her way (Half astern to take it off, then Slow astern), and once
+  // backing, on until that turn fits: with wayH × her length to spare till she makes sternway, then her sternway
+  // counted as the room it will still carry her (a.wayA); a hull within way[2] m of her stern's track: Stop instead.
+  // ([WP10b] final: the turn is the least that clears them, toward the side she keeps (else toward h), found every
+  // NBATTLE.wayD° to a right angle: it had been the whole turn to h, and an Arley 228 m behind a hulk lying across her
+  // bow, her course 26° to starboard of it and 8° to starboard enough to clear its near end, was held unable to turn
+  // and backed; and she had backed only until that turn fitted, her sternway not counted, gone ahead with no room to
+  // spare and backed again. [WP10b] fin-steer-1: d50a717 kept the half length to spare (NBATTLE.wayH) on top of her
+  // sternway's room as well, and an Olivar 200 m behind a hulk across her bow, 10-12° of turn short, backed at Slow
+  // astern to 4.5 m/s of sternway, took 20 s at Half ahead to take it off, and was past at 151 s where 759159b was at
+  // 112 s; now 133 s. Without the half length at all, a ship just stopped at the edge of the turn went ahead and
+  // astern by turns: an Olivar 160 m behind a Vizby, 4-8 telegraph reversals)
   // ([WP10b] fin-r-2: her way taken off at Full astern while it can't come off at NBATTLE.stopA before the hull on her
   // track: an Olivar at 14 m/s following her column, your ship stopped across her way 300 m ahead, went Half astern and
   // came within 2.5 m of you; at Full, 16 m. And once lateFor has called her late, her way comes off (a.wayK) before she
@@ -5450,7 +5456,7 @@ const Ship = (() => {
     const g = gapOn(STK, psi, n, wv, bow), sg = a.stSide || (wrapAngle(h - psi) >= 0 ? 1 : -1), dt = g == null ? 0 : clearTurn(psi, sg, n, wv, bow), late = lateFor(v, a, F, u, sg, n, wv, bow, L, g, dt);
     if (g == null) { a.wayA = a.wayK = false; return null; }
     const A = L * (NB.turn * Math.sin(dt) + NB.lag);
-    const ua = Math.max(u, 0), turn = g + (u < 0 ? (u * u) / (2 * NB.stopA) : 0) > A + (a.wayA ? NB.wayH * L : 0); // (backing: the room her sternway will still give her as she takes it off)
+    const ua = Math.max(u, 0), turn = u < 0 ? g + (u * u) / (2 * NB.stopA) > A : g > A + (a.wayA ? NB.wayH * L : 0); // (backing: the room her sternway will still give her as she takes it off; ([WP10b] fin-steer-1) till she makes sternway, wayH × her length to spare)
     let c = late || !turn || g < ua * W[0] || g < NB.wayN * L ? 1 : null;
     if (late) a.wayK = true; else if (!(u > 1)) a.wayK = false; // ([WP10b] fin-r-2: late once, her way comes off before she goes ahead again)
     if (late || a.wayK || (!turn && (g < W[2] + ua * W[1] || a.wayA))) c = asternClear(v, F, psi) ? (u > 1 ? ((u * u) / (2 * NB.stopA) > g ? -3 : -2) : -1) : 0; // (her way off at Half astern, at Full while it can't come off at NBATTLE.stopA before the hull ([WP10b] fin-r-2), then backing at Slow astern)
