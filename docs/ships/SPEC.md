@@ -1056,7 +1056,7 @@ Battle's (mpui.js). The money tier picks the ships from `NAVAL_STOCK` (gmode.js,
 Allies steam in column with you and take zones; enemies the same. mpui.js: a **Naval practice** button beside Practice
 (`#mp-practice-naval`), disabled without the Earth map (the Sound needs it).
 **Hulls lying stopped [WP10b]** (given up, adrift, holding a zone, your ship at Stop; of either side) are met by their
-keel line, bow to stern, never by their reach (`avoidShips`: `stopOff`, `wayOf`, `lateFor`). Her helm steers her track
+keel line, bow to stern, never by their reach (`avoidShips`: `stopOff`, `wayOf`, `longWay`, `lateFor`). Her helm steers her track
 `NBATTLE.gap` 40 m and `gapT` 3 s of her way clear of it (both half beams more), seen from where she will be `lead` 8 s
 on: the nearer edge of the bearings the hulls ahead block, overlapping ones merged, so two hulks with room between them
 for her are passed between. The side she picks is the end nearer her course (past an edge, that edge's, never crossing
@@ -1074,6 +1074,10 @@ from her bow, never sweeping her ordered heading back across the hull. With her 
 nearest point within `wayN` 2 lengths of her bow) lying between her bow and her course, or her bow on it, she goes round
 it the same way rather than be steered for her course straight away (the side had been picked afresh each time her
 course came clear, and from rest behind a hulk lying across her bow she shuttled ahead and astern for five minutes). A
+close hull more than 80° off her course, which those edges never see, is still not swept across: when the short way
+round to her ordered heading would carry her bow over one within `wayN` 2 lengths, her helm goes hard over the long way
+until it no longer does (an Arley at 8 m/s turning 127° to port for her zone across an Olivar adrift 210 m off her port
+bow had gone Full astern too late and hit it). A
 wreck standing within her draft and `shoal` 3 m of the surface (one settled on a shallow bed with an end out of the
 water) is met the same way; one deeper is passed over. Her way comes off only for a hull whose keel line lies within
 both half beams and `wayM` 20 m of her track ahead of her bow: Slow within `wayN` 2 lengths or `way[0]` 40 s, her helm

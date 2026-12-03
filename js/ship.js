@@ -213,7 +213,8 @@ const SHIP = {
     // for `turnT` s after it comes onto her track, foretold: the end she goes round within the way she will run in that
     // time at no more than `turnV` m/s and `turnK` × her length × the sine of the turn that clears it, the time counted
     // from when her heading last swung the other way; then by her measured turn, and never while her heading clears it
-    // within `clrT` s)
+    // within `clrT` s). [WP10b] s1b-3: a close hull more than 80° off her course that her turn to the side would sweep
+    // her bow across is gone round the long way (longWay)
     gapT: 3, lead: 8, side: 20, wayM: 20, wayN: 2, turn: 1, lag: 0.5, wayH: 0.5, wayD: 2, stopA: 0.22, stopT: 5, turnT: 12, turnK: 3, clrT: 6, turnV: 10, uwU: 3, uwK: 0.25,
     shoal: 3 }, // ([WP10b] S1: a wreck standing within her draft and `shoal` m of the surface is met as a hull lying stopped)
   // ---- waves (§5.1): at Moderate, [amplitude m, period s, direction ° from the swell's heading, phase rad]
@@ -5345,9 +5346,31 @@ const Ship = (() => {
       if (!nS) a.stEdge = 0;
       a.way = nS ? wayOf(v, a, F, psi, hdg + clamp(off + a.stEdge, -90 * DEG, 90 * DEG), u, nS) : ((a.wayA = a.wayK = false), null); // ([WP10b] s1b-5: the latch is the hull's she was late for)
       a.wayU = u; // (her way along her heading, m/s: helm's)
-      return h;
+      return nS ? longWay(v, hdg, psi, h, nS) : h;
     }
     return hdg + clamp(off, -90 * DEG, 90 * DEG);
+  }
+  // [WP10b] s1b-3: her turn to h (the short way round) would sweep her bow across a hull lying stopped that stopOff
+  // doesn't see (more than 80° off her course) within NBATTLE.wayN × her length of her bow: her helm goes hard over the
+  // other way, the long way round, until the short way no longer crosses it. (An Arley at 8 m/s, her course 127° to port
+  // of her bow, an Olivar adrift 210-220 m ahead and 72-183 m to port, turned to port across her bow: Full astern from
+  // 8 m/s 19 s too late, 2 hits; in a seeded battle an Arley turning for her zone rammed her side's capsized Olivar,
+  // 13,715 of damage each way)
+  function longWay(v, hdg, psi, h, n) {
+    const NB = SHIP.NBATTLE, dh = wrapAngle(h - psi);
+    if (Math.abs(dh) < NB.wayD * DEG) return h;
+    const sg = dh > 0 ? 1 : -1, c = Math.cos(psi), s = Math.sin(psi), nr = bowOf(v) + NB.wayN * lenOf(v), wv = beamOf(v.sh) + NB.gap;
+    for (let i = 0; i < n; i += 6) {
+      if (Math.abs(wrapAngle(STK[i + 5] - hdg)) <= 80 * DEG) continue; // (stopOff's)
+      const x1 = STK[i + 1] * c + STK[i] * s, y1 = STK[i] * c - STK[i + 1] * s, x2 = STK[i + 3] * c + STK[i + 2] * s, y2 = STK[i + 2] * c - STK[i + 3] * s;
+      const ex = x2 - x1, ey = y2 - y1, L2 = ex * ex + ey * ey, t = L2 > 1e-9 ? clamp(-(x1 * ex + y1 * ey) / L2, 0, 1) : 0, rm = Math.hypot(x1 + ex * t, y1 + ey * t);
+      if (rm > nr) continue;
+      const w = wv + STK[i + 4], hw = rm > w ? Math.asin(w / rm) : Math.PI / 2, b1 = Math.atan2(y1, x1), b2 = Math.atan2(y2, x2);
+      if (Math.abs(b1 - b2) > Math.PI) continue; // (astern of her, across her stern's line)
+      const lo = Math.min(b1, b2) - hw, hi = Math.max(b1, b2) + hw;
+      if (sg < 0 ? lo < 0 && hi > dh && hi < 0 : hi > 0 && lo < dh && lo > 0) return psi - sg * Math.PI / 2; // (between her bow and h, wholly to that side of her bow)
+    }
+    return h;
   }
   // [WP10b] S1: a wreck (frozen where she lies) that stands within her draft and NBATTLE.shoal m of the surface: met as a
   // hull lying stopped (review: in a seeded $75k battle a Vizby given up settled on an 18.7 m bed by the bow, her stern
