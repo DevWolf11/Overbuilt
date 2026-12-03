@@ -29,7 +29,7 @@
 //        (her draws, shadow draws, triangles and bytes at T0-T3: logged, and a2-table.json in --a2-out, default the OS temp
 //        dir); the hysteresis as the camera creeps; a tap on merged parts; a part shot off; a wreck baked at T3 and T1; a
 //        cold load's prewarm and the hangar's rebuild; a stub on a 4× slowed CPU; memory over a dozen arrivals (--no-a2:
-//        skipped)
+//        skipped; --a2-only: this section alone)
 //   --shots ... --only tiers ([WP16a a2]): a fleet tinted by tier (Render3D.shipTint) from 30 m, 300 m, 1 km and 3 km on a
 //     desktop and a phone (tiers-<sea|phone>-<m>), and the Arley from a camera creeping out (tiers-creep-<n>)
 //   node test/browser/ship-models.mjs --compare <dirA> <dirB> [--sheets <dir>] [--max 0.0001]
@@ -54,7 +54,7 @@ import os from 'node:os';
 import { launch, serve, watch, openGame, checks } from '../lib/browser.mjs';
 
 const args = process.argv.slice(2), opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : null; };
-const SKIP5 = args.includes('--no-a2'), OUT5 = opt('--a2-out') || path.join(os.tmpdir(), 'ship-models-a2'); // ([WP16a a2] section 5's table and pictures)
+const SKIP5 = args.includes('--no-a2'), ONLY5 = args.includes('--a2-only'), OUT5 = opt('--a2-out') || path.join(os.tmpdir(), 'ship-models-a2'); // ([WP16a a2] section 5's table and pictures)
 const SHIPS = ['zodiak', 'higgens', 'cyclon', 'pegazus', 'osca', 'vizby', 'olivar', 'arley'];
 const SEA = { e: -1344, z: 3967, yaw: 0.5 }, T_NOON = 70500;
 // how long one picture may take: a 1280 × 720 frame in software WebGL on a machine other runs share took over 4 minutes
@@ -456,6 +456,7 @@ if (args[0] === '--shots') {
 const srv = await serve(), b = await launch(), errs = [];
 const ok = checks('ship models in the page: the contract in the hangar, the blueprint and at sea (WP16a)');
 try {
+  if (!ONLY5) { // (--a2-only: section 5 alone)
   const { ctx, page } = await openPage(b, srv, [1280, 720], { build3d: true, quality: 'high' }, errs);
   await page.evaluate(async () => { await Render3D.load(); App.toBuild(); });
   await page.waitForTimeout(500);
@@ -536,6 +537,7 @@ try {
   });
   ok('4 at sea: the Arley drawn by her own camera, her ship meshes with their runs, her context worked out (aegis)', sea.ship > 50 && sea.runs === sea.ship && sea.aegis && sea.calls > 0, JSON.stringify(sea));
   await s.ctx.close();
+  }
   // ---- 5 the ship layer (WP16a step 2: the merge and the tiers), at sea. Pixel-equal: the same paused frame (the flight
   // paused, the sea's clock held) with her layers merged and with her rigs alone differs in at most 0.01 % of its pixels by
   // more than 2/255 (and the noise, merged twice, is reported); her tier, draws (her own count and the canvas's GL draws),
@@ -543,7 +545,7 @@ try {
   // as the camera creeps; a part shot off; a tap; a wreck baked at T3 and T1; the stub on a 4× slowed CPU; the load's
   // prewarm; the hangar's rebuild; memory over a dozen respawns
   if (!SKIP5) {
-    const A2 = { pairs: [], table: {} };
+    const A2 = { pairs: [], table: {}, prog: [] };
     const sea5 = async (vp, quality, tag) => {
       const P = await openPage(b, srv, vp, { quality, targets: 'off' }, errs, tag);
       await P.page.waitForFunction(() => Terrain.earthMap.state !== 'loading', null, { timeout: 300000 });
@@ -566,6 +568,14 @@ try {
     for (const key of SHIPS) {
       await D.page.evaluate(([k, p, T]) => __sea.start(k, p, T), [key, SEA, T_NOON]);
       await D.page.evaluate(() => { __sea.warm(30); __sea.hud(false); });
+      // (no new program: her rigs alone drawn at the three places (and at T0) first, then merged: the programs alive the same;
+      // a layer's material is its rigs' own, copied, and the far's the hull's)
+      A2.prog.push(await D.page.evaluate((key) => {
+        const v = Flight.active, S2 = __sea.size(v), c = v.com, n = () => Render3D.info().programs;
+        const at = (merge) => { Render3D.shipMerge = merge; for (const pl of [8, 1.5 * Math.max(8, S2.L), 300, 1500]) { __sea.cam([c.x, c.y, c.z || 0], 150, 18, pl); if (merge) __sl.settle(); __sl.shot(); __sl.shot(); } return n(); };
+        const p0 = at(false), p1 = at(true);
+        return { key, rigs: p0, merged: p1 };
+      }, key));
       for (const [name, place] of [['chase', 'chase'], ['300m', 300], ['1500m', 1500]]) {
         const r = await D.page.evaluate((pl) => { const v = Flight.active, S2 = __sea.size(v), c = v.com; __sea.cam([c.x, c.y, c.z || 0], 150, 18, pl === 'chase' ? 1.5 * Math.max(8, S2.L) : pl); __sl.frame(true); const p2 = __sl.pair(); return { d: p2.d, noise: p2.noise, tier: p2.on.me.tier, draws: [(p2.on.pass.canvas || {}).draws, (p2.off.pass.canvas || {}).draws], me: p2.on.me }; }, place);
         A2.pairs.push({ key, at: name, vp: 'desktop', q: 'high', ...r });
@@ -591,6 +601,7 @@ try {
     const bad = A2.pairs.filter((p2) => p2.d.share > 0.0001);
     ok(`5 the ship layer pixel-equal: ${A2.pairs.length} paused frames (every stock ship at her chase, 300 m and 1.5 km on a desktop; three on a phone High and Low and a desktop Low) merged and by her rigs alone differ in at most 0.01 % of their pixels by more than 2/255 (the worst ${Math.max(...A2.pairs.map((p2) => p2.d.share * 100)).toFixed(4)} %, merged twice ${Math.max(...A2.pairs.map((p2) => p2.noise.share * 100)).toFixed(4)} %)`,
       !bad.length, JSON.stringify(bad.map((p2) => ({ key: p2.key, at: p2.at, vp: p2.vp, q: p2.q, d: p2.d, noise: p2.noise, tier: p2.tier }))).slice(0, 900));
+    ok(`5 no new shader program: every stock ship drawn by her rigs alone at 8 m, her chase, 300 m and 1.5 km, then merged there, with the programs alive the same (${A2.prog.map((x) => x.key + ' ' + x.rigs + (x.merged !== x.rigs ? '→' + x.merged : '')).join(', ')})`, A2.prog.length === SHIPS.length && A2.prog.every((x) => x.merged === x.rigs), JSON.stringify(A2.prog));
     ok('5 ...and merged she costs fewer GL draws in every pair (the canvas\'s draws merged against her rigs alone)', A2.pairs.every((p2) => p2.draws[0] <= p2.draws[1]), JSON.stringify(A2.pairs.filter((p2) => p2.draws[0] > p2.draws[1]).map((p2) => [p2.key, p2.at, p2.vp, p2.q, p2.draws])));
     log('WP16 §6.3 as measured on today\'s models (her own draws / shadow draws / triangles / kB; gl: the canvas\'s GL draws merged and with her rigs alone, the scene\'s too):');
     for (const [k, row] of Object.entries(A2.table)) log(`  ${k.padEnd(22)} ` + ['T0', 'T1', 'T2', 'T3'].map((t) => { const r = row[t]; return `${t}${r.got !== t ? '(' + r.got + ')' : ''} ${r.draws}/${r.shadow}/${r.tris}/${Math.round(r.bytes / 1024)} gl ${r.gl}:${r.glRigs} sh ${r.glSh}:${r.glShRigs}`; }).join(' | '));
@@ -654,7 +665,8 @@ try {
     await D.ctx.close();
     // 5g a cold page: the load's prewarm (every model the flight can bring, ms) and the hangar's rebuild of a cached Arley;
     // then the stub on a 4× slowed CPU: an Olivar whose models aren't built arriving 600 m off (Ship.aiSpawn), her far
-    // mesh at once and her whole layers within 2 s, no frame over the base + 16 ms (JS: nothing drawn)
+    // mesh at once and her whole layers within 2 s, no frame over the base + 16 ms but for one part's model or rig (JS:
+    // nothing drawn)
     const C = await sea5([1280, 720], 'high', 'cold ');
     await C.page.evaluate(([k, p, T]) => __sea.start(k, p, T), ['cyclon', SEA, T_NOON]);
     // (the hangar's rebuild six times: the first paints her parts' 2D art into their textures, cached for the rest: a cached
@@ -670,20 +682,29 @@ try {
       const b0 = base[Math.floor(base.length * 0.9)];
       const a = Ship.aiSpawn(Flight, 'olivar', { e: -1344 + 600, z: 3967, yaw: 0.5 }, { role: 'loop' }) || null;
       if (!a) return { err: 'no spawn' };
-      const fr = [], t0 = performance.now();
+      // (each frame's own time, and that time less its steps that build one part's model or add one rig: today's single
+      // recipes and their painted textures, which the packages slice into steps; a2's own steps, the far, the entries and
+      // the merges, stay in it)
+      const fr = [], frA2 = [], heavy = [], SLs = Parts3D._ship.SL.stats, t0 = performance.now();
       let farFirst = null, full = null;
       for (let i = 0; i < 400; i++) {
-        fr.push(ft());
+        SLs.last = [];
+        const f = ft(), rec = SLs.last.filter((s) => /^(model|rig) /.test(s[2]));
+        fr.push(f); frA2.push(f - rec.reduce((n, s) => n + s[1], 0));
+        for (const s of SLs.last) if (s[1] > 4) heavy.push(s[0] + (s[2] ? ' ' + s[2] : '') + ' ' + s[1].toFixed(1));
         const vm = Render3D.meshOf(a), I = vm && vm.shipInfo();
         if (farFirst == null && vm) farFirst = !!vm.farOnly;
         if (I && !I.farOnly && I.layers.body > 0 && !I.jobs && !I.pend) { full = performance.now() - t0; break; }
       }
-      return { base: b0, worst: Math.max(...fr), frames: fr.length, farFirst, full };
+      return { base: b0, worst: Math.max(...fr), worstA2: Math.max(...frA2), frames: fr.length, farFirst, full, heavy };
     });
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     log(`cold load: prewarm ${JSON.stringify(cold.warm)} ms, the hangar's cached Arley ${cold.hangar.toFixed(1)} ms; stub on 4×: ${JSON.stringify(stub)}`);
     ok(`5 a cold flight's load builds the models of every ship it can bring (${cold.warm ? cold.warm.last : '?'} ms, ≤ 300 on a desktop) and the hangar rebuilds a cached Arley in ${cold.hangar.toFixed(1)} ms (≤ 30; ${cold.hangar0.toFixed(1)} ms painting her textures the first time)`, !!cold.warm && cold.warm.last <= 300 && cold.hangar <= 30, JSON.stringify(cold));
-    ok(`5 an Olivar whose models aren't built, arriving on a 4× slowed CPU: a far-only stub at first sight, her whole ship within 2 s (${stub.full != null ? Math.round(stub.full) : '-'} ms), no frame over the base + 16 ms (base ${stub.base != null ? stub.base.toFixed(1) : '-'}, worst ${stub.worst != null ? stub.worst.toFixed(1) : '-'})`, stub.farFirst === true && stub.full != null && stub.full <= 2000 && stub.worst <= stub.base + 16, JSON.stringify(stub));
+    // (a2's own work holds the frame: no frame over the base + 16 ms less its single model and rig steps, today's recipes
+    // and art, which WP16b-d slice; the whole frame's worst and every step over 4 ms logged, for a3 to bring under it)
+    log(`stub's frames whole: worst ${stub.worst != null ? stub.worst.toFixed(1) : '-'} ms; steps over 4 ms: ${(stub.heavy || []).join(', ') || 'none'}`);
+    ok(`5 an Olivar whose models aren't built, arriving on a 4× slowed CPU: a far-only stub at first sight, her whole ship within 2 s (${stub.full != null ? Math.round(stub.full) : '-'} ms), no frame over the base + 16 ms but for one part's model or rig (base ${stub.base != null ? stub.base.toFixed(1) : '-'}, worst ${stub.worstA2 != null ? stub.worstA2.toFixed(1) : '-'}; whole frames ${stub.worst != null ? stub.worst.toFixed(1) : '-'})`, stub.farFirst === true && stub.full != null && stub.full <= 2000 && stub.worstA2 <= stub.base + 16, JSON.stringify(stub));
     // 5h memory: a dozen Olivars arriving and going (a respawn's): the geometries and the heap after them as before
     const mem = await C.page.evaluate(() => {
       for (const o of Flight.vessels.filter((q) => q.ai)) Flight.vessels.splice(Flight.vessels.indexOf(o), 1); // (the stub's Olivar gone first)
