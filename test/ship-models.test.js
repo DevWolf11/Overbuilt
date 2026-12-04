@@ -1898,6 +1898,28 @@ const counts = {};
     }
   }
 
+  // ---- [WP16b] the joints close: where a stern, a mid and a bow segment of one class meet, each loft (far and near, plain
+  // and stealth, a plain and a banded paint) has exactly the points on the joint's plane that its neighbour has, so no
+  // point on one side's edge leaves a crack along the other's (a bow's knuckle line ran into her joint: a dotted seam at 30 m)
+  // (heights from each joint's own keel: the segments of a class sit at their own heights)
+  {
+    const jointBad = [];
+    let nJ = 0;
+    for (const cls of ['S', 'M', 'L', 'X']) {
+      const st = ctx.PARTS['hbStern' + cls], mid = ctx.PARTS['hbMid' + cls], bow = ctx.PARTS['hbBow' + cls];
+      for (const sk of ['navyGrey', 'patrolWhite']) for (const near of [false, true]) for (const stealth of [false, true]) {
+        const ends = (d) => { const P = S.hull.geo(d, ctx.SKINS[sk], { near, stealth }).attributes.position; let lo = Infinity, hi = -Infinity; for (let i = 0; i < P.count; i++) { lo = Math.min(lo, P.getX(i)); hi = Math.max(hi, P.getX(i)); } const at = (x) => { const k = new Set(); for (let i = 0; i < P.count; i++) if (Math.abs(P.getX(i) - x) < 1e-4) { k.add(i); } const y0 = Math.min(...[...k].map((i) => P.getY(i))); return new Set([...k].map((i) => (P.getY(i) - y0).toFixed(4) + ',' + P.getZ(i).toFixed(4))); }; return { aft: at(lo), fore: at(hi) }; };
+        const S0 = ends(st), M0 = ends(mid), B0 = ends(bow);
+        for (const [n, a0, b0] of [[`hbStern${cls}|hbMid${cls}`, S0.fore, M0.aft], [`hbMid${cls}|hbMid${cls}`, M0.fore, M0.aft], [`hbMid${cls}|hbBow${cls}`, M0.fore, B0.aft]]) {
+          nJ++;
+          const oa = [...a0].filter((k) => !b0.has(k)), ob = [...b0].filter((k) => !a0.has(k));
+          if (oa.length || ob.length) jointBad.push(`${n} ${sk}${near ? ' near' : ''}${stealth ? ' stealth' : ''}: ${oa.length}/${ob.length} unmatched (${oa.concat(ob).slice(0, 3).join(' ')})`);
+        }
+      }
+    }
+    t(`[WP16b] the joints close: at each of ${nJ} joints (stern|mid, mid|mid, mid|bow of every class, far and near, plain and stealth, two paints) both lofts have the same points on its plane`, !jointBad.length, jointBad.slice(0, 6).join('; '));
+  }
+
   // ---- [WP16b] two hull lines (a catamaran side by side, the same staggered 6 m, a second line stacked 8 m up): every
   // hull keeps its own rails, joined only along its own line (no lifeline across the air between them), every dressing
   // vertex within its own hull's x range and depth; a screw under each of two X hulls gets its shaft (one line had no

@@ -2076,14 +2076,18 @@ const Parts3D = (() => {
     const bands = SP ? (near ? SP.bands : SP.bands.slice(0, 1)) : null; // (the thin band only near: the far loft within 1.4 k)
     // (a stripe's edges only over the boot-top, where it is painted: a triangle wholly under it is never cut by them)
     if (SP) for (const [c0, c1] of bands) for (const c of [c0, c1]) for (const g of [1, 3, 4, 5]) local.push({ g, L: { t: 'l', a: 1, b: -SP.k, c }, box: [c + SP.k * hi - 0.05, c + SP.k * ytop + 0.05, hi - 0.05, ytop + 0.05] });
-    const frames = [], fsp = stealth ? 3 : C.frame, x0 = H.x0;
+    const frames = [], fsp = stealth ? 3 : C.frame, x0 = H.x0, KX0 = d.shull.ends && d.shull.ends.aft === 'joint' && xs.length > 2 ? xs[1] : -Infinity; // (KX0: where a bow's knuckle starts, the first ring forward of her joint)
     if (near) {
       for (let x = Math.ceil((x0 + 0.3) / fsp) * fsp; x < H.x1 - 0.3; x += fsp) frames.push(x);
       for (const x of frames) lines[1].push({ t: 'x', c: x, plate: true });
       if (stealth) { for (let y = hi + 1.4; y < ytop - 0.3; y += 1.4) for (const g of [1, 3, 4]) lines[g].push({ t: 'y', c: y }); }
       else {
-        if (C.strake) for (let k = 1; k < 12; k++) { const c = k * C.strake; if (ytop - c < hi + 0.3) break; lines[1].push({ t: 'g', c, plate: true }); }
-        if (C.knuckle && !SP) lines[1].push({ t: 'g', c: C.knuckle }); // (not under a patrol's stripes: their bands cut her bow instead, and her knuckle's 3.5 % lift is lost on near-white paint; a patrol boat's bow within its 2.2 k)
+        // (a strake deeper than her joint's freeboard over the boot-top allows (a bow whose deck rises forward) only clear of
+        // the slab at a joint: the segment joined there stops a strake short, and a point on the joint's edge that she lacks
+        // opened a crack along it)
+        const JE = d.shull.ends || {}, JF = Math.min(JE.aft === 'joint' ? R[0].yd - hi : Infinity, JE.fore === 'joint' ? R[nr - 1].yd - hi : Infinity), KX1 = JE.fore === 'joint' && xs.length > 2 ? xs[xs.length - 2] : Infinity;
+        if (C.strake) for (let k = 1; k < 12; k++) { const c = k * C.strake; if (ytop - c < hi + 0.3) break; if (c > JF - 0.3 - 1e-6) local.push({ g: 1, L: { t: 'g', c, plate: true }, box: [KX0, KX1, -Infinity, Infinity] }); else lines[1].push({ t: 'g', c, plate: true }); }
+        if (C.knuckle && !SP) local.push({ g: 1, L: { t: 'g', c: C.knuckle }, box: [KX0, Infinity, -Infinity, Infinity] }); // (not under a patrol's stripes: their bands cut her bow instead, and her knuckle's 3.5 % lift is lost on near-white paint; a patrol boat's bow within its 2.2 k. Never in the slab at a joint: a point on her joint's edge that the hull joined to her lacks opened a crack along it)
         for (const xs0 of C.scuppers) { const B = [xs0 - 0.15, xs0 + 0.15]; for (const c of B) local.push({ g: 1, L: { t: 'x', c }, box: [B[0], B[1], -Infinity, Infinity] }); local.push({ g: 1, L: { t: 'g', c: C.streak }, box: [B[0], B[1], -Infinity, Infinity] }); }
         // (the rust under a hawse pipe: narrow runs of their own lengths, each fading down its length, with clean plate
         // between: RUST_RUNS; their edges, tops and each run's foot cut, the pipe's own lip over their tops)
@@ -2120,7 +2124,7 @@ const Parts3D = (() => {
       if (g === 3) { col = SC.k(col, 0.95); const T = D.transom; if (T && T.gate && !stealth && Math.abs(c[2]) < T.gate.z && y > T.gate.y0 && y < T.gate.y1) col = SC.k(col, 0.93); return col; }
       if (g !== 1 || stealth) return col;
       const gd = ydAt(c[0], i) - y;
-      if (C.knuckle && !SP && gd < C.knuckle) col = SC.k(col, 1.035);
+      if (C.knuckle && !SP && gd < C.knuckle && c[0] > KX0) col = SC.k(col, 1.035);
       for (const xs0 of C.scuppers) if (Math.abs(c[0] - xs0) < 0.15 && gd < C.streak) return rustFade(col, 0.22, ydAt(c[0], i), C.streak);
       for (const r of C.rust) {
         const h = 1.6 * D.k, u = (c[0] - r.x) / r.r;
@@ -2233,7 +2237,7 @@ const Parts3D = (() => {
         if (local.length) {
           Ls = Ls.slice();
           const bx = [Math.min(P[0][0].p[0], P[0][1].p[0], P[0][2].p[0]), Math.max(P[0][0].p[0], P[0][1].p[0], P[0][2].p[0]), Math.min(P[0][0].p[1], P[0][1].p[1], P[0][2].p[1]), Math.max(P[0][0].p[1], P[0][1].p[1], P[0][2].p[1])];
-          for (const l of local) if (l.g === g && bx[0] < l.box[1] && bx[1] > l.box[0] && bx[2] < l.box[3] && bx[3] > l.box[2]) Ls.push(l.L);
+          for (const l of local) if (l.g === g && !(tailTri[f] && l.L.plate) && bx[0] < l.box[1] && bx[1] > l.box[0] && bx[2] < l.box[3] && bx[3] > l.box[2]) Ls.push(l.L);
         }
         const T0 = P[0];
         for (const L of Ls) {

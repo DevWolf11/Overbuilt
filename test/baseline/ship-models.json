@@ -1,10 +1,10 @@
 {
  "look:hbBowM": {
-  "-": "de560b6faff759ae",
-  "navyGrey": "b9f13543a49f17f8",
-  "navyDark": "a6ee425c1541e4b3",
-  "navySplinter": "fc30081876f9c38e",
-  "patrolWhite": "a052da98d150123f"
+  "-": "4bf98d961026d618",
+  "navyGrey": "7b3b63610b73bba3",
+  "navyDark": "7ba594cb8ebce64d",
+  "navySplinter": "3bf19b7492cab039",
+  "patrolWhite": "c32b8e32a19c14cf"
  },
  "look:hbMidM": {
   "-": "2f51106adbeacdbb",
@@ -42,11 +42,11 @@
   "patrolWhite": "d518f71867b6ce8c"
  },
  "look:hbBowL": {
-  "-": "71d78f57db47c2c1",
-  "navyGrey": "a01e3daed482f18f",
-  "navyDark": "8f2c835cee3dd270",
-  "navySplinter": "050b8e138b769b5a",
-  "patrolWhite": "75eafb2c481c923c"
+  "-": "69c37dcb55fc6244",
+  "navyGrey": "c8b94e4fc8050ed4",
+  "navyDark": "5b11571749ec8092",
+  "navySplinter": "9371463e48ee276c",
+  "patrolWhite": "1c97deefcf8c36a3"
  },
  "look:hbMidL": {
   "-": "59bdd58dbca1017b",
@@ -63,11 +63,11 @@
   "patrolWhite": "1429d1bd481d0b5b"
  },
  "look:hbBowX": {
-  "-": "96defaf8903150f9",
-  "navyGrey": "d7ab420aefce58a0",
-  "navyDark": "7021662f1d6b72c0",
-  "navySplinter": "7b60a21a5a9021e8",
-  "patrolWhite": "21dddbd2f1f8e954"
+  "-": "9e00cc3ea59eff54",
+  "navyGrey": "b703c8781d874f75",
+  "navyDark": "3e64e2040617cff5",
+  "navySplinter": "8d7a8444988362b5",
+  "patrolWhite": "3c99789db126882d"
  },
  "look:hbMidX": {
   "-": "6126b13a03032336",
