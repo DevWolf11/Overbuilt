@@ -2696,30 +2696,32 @@ const Parts3D = (() => {
     const stroke = where === 'fore' ? L.sw : F.sw;
     // the tail's triangles, split by paint (cutColour reads a piece's paint whole: its camo flag); on any other paint the
     // tail as it is
-    const I = g0.index.array, nt = I.length / 3, PT = g0.userData.paintTri, A = g0.attributes, parts = [];
-    if (!camo) parts.push(g0);
+    // (a number's tail split by side as well, each half cut with its own side's glyphs alone: half the work a cut's step does)
+    const I = g0.index.array, nt = I.length / 3, PT = g0.userData.paintTri, A = g0.attributes, P0 = A.position.array, parts = [], fore = where === 'fore';
+    const sideOf = (t) => { const a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3; return (P0[b] - P0[a]) * (P0[c + 1] - P0[a + 1]) - (P0[b + 1] - P0[a + 1]) * (P0[c] - P0[a]) < 0 ? -1 : 1; };
+    if (!camo && !fore) parts.push({ g: g0, side: 0 });
     else {
-      for (const want of [1, 0]) {
+      for (const want of camo ? [1, 0] : [0]) for (const side of fore ? [1, -1] : [0]) {
         const map = new Map(), keep = { position: [], normal: [], color: [], uv: [] }, idx = [];
         for (let t = 0; t < nt; t++) {
-          if ((PT ? PT[t] : 0) !== want) continue;
+          if ((camo && (PT ? PT[t] : 0) !== want) || (fore && sideOf(t) !== side)) continue;
           for (let q = 0; q < 3; q++) { const i = I[t * 3 + q]; if (!map.has(i)) { map.set(i, keep.position.length / 3); for (const k in keep) { const a = A[k].array, n = A[k].itemSize; for (let c = 0; c < n; c++) keep[k].push(a[i * n + c]); } } idx.push(map.get(i)); }
         }
         if (!idx.length) continue;
         const g = new THREE.BufferGeometry();
         for (const k in keep) g.setAttribute(k, new THREE.Float32BufferAttribute(keep[k], A[k].itemSize));
         g.setIndex(idx);
-        g.userData.camo = !!want;
-        parts.push(g);
+        g.userData.camo = camo && !!want;
+        parts.push({ g, side });
+        if (idx.length > 3000) yield;
       }
       g0.dispose();
     }
     const out = [];
-    for (let g of parts) {
+    for (let { g, side } of parts) {
       yield;
-      if (where === 'fore') {
-        for (const [side, proj] of [[1, 'side+'], [-1, 'side-']]) g = yield* cutColourSteps(g, K.ink.map((P) => P.map(([u, v]) => (side > 0 ? [L.x0 + u, L.y0 + v] : [L.x1 - u, L.y0 + v]))), ink, proj);
-      } else g = yield* cutColourSteps(g, K.ink.map((P) => P.map(([u, v]) => [F.u0 + u, F.y0 + v])), ink, 'end-');
+      if (fore) g = yield* cutColourSteps(g, K.ink.map((P) => P.map(([u, v]) => (side > 0 ? [L.x0 + u, L.y0 + v] : [L.x1 - u, L.y0 + v]))), ink, side > 0 ? 'side+' : 'side-');
+      else g = yield* cutColourSteps(g, K.ink.map((P) => P.map(([u, v]) => [F.u0 + u, F.y0 + v])), ink, 'end-');
       for (const pc of camoSplit(g, S, 'near')) { pc[0].userData.stroke = stroke; out.push(pc); }
     }
     // (lifted LP_LIFT off the plating along its normals: the patch takes the place of the loft's tail, but a part whose face
@@ -2741,13 +2743,41 @@ const Parts3D = (() => {
   // landing craft's well walls and winch, a float's hatch and water rudder, a flying boat's mooring hatch and towing eye.
   // A stealth ship has none of the rails, bitts or anchors (flush covers in the near loft's tones instead).
   const DRESS_TALL = new Set(); // ([WP16b] the tests: what was hung as tall rods, by kind)
+  // (a deck fitting built once a shape, turn and paint, at the origin, and copied to each place it stands: the Arley's
+  // bitts alone were a quarter of her dressing's build. A camouflage piece's uv worked out again where it stands, as SG's
+  // build does: shipVC draws by its vertices' colours alone)
+  const FIT_AT = new Map();
+  // (a geometry moved without turning: its positions alone, exactly as applyMatrix4 by a translation gives them, its
+  // normals as they were, not normalised again)
+  function shiftGeo(g, dx, dy, dz) {
+    const A = g.attributes.position, P = A.array;
+    for (let i = 0, n = A.count * 3; i < n; i += 3) { P[i] += dx; P[i + 1] += dy; P[i + 2] += dz; }
+    A.needsUpdate = true;
+    g.boundingBox = null; g.boundingSphere = null;
+    return g;
+  }
+  function fitAt(key, make, at) {
+    let L = FIT_AT.get(key);
+    if (!L) { if (FIT_AT.size > 512) FIT_AT.clear(); L = make(); FIT_AT.set(key, L); }
+    return L.map((pc) => {
+      const g = pc[0].clone();
+      g.userData = Object.assign({}, pc[0].userData);
+      shiftGeo(g, at[0], at[1], at[2]);
+      const P = g.attributes.position.array, N = g.attributes.normal.array, U = pc[1] === 'shipCamo' && g.attributes.uv && g.attributes.uv.array;
+      if (U) for (let i = 0, n = P.length / 3; i < n; i++) { const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], ax = Math.abs(N[i * 3]), ay = Math.abs(N[i * 3 + 1]), az = Math.abs(N[i * 3 + 2]); if (az >= ax && az >= ay) { U[i * 2] = x / CAMO_M; U[i * 2 + 1] = y / CAMO_M; } else if (ay >= ax) { U[i * 2] = x / CAMO_M; U[i * 2 + 1] = z / CAMO_M; } else { U[i * 2] = z / CAMO_M; U[i * 2 + 1] = y / CAMO_M; } }
+      return [g, ...pc.slice(1)];
+    });
+  }
   let DRESS_OFF = false; // (the tests of a1's dressing mechanism: a hook that hangs nothing)
+  const HD_CACHE = new WeakMap(); // (the hangar's dressing by part: see shipDress)
+  let HD_OWN = false; // (the tests: each hangar VesselMesh its own cache, as a fresh build)
   function* shipDress(vm, parts) {
     if (DRESS_OFF) return;
     const ps = parts.filter((p) => p && p.def && vm.items.get(p));
     const hulls = ps.filter((p) => p.def.shull);
     if (!hulls.length) return;
     const others = shDressBoxes(ps), blocked = (b) => shBlocked(others, b);
+    yield; // (every part's box a step, the rail runs the next)
     // the ship's hulls along x (unturned ones: a turned hull, a flying boat's on a plane, is dressed on its own)
     let hx0 = Infinity, hx1 = -Infinity;
     for (const p of hulls) { const R = partRect(p); hx0 = Math.min(hx0, R.l); hx1 = Math.max(hx1, R.r); }
@@ -2756,15 +2786,17 @@ const Parts3D = (() => {
     // (the hangar: each part's rails and each hull's own fittings kept from their last build, placed, with every box test they
     // made, and used again while the part's place, paint and runs are the same and every test still comes out as it did: a
     // drag on a big ship builds again only the dressing round the part moved. Copies go out, so the dressing dropped later
-    // frees its own; geometry that was never drawn holds no GPU memory)
-    const HC = vm.builder ? (vm.hdCache || (vm.hdCache = new Map())) : null, kept = new Set();
+    // frees its own; geometry that was never drawn holds no GPU memory. Kept by part across the hangar's VesselMeshes (it
+    // builds a new one when a part comes or goes, a paint changes: the parts that stayed keep theirs); a test's own vm.hdCache,
+    // or one of its own for each while HD_OWN, in place of the shared one)
+    const HC = vm.builder ? (vm.hdCache || (HD_OWN ? (vm.hdCache = new Map()) : HD_CACHE)) : null, kept = new Set();
     const cp = (pc) => { const g2 = pc[0].clone(); g2.userData = JSON.parse(JSON.stringify(pc[0].userData)); return [g2, ...pc.slice(1)]; };
     const cl = (list) => list.map((pc) => { const c = cp(pc); c.placed = true; return c; }); // (from the cache: placed already)
     const keep = (p, field, key, probes, list) => { const E = { field, key, probes, list: [] }; for (const pc of list) pc.E = E; kept.add(p); return E; };
     const hang = (p, list) => {
       const rig = vm.items.get(p); if (!rig || !list.length) return;
-      const M = M4(p), done = new Set();
-      for (const pc of list) if (!pc.placed) { pc[0].applyMatrix4(M); if (pc.E) { pc.E.list.push(cp(pc)); done.add(pc.E); } }
+      const M = M4(p), done = new Set(), turned = (p.rot || 0) & 3, z0 = partZ(p);
+      for (const pc of list) if (!pc.placed) { if (turned) pc[0].applyMatrix4(M); else shiftGeo(pc[0], p.x, p.y, z0); if (pc.E) { pc.E.list.push(cp(pc)); done.add(pc.E); } }
       for (const E of done) { const R = HC.get(p) || {}; R[E.field] = E; HC.set(p, R); }
       dressRig(vm, rig, list);
     };
@@ -2776,6 +2808,7 @@ const Parts3D = (() => {
     const railG = new Map(); // part -> { g: its stanchions' SG, paint, Mi: its frame undone }
     const railOf = (p) => { let r = railG.get(p); if (!r) railG.set(p, (r = { g: SG(null), paint: SC.paint(skinFor(shipSkin(p.skin, p.def), p.def)), Mi: M4(p).invert() })); return r; };
     const RR = shRailRuns(ps, (p) => !!((ctxUse(p.def) && vm.ctxOf(p)) || {}).stealth, others); // (no context worked out where no CTX_USE row asks)
+    yield;
     for (const [p, list] of RR) {
       const rk = HC && placeKey(p) + '|' + JSON.stringify(list);
       if (HC) { const E = HC.get(p) && HC.get(p).rails; if (E && E.key === rk) { add(p, cl(E.list)); kept.add(p); yield; continue; } }
@@ -2837,18 +2870,18 @@ const Parts3D = (() => {
         yield; // (the bulwark a slice)
       }
       // the deck's fittings
-      let nIt = 0;
+      const sid = shipSkin(p.skin, d) || '';
       for (const it of D.items) {
-        if (++nIt % 4 === 0) yield; // (four fittings a slice)
+        if (slDue()) yield; // (a step ends when the job's slice clock says so)
         if (stealth && it.k !== 'hatch') continue; // (a stealth deck: nothing standing proud but her hatches)
         if (inBox(it.foot)) continue;
-        const o = { at: [it.x, it.y, it.z], yaw: it.rot, S };
-        if (it.k === 'bitts') list.push(...FIT.bitts(o));
-        else if (it.k === 'chock') list.push(...FIT.chock(o));
-        else if (it.k === 'cleat') list.push(...FIT.cleat(o));
-        else if (it.k === 'hatch') list.push(...FIT.hatch(it.w, it.w, o));
-        else if (it.k === 'vent') list.push(...FIT.vent('mushroom', o));
-        else if (it.k === 'windlass') { const g = SG(null), k = it.kw || D.k; g.place([it.x, it.y, it.z], 0).box(-0.6 * k, 0.6 * k, 0, 0.12 * k, -0.8 * k, 0.8 * k, SC.steelDark, '-y').cyl([0, 0.5 * k, -0.75 * k], [0, 0.5 * k, 0.75 * k], 0.28 * k, 0.28 * k, SC.steelDark, { seg: 12 }); for (const z of [-0.55, 0.55]) g.box(-0.4 * k, 0.4 * k, 0.12 * k, 0.5 * k, z * k - 0.06 * k, z * k + 0.06 * k, SC.steelDark); list.push(...g.pieces('near')); }
+        const o = { at: [0, 0, 0], yaw: it.rot, S }, at = [it.x, it.y, it.z], key = [it.k, it.rot, it.w, it.kw || D.k, sid].join('|');
+        if (it.k === 'bitts') list.push(...fitAt(key, () => FIT.bitts(o), at));
+        else if (it.k === 'chock') list.push(...fitAt(key, () => FIT.chock(o), at));
+        else if (it.k === 'cleat') list.push(...fitAt(key, () => FIT.cleat(o), at));
+        else if (it.k === 'hatch') list.push(...fitAt(key, () => FIT.hatch(it.w, it.w, o), at));
+        else if (it.k === 'vent') list.push(...fitAt(key, () => FIT.vent('mushroom', o), at));
+        else if (it.k === 'windlass') list.push(...fitAt(key, () => { const g = SG(null), k = it.kw || D.k; g.box(-0.6 * k, 0.6 * k, 0, 0.12 * k, -0.8 * k, 0.8 * k, SC.steelDark, '-y').cyl([0, 0.5 * k, -0.75 * k], [0, 0.5 * k, 0.75 * k], 0.28 * k, 0.28 * k, SC.steelDark, { seg: 12 }); for (const z of [-0.55, 0.55]) g.box(-0.4 * k, 0.4 * k, 0.12 * k, 0.5 * k, z * k - 0.06 * k, z * k + 0.06 * k, SC.steelDark); return g.pieces('near'); }, at));
       }
       // the anchors in their hawse pipes (a dark lip 8 cm proud of the side, the anchor stowed under it) and their chains
       if (!stealth) for (let i = 0; i < D.anchors.length; i++) {
@@ -2894,7 +2927,7 @@ const Parts3D = (() => {
       const T = D.transom;
       if (T && !stealth) {
         if (!inBox([T.staff[0] - 0.1, T.staff[0] + 0.1, -0.1, 0.1, T.staff[1], T.staff[1] + 2.4])) { const g = SG(null); g.cyl(T.staff, [T.staff[0], T.staff[1] + 2.4, T.staff[2]], 0.025, 0.018, SC.white, { seg: 6, smooth: false }); list.push(...g.pieces('fine', { tall: true })); DRESS_TALL.add('staff'); }
-        if (!inBox([T.light[0] - 0.1, T.light[0] + 0.1, T.light[2] - 0.1, T.light[2] + 0.1, T.light[1], T.light[1] + 0.2])) list.push(...FIT.navLight('white', { at: T.light, yaw: Math.PI }));
+        if (!inBox([T.light[0] - 0.1, T.light[0] + 0.1, T.light[2] - 0.1, T.light[2] + 0.1, T.light[1], T.light[1] + 0.2])) list.push(...fitAt('sternLight', () => FIT.navLight('white', { yaw: Math.PI }), T.light));
       }
       if (T && T.flap) { const g = SG(null); g.box(T.x - 0.38, T.x, T.flap.y, T.flap.y + 0.12, -T.flap.z, T.flap.z, SC.red, '+x'); list.push(...g.pieces('near')); }
       // the one-piece hulls' own
@@ -2941,7 +2974,7 @@ const Parts3D = (() => {
       add(p, list);
       yield;
     }
-    if (HC) for (const p of [...HC.keys()]) if (!kept.has(p)) HC.delete(p); // (a part gone, or with nothing hung: let go)
+    if (HC && HC !== HD_CACHE) for (const p of [...HC.keys()]) if (!kept.has(p)) HC.delete(p); // (a part gone, or with nothing hung: let go; the shared one lets a part go with the part)
     // the shafts and A-brackets to each screw, hung on the screw's rig: the shaft forward from its boss into the hull,
     // two struts from just ahead of the propeller up to the hull's bottom (red: under the waterline; no boss round the shaft:
     // its faces a few cm off the shaft's read as a relief under 3 cm)
@@ -6405,7 +6438,7 @@ void main() {
     // (and for a2, which builds in background jobs: modelSteps, drain, isSteps, far, ctxOf, shipCasts, runs)
     _ship: { model, modelSteps, drain, isSteps, recipe, node, BUILD, ctxUse, ctxPick, ctxAlone, ctxOf: (p) => shipCtxOf(p), CTX_FORCE, runs: runSpan, coverage, walk: walkModel, SG, SC, FIT,
       paintFree: (m) => PAINT_FREE.has(m), cutColour, cutColourSteps, camoSplit, convexParts, wear, far, CTX_USE, FAR, CLS: SHIP_CLS, KINDS: SHIP_KINDS, models, dressRig, dropDress, bakeList, shipCasts, ghostCtx,
-      hull: { geo: (d, S, o) => drain(shipHullGeo(d, S, o)), labelPatch: (...a) => drain(labelPatch(...a)), lpSteps: labelPatch, lift: LP_LIFT, clear: () => HL_GEO.clear(), tall: DRESS_TALL, dressOff: (on) => { DRESS_OFF = !!on; } }, // [WP16b] (the hulls' lofts, label patches and tall dressing: for the tests)
+      hull: { geo: (d, S, o) => drain(shipHullGeo(d, S, o)), labelPatch: (...a) => drain(labelPatch(...a)), lpSteps: labelPatch, lift: LP_LIFT, clear: () => HL_GEO.clear(), tall: DRESS_TALL, dressOff: (on) => { DRESS_OFF = !!on; }, ownCache: (on) => { HD_OWN = !!on; } }, // [WP16b] (the hulls' lofts, label patches and tall dressing: for the tests)
       shipDress: (vm, parts) => shipDress(vm, parts), superDress: (vm, parts) => superDress(vm, parts), dressCalls: () => DRESS.calls, dressTest: (f) => { DRESS.test = f || null; },
       // [WP16a a2] the ship layer's insides (tests: test/ship-models.test.js section 7, browser/ship-models.mjs)
       SL, TIERS, tierOf: slTierOf, entries: slEntries, farHull, farOf: slFarOf, partMats, modelCached, slInfo, shownPick, slApply: (vm) => slApply(vm),

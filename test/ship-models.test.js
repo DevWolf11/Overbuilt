@@ -1906,17 +1906,59 @@ const counts = {};
       p.x += 1.3; vm.sync(v, sv); moved++;
       const s2 = sig(vm);
       if (s2 !== s1) changed++;
-      const f = new P3x.VesselMesh(A, { builder: true, ship: true, name: 'Arley Berk' }); f.sync(v, sv); if (sig(f) !== s2) bad.push(p.type + ' moved'); f.dispose();
+      S.hull.ownCache(true); const f = new P3x.VesselMesh(A, { builder: true, ship: true, name: 'Arley Berk' }); S.hull.ownCache(false); f.sync(v, sv); if (sig(f) !== s2) bad.push(p.type + ' moved'); f.dispose(); // (a fresh build: no dressing kept)
       p.x -= 1.3; vm.sync(v, sv);
       if (sig(vm) !== s1) bad.push(p.type + ' back');
     }
     const now = () => Number(process.hrtime.bigint()) / 1e6, med = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
     const mover = A.find((p) => p.type === 'ciws'), drag = [], full = [];
     for (let i = 0; i < 15; i++) { const t0 = now(); mover.x += i % 2 ? -0.05 : 0.05; vm.sync(v, sv); drag.push(now() - t0); }
-    for (let i = 0; i < 5; i++) { vm.hdCache = null; const t0 = now(); mover.x += i % 2 ? -0.05 : 0.05; vm.sync(v, sv); full.push(now() - t0); }
+    for (let i = 0; i < 5; i++) { vm.hdCache = new Map(); const t0 = now(); mover.x += i % 2 ? -0.05 : 0.05; vm.sync(v, sv); full.push(now() - t0); }
     vm.dispose();
+    // a part added (the hangar builds a new VesselMesh): the parts that stayed keep their dressing (the shared cache), and
+    // she hangs what a fresh build does
+    const B2 = A.concat([ctx.makePart('bridgeM', A.find((p) => p.type === 'ciws').x + 6, 6.5, { rot: 0, flip: false })]), v2 = { parts: B2 }, reb = [], fre = [];
+    let sigR = null, sigF = null;
+    for (let i = 0; i < 5; i++) {
+      let t0 = now(); const r = new P3x.VesselMesh(B2, { builder: true, ship: true, name: 'Arley Berk' }); reb.push(now() - t0); r.sync(v2, sv); sigR = sig(r); r.dispose();
+      S.hull.ownCache(true); t0 = now(); const f = new P3x.VesselMesh(B2, { builder: true, ship: true, name: 'Arley Berk' }); fre.push(now() - t0); S.hull.ownCache(false); f.sync(v2, sv); sigF = sig(f); f.dispose();
+    }
+    t(`[WP16b] the hangar's rebuild on a part added to the Arley: the dressing of the parts that stayed kept (${med(reb).toFixed(1)} ms against a fresh build's ${med(fre).toFixed(1)}), what she hangs what a fresh build hangs`, sigR === sigF && med(reb) <= 0.8 * med(fre), { reb: med(reb), fre: med(fre) });
     const md = med(drag.slice(3)), mf = med(full);
     t(`[WP16b] the hangar's drag on the Arley: her dressing always what a fresh build hangs (${moved} parts moved 1.3 m and back, ${changed} changing it), a drag frame ${md.toFixed(1)} ms against a full dressing's ${mf.toFixed(1)} ms (the rows in play)`, !bad.length && changed >= 3 && md <= 0.5 * mf, bad.slice(0, 6).join('; '));
+  }
+
+  // ---- [WP16b] the Arley's dressing as a2's dress job builds it in flight: within the brief's 15 ms on a desktop (warm: the
+  // fastest of seven runs, the median logged, as other suites share the machine) and sliced, no step past a frame's 3 ms
+  // (each step's median over the runs)
+  {
+    const A = parts('arley'), vmD = new P3x.VesselMesh(A, {}), now = () => Number(process.hrtime.bigint()) / 1e6, med = (a) => [...a].sort((x, y) => x - y)[a.length >> 1], tot = [], per = [];
+    for (let r = 0; r < 9; r++) {
+      for (const rig of vmD.list) S.dropDress(rig);
+      const g = S.shipDress(vmD, A), sl = [];
+      let t0 = now();
+      for (;;) { const x = g.next(), t1 = now(); sl.push(t1 - t0); t0 = now(); if (x.done) break; }
+      if (r >= 2) { tot.push(sl.reduce((a, b) => a + b, 0)); per.push(sl); }
+    }
+    for (const rig of vmD.list) S.dropDress(rig);
+    vmD.dispose();
+    const steps = per[0].map((_, i) => med(per.map((sl) => sl[i] || 0))), longest = Math.max(...steps);
+    // her number's and her name's label patches as a2's label job builds them (each a new one: a ship's new number or name
+    // costs this once): steps, none past the slice (it was one 42-90 ms call that lofted her near hull again)
+    const lp = [];
+    for (const [ty, where, text] of [['hbBowX', 'fore', '146'], ['hbSternX', 'aft', 'ARLEY BERK']]) {
+      const lt = [], lper = [];
+      for (let r = 0; r < 9; r++) {
+        const g = S.hull.lpSteps(PARTS[ty], where, r < 2 ? text : text.replace(/.$/, String.fromCharCode(48 + r)), { S: ctx.SKINS.navyGrey, skin: 'navyGrey' }), sl = [];
+        let t0 = now();
+        for (;;) { const x = g.next(), t1 = now(); sl.push(t1 - t0); t0 = now(); if (x.done) break; }
+        if (r >= 2) { lt.push(sl.reduce((a, b) => a + b, 0)); lper.push(sl); }
+      }
+      const ls = lper[0].map((_, i) => med(lper.map((sl) => sl[i] || 0)));
+      lp.push({ ty, steps: ls.length, total: +med(lt).toFixed(1), longest: +Math.max(...ls).toFixed(1) });
+    }
+    t(`[WP16b] a new label patch in steps: ${lp.map((q) => `${q.ty} ${q.steps} steps, ${q.total} ms, the longest ${q.longest}`).join('; ')} (each step ≤ 3 ms)`, lp.every((q) => q.steps >= 4 && q.longest <= 3), lp);
+    t(`[WP16b] the Arley's dressing built in ${Math.min(...tot).toFixed(1)} ms (median ${med(tot).toFixed(1)}; ≤ 15), in ${steps.length} steps, the longest ${longest.toFixed(1)} ms (≤ 3)`, Math.min(...tot) <= 15 && longest <= 3, { tot, longest });
   }
 
   // ---- 7i nothing else: the hangar's and every other vessel's VesselMesh has no ship layer; a design with no ship part
