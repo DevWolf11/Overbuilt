@@ -7321,8 +7321,9 @@ function shKitLay(d, ctx) {
     if (hg) {
       add({ k: 'roller', f: 'aft', a0: -Z + 0.9, a1: Z - 0.9, b1: (ln ? yl : yw) - 0.5 });
       if (free('fore')) add({ k: 'door', f: 'fore', a: Z - 1.6, w: 0.8, h: 1.9 });
+      let lad = !ln; // (one ladder up to the roof, on the first free side)
       for (const s of ['stbd', 'port']) {
-        if (free(s)) { add({ k: 'door', f: s, a: -X + 1.6, w: 0.8, h: 1.9 }); add({ k: 'rafts', f: s, a0: X - 4.2, a1: X - 0.8, b0: -Y + 0.3, n: 2, rows: 2 }); if (!ln) add({ k: 'ladder', f: s, a: -X + 0.6, h: yw + Y }); }
+        if (free(s)) { add({ k: 'door', f: s, a: -X + 1.6, w: 0.8, h: 1.9 }); add({ k: 'rafts', f: s, a0: X - 4.2, a1: X - 0.8, b0: -Y + 0.3, n: 2, rows: 2 }); if (lad) { add({ k: 'ladder', f: s, a: -X + 0.6, h: yw + Y }); lad = false; } }
         add({ k: 'louvre', f: s, a: 0.4, b: -Y + 1.2, w: 1.2, h: 0.9 });
         if (!ln) for (const a of [-X + 3.4, -X + 4.6]) add({ k: 'port', f: s, a, b: Y - 1.6, r: 0.2 });
       }
@@ -7338,10 +7339,11 @@ function shKitLay(d, ctx) {
           if (bay) add({ k: 'davit', f: s, a: 0 });
         }
       }
-      for (const f of ['fore', 'aft']) if (free(f)) { // (a door in each free end; the ladder up at that end on the side beside it: the ends' walls stand too near the box for one)
+      let lad = !ln; // (one ladder up to the roof: aft if it can, at that end on the side beside it, the ends' walls standing too near the box for one)
+      for (const f of ['aft', 'fore']) if (free(f)) { // (a door in each free end)
         const sd = f === 'fore' ? 'stbd' : 'port';
         add({ k: 'door', f, a: f === 'fore' ? 2.4 : -2.4, w: 0.8, h: 1.9 });
-        if (!ln && free(sd)) add({ k: 'ladder', f: sd, a: f === 'fore' ? X - 0.6 : -X + 0.6, h: yw + Y });
+        if (lad && free(sd)) { add({ k: 'ladder', f: sd, a: f === 'fore' ? X - 0.6 : -X + 0.6, h: yw + Y }); lad = false; }
       }
     }
     L.far = {};

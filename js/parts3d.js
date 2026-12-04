@@ -3014,6 +3014,18 @@ const Parts3D = (() => {
     for (const s of [-1, 1]) g.box(x - 0.03, x + 0.03, y + 0.1, yc, z + s * (r + 0.005), z + s * (r + 0.04), SC.steelDark, '-y');
     return g.pieces('near');
   }
+  // a life-raft canister in its cradle as FIT.raft draws one, lighter for an alcove of eight (seen from the front: 10 sides,
+  // the cradles' backs and bottoms left out, the straps open bands 3.5 cm proud): mid 92, fine 40
+  function shRaft(at) {
+    const g = SG(null), r = 0.3, L = 0.75, o = { seg: 10, phase: Math.PI / 10 };
+    g.place(at, 0);
+    g.cyl([-L, 0, 0], [-0.12, 0, 0], r, r, SC.white, { ...o, caps: [true, false] }).cyl([-0.12, 0, 0], [0.12, 0, 0], r, r, SC.orange, { ...o, caps: [false, false] }).cyl([0.12, 0, 0], [L, 0, 0], r, r, SC.white, { ...o, caps: [false, true] });
+    for (const x of [-0.45, 0.45]) g.box(x - 0.05, x + 0.05, -r - 0.08, -r * 0.55, -r * 0.75, r * 0.75, SC.steelDark, '-y-z');
+    const out = g.pieces('mid');
+    g.place(at, 0);
+    for (const x of [-0.3, 0.3]) g.cyl([x - 0.025, 0, 0], [x + 0.025, 0, 0], r + 0.035, r + 0.035, SC.steelDark, { ...o, caps: [false, false] });
+    return out.concat(g.pieces('fine'));
+  }
   // an alcove of life-raft canisters in a wall (in the wall frame: u0..u1 across, 0..rows × 0.75 up, dr deep): its sides,
   // back, floor, shelves and canisters in their cradles (FIT.raft), n along each row
   function shRafts(Sk, u0, u1, rows, n, dr) {
@@ -3022,7 +3034,7 @@ const Parts3D = (() => {
     g.quad([u0, hA, 0], [u0, hA, -dr], [u1, hA, -dr], [u1, hA, 0], SC.k(paint, 0.7)).quad([u0, 0, 0], [u1, 0, 0], [u1, 0, -dr], [u0, 0, -dr], SC.k(paint, 0.9));
     for (let r = 1; r < rows; r++) g.box(u0, u1, r * 0.75 - 0.04, r * 0.75, -dr, 0, SC.k(paint, 0.9));
     out.push(...g.pieces('mid'));
-    for (let r = 0; r < rows; r++) for (let i = 0; i < n; i++) out.push(...FIT.raft({ at: [u0 + ((i + 0.5) * (u1 - u0)) / n, r * 0.75 + 0.37, -dr + 0.36] }));
+    for (let r = 0; r < rows; r++) for (let i = 0; i < n; i++) out.push(...shRaft([u0 + ((i + 0.5) * (u1 - u0)) / n, r * 0.75 + 0.37, -dr + 0.36]));
     out.hole = [[u0, 0], [u1, 0], [u1, hA], [u0, hA]];
     return out;
   }
@@ -3083,11 +3095,18 @@ const Parts3D = (() => {
         for (let v = 0, i = 0; v < hb - 1e-6; v += 0.3, i++) { const v1 = Math.min(hb, v + 0.3), c = SC.k(SH_ROLL, i % 2 ? 0.93 : 1); rg.quad([u0, v, -dp], [u1, v, -dp], [u1, v1, -dp], [u0, v1, -dp], c); }
         rg.quad([u0, 0, 0], [u0, 0, -dp], [u0, hb, -dp], [u0, hb, 0], SC.k(paint, 0.85)).quad([u1, 0, -dp], [u1, 0, 0], [u1, hb, 0], [u1, hb, -dp], SC.k(paint, 0.85)).quad([u0, hb, 0], [u0, hb, -dp], [u1, hb, -dp], [u1, hb, 0], SC.k(paint, 0.7));
         list.push(...shXf(rg.pieces('mid'), M)); holes[f].push(shHole(M, f, [[u0, 0], [u1, 0], [u1, hb], [u0, hb]]));
-      } else if (it.k === 'flushDoor') { const M = shWallM(L, f, it.a, -Y); cuts.push([f, shHole(M, f, [[-it.w / 2, 0], [it.w / 2, 0], [it.w / 2, it.h], [-it.w / 2, it.h]]), SC.k(paint, 0.88)]); }
+      } else if (it.k === 'flushDoor') { // (a stealth door: its panel 5 cm in, the recess's sides and its back mid)
+        const M = shWallM(L, f, it.a, -Y), u0 = -it.w / 2, u1 = it.w / 2, v1 = it.h, dp = 0.05, rg = SG(Sk), sc = SC.k(paint, 0.85);
+        rg.quad([u0, 0, 0], [u0, 0, -dp], [u0, v1, -dp], [u0, v1, 0], sc).quad([u1, 0, 0], [u1, v1, 0], [u1, v1, -dp], [u1, 0, -dp], sc);
+        rg.quad([u0, 0, 0], [u1, 0, 0], [u1, 0, -dp], [u0, 0, -dp], SC.k(paint, 0.8)).quad([u0, v1, 0], [u0, v1, -dp], [u1, v1, -dp], [u1, v1, 0], SC.k(paint, 0.7));
+        rg.quad([u0, 0, -dp], [u1, 0, -dp], [u1, v1, -dp], [u0, v1, -dp], SC.k(paint, 0.9));
+        list.push(...shXf(rg.pieces('mid'), M)); holes[f].push(shHole(M, f, [[u0, 0], [u1, 0], [u1, v1], [u0, v1]]));
+      }
     }
-    if (L.band) for (const f of ['fore', 'stbd', 'port']) { // (the stealth front's flush window band, round the front of each side)
-      const a0 = f === 'fore' ? -Z + 0.8 : X - 6, a1 = f === 'fore' ? Z - 0.8 : X - 1.2, M = shWallM(L, f, 0, L.band.y0), vl = (L.band.y1 - L.band.y0) / M.elements[5], ua = shU(f, a0), ub = shU(f, a1);
-      cuts.push([f, shHole(M, f, [[Math.min(ua, ub), 0], [Math.max(ua, ub), 0], [Math.max(ua, ub), vl], [Math.min(ua, ub), vl]]), SC.winBack]);
+    if (L.band) for (const f of ['fore', 'stbd', 'port']) { // (the stealth front's flush window band, round the front of each side: its glass in a 5 cm recess)
+      const a0 = f === 'fore' ? -Z + 0.8 : X - 6, a1 = f === 'fore' ? Z - 0.8 : X - 1.2, M = shWallM(L, f, 0, L.band.y0), vl = (L.band.y1 - L.band.y0) / M.elements[5], ua = shU(f, a0), ub = shU(f, a1), u0 = Math.min(ua, ub), u1 = Math.max(ua, ub);
+      list.push(...shXf(FIT.windowBand([[u0, 0], [u1, vl]], { at: [0, 0, 0], n: [0, 0, 1], panes: Math.max(2, Math.round((u1 - u0) / 1.6)), S: Sk, depth: 0.05 }), M));
+      holes[f].push(shHole(M, f, [[u0, 0], [u1, 0], [u1, vl], [u0, vl]]));
     }
     for (const n of L.notches) { // what stands in a notch
       const bw = n.bulwark ? 0.08 : 0, zc = n.z1 >= Z - 1e-6 ? (n.z0 + Math.min(n.z1, Z - L.e) - bw) / 2 : (Math.max(n.z0, -Z + L.e) + bw + n.z1) / 2, aftN = n.x0 <= -X + 1e-6; // (between the wall and the bulwark)
@@ -3118,7 +3137,12 @@ const Parts3D = (() => {
     const gt = SG(null);
     shCap(gt, R, Y, 1, SC.deck);
     const top = gt.take().vc, inner = th > 0 ? shOutline(L, Y, { roof: true, ex: 0.4 }) : shOutline(L, Y, { ex: 0.4 });
-    list.push([top, 'shipVC', 'midOnly'], [cutColour(top, [inner], SC.nonSkid, 'plan'), 'shipVC', 'near']);
+    let topN = cutColour(top, [inner], SC.nonSkid, 'plan');
+    if (stealth) { // (its roof's flush hatches as tone steps: a recess would sink under whatever stands on the roof)
+      const sq = (x, z, a) => [[x - a, z - a], [x + a, z - a], [x + a, z + a], [x - a, z + a]];
+      topN = cutColour(topN, [sq(-X + 2.2, 0, 0.5), sq(X - 7.5, -Z + 2, 0.4)], SC.k(SC.nonSkid, 0.8), 'plan');
+    }
+    list.push([top, 'shipVC', 'midOnly'], [topN, 'shipVC', 'near']);
     return node(list);
   }
   // The Funnel (§3.3): a casing (aft face 0.2 m in, for its ladder) tapering 6 % to the foot of its black cap, the cap
@@ -3581,7 +3605,17 @@ const Parts3D = (() => {
   }
   // a roof whip as FIT.whip draws it (a 5 m six-sided white rod, Ø 5 cm tapering to 3), in eight lengths: one long
   // sliver of a triangle moved metres out in single precision leans out of its own plane by a millimetre over 5 m
-  const shWhip = () => { const g = SG(null), L = 5, r = (t) => 0.025 - 0.01 * t; for (let k = 0; k < 8; k++) g.cyl([0, (k * L) / 8, 0], [0, ((k + 1) * L) / 8, 0], r(k / 8), r((k + 1) / 8), SC.white, { seg: 6, smooth: false, caps: [false, k === 7] }); return g.pieces('fine', { tall: true }); };
+  // a whip (5 m, Ø 5 cm at its foot to 3 cm): its top ring turned half a side from its foot's, so no two of its triangles
+  // share a plane (a straight rod's long slivers, metres out in single precision, lean out of their own facet's plane by
+  // a millimetre and stood as steps under 3 cm)
+  const shWhip = () => {
+    const g = SG(null), L = 5, m = 6, B = [], T = [], c = SC.white;
+    for (let k = 0; k < m; k++) { const a = (k * TAU) / m, b = a + Math.PI / m, na = [Math.cos(a), 0, Math.sin(a)], nb = [Math.cos(b), 0, Math.sin(b)]; B.push(g.v([0.025 * na[0], 0, 0.025 * na[2]], na, c)); T.push(g.v([0.015 * nb[0], L, 0.015 * nb[2]], nb, c)); }
+    for (let k = 0; k < m; k++) { const k1 = (k + 1) % m, a = ((k + 0.5) * TAU) / m, n = [Math.cos(a), 0, Math.sin(a)]; g.tw(B[k], T[k], B[k1], n).tw(B[k1], T[k], T[k1], n); }
+    const ct = g.v([0, L, 0], [0, 1, 0], c);
+    for (let k = 0; k < m; k++) g.tw(ct, T[(k + 1) % m], T[k], [0, 1, 0]);
+    return g.pieces('fine', { tall: true });
+  };
   // superDress (§3.3): what a ship's superstructure wears where its parts meet, hung on each building's rig in the
   // vessel's frame: rails round its roof's edge (a gap at the aft middle: the way up), inclined ladders up from a lower
   // roof to a higher one butted to it, whips inside its roof's aft corners (the highest's two, the rest one), a hatch and
@@ -3593,6 +3627,7 @@ const Parts3D = (() => {
   const SUPER = new Set(['bridge', 'bridgeL', 'house', 'hangar', 'shStealth']), SD_KEEP = new WeakMap(), SD_TH = new WeakMap(), SD_PAD = 3;
   const sdTypeHash = (d) => { let a = SD_TH.get(d); if (a == null) { a = 0x811c9dc5 | 0; for (let j = 0; j < d.type.length; j++) a = Math.imul(a ^ d.type.charCodeAt(j), 0x01000193); SD_TH.set(d, a); } return a; };
   function superDress(vm, parts) {
+    if (DRESS.test) return; // (a test's own hook stands in for the dressing: it alone hangs, as when superDress was a stub)
     const { round, imul, abs, min, max } = Math; // (once: a global's lookup is dear in the tests' sandbox)
     const ps = parts.filter((p) => p.def && p.def.ship && !p.def.inner), N = ps.length, bx = ps.map(shipBox);
     const st = SD_KEEP.get(vm) || { hash: new Map(), box: new Map(), ent: new Map() }, hash = new Map(), boxOf = new Map();
