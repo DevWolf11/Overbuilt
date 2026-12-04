@@ -358,7 +358,7 @@ function tallIssues(ps, d) {
 // block's rows (the Arley's parts and its dressing) sum to within its share of §6.3 (ALLOC). Filled with today's counts
 // (727e2d2).
 const CAPS_B = { // [WP16b] hulls and their dressing (the far loft midOnly, the near loft and her label tail near; a RIB's collar mid)
-  hbBowM: { midOnly: 1110, mid: 0, near: 2250, fine: 0 },
+  hbBowM: { midOnly: 1110, mid: 0, near: 2100, fine: 0 },
   hbMidM: { midOnly: 870, mid: 0, near: 1260, fine: 0 },
   hbSternM: { midOnly: 690, mid: 0, near: 1110, fine: 0 },
   hbBowS: { midOnly: 680, mid: 0, near: 890, fine: 0 },
@@ -371,7 +371,7 @@ const CAPS_B = { // [WP16b] hulls and their dressing (the far loft midOnly, the 
   hbMidX: { midOnly: 1240, mid: 0, near: 2380, fine: 0 },
   hbSternX: { midOnly: 1290, mid: 0, near: 2680, fine: 0 },
   ribHull: { midOnly: 840, mid: 1730, near: 880, fine: 540 },
-  lcHull: { midOnly: 1250, mid: 12, near: 1630, fine: 0 },
+  lcHull: { midOnly: 1250, mid: 12, near: 1450, fine: 0 },
   pontoon: { midOnly: 710, mid: 0, near: 740, fine: 0 },
   stepHull: { midOnly: 1190, mid: 0, near: 1350, fine: 0 },
   dress: { midOnly: 0, mid: 0, near: 6000, fine: 10000 },
@@ -1878,6 +1878,13 @@ const counts = {};
     }
     t(`[WP16b] what is drawn is what is hit: every vertex of ${nGeo} hull lofts and ${nLab} label patch pieces on a shullTris triangle within 1 mm (the patches ${S.hull.lift * 1000} mm off it) (worst ${worst.toExponential(1)} m)`, !off.length && nGeo >= 50 && nLab >= 12, off.slice(0, 6).join('; '));
     t(`[WP16b] a label patch within its 0.8 k triangles (the most ${patchMax}: her number and her name, plain and camouflage, on every hull that has them)`, !patchOver.length && patchMax > 0, patchOver.slice(0, 6).join('; '));
+    // the cap rows themselves within the brief's (WP16b: midOnly ≤ 1.4 k a segment; the near loft X ≤ 4.5 k bow / 3.5 k,
+    // L ≤ 3.8 / 3.0 k, M ≤ 2.2 / 1.8 k, S ≤ 1.0 k, one-piece ≤ 1.5 k): a row raised past them to admit a loft fails here
+    {
+      const briefNear = (d) => { const c = d.shull.cls, bow = d.shull.ends && d.shull.ends.fore === 'closed'; return c === 'one' ? 1500 : c === 'X' ? (bow ? 4500 : 3500) : c === 'L' ? (bow ? 3800 : 3000) : c === 'M' ? (bow ? 2200 : 1800) : 1000; };
+      const rowOver = Object.keys(CAPS_B).filter((k) => k !== 'dress').filter((k) => CAPS_B[k].midOnly > 1400 || CAPS_B[k].near > briefNear(ctx.PARTS[k])).map((k) => `${k} ${short(CAPS_B[k])} (near ≤ ${briefNear(ctx.PARTS[k])})`);
+      t(`[WP16b] every hull's cap row within the brief's caps (midOnly ≤ 1.4 k, the near loft by class)`, !rowOver.length && CAPS_B.dress.near <= 12000 && CAPS_B.dress.fine <= 18000, rowOver.join('; '));
+    }
     // a RIB's collar: a third of its tube stands clear of her hull, outboard of her side (it lay three quarters inside her
     // sides, read as a stripe), its top no higher than her deck line (builder-shapes 3c: the model within the clash outline)
     // and its side within her box: her beam fills the box over two thirds of her length, so it stands proud forward
@@ -1889,6 +1896,49 @@ const counts = {};
       for (const [x, y, z] of T.pts) for (let a = 0; a < 24; a++) { const th = (a / 24) * 2 * Math.PI, py = y + T.r * Math.sin(th), pz = z + T.r * Math.cos(th); n++; if (Math.abs(pz) > ctx.shHalfBeam(d, x, py)) out++; }
       t(`[WP16b] ${k}'s collar ${Math.round((100 * out) / n)} % clear of her hull (24 % before: at least 33 %)`, out / n >= 0.33);
     }
+  }
+
+  // ---- [WP16b] two hull lines (a catamaran side by side, the same staggered 6 m, a second line stacked 8 m up): every
+  // hull keeps its own rails, joined only along its own line (no lifeline across the air between them), every dressing
+  // vertex within its own hull's x range and depth; a screw under each of two X hulls gets its shaft (one line had no
+  // rails, staggered lines strung lifelines between the hulls, and only the first-listed hull's screw got a shaft)
+  {
+    const mk = (ty, x, y, o) => ctx.makePart(ty, x, y, Object.assign({ rot: 0, flip: false }, o || {}));
+    const lay = (types, z, y, dx) => { let x = dx || 0; const out = []; for (const ty of types) { const w = ctx.PARTS[ty].w; out.push(mk(ty, x + w / 2, y || 0, { z })); x += w; } return out; };
+    const M3 = ['hbSternM', 'hbMidM', 'hbBowM'];
+    const designs = { catamaran: [...lay(M3, -5), ...lay(M3, 5)], staggered: [...lay(M3, -5), ...lay(M3, 5, 0, -6)], stacked: [...lay(['hbSternL', 'hbMidL', 'hbBowL'], 0), ...lay(M3, 0, 8)] };
+    const bad = [], seen = [];
+    for (const [k, ps] of Object.entries(designs)) {
+      const RR = ctx.shRailRuns(ps, null), st = ps.filter((p) => p.def.shull).map((p) => (RR.get(p) || []).reduce((n, r) => n + r.st.length, 0));
+      seen.push(`${k} ${st.join('/')}`);
+      if (st.some((n) => !n)) bad.push(`${k}: a hull with no rails (${st.join('/')})`);
+      for (const [p, list] of RR) for (const r of list) for (let i = 1; i < r.pts.length; i++) { const a0 = r.pts[i - 1], b0 = r.pts[i]; if (Math.abs(a0[2] - b0[2]) > 1 || Math.abs(a0[1] - b0[1]) > 1) bad.push(`${k} ${p.type}: a lifeline jumps (${a0.map((v) => v.toFixed(1))}) -> (${b0.map((v) => v.toFixed(1))})`); }
+      const vm = new P3x.VesselMesh(ps, {});
+      for (const rig of vm.list) S.dropDress(rig);
+      S.drain(S.shipDress(vm, ps));
+      for (const rig of vm.list) {
+        const p = rig.part; if (!p.def.shull) continue;
+        const R = ctx.partRect(p), hd = ctx.partDepth(p) / 2, z0 = ctx.partZ(p);
+        for (const m of rig.dressMeshes || []) {
+          const P = m.geometry.attributes.position;
+          for (let i = 0; i < P.count; i++) { const x = P.getX(i), z = P.getZ(i); if (x < R.l - 0.45 || x > R.r + 0.05 || Math.abs(z - z0) > hd + 0.05) { bad.push(`${k} ${p.type}@z${z0}: (${x.toFixed(2)}, ${P.getY(i).toFixed(2)}, ${z.toFixed(2)}) outside its hull`); break; } }
+        }
+      }
+      vm.dispose();
+    }
+    const A = parts('arley'), scr = A.find((p) => p.def.style === 'screw'), stern = A.find((p) => p.type === 'hbSternX'), shafts = [];
+    for (const zs of [[-12, 12], [12, -12]]) {
+      const ps = [];
+      for (const z of zs) ps.push(mk('hbSternX', stern.x, stern.y, { z }), mk('hbMidX', stern.x + 25, stern.y, { z }));
+      for (const z of zs) ps.push(mk(scr.type, scr.x, scr.y, { z: z + ctx.partZ(scr) }));
+      const vm = new P3x.VesselMesh(ps, {});
+      for (const rig of vm.list) S.dropDress(rig);
+      S.drain(S.shipDress(vm, ps));
+      shafts.push(vm.list.filter((rig) => rig.part.def.style === 'screw').map((rig) => (rig.dressMeshes || []).reduce((n, m) => n + m.geometry.attributes.position.count, 0)));
+      vm.dispose();
+    }
+    t(`[WP16b] two hull lines: each hull its own rails (stanchions ${seen.join(', ')}), no lifeline between the lines, its dressing within its own hull; a screw under each of two X hulls its shaft (${shafts.map((s) => s.join('/')).join(', ')} vertices)`,
+      !bad.length && shafts.every((s) => s.length === 2 && s[0] > 0 && s[0] === s[1]), bad.slice(0, 6).join('; '));
   }
 
   // ---- [WP16b] the hangar's drag: each part's rails and each hull's own fittings kept from their last build while their

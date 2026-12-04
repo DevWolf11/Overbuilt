@@ -2083,7 +2083,7 @@ const Parts3D = (() => {
       if (stealth) { for (let y = hi + 1.4; y < ytop - 0.3; y += 1.4) for (const g of [1, 3, 4]) lines[g].push({ t: 'y', c: y }); }
       else {
         if (C.strake) for (let k = 1; k < 12; k++) { const c = k * C.strake; if (ytop - c < hi + 0.3) break; lines[1].push({ t: 'g', c, plate: true }); }
-        if (C.knuckle) lines[1].push({ t: 'g', c: C.knuckle });
+        if (C.knuckle && !SP) lines[1].push({ t: 'g', c: C.knuckle }); // (not under a patrol's stripes: their bands cut her bow instead, and her knuckle's 3.5 % lift is lost on near-white paint; a patrol boat's bow within its 2.2 k)
         for (const xs0 of C.scuppers) { const B = [xs0 - 0.15, xs0 + 0.15]; for (const c of B) local.push({ g: 1, L: { t: 'x', c }, box: [B[0], B[1], -Infinity, Infinity] }); local.push({ g: 1, L: { t: 'g', c: C.streak }, box: [B[0], B[1], -Infinity, Infinity] }); }
         // (the rust under a hawse pipe: narrow runs of their own lengths, each fading down its length, with clean plate
         // between: RUST_RUNS; their edges, tops and each run's foot cut, the pipe's own lip over their tops)
@@ -2091,7 +2091,7 @@ const Parts3D = (() => {
         if (d.shull.ends && d.shull.ends.fore === 'closed' && (cls === 'X' || cls === 'L')) local.push({ g: 1, L: { t: 'y', c: hi + 0.3 }, box: [(x0 + H.x1) / 2, Infinity, -Infinity, Infinity] });
       }
       const m = cls === 'X' ? 0.7 : cls === 'L' ? 0.6 : 0.5;
-      if (cls !== 'one' || d.shull.ends.fore === 'ramp') for (const s of [-1, 1]) lines[0].push({ t: 'm', s, c: -m });
+      if (cls !== 'one') for (const s of [-1, 1]) lines[0].push({ t: 'm', s, c: -m }); // (a landing craft's well deck has no waterway: its edge lies under her walkway, and her ramp's frame and stiffeners keep her within 1.5 k)
       if (cls !== 'one') for (const x of frames) for (const c of [x - 0.3, x + 0.3]) lines[0].push({ t: 'x', c }); // (a small craft's deck: no frame bands, within 1.5 k)
       const T = D.transom;
       if (T && T.gate && !stealth) { for (const c of [-T.gate.z, T.gate.z]) lines[3].push({ t: 'z', c }); for (const c of [T.gate.y0, T.gate.y1]) lines[3].push({ t: 'y', c }); }
@@ -2105,7 +2105,7 @@ const Parts3D = (() => {
       const g = grp[f], y = c[1];
       if (g === 0) {
         if (!near) return SC.deck;
-        const m = cls === 'X' ? 0.7 : cls === 'L' ? 0.6 : 0.5, edge = Math.abs(c[2]) > bdAt(c[0], i) - m && (cls !== 'one' || d.shull.ends.fore === 'ramp');
+        const m = cls === 'X' ? 0.7 : cls === 'L' ? 0.6 : 0.5, edge = Math.abs(c[2]) > bdAt(c[0], i) - m && cls !== 'one';
         if (edge) return SC.waterway;
         if (cls !== 'one') for (const x of frames) if (Math.abs(c[0] - x) < 0.3) return SC.deck;
         return wear(SC.nonSkid, Math.floor((c[0] - x0) / fsp), 0, 0, 0.7);
@@ -2120,7 +2120,7 @@ const Parts3D = (() => {
       if (g === 3) { col = SC.k(col, 0.95); const T = D.transom; if (T && T.gate && !stealth && Math.abs(c[2]) < T.gate.z && y > T.gate.y0 && y < T.gate.y1) col = SC.k(col, 0.93); return col; }
       if (g !== 1 || stealth) return col;
       const gd = ydAt(c[0], i) - y;
-      if (C.knuckle && gd < C.knuckle) col = SC.k(col, 1.035);
+      if (C.knuckle && !SP && gd < C.knuckle) col = SC.k(col, 1.035);
       for (const xs0 of C.scuppers) if (Math.abs(c[0] - xs0) < 0.15 && gd < C.streak) return rustFade(col, 0.22, ydAt(c[0], i), C.streak);
       for (const r of C.rust) {
         const h = 1.6 * D.k, u = (c[0] - r.x) / r.r;

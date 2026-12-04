@@ -4,7 +4,7 @@
   "navyGrey": "b9f13543a49f17f8",
   "navyDark": "a6ee425c1541e4b3",
   "navySplinter": "fc30081876f9c38e",
-  "patrolWhite": "89c6eaa12595037e"
+  "patrolWhite": "a052da98d150123f"
  },
  "look:hbMidM": {
   "-": "2f51106adbeacdbb",
@@ -67,7 +67,7 @@
   "navyGrey": "d7ab420aefce58a0",
   "navyDark": "7021662f1d6b72c0",
   "navySplinter": "7b60a21a5a9021e8",
-  "patrolWhite": "a0ef09e866e8e1f7"
+  "patrolWhite": "21dddbd2f1f8e954"
  },
  "look:hbMidX": {
   "-": "6126b13a03032336",
@@ -91,11 +91,11 @@
   "patrolWhite": "3e9503ceabfbc161"
  },
  "look:lcHull": {
-  "-": "c09c27f70f4c785b",
-  "navyGrey": "304ff53118e9b4ee",
-  "navyDark": "9efbb9724bde6aa4",
-  "navySplinter": "678872d2e843b308",
-  "patrolWhite": "322c1b18dd380a0c"
+  "-": "9a6da3e33ca38896",
+  "navyGrey": "11d199eefc890b43",
+  "navyDark": "f58be566a93250c2",
+  "navySplinter": "9831c778d92bb2a9",
+  "patrolWhite": "ecf9ddcff36affc5"
  },
  "look:pontoon": {
   "-": "33323708c2e84307",
