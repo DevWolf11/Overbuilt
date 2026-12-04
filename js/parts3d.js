@@ -3054,8 +3054,12 @@ const Parts3D = (() => {
         list.push(...shXf(FIT.windowBand([[u0, 0], [u1, vl]], { at: O3, n: N3, panes: it.panes, S: Sk, depth: 0.06 }), M));
         holes[f].push(shHole(M, f, [[u0, 0], [u1, 0], [u1, vl], [u0, vl]]));
       } else if (it.k === 'port') {
-        const M = shWallM(L, f, it.a, it.b), ps = FIT.porthole(it.r, { at: O3, n: N3, S: Sk });
+        const M = shWallM(L, f, it.a, it.b), ps = FIT.porthole(it.r, { at: O3, n: N3, S: Sk }), pg = SG(Sk), C = [];
         list.push(...shXf(ps, M)); holes[f].push(shHole(M, f, ps.hole[0].poly));
+        // (the hole closed at T2 too: a dark disc 8 cm in, behind the porthole's own glass)
+        for (let k = 0; k < 12; k++) C.push(pg.v([it.r * Math.cos((k / 12) * TAU), it.r * Math.sin((k / 12) * TAU), -0.08], [0, 0, 1], SC.winBack));
+        for (let k = 1; k + 1 < 12; k++) pg.tw(C[0], C[k], C[k + 1], [0, 0, 1]);
+        list.push(...shXf(pg.pieces('mid'), M));
       } else if (it.k === 'door') list.push(...shXf(FIT.door(it.w, it.h, { at: O3, n: N3, S: Sk }), shWallM(L, f, it.a, -Y)));
       else if (it.k === 'louvre') list.push(...shXf(FIT.vent('louvre', { at: O3, n: N3, w: it.w, h: it.h, S: Sk }), shWallM(L, f, it.a, it.b)));
       else if (it.k === 'ladder') list.push(...shXf(FIT.ladder(it.h, { at: O3, n: N3, S: Sk }), shWallM(L, f, it.a, -Y)));
@@ -3088,7 +3092,7 @@ const Parts3D = (() => {
     for (const n of L.notches) { // what stands in a notch
       const zc = n.z1 >= Z - 1e-6 ? (n.z0 + Math.min(n.z1, Z - L.e)) / 2 : (Math.max(n.z0, -Z + L.e) + n.z1) / 2, aftN = n.x0 <= -X + 1e-6;
       if (n.kit.includes('searchlight')) list.push(...shLamp([aftN ? n.x0 + 1.0 : n.x0 + 0.22, n.y0, zc], aftN ? 0.13 : 0.1));
-      if (n.kit.includes('horn')) { const hg = SG(null), x = n.x0 + 0.08, y = n.y0 + 0.45; hg.cyl([x, n.y0, zc], [x, y, zc], 0.025, 0.025, SC.steelDark, { seg: 6, caps: [false, false] }).cyl([x - 0.04, y, zc], [x + 0.2, y, zc], 0.03, 0.08, SC.k(paint, 0.95), { seg: 10 }); list.push(...hg.pieces('fine')); }
+      if (n.kit.includes('horn')) { const hg = SG(null), x = n.x0 + 0.08, y = n.y0 + 0.45; hg.cyl([x, n.y0, zc], [x, y, zc], 0.025, 0.025, SC.steelDark, { seg: 6, caps: [false, false] }).cyl([x - 0.06, y, zc], [x + 0.2, y, zc], 0.03, 0.08, SC.k(paint, 0.95), { seg: 10 }); list.push(...hg.pieces('fine')); }
       if (n.kit.includes('pelorus')) { const pg = SG(null), x = n.x0 + 1.6; pg.cyl([x, n.y0, zc], [x, n.y0 + 1.0, zc], 0.05, 0.05, SC.steelDark, { seg: 8, caps: [false, false] }).cyl([x, n.y0 + 1.0, zc], [x, n.y0 + 1.1, zc], 0.13, 0.13, SC.bronze, { seg: 12 }); list.push(...pg.pieces('fine')); }
     }
     if (L.bay) { // the boat bays: each side's recess, its boat filling the lower half to the face, the davit over it
@@ -3454,60 +3458,197 @@ const Parts3D = (() => {
     helipad: (d, S) => { const g = SG(null), w = d.w / 2, h = d.h / 2, hw = (d.deck ? d.deck.hw : (d.depth || d.w) / 2), base = S ? hexLin(S.base) : SC.haze; g.box(-w, w, h - 0.12, h, -hw, hw, SC.nonSkid, '-y').box(-w + 0.3, w - 0.3, -h, h - 0.12, -hw + 0.3, hw - 0.3, base, '+y'); return g.take().vc; },
     screw: () => null, rudder: () => null, outboard: () => null, waterjet: () => null, foil: () => null, foilAft: () => null, tdecoy: () => null,
   });
-  // superDress (§3.3): what a ship's superstructure wears where its parts meet, hung on each building's rig in the
-  // vessel's frame: rails round its roof's edge, inclined ladders up from a lower roof to a higher one butted to it, a
-  // hatch and vents on its roof and whips on its aft corners (the highest's two, the rest one), every one kept clear of
-  // other parts' boxes (0.3 m round them) and of each other; a stealth ship's clean roofs only whips
-  const SUPER = new Set(['bridge', 'bridgeL', 'house', 'hangar', 'shStealth']);
-  function superDress(vm, parts) {
-    const ps = parts.filter((p) => p.def && p.def.ship && !p.def.inner), box = new Map(ps.map((p) => [p, shipBox(p)])), keep = [];
-    const blds = ps.filter((p) => SUPER.has(p.def.style) && !((p.rot | 0) % 4) && vm.items.get(p));
-    const hit = (x, z, y0, y1, self, pad = 0.3) => ps.some((q) => { if (q === self) return false; const o = box.get(q); return x > o[0] - pad && x < o[1] + pad && z > o[4] - pad && z < o[5] + pad && o[3] > y0 + 1e-3 && o[2] < y1 - 1e-3; }) || keep.some((o) => x > o[0] && x < o[1] && z > o[4] && z < o[5] && o[3] > y0 && o[2] < y1);
-    const top = (p) => box.get(p)[3], tallest = blds.reduce((a, p) => (!a || top(p) > top(a) ? p : a), null);
-    const out = new Map(blds.map((p) => [p, []]));
-    // the ladders first (their landings are kept clear of the rails)
-    for (const p of blds) for (const q of blds) {
-      if (p === q || p.def.style === 'shStealth') continue;
-      const A = box.get(p), B = box.get(q), dy = B[3] - A[3];
-      if (!(dy > 0.8 && dy < 3.6) || B[4] > A[5] - 1 || B[5] < A[4] + 1) continue;
-      const fwd = Math.abs(B[0] - A[1]) < 0.35 ? 1 : Math.abs(A[0] - B[1]) < 0.35 ? -1 : 0;
-      if (!fwd) continue;
-      const xf = fwd > 0 ? A[1] : A[0], run = Math.min(2.2, dy * 0.8), z = (Math.max(A[4], B[4]) + Math.min(A[5], B[5])) / 2 - 1.2, x0 = xf - fwd * (run + 0.1), x1 = xf - fwd * 0.05;
-      if (hit(x0, z, A[3], A[3] + 1, p, 0.2)) continue;
-      out.get(p).push(...FIT.ladder(0, { at: [x0, A[3], z], to: [x1, B[3], z], n: [1, 0, 0], w: 0.6, S: skinFor(p.skin, p.def) }));
-      keep.push([Math.min(x0, xf + fwd * 0.6) - 0.3, Math.max(x0, xf + fwd * 0.6) + 0.3, A[3] - 0.1, B[3] + 1.2, z - 0.6, z + 0.6]);
+  // a roof's rail as FIT.railRun draws it (stanchions 6 cm square 1 m tall every 1.5 m or so along each edge, three
+  // lifelines Ø 4 cm, six-sided), written straight into typed arrays: the library's builder places each stanchion on its
+  // own (most of a millisecond a roof), too slow for a drag in the hangar on a ship of many buildings. Its paint and kind
+  // are the library's (one short run built once a paint)
+  const SH_RAILK = new Map(), SH_CS = Array.from({ length: 7 }, (_, m) => [Math.cos((m * TAU) / 6), Math.sin((m * TAU) / 6), Math.cos(((m + 0.5) * TAU) / 6), Math.sin(((m + 0.5) * TAU) / 6)]);
+  function shRail(pts, Sk, cls = 'fine') {
+    let T = SH_RAILK.get(Sk || null);
+    if (!T) { const pc = FIT.railRun([[0, 0, 0], [1, 0, 0]], { S: Sk }), c = pc[0][0].attributes.color.array; T = { kind: pc[0][1], c: [c[0], c[1], c[2]] }; SH_RAILK.set(Sk || null, T); }
+    const H = 1.0, n = 3, r = 0.02, s = 0.03, st = [];
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i], b = pts[i + 1], L = Math.hypot(b[0] - a[0], b[2] - a[2]), k = Math.max(1, Math.round(L / 1.5)), ux = (b[0] - a[0]) / (L || 1), uz = (b[2] - a[2]) / (L || 1);
+      for (let j = i ? 1 : 0; j <= k; j++) st.push(a[0] + ((b[0] - a[0]) * j) / k, a[1] + ((b[1] - a[1]) * j) / k, a[2] + ((b[2] - a[2]) * j) / k, ux, uz);
     }
-    for (const p of blds) {
-      const d = p.def, B = box.get(p), cx = (B[0] + B[1]) / 2, cz = (B[4] + B[5]) / 2, yT = B[3], L = shKitLay(d, vm.ctxOf(p) || {}), Sk = skinFor(p.skin, d), list = out.get(p), stealth = d.style === 'shStealth';
-      if (!stealth) {
-        // the rail round the roof's edge, in runs between whatever stands on or over it
-        const R = (L.roof && L.roof.th > 0 ? shOutline(L, d.h / 2, { roof: true, ex: 0.15 }) : shOutline(L, d.h / 2, { ex: 0.15 })).map(([x, z]) => [cx + x, cz + z]), pts = [];
-        for (let k = 0; k < R.length; k++) {
-          const a = R[k], b = R[(k + 1) % R.length], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.5));
-          for (let i = 0; i < n; i++) { const x = a[0] + ((b[0] - a[0]) * i) / n, z = a[1] + ((b[1] - a[1]) * i) / n; pts.push([x, z, !hit(x, z, yT, yT + 1.0, p, 0.3)]); }
-        }
-        let start = pts.findIndex((q) => !q[2]);
-        const runs = [];
-        if (start < 0) runs.push([...pts, pts[0]]);
-        else for (let i = 1, cur = []; i <= pts.length; i++) { const q = pts[(start + i) % pts.length]; if (q[2]) cur.push(q); else { if (cur.length >= 2) runs.push(cur); cur = []; } }
-        for (const r of runs) list.push(...FIT.railRun(r.map(([x, z]) => [x, yT, z]), { S: Sk }));
-        // a hatch and two vents where the roof is free
-        const hx = (B[1] - B[0]) / 2 - 1.2, hz = (B[5] - B[4]) / 2 - 1.2, spots = [[-0.55, 0.45], [0.2, -0.5], [-0.15, -0.5], [0.5, 0.5], [-0.6, -0.45], [0.05, 0.55]];
-        let placed = 0;
-        for (const [fx, fz] of spots) {
-          if (placed >= 3 || hx < 0.6 || hz < 0.6) break;
-          const x = cx + fx * hx * 2, z = cz + fz * hz * 2, r = placed ? 0.35 : 0.6;
-          if (hit(x, z, yT, yT + 1, p, 0.3 + r) || [[x - r, z - r], [x + r, z + r]].some(([u, w]) => Math.abs(u - cx) > (B[1] - B[0]) / 2 - 0.6 || Math.abs(w - cz) > (B[5] - B[4]) / 2 - 0.6)) continue;
-          list.push(...(placed ? FIT.vent('mushroom', { at: [x, yT, z], S: Sk }) : FIT.hatch(0.9, 0.7, { at: [x, yT, z], S: Sk })));
-          keep.push([x - r, x + r, yT - 0.1, yT + 1, z - r, z + r]);
-          placed++;
+    const nq = (st.length / 5) * 5 + Math.max(0, pts.length - 1) * n * 6, nv = nq * 4, cm = 1 / CAMO_M;
+    if (!nq) return [];
+    const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), idx = new (nv > 65535 ? Uint32Array : Uint16Array)(nq * 6);
+    let v = 0, ii = 0;
+    // (a quad a b c d, wound so that its normal (nx, ny, nz) faces out)
+    const quad = (ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, nx, ny, nz) => {
+      const ux = bx - ax, uy = by - ay, uz = bz - az, wx = dx - ax, wy = dy - ay, wz = dz - az, flip = (uy * wz - uz * wy) * nx + (uz * wx - ux * wz) * ny + (ux * wy - uy * wx) * nz < 0, i = v;
+      pos[v * 3] = ax; pos[v * 3 + 1] = ay; pos[v * 3 + 2] = az; pos[v * 3 + 3] = bx; pos[v * 3 + 4] = by; pos[v * 3 + 5] = bz;
+      pos[v * 3 + 6] = cx; pos[v * 3 + 7] = cy; pos[v * 3 + 8] = cz; pos[v * 3 + 9] = dx; pos[v * 3 + 10] = dy; pos[v * 3 + 11] = dz;
+      for (let q = 0; q < 4; q++, v++) { nor[v * 3] = nx; nor[v * 3 + 1] = ny; nor[v * 3 + 2] = nz; }
+      if (flip) { idx[ii++] = i; idx[ii++] = i + 2; idx[ii++] = i + 1; idx[ii++] = i; idx[ii++] = i + 3; idx[ii++] = i + 2; } else { idx[ii++] = i; idx[ii++] = i + 1; idx[ii++] = i + 2; idx[ii++] = i; idx[ii++] = i + 2; idx[ii++] = i + 3; }
+    };
+    for (let k = 0; k < st.length; k += 5) {
+      const x = st[k], y = st[k + 1], z = st[k + 2], ux = st[k + 3] * s, uz = st[k + 4] * s, X = (e, t) => x + e * ux - t * uz, Z = (e, t) => z + e * uz + t * ux, yt = y + H;
+      quad(X(1, -1), y, Z(1, -1), X(1, 1), y, Z(1, 1), X(1, 1), yt, Z(1, 1), X(1, -1), yt, Z(1, -1), ux / s, 0, uz / s);
+      quad(X(-1, 1), y, Z(-1, 1), X(-1, -1), y, Z(-1, -1), X(-1, -1), yt, Z(-1, -1), X(-1, 1), yt, Z(-1, 1), -ux / s, 0, -uz / s);
+      quad(X(1, 1), y, Z(1, 1), X(-1, 1), y, Z(-1, 1), X(-1, 1), yt, Z(-1, 1), X(1, 1), yt, Z(1, 1), -uz / s, 0, ux / s);
+      quad(X(-1, -1), y, Z(-1, -1), X(1, -1), y, Z(1, -1), X(1, -1), yt, Z(1, -1), X(-1, -1), yt, Z(-1, -1), uz / s, 0, -ux / s);
+      quad(X(-1, -1), yt, Z(-1, -1), X(1, -1), yt, Z(1, -1), X(1, 1), yt, Z(1, 1), X(-1, 1), yt, Z(-1, 1), 0, 1, 0);
+    }
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const A = pts[i], B = pts[i + 1], dx = B[0] - A[0], dz = B[2] - A[2], l = Math.hypot(dx, dz) || 1, ex = -dz / l, ez = dx / l;
+      for (let k = 1; k <= n; k++) {
+        const yk = (H * k) / n - (k === n ? 0.05 : 0), ya = A[1] + yk, yb = B[1] + yk;
+        for (let m = 0; m < 6; m++) {
+          const [c0, s0, cm, sm] = SH_CS[m], [c1, s1] = SH_CS[m + 1];
+          quad(A[0] + r * c0 * ex, ya + r * s0, A[2] + r * c0 * ez, B[0] + r * c0 * ex, yb + r * s0, B[2] + r * c0 * ez, B[0] + r * c1 * ex, yb + r * s1, B[2] + r * c1 * ez, A[0] + r * c1 * ex, ya + r * s1, A[2] + r * c1 * ez, cm * ex, sm, cm * ez);
         }
       }
-      // whips on the aft corners of the roof (tall rods)
-      const nW = p === tallest ? 2 : 1;
-      for (const s of [-1, 1].slice(0, nW)) { const x = B[0] + 0.5, z = s < 0 ? B[4] + 0.5 : B[5] - 0.5; if (!hit(x, z, yT, yT + 6, p, 0.3)) list.push(...FIT.whip(5, { at: [x, yT, z] })); }
     }
-    for (const [p, list] of out) if (list.length) dressRig(vm, vm.items.get(p), list);
+    for (let i = 0; i < nv; i++) {
+      col[i * 3] = T.c[0]; col[i * 3 + 1] = T.c[1]; col[i * 3 + 2] = T.c[2];
+      const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2], nx = nor[i * 3], ny = nor[i * 3 + 1], nz = nor[i * 3 + 2], ax = nx < 0 ? -nx : nx, ay = ny < 0 ? -ny : ny, az = nz < 0 ? -nz : nz;
+      if (az >= ax && az >= ay) { uv[i * 2] = x * cm; uv[i * 2 + 1] = y * cm; } else if (ay >= ax) { uv[i * 2] = x * cm; uv[i * 2 + 1] = z * cm; } else { uv[i * 2] = z * cm; uv[i * 2 + 1] = y * cm; }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    if (T.kind === 'shipCamo') g.userData.camo = true;
+    return [[g, T.kind, cls, null]];
+  }
+  // a library fitting built once at the origin (per kind, paint and shape) and copied to where it goes: its positions
+  // moved, its camouflage coordinates worked out again from them (SG's rule: metres along the face's main axis)
+  const SH_AT = new WeakMap(), SH_NOSK = {};
+  function shAt(key, Sk, at, make) {
+    let M = SH_AT.get(Sk || SH_NOSK), T;
+    if (!M) SH_AT.set(Sk || SH_NOSK, (M = new Map()));
+    if (!(T = M.get(key))) M.set(key, (T = make()));
+    const cm = 1 / CAMO_M;
+    return T.map(([g0, kind, cls, fl]) => {
+      const g = g0.clone(), P = g.attributes.position.array, Nn = g.attributes.normal.array, U = g.attributes.uv && g.attributes.uv.array;
+      for (let i = 0; i < P.length; i += 3) {
+        const x = (P[i] += at[0]), y = (P[i + 1] += at[1]), z = (P[i + 2] += at[2]);
+        if (!U) continue;
+        const nx = Nn[i], ny = Nn[i + 1], nz = Nn[i + 2], ax = nx < 0 ? -nx : nx, ay = ny < 0 ? -ny : ny, az = nz < 0 ? -nz : nz, j = (i / 3) * 2;
+        if (az >= ax && az >= ay) { U[j] = x * cm; U[j + 1] = y * cm; } else if (ay >= ax) { U[j] = x * cm; U[j + 1] = z * cm; } else { U[j] = z * cm; U[j + 1] = y * cm; }
+      }
+      g.userData = { ...g0.userData };
+      return [g, kind, cls, fl];
+    });
+  }
+  // a roof whip as FIT.whip draws it (a 5 m six-sided white rod, Ø 5 cm tapering to 3), in eight lengths: one long
+  // sliver of a triangle moved metres out in single precision leans out of its own plane by a millimetre over 5 m
+  const shWhip = () => { const g = SG(null), L = 5, r = (t) => 0.025 - 0.01 * t; for (let k = 0; k < 8; k++) g.cyl([0, (k * L) / 8, 0], [0, ((k + 1) * L) / 8, 0], r(k / 8), r((k + 1) / 8), SC.white, { seg: 6, smooth: false, caps: [false, k === 7] }); return g.pieces('fine', { tall: true }); };
+  // superDress (§3.3): what a ship's superstructure wears where its parts meet, hung on each building's rig in the
+  // vessel's frame: rails round its roof's edge (a gap at the aft middle: the way up), inclined ladders up from a lower
+  // roof to a higher one butted to it, whips inside its roof's aft corners (the highest's two, the rest one), a hatch and
+  // vents on its roof, every one kept clear of other parts' boxes (0.3 m round them) and of each other; a stealth ship's
+  // clean roofs only whips. Only buildings drawn by shipKit's recipe (the rails follow its roof).
+  // Kept per vessel (SD_KEEP): each part's box and paint as a hash, and each building's pieces. A call works out again
+  // only the buildings within 3 m of a part that moved, came, went or was painted (and any whose own context changed): a
+  // drag in the hangar re-dresses what is round the part dragged, and every other building takes back what it had.
+  const SUPER = new Set(['bridge', 'bridgeL', 'house', 'hangar', 'shStealth']), SD_KEEP = new WeakMap(), SD_TH = new WeakMap(), SD_PAD = 3;
+  const sdTypeHash = (d) => { let a = SD_TH.get(d); if (a == null) { a = 0x811c9dc5 | 0; for (let j = 0; j < d.type.length; j++) a = Math.imul(a ^ d.type.charCodeAt(j), 0x01000193); SD_TH.set(d, a); } return a; };
+  function superDress(vm, parts) {
+    const { round, imul, abs, min, max } = Math; // (once: a global's lookup is dear in the tests' sandbox)
+    const ps = parts.filter((p) => p.def && p.def.ship && !p.def.inner), N = ps.length, bx = ps.map(shipBox);
+    const st = SD_KEEP.get(vm) || { hash: new Map(), box: new Map(), ent: new Map() }, hash = new Map(), boxOf = new Map();
+    // (each part's box (to 0.1 mm), type, paint and turn hashed: those that differ from the last call's, and the boxes
+    // they had, are what moved)
+    const dirty = [];
+    for (let i = 0; i < N; i++) {
+      const q = ps[i], o = bx[i];
+      let a = sdTypeHash(q.def) ^ imul(q.rot | 0, 0x9e3779b1) ^ (q.flip ? 0x55aa : 0), b = a ^ 0x5bd1e995;
+      for (let k = 0; k < 6; k++) { const c = round(o[k] * 1e4) | 0; a = imul(a ^ c, 0x01000193); b = imul(b ^ c, 0x5bd1e995) ^ (b >>> 13); }
+      const sk = q.skin || '';
+      for (let k = 0; k < sk.length; k++) a = imul(a ^ sk.charCodeAt(k), 0x01000193);
+      const h = a + ':' + b;
+      hash.set(q, h); boxOf.set(q, o);
+      if (st.hash.get(q) !== h) { dirty.push(o); const was = st.box.get(q); if (was) dirty.push(was); }
+    }
+    for (const [q, o] of st.box) if (!hash.has(q)) dirty.push(o);
+    const blds = ps.filter((p) => SUPER.has(p.def.style) && !p.def.body3d && !((p.rot | 0) % 4) && vm.items.get(p));
+    let tallest = null;
+    for (const p of blds) if (!tallest || boxOf.get(p)[3] > boxOf.get(tallest)[3]) tallest = p;
+    const near = (B, o, pad, y0, y1) => o[1] > B[0] - pad && o[0] < B[1] + pad && o[5] > B[4] - pad && o[4] < B[5] + pad && o[3] > y0 && o[2] < y1;
+    const ent = new Map(), redo = [];
+    for (const p of blds) {
+      const d = p.def, B = boxOf.get(p), { ctx: c, key: ck } = ctxPick(d, ctxUse(d) ? vm.ctxOf(p) : null), own = hash.get(p) + '|' + ck + '|' + (p === tallest ? 1 : 0), old = st.ent.get(p);
+      if (old && old.own === own && !dirty.some((o) => near(B, o, SD_PAD, B[2] - 0.5, B[3] + 7))) { ent.set(p, old); continue; }
+      const e = { own, c, list: [], lad: [] };
+      ent.set(p, e); redo.push(p);
+    }
+    // the ones worked out again: their neighbours (every part within 3 m), the ladders up from them, the keep boxes
+    const nbOf = new Map();
+    for (const p of redo) { const B = boxOf.get(p), L = []; for (let i = 0; i < N; i++) if (ps[i] !== p && near(B, bx[i], SD_PAD, B[2] - 0.5, B[3] + 7)) L.push(i); nbOf.set(p, L); }
+    const hitIn = (L, x, z, y0, y1, pad) => { for (const i of L) { const o = bx[i]; if (x > o[0] - pad && x < o[1] + pad && z > o[4] - pad && z < o[5] + pad && o[3] > y0 + 1e-3 && o[2] < y1 - 1e-3) return true; } return false; };
+    const inK = (K, x, z, y0, y1) => K.some((o) => x > o[0] && x < o[1] && z > o[4] && z < o[5] && o[3] > y0 && o[2] < y1);
+    const ovK = (K, x0, x1, z0, z1, y0, y1) => K.some((o) => x1 > o[0] && x0 < o[1] && z1 > o[4] && z0 < o[5] && o[3] > y0 && o[2] < y1);
+    // (the ladders: up from each building worked out again to a higher one butted to it, fore or aft, by 0.8-3.6 m; their
+    // keep boxes go to both roofs: a building kept as it was has its own ladders' boxes)
+    for (const p of redo) {
+      if (p.def.style === 'shStealth') continue;
+      const A = boxOf.get(p), e = ent.get(p);
+      for (const i of nbOf.get(p)) {
+        const q = ps[i];
+        if (!ent.has(q)) continue;
+        const B = bx[i], dy = B[3] - A[3];
+        if (!(dy > 0.8 && dy < 3.6) || B[4] > A[5] - 1 || B[5] < A[4] + 1) continue;
+        const fwd = abs(B[0] - A[1]) < 0.35 ? 1 : abs(A[0] - B[1]) < 0.35 ? -1 : 0;
+        if (!fwd) continue;
+        const xf = fwd > 0 ? A[1] : A[0], run = min(2.2, dy * 0.8), z = (max(A[4], B[4]) + min(A[5], B[5])) / 2 - 1.2, x0 = xf - fwd * (run + 0.1), x1 = xf - fwd * 0.05;
+        if (hitIn(nbOf.get(p), x0, z, A[3], A[3] + 1, 0.2)) continue;
+        e.lad.push({ at: [x0, A[3], z, x1, B[3]], K: [min(x0, xf + fwd * 0.6) - 0.3, max(x0, xf + fwd * 0.6) + 0.3, A[3] - 0.1, B[3] + 1.2, z - 0.6, z + 0.6], to: q });
+      }
+    }
+    const Kof = new Map(redo.map((p) => [p, []]));
+    for (const [p, e] of ent) for (const l of e.lad) { if (Kof.has(p)) Kof.get(p).push(l.K); if (Kof.has(l.to)) Kof.get(l.to).push(l.K); }
+    for (const p of redo) {
+      const d = p.def, B = boxOf.get(p), yT = B[3], e = ent.get(p), L = shKitLay(d, e.c), Sk = skinFor(p.skin, d), list = e.list, stealth = d.style === 'shStealth', K = Kof.get(p), nb = nbOf.get(p);
+      const cx = (B[0] + B[1]) / 2, cz = (B[4] + B[5]) / 2, hit = (x, z, y0, y1, pad = 0.3) => hitIn(nb, x, z, y0, y1, pad) || inK(K, x, z, y0, y1);
+      for (const { at: [x0, y0, z, x1, y1] } of e.lad) list.push(...shAt('ladder' + [x1 - x0, y1 - y0].map((v) => round(v * 1e4)).join(), Sk, [x0, y0, z], () => FIT.ladder(0, { at: [0, 0, 0], to: [x1 - x0, y1 - y0, 0], n: [1, 0, 0], w: 0.6, S: Sk })));
+      const R = (L.roof && L.roof.th > 0 ? shOutline(L, d.h / 2, { roof: true }) : shOutline(L, d.h / 2)).map(([x, z]) => [cx + x, cz + z]);
+      // whips inside the roof's aft corners, 1 m in from its edge (tall rods)
+      const ax = min(...R.map((q) => q[0])) + 1, zs = [min(...R.map((q) => q[1])) + 1, max(...R.map((q) => q[1])) - 1];
+      for (const z of zs.slice(0, p === tallest ? 2 : 1)) if (!hit(ax, z, yT, yT + 6)) { list.push(...shAt('whip', null, [ax, yT, z], shWhip)); K.push([ax - 0.25, ax + 0.25, yT - 0.1, yT + 6, z - 0.25, z + 0.25]); }
+      if (stealth) continue;
+      // the rail 0.15 m in from the roof's edge, in runs between whatever stands on or over it, open at the aft middle
+      const Rr = (L.roof && L.roof.th > 0 ? shOutline(L, d.h / 2, { roof: true, ex: 0.15 }) : shOutline(L, d.h / 2, { ex: 0.15 })).map(([x, z]) => [cx + x, cz + z]), pts = [];
+      for (let k = 0; k < Rr.length; k++) {
+        const a = Rr[k], b = Rr[(k + 1) % Rr.length], n = max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.5));
+        for (let i = 0; i < n; i++) { const x = a[0] + ((b[0] - a[0]) * i) / n, z = a[1] + ((b[1] - a[1]) * i) / n; pts.push([x, z, !hit(x, z, yT, yT + 1.0)]); }
+      }
+      // (the way up: the point on the aft edge nearest its middle left open)
+      const xa = min(...Rr.map((q) => q[0]));
+      let gap = -1, gd = Infinity;
+      pts.forEach((q, i) => { const dd = abs(q[0] - xa) < 1e-6 ? abs(q[1] - cz) : Infinity; if (dd < gd) { gd = dd; gap = i; } });
+      if (gap >= 0) pts[gap][2] = false;
+      const start = pts.findIndex((q) => !q[2]), runs = [];
+      for (let i = 1, cur = []; start >= 0 && i <= pts.length; i++) { const q = pts[(start + i) % pts.length]; if (q[2]) cur.push(q); else { if (cur.length >= 2) runs.push(cur); cur = []; } }
+      // (each run by its corners and ends: one lifeline a straight edge, its stanchions every 1.5 m along it)
+      const bends = (r) => r.filter((q, i) => !i || i === r.length - 1 || abs((q[0] - r[i - 1][0]) * (r[i + 1][1] - q[1]) - (q[1] - r[i - 1][1]) * (r[i + 1][0] - q[0])) > 1e-6);
+      for (const r of runs) list.push(...shRail(bends(r).map(([x, z]) => [x, yT, z]), Sk));
+      // a hatch and two vents where the roof is free
+      const hx = (B[1] - B[0]) / 2 - 1.2, hz = (B[5] - B[4]) / 2 - 1.2, spots = [[-0.55, 0.45], [0.2, -0.5], [-0.15, -0.5], [0.5, 0.5], [-0.6, -0.45], [0.05, 0.55]];
+      let placed = 0;
+      for (const [fx, fz] of spots) {
+        if (placed >= 3 || hx < 0.6 || hz < 0.6) break;
+        const x = cx + fx * hx * 2, z = cz + fz * hz * 2, r = placed ? 0.35 : 0.6;
+        if (hit(x, z, yT, yT + 1, 0.3 + r) || abs(x - cx) + r > (B[1] - B[0]) / 2 - 0.6 || abs(z - cz) + r > (B[5] - B[4]) / 2 - 0.6 || ovK(K, x - r, x + r, z - r, z + r, yT, yT + 1)) continue;
+        list.push(...(placed ? shAt('vent', Sk, [x, yT, z], () => FIT.vent('mushroom', { S: Sk })) : shAt('hatch', Sk, [x, yT, z], () => FIT.hatch(0.9, 0.7, { S: Sk }))));
+        K.push([x - r, x + r, yT - 0.1, yT + 1, z - r, z + r]);
+        placed++;
+      }
+    }
+    SD_KEEP.set(vm, { hash, box: boxOf, ent });
+    // (the hangar: a building kept as it was, with the rig it had, takes back the very group it had, dropped a moment ago
+    // by dressSteps, its geometries uploaded again as a fresh one's would be; in flight, its pieces merged afresh)
+    for (const [p, e] of ent) {
+      const rig = vm.items.get(p);
+      if (!e.list.length || rig.dress) continue;
+      if (vm.builder && e.G && e.rig === rig) { rig.dress = e.G; rig.dressMeshes = e.meshes; vm.group.add(e.G); fade(rig); if (rig.xray) shipXray(rig, true); continue; }
+      dressRig(vm, rig, e.list);
+      e.rig = rig; e.G = rig.dress; e.meshes = rig.dressMeshes;
+    }
   }
 
   // ==== ships: naval weapons (WP16d) ====

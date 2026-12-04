@@ -7282,12 +7282,12 @@ function shKitLay(d, ctx) {
   const c = ctx || {}, w = d.w, h = d.h, D = d.depth || w, st = d.style, X = w / 2, Y = h / 2, Z = D / 2, nb = c.nb | 0, free = (f) => !(nb & SHK_NB[f]);
   const L = { w, h, D, items: [], notches: [], bay: null, decks: [], panel: 2.4 };
   const both = (it) => { L.items.push({ ...it, f: 'stbd' }, { ...it, f: 'port' }); }; // (a pair on both sides, the same a along x)
-  const add = (it) => L.items.push(it);
+  const add = (...its) => L.items.push(...its);
   const lean = !!(c.aegis || c.stealth) && st !== 'bridge'; // (§3.3: an area-defence or stealth ship's walls lean in above a plain lower band, the top 0.3 m further in)
   if (st === 'bridge') { // the Wheelhouse: a reverse-raked front (the window band leaning out at its top), a notch for the searchlight and horn
     const e = 0.15, th = 0.2, yw = Y - th, ys = 0.05 - Y * 0.1;
     L.e = e; L.roof = { th, e: 0 }; L.panel = 1.7;
-    L.levels = [[-Y, 0.38, e, e, e], [ys, 0.38, e, e, e], [yw, 0.12, e, e, e]];
+    L.levels = [[-Y, 0.38, 0.2, e, e], [ys, 0.38, 0.2, e, e], [yw, 0.12, 0.2, e, e]]; // (aft 0.2 in: the ladder up it within the box)
     L.decks = [ys];
     add({ k: 'win', f: 'fore', a0: -Z + 0.75, a1: Z - 0.75, b0: ys + 0.12, b1: yw - 0.12, panes: 7, wipers: 3 });
     both({ k: 'win', a0: X - 2.0, a1: X - 0.6, b0: ys + 0.12, b1: yw - 0.12, panes: 3 });
