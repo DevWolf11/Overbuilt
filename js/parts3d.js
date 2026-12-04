@@ -1029,12 +1029,6 @@ const Parts3D = (() => {
   // a plate's own tone (touched-up paint): rgb within ±3 % (× k), by a hash of the point given (pass the plate's middle, so
   // every piece of one plate takes the same tone); keeps the paint mark
   function wear(rgb, x, y, z, k = 1) { return SC.k(rgb, 1 + 0.03 * k * (2 * hash3(x, y, z) - 1)); }
-  // [WP16b] rust that runs: a colour that fades from mix m (of SC.rust) at height y0 to none len below it, worked out a
-  // vertex at a time by the hull's paintRec (its piece's own colour stays col: camouflage and shading as before); the
-  // runs under a hawse pipe as fractions of its rust's half-width (RUST_X, edges) and [run, length × 1.6k] (RUST_RUNS:
-  // the strips between them that rust, the others clean plate)
-  const rustFade = (col, m, y0, len) => { const c = SC.k(col, 1); c.fade = [m, y0, Math.max(0.05, len)]; return c; };
-  const RUST_X = [-0.85, -0.5, -0.25, 0.2, 0.45, 0.9], RUST_RUNS = [[0, 0.55], [2, 1], [4, 0.7]];
 
   // ---- SG(S): an indexed, vertex-coloured geometry builder for ship pieces (S: the part's SKINS entry, or null).
   // Colours: linear rgb arrays (SC), or a function (x, y, z, nx, ny, nz) => rgb of a vertex's place and normal in part
@@ -2004,6 +1998,12 @@ const Parts3D = (() => {
   // deck edge (a ring corner turning more than 40°: parts.js's SHULL_CREASE). Coloured by height against the design
   // waterline, the triangles cut at the boot-top's edges so its bands are sharp: the paint above, the boot-top black round
   // the waterline, antifouling red under it, the deck in deck grey.
+  // [WP16b] rust that runs: a colour that fades from mix m (of SC.rust) at height y0 to none len below it, worked out a
+  // vertex at a time by the hull's paintRec (its piece's own colour stays col: camouflage and shading as before); the
+  // runs under a hawse pipe as fractions of its rust's half-width (RUST_X, edges) and [run, length × 1.6k] (RUST_RUNS:
+  // the strips between them that rust, the others clean plate)
+  const rustFade = (col, m, y0, len) => { const c = SC.k(col, 1); c.fade = [m, y0, Math.max(0.05, len)]; return c; };
+  const RUST_X = [-0.85, -0.5, -0.25, 0.2, 0.45, 0.9], RUST_RUNS = [[0, 0.55], [2, 1], [4, 0.7]];
   // [WP16b] Two lofts over these very triangles (WP16 §4), never drawn together (the contract's midOnly and near): the
   // plain one (midOnly: T2's, the shadow's: the bands, a paint's stripe) and the near one (T1 up), each triangle cut by
   // single lines into its plates (tone steps, no seam geometry): strakes along the sheer (1.6 m apart on an X, 1.2 on an
