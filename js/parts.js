@@ -6660,12 +6660,15 @@ function shStripe(d) {
   return { k, bands: [[c - 0.6 * s, c + 0.6 * s, 0], [c - 1.15 * s, c - 0.8 * s, 1]] };
 }
 function shTubeLay(d) {
-  // (a fat tube on the gunwale, as a RIB's is: its top up to 0.8 r over the deck and its side out past the hull's, within
-  // the part's box (its top under h/2, its side within the depth's half), eased in where her sheer or beam reaches the box
-  // by a smooth max, so the tube's line has no kink; it lay tangent inside the deck edge, three quarters inside her hull)
-  const H = shullOf(d), r = Math.min(0.25, d.h * 0.16), pts = [], top = d.h / 2 - r - 0.005, zo = (d.depth || d.h) / 2 - r - 0.005;
+  // (a fat tube on the gunwale, as a RIB's is: its top on the deck line (never over it: the hull's clash outline is the
+  // deck, and builder-shapes 3c holds every model inside it) and most of it outboard of her side (its centre 0.7 r out
+  // past the deck edge), within the part's box (its top under h/2, its side 4 cm within the depth's half: where her beam
+  // fills the box the tube lies inside her side, never within 3 cm of it, so the two never shimmer), eased in where her
+  // sheer or beam reaches the box by a smooth max, so the tube's line has no kink; it lay tangent inside the deck edge,
+  // three quarters inside her hull)
+  const H = shullOf(d), r = Math.min(0.25, d.h * 0.16), pts = [], top = d.h / 2 - r - 0.005, zo = (d.depth || d.h) / 2 - r - 0.04;
   const smax = (a, b) => (a + b + Math.sqrt((a - b) * (a - b) + 0.01)) / 2; // (within 5 cm of max(a, b))
-  for (const q of H.rings) if (q.x >= H.x0 + r && q.x <= H.x1 - r * 0.8) pts.push([q.x, q.yd - smax(0.2 * r, q.yd - top), Math.max(0.02, q.bd - smax(0.45 * r, q.bd - zo))]);
+  for (const q of H.rings) if (q.x >= H.x0 + r && q.x <= H.x1 - r * 0.8) pts.push([q.x, q.yd - smax(r, q.yd - top), Math.max(0.02, q.bd - smax(-0.7 * r, q.bd - zo))]);
   return { r, pts };
 }
 function shRampLay(d) { const H = shullOf(d), q = H.rings[H.nr - 1]; return { x: q.x, y: q.yk, h: q.yd - q.yk, z: Math.max(0.1, q.bd - 0.05), t: 0.08 }; }

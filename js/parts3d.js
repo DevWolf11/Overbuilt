@@ -2608,8 +2608,8 @@ const Parts3D = (() => {
     }
     return out;
   }
-  // [WP16b] a RIB's buoyancy collar where its tubes were (parts.js shTubeLay, the 2D art's: tangent inside the deck edge,
-  // inside the box): one hypalon tube a side, meeting round the bow, coned to the transom; its seams every 1.2 m as tone
+  // [WP16b] a RIB's buoyancy collar where its tubes were (parts.js shTubeLay, the 2D art's: its top on the deck line, out
+  // past her side where her box leaves room): one hypalon tube a side, meeting round the bow, coned to the transom; its seams every 1.2 m as tone
   // steps (each 1.2 m its own band of rings), a darker rubbing band round its outboard side (mid), and the grab line along
   // its top on pads (fine)
   function* ribCollar(d) { // (as steps: a band a step)
@@ -2631,14 +2631,20 @@ const Parts3D = (() => {
       }
     }
     out.push(...g.pieces('mid'));
-    // the grab line (Ø 4 cm) lying along the tube's outboard shoulder, 60° up from its widest: clear of the deck's plane
-    // and of her side's by over 3 cm (it hung a centimetre over the deck on pads, then, the tube on her gunwale, a
-    // centimetre inside her side at 30°: reliefs the tiers would flicker)
+    // the grab line (Ø 4 cm) lying along the tube's outboard shoulder, 30° up from its widest, where the tube stands out
+    // past her side: its top 9 cm under the deck line (the hull's clash outline) and its inside over 3 cm out from her
+    // side, a run a stretch (it hung a centimetre over the deck on pads, then 60° up, a centimetre under the deck once the
+    // tube's top came down to it, then a centimetre inside her side: reliefs the tiers would flicker)
     for (const s of [-1, 1]) {
       const P = hullResample(T.pts.map(([x, y, z]) => [x, y, s * z]), 0.6).filter((q, i, A) => i > 0 && i < A.length - 1), up = r + 0.02;
-      if (P.length < 2) continue;
-      const L = P.map(([x, y, z]) => [x, y + up * 0.866, z + s * up * 0.5]);
-      hullSweep(g, L, 0.02, 6, () => SC.k(grey, 0.5), [true, true]);
+      const L = P.map(([x, y, z]) => [x, y + up * 0.5, z + s * up * 0.866]), ok = L.map(([x, y, z]) => Math.abs(z) - 0.02 - shHalfBeam(d, x, y) >= 0.03);
+      for (let i = 0; i < L.length; ) {
+        if (!ok[i]) { i++; continue; }
+        let j = i;
+        while (j + 1 < L.length && ok[j + 1]) j++;
+        if (j > i) hullSweep(g, L.slice(i, j + 1), 0.02, 6, () => SC.k(grey, 0.5), [true, true]);
+        i = j + 1;
+      }
       yield;
     }
     return out.concat(g.pieces('fine'));

@@ -1878,14 +1878,16 @@ const counts = {};
     }
     t(`[WP16b] what is drawn is what is hit: every vertex of ${nGeo} hull lofts and ${nLab} label patch pieces on a shullTris triangle within 1 mm (the patches ${S.hull.lift * 1000} mm off it) (worst ${worst.toExponential(1)} m)`, !off.length && nGeo >= 50 && nLab >= 12, off.slice(0, 6).join('; '));
     t(`[WP16b] a label patch within its 0.8 k triangles (the most ${patchMax}: her number and her name, plain and camouflage, on every hull that has them)`, !patchOver.length && patchMax > 0, patchOver.slice(0, 6).join('; '));
-    // a RIB's collar: half its tube or so stands clear of her hull (it lay three quarters inside her sides, read as a stripe)
+    // a RIB's collar: a third of its tube stands clear of her hull, outboard of her side (it lay three quarters inside her
+    // sides, read as a stripe), its top no higher than her deck line (builder-shapes 3c: the model within the clash outline)
+    // and its side within her box: her beam fills the box over two thirds of her length, so it stands proud forward
     for (const k of Object.keys(PARTS)) {
       const d = PARTS[k];
       if (!d.shull || !d.shull.tubes) continue;
       const T = ctx.shTubeLay(d);
       let n = 0, out = 0;
       for (const [x, y, z] of T.pts) for (let a = 0; a < 24; a++) { const th = (a / 24) * 2 * Math.PI, py = y + T.r * Math.sin(th), pz = z + T.r * Math.cos(th); n++; if (Math.abs(pz) > ctx.shHalfBeam(d, x, py)) out++; }
-      t(`[WP16b] ${k}'s collar ${Math.round((100 * out) / n)} % clear of her hull (24 % before: at least 40 %)`, out / n >= 0.4);
+      t(`[WP16b] ${k}'s collar ${Math.round((100 * out) / n)} % clear of her hull (24 % before: at least 33 %)`, out / n >= 0.33);
     }
   }
 
