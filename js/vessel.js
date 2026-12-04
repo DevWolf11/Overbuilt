@@ -7,6 +7,14 @@
 // velocity in sim axes. Positions and velocities are relative to the body's centre.
 
 const DEFAULT_BREAK_SPEED = 9;
+const BED_M = 4; // [WP10b] (lattice steps: how far round a floating craft's points Vessel.bedTop looks; it holds while they move 0.9 of it)
+// (into the sea: fast skims break up) an aircraft's part meeting the water breaks when it goes fast (v m/s or more, past
+// any ditching speed) and into it at all (s m/s or more), or at 60 m/s or more with its speed into the water times its
+// whole speed at k m²/s² or more (the slam of the water on it: a fighter skimming in at 200 m/s and 5°, about 3,400; a
+// ditching, a Mustang at 70 m/s sinking 10 m/s or a Jumbo at 80 sinking 12, 750-1,000): at that speed water is concrete,
+// and nothing skips on across it like a stone. Floats skim as ever
+const WATER_SLAM = { v: 100, s: 2, k: 1200 };
+const waterSlam = (s, sp) => (sp >= WATER_SLAM.v && s >= WATER_SLAM.s) || (sp >= 60 && s * sp >= WATER_SLAM.k);
 const hasCombat = () => typeof Combat !== 'undefined'; // (the physics also runs without weapons, in tests)
 const ROUND3D = new Set(['pod', 'probe', 'probeL', 'tank', 'fuselage', 'srb', 'sep', 'nose', 'adapter', 'tailcone', 'engine', 'spike', 'ion', 'shield', 'chute', 'jet', 'cockpit', 'rotor', 'prop',
   'jetnose', 'airnose', 'float', 'droptank', 'tcast', 'tring']);
@@ -141,6 +149,7 @@ const PILOT = {
   car: pilotFrame([1, 0, 0], [0, 1, 0], ['pitch', 'roll', 'yaw'], [0.9, 1.2, 1.2]),
   tank: pilotFrame([1, 0, 0], [0, 1, 0], ['pitch', 'roll', 'yaw'], [0.25, 0.25, 0.25]), // (in the air only: running gear never lets the stick turn the hull)
   drone: pilotFrame([1, 0, 0], [0, 1, 0], ['pitch', 'roll', 'yaw'], [4.5, 4.5, 3]), // (the big update's drones: a helicopter's frame at the Acro rates; drone.js flies them)
+  ship: pilotFrame([1, 0, 0], [0, 1, 0], ['pitch', 'roll', 'yaw'], [0.25, 0.25, 0.25]), // (the ships update: as the tank's, only reaction wheels in the air use it; the helm steers a ship, ship.js)
 };
 // How wheeled craft sit on the ground: planes on their belly side (+x), everything else on -y.
 const DRIVE = { plane: pilotFrame([0, 1, 0], [-1, 0, 0]), other: pilotFrame([1, 0, 0], [0, 1, 0]) };
@@ -150,11 +159,40 @@ const _ia = v3(), _ib = v3(), _ic = v3(); // (applyImpulse's)
 // What a ground-update part (def.gv) keeps in a saved flight, on top of every part's fields; read back sanitised.
 // (rounds: a rack's left, mrounds: a host's built-in stores'; roles: who sits in a host's crew seats now, role: a placed
 // seat's: armour.js's stores and seat swaps)
-const GV_SAVE = ['aimYaw', 'aimEl', 'mm', 'mods', 'broken', 'ko', 'stow', 'shellSel', 'rounds', 'mrounds', 'roles', 'role', 'docked']; // (docked: drones left in a bay, the big update)
-const GV_ROLES = new Set(['driver', 'gunner', 'commander', 'loader', 'radio']);
-function gvSave(p, o) {
+const GV_SAVE = ['aimYaw', 'aimEl', 'mm', 'mods', 'broken', 'ko', 'stow', 'shellSel', 'rounds', 'mrounds', 'roles', 'role', 'docked', 'dAmmo']; // (docked: drones left in a bay, the big update; [WP9] dAmmo: a torpedo decoy's noisemakers left)
+const GV_ROLES = new Set(['driver', 'gunner', 'commander', 'loader', 'radio', 'dc']); // ([WP8] dc: a ship's damage-control party)
+function gvSave(p, o, sea) {
   if (p.def.gv) for (const k of GV_SAVE) if (p[k] != null) o[k] = p[k];
+  if (sea) for (const k of SEA_SAVE) if (p[k] != null && !((k === 'fire' || k === 'fireAt') && !(p.fire > 0))) o[k] = p[k]; // ([WP8] aboard a ship only)
   return o;
+}
+// [WP8] (the ships update) What a part aboard a ship keeps in a saved flight (Vessel.serialize, for a hydro vessel only):
+// a hull part's holes and the water in it (wc: each of its compartments' when bulkheads cut it), a rudder's angle, a fire
+// burning (a hull's where it was lit: fireAt); read back sanitised by seaLoad on any part (an old part never has them):
+// holes finite, inside the part's box, of (0, HOLE.cap] m², a patch in [0, 1], at most HOLE.max; water within the hull's
+// volume, a compartment's at least 0 (at most 64 of them); a rudder within ±60°; a fire on (1) or gone, a hull's place
+// for it finite and in the part's box; where a damage-control party (its locker's, or a bridge crew's) has walked to
+// along her (dcS, m)
+const SEA_SAVE = ['holes', 'water', 'wc', 'rud', 'fire', 'fireAt', 'dcS'];
+function seaLoad(p) {
+  const d = p.def, H = typeof SHIP !== 'undefined' ? SHIP.HOLE : { cap: 20, max: 16 };
+  if (!d.shull) { delete p.holes; delete p.water; delete p.wc; }
+  else {
+    if (Array.isArray(p.holes)) {
+      const D = partDims(p), zc = partZ(p), hd = partDepth(p) / 2, m = 0.05;
+      const ok = (h) => h && [h.x, h.y, h.z, h.a].every(Number.isFinite) && h.a > 0 && h.a <= H.cap && Math.abs(h.x - p.x) <= D.w / 2 + m && Math.abs(h.y - p.y) <= D.h / 2 + m && Math.abs(h.z - zc) <= hd + m;
+      const L = p.holes.filter(ok).slice(0, H.max).map((h) => ({ x: h.x, y: h.y, z: h.z, a: h.a, t: Number.isFinite(h.t) ? h.t : 0, fix: Number.isFinite(h.fix) ? clamp(h.fix, 0, 1) : 0 }));
+      if (L.length) p.holes = L; else delete p.holes;
+    } else delete p.holes;
+    if (Number.isFinite(p.water) && p.water > 0) p.water = Math.min(p.water, shullOf(d).vol); else delete p.water;
+    if (p.water > 0 && Array.isArray(p.wc) && p.wc.length > 1 && p.wc.length <= 64 && p.wc.every((w) => Number.isFinite(w))) p.wc = p.wc.map((w) => Math.max(0, w)); else delete p.wc; // (Ship.groups' carryWater clamps each into its compartment)
+  }
+  if (!(Number.isFinite(p.rud) && (d.foil || d.steer || d.jet))) delete p.rud; else p.rud = clamp(p.rud, -60, 60);
+  if (Number.isFinite(p.fire) && p.fire > 0 && d.gv) p.fire = Math.min(p.fire, 1); else delete p.fire;
+  const a = p.fireAt;
+  if (d.shull && p.fire > 0 && a && Number.isFinite(a.x) && Number.isFinite(a.y) && Number.isFinite(a.z)) { const D = partDims(p), zc = partZ(p), hd = partDepth(p) / 2; p.fireAt = { x: clamp(a.x, p.x - D.w / 2, p.x + D.w / 2), y: clamp(a.y, p.y - D.h / 2, p.y + D.h / 2), z: clamp(a.z, zc - hd, zc + hd) }; }
+  else delete p.fireAt;
+  if (!(Number.isFinite(p.dcS) && Math.abs(p.dcS) < 2000 && (d.control || (d.mods && d.mods.some((m) => m.role === 'dc'))))) delete p.dcS;
 }
 function gvLoad(p) {
   const d = p.def, w = d.weapon, set = (k, v) => { if (v === undefined) delete p[k]; else p[k] = v; };
@@ -166,7 +204,8 @@ function gvLoad(p) {
   set('broken', p.broken ? true : undefined);
   set('ko', p.ko ? true : undefined);
   set('stow', Number.isFinite(p.stow) ? clamp(Math.round(p.stow), 0, 100000) : undefined);
-  set('rounds', d.rack && Number.isFinite(p.rounds) ? clamp(Math.round(p.rounds), 0, d.rack.rounds || 0) : undefined);
+  set('rounds', d.rack && Number.isFinite(p.rounds) ? clamp(Math.round(p.rounds), 0, d.rack.rounds || 0) : d.store && Number.isFinite(p.rounds) ? clamp(Math.round(p.rounds), 0, d.store.rounds || 0) : undefined); // ([WP9] a ship's magazine: its rounds left)
+  set('dAmmo', d.decoy && Number.isFinite(p.dAmmo) ? clamp(Math.round(p.dAmmo), 0, d.decoy.ammo || 0) : undefined); // ([WP9] a torpedo decoy's noisemakers left)
   set('mrounds', Array.isArray(p.mrounds) && d.mods ? d.mods.map((m, i) => (m.k === 'ammo' && Number.isFinite(p.mrounds[i]) ? clamp(Math.round(p.mrounds[i]), 0, m.rounds || 0) : null)) : undefined);
   set('roles', Array.isArray(p.roles) && d.mods ? d.mods.map((m, i) => (m.k === 'crew' && GV_ROLES.has(p.roles[i]) ? p.roles[i] : null)) : undefined);
   set('role', d.seat && GV_ROLES.has(p.role) ? p.role : undefined);
@@ -234,10 +273,13 @@ class Vessel {
     // the ground update's (rebuildGroups sets them; these defaults keep a vessel stepped before it safe)
     this.gv = false; this.gear = this.aimed = NO_GEAR; this.tg = this.tgOf = null; this.plated = false;
     this.cuas = this.docks = NO_GEAR; this.cdLow = false; this.dr = null; // (the big update's drones: counter-drone kit, bays, a drone's groups)
+    // (the ships update's: hydro, it floats (a hull part aboard, or split off one that did); sh, its groups and state
+    // (ship.js); hF, hT, the water's force and torque this step (part axes); ciws, its close-in guns)
+    this.hydro = false; this.sh = null; this.hF = null; this.hT = null; this.ciws = NO_GEAR;
     this.recompute(true);
   }
 
-  get control() { return findControlPart(this.parts); }
+  get control() { const C = this.shipLoops(); return findControlPart(C ? C.ctl : this.parts); } // [WP10b] (a ship: among her control parts alone, the same part)
   // The part a craft keeps when it splits (splitComponents, Flight.ripParts): its control part, else (the big update) a
   // knocked-out pilot still aboard, an old cockpit or cab at 0, so the limp hulk falls on as one with it; else none
   get keepPart() {
@@ -327,7 +369,33 @@ class Vessel {
   invIWorld(v, o = v3()) { qunrot(this.q, v.x, v.y, v.z, o); this.mulInvI(o, o); return qrot(this.q, o.x, o.y, o.z, o); }
   bodyAV(o = v3()) { return qunrot(this.q, this.av.x, this.av.y, this.av.z, o); }
 
+  // [WP10b] A ship's lists for the loops over every part that physicsStep runs each step and that do nothing for nearly
+  // all of hers (reaction wheels, props and rotors, chutes, the control parts the helm is found among, her parts' heat
+  // at sea): null for every other craft (only kind 'ship' with her ship.js groups has them), so theirs run as ever. Made
+  // from this.parts in its own order, so each loop meets the very parts it met over the whole array, in the same order,
+  // and sums the same, bit for bit; made again whenever the parts or their joints change (rebuildGroups, which splits
+  // and breakage call) or this.parts is not the array, or the length, they were made from. cool: at the last step's
+  // heat every part was at AMBIENT_T exactly and none burned (updateHeat); eng: an engine in any of her fuel groups
+  // (rebuildGroups' this.groups, which only it makes: applyEngines). (At sea a ship's 6-43 parts went through these
+  // loops every step for nothing: 8-36 % of a computer's ship's physics under the LOD, where her water's forces are held
+  // three steps in four, 30-36 % of a frigate's or a destroyer's; 5-18 % of the player's own, her forces every step)
+  shipLoops() {
+    if (!this.sh || this.kind !== 'ship') return null;
+    const P = this.parts;
+    let C = this._shl;
+    if (C && C.parts === P && C.n === P.length) return C;
+    C = this._shl = { parts: P, n: P.length, rw: 0, air: [], chutes: [], ctl: [], cool: false, groups: this.groups, eng: !this.groups || this.groups.some((g) => g.engines.length > 0) };
+    for (const p of P) {
+      if (p.def.torque) C.rw += p.def.torque; // (physicsStep's sum, in its order)
+      if (p.def.air && p.def.air.kind !== 'jet') C.air.push(p); // (spinRotors')
+      if (p.def.chute) C.chutes.push(p);
+      if (p.def.control) C.ctl.push(p); // (findControlPart's)
+    }
+    return C;
+  }
+
   rebuildGroups() {
+    if (this._shl) this._shl = null; // [WP10b] (a ship's lists made again: shipLoops)
     this.groups = fuelGroups(this.parts, this.adj);
     this.byId = new Map(this.parts.map((p) => [p.id, p]));
     // the ground update's parts: running gear (tracks, armoured wheels), turret groups and aimed parts, armour
@@ -339,6 +407,7 @@ class Vessel {
     this.docks = this.gv ? this.parts.filter((p) => p.def.dock) : NO_GEAR;
     this.cdLow = this.gv && this.parts.some((p) => p.def.searchRadar && p.def.searchRadar.low && !p.broken);
     for (const p of this.cuas) if (p.def.cuas.gun && p.ammo == null) p.ammo = p.def.cuas.gun.ammo; // (an anti-drone gun's rounds, saved as every part's)
+    this.ciws = this.gv ? this.parts.filter((p) => p.def.ciws) : NO_GEAR; // (the ships update: close-in guns that fire by themselves, any kind)
     if (this.gv) Aim.groups(this); else { this.aimed = NO_GEAR; this.tg = this.tgOf = null; }
     let top = null; // the nose: the part furthest up the centreline (not a pod or a store out on a wing, nor a radar set inside it)
     for (const p of this.parts) if (!innerRadar(p.def) && partZs(p).length === 1 && Math.abs(partZc(p)) < partDepth(p) / 2 && (!top || partRect(p).t > partRect(top).t)) top = p;
@@ -352,7 +421,7 @@ class Vessel {
     this.hasFlaps = this.wings.some((p) => p.def.wing.flaps);
     this.hasRetract = this.wheels.some((p) => p.def.wheel.retract);
     this.noseSharp = !!(top && top.def.sharp);
-    this.aircraft = this.wings.length > 0 && this.kind !== 'tank';
+    this.aircraft = this.wings.length > 0 && this.kind !== 'tank' && this.kind !== 'ship'; // (a ship with wings is never flown as a plane)
     this.mainWing = this.wings.reduce((m, p) => (!p.def.wing.control && (!m || p.def.wing.area > m.def.wing.area) ? p : m), null);
     // (a plane's wing with vortex lift lifts most a little past its own stall: that angle, and that lift)
     const plane = this.kind === 'plane', mwA = this.mainWing && wingAero(this.mainWing.def, plane);
@@ -365,6 +434,10 @@ class Vessel {
     this.rotors = this.parts.filter((p) => p.def.air && p.def.air.kind === 'rotor');
     this.tailRotors = this.parts.filter((p) => p.def.shape === 'tailrotor');
     if (this.kind === 'drone') Drone.groups(this); else this.dr = null; // (a drone's controller, links, cameras, battery, motors: drone.js)
+    // (the ships update) a hull part aboard, or split off a craft that floated: it floats (ship.js: its rings, compartments,
+    // screws and rudders). Without one the sea stays the old solid floor and nothing in ship.js runs
+    this.hydro = this.parts.some((p) => p.def.hull) || !!this.hydroFrom;
+    if (this.hydro && typeof Ship !== 'undefined') Ship.groups(this); else this.sh = null;
     this.recompute(false);
     this.computeAreas();
     this.computeHull();
@@ -415,6 +488,7 @@ class Vessel {
     };
     for (const p of this.parts) {
       if (innerRadar(p.def)) continue; // (a radar set inside a nose: no corners of its own)
+      if (p.def.shull) { shullPts(p, add); continue; } // (the ships update's hull segments: their rings' keel, deck edges and waterline)
       if (p.def.wheel) {
         const g = wheelGeom(p);
         for (const z of massZs(p)) wheels.push({ p, x: g.x, y: g.y, z, r: g.r, retract: !!p.def.wheel.retract });
@@ -501,6 +575,10 @@ class Vessel {
 
   // Thrust (part axes) and its torque this step; also burns propellant. vb is the velocity in part axes.
   applyEngines(dt, rho, vb, sim) {
+    // [WP10b] a ship with no engine in any of her fuel groups (every stock one: her screws are ship.js's): the loop below
+    // would fire, burn and change nothing, and give these zeros
+    const SL = this.shipLoops();
+    if (SL && !SL.eng && SL.groups === this.groups) return { F: v3(), T: v3(), total: 0, gimbal: 0, gimbalZ: 0, rotorTorque: 0 };
     const F = v3(), T = v3();
     let gimbal = 0, gimbalZ = 0, rotorTorque = 0, total = 0;
     const pressure = clamp(rho / EARTH.rho0, 0, 1);
@@ -587,7 +665,8 @@ class Vessel {
   // Props, rotors and tail rotors wind up and down; wheels spin from their ground speed in ground().
   spinRotors(dt) {
     let main = 0;
-    for (const p of this.parts) {
+    const C = this.shipLoops(); // [WP10b] (a ship: her props and rotors alone, in order; most have none)
+    for (const p of C ? C.air : this.parts) {
       const a = p.def.air;
       if (!a || a.kind === 'jet') continue;
       const want = (p.firing || 0) * (a.kind === 'rotor' ? 28 : 45);
@@ -637,6 +716,7 @@ class Vessel {
   // levelling. null leaves it free.
   turnTarget(sim, engF, dt = 1 / 120) {
     if (this.gear.length) return null; // (running gear rights the hull itself: Gear.ground)
+    if (this.sh && this.kind === 'ship') return null; // (the ships update: a ship's rudders steer her, not reaction torques: Ship.pre)
     const P = this.pilot, c = this.ctl, wb = this.bodyAV();
     this.planeLaw = false; this.pitchLimit = null; this.limitOver = false; // (set below: a plane flown by its own laws; what held its pull back, and whether it is past it)
     const aimWas = this._aimOn; this._aimOn = false; // (was the instructor flying it last step: else it starts afresh)
@@ -688,7 +768,7 @@ class Vessel {
     if (this.aircraft && this.kind === 'plane' && (this.sas === 'manual' || this.sas === 'aim')) {
       this.planeLaw = true; this.rollReleased(c); this.aimSteer = 0;
       const aim = this.sas === 'aim';
-      if (this.wheelsDown) { this._aimRwy = true; return toBody(this.planeTarget(aim && !anyInput ? this.aimRunway(want) : want, c, dt)); }
+      if (this.gnd()) { this._aimRwy = true; return toBody(this.planeTarget(aim && !anyInput ? this.aimRunway(want) : want, c, dt)); }
       if (anyInput || !aim || !this.aimDir) { this._aimRwy = false; return toBody(this.manualTarget(c, aim)); }
       this._aimOn = true;
       const t = this.aimTarget(dt, !aimWas, this._aimRwy);
@@ -772,18 +852,18 @@ class Vessel {
     // running out of speed nose-high (a steep climb, a loop held too long): the nose comes down before the
     // plane stalls and tumbles; diving is always allowed. (A plane's only right at the stall, below 1.1 times its stall
     // speed: before that, the stall horn says so; PR #40.)
-    if (want.pitch != null && !this.wheelsDown && this.clS > 0 && at.pitch > 0.15) {
+    if (want.pitch != null && !this.gnd() && this.clS > 0 && at.pitch > 0.15) {
       const rho = airDensity(this.body, this.altitude()), vs = Math.sqrt((2 * this.mass * G0) / (Math.max(rho, 0.01) * this.clS));
       const low = 1 - V / ((plane ? 1.1 : 1.35) * vs);
       if (low > 0) want.pitch = Math.min(want.pitch, -low * 3 * Math.min(1, at.pitch / 0.5));
     }
     if (want.pitch != null) {
-      if (this.wheelsDown) want.pitch *= 0.4; // rotate gently on the runway
+      if (this.gnd()) want.pitch *= 0.4; // rotate gently on the runway
       if (plane) this.limitPitch(want, at, V, this.gLimit(PLANE_G), (this.stallAoA - 0.03 * this.flaps) * PLANE_AOA);
       else {
         want.pitch = clamp(want.pitch, (-3 * G0) / V, (8 * G0) / V);
         const a = this.aoa, st = this.stallAoA - 0.03 * this.flaps;
-        if (a != null && a > st * 0.85 && !this.wheelsDown) want.pitch = Math.min(want.pitch, -2 * (a - st * 0.85));
+        if (a != null && a > st * 0.85 && !this.gnd()) want.pitch = Math.min(want.pitch, -2 * (a - st * 0.85));
       }
     }
     return want;
@@ -795,11 +875,14 @@ class Vessel {
   // at a high angle of attack doesn't turn that angle into sideslip; PR #40.)
   coordinate(want, at, V) {
     const slip = this.slip || 0;
-    if (!this.wheelsDown && this.airspeed > 25) {
+    if (!this.gnd() && this.airspeed > 25) {
       if (want.yaw == null) want.yaw = clamp((G0 / V) * Math.sin(at.bank) * Math.cos(at.pitch) + 2.5 * slip + (this.planeLaw ? this.rollYaw(want.roll) : 0), -1.2, 1.2);
       else want.yaw += 3 * Math.sign(slip) * Math.max(0, Math.abs(slip) - 0.2);
     }
   }
+  // on the ground for a plane's laws: its wheels down, or (the ships update [WP6]) a hull afloat on the water (a flying
+  // boat's or a seaplane's on hull floats: her take-off run is a runway's)
+  gnd() { return this.wheelsDown || (!!this.sh && this.afloat); }
   rollYaw(p) { return (p || 0) * Math.tan(clamp(this.aoa || 0, -0.5, 0.5)); }
   // ---- a plane's laws (PR #40)
   // The g a plane's law keeps to: k times the wings' rating, 2 to 9.5 g (8 without a rating)
@@ -825,7 +908,7 @@ class Vessel {
     if (want.pitch > hi) { want.pitch = hi; this.pitchLimit = 'g'; }
     if (nz > n) this.limitOver = true;
     if (want.pitch < -3 * gV) want.pitch = -3 * gV;
-    if (this.aoa != null && !this.wheelsDown) {
+    if (this.aoa != null && !this.gnd()) {
       const q = this.aoaQ(aLim, gV, cg, nz);
       if (want.pitch > q) { want.pitch = q; this.pitchLimit = 'aoa'; }
       if (this.aoa > aLim) this.limitOver = true;
@@ -1131,6 +1214,7 @@ class Vessel {
     const wb = this.bodyAV(v3());
 
     if (this.kind === 'drone' && !this.isDebris) Drone.pre(this, dt, sim); // (the big update: a drone's law sets its throttle first, drone.js)
+    if (this.sh) Ship.pre(this, dt, sim); // (the ships update: the helm, the telegraph and the engines' demand of a craft that floats, ship.js)
     const eng = this.applyEngines(dt, rho, vb, sim);
     this.spinRotors(dt);
     const T = eng.T, Fb = v3(eng.F.x, eng.F.y, eng.F.z); // torque and force, part axes
@@ -1138,7 +1222,8 @@ class Vessel {
     // Control: reaction wheels, gimbals and rotors steer towards a target angular velocity. Control
     // surfaces get a command too; the wings below turn it into lift this same step.
     let rw = 0;
-    for (const p of this.parts) if (p.def.torque) rw += p.def.torque;
+    const SL = this.shipLoops(); // [WP10b] (a ship: the same sum, made with her parts)
+    if (SL) rw = SL.rw; else for (const p of this.parts) if (p.def.torque) rw += p.def.torque;
     const A = v3(rw + eng.gimbal + eng.rotorTorque, rw + (this.kind === 'drone' ? 1 : this.tailRotors.length ? 0.6 : 0.15) * eng.rotorTorque, rw + eng.gimbal + eng.gimbalZ + eng.rotorTorque); // (a drone yaws by its motors' speeds)
     if (this.wheelsDown) { A.x *= 0.5; A.y *= 0.5; A.z *= 0.5; }
     if (this.righting) { const g = this.mass * 14 * Math.max(1, this.width); A.x += g; A.y += g; A.z += g; }
@@ -1219,8 +1304,8 @@ class Vessel {
         this.brakeOut += ((this.brake ? 1 : 0) - this.brakeOut) * Math.min(1, dt * 5);
         for (const p of this.airbrakes) { cdA += p.def.airbrake * this.brakeOut; p.deflect = this.brakeOut * 1.1; }
       }
-      const above = alt - this.groundHeight();
-      for (const p of this.parts) {
+      const above = alt - this.groundHeight(), CL = this.shipLoops(); // [WP10b] (a ship: her chutes alone, in order; none of the stock ones has one)
+      for (const p of CL ? CL.chutes : this.parts) {
         if (!p.def.chute || p.deployed <= 0 || p.used) continue;
         if (p.def.brakeChute) { // a drag chute: just drag, opens at once, collapses when the craft stops
           if (p.deployed < 1) p.deployed = Math.min(1, p.deployed + dt * 2);
@@ -1376,6 +1461,9 @@ class Vessel {
       if (this.kind === 'plane') this.rollNat = 0;
       this.strain = 0; this.overspeed = 0; this.overWarn = 0; this.overMach = false; this.nz = 0;
     }
+    // (the ships update) the water on a craft that floats: buoyancy ring by ring, the hull's drag and lift, its screws and
+    // rudders, into this.hF and this.hT (part axes; ship.js). Not in this.lift (the air's alone), in gForce
+    if (this.sh) Ship.forces(this, dt, vb, wb, sim);
     if (this.updateHeat(dt, rho, v, vb, sim)) return;
 
     // integrate: forces into sim axes, then Euler's equations for the spin
@@ -1383,13 +1471,20 @@ class Vessel {
     ax += Fw.x * im; ay += Fw.y * im; az += Fw.z * im;
     const Fa = qrot(this.q, Fb.x - eng.F.x, Fb.y - eng.F.y, Fb.z - eng.F.z, _t2);
     this.lift = (Fa.x * this.x + Fa.y * this.y + Fa.z * this.z) / r; // aerodynamic force, upwards
+    const sh = this.sh;
+    if (sh && this.hF) { // (the water's force, and its added mass: the step's acceleration scaled on each part axis, ship.js)
+      const H = qrot(this.q, this.hF.x, this.hF.y, this.hF.z, _t3);
+      ax += H.x * im; ay += H.y * im; az += H.z * im;
+      if (sh.fsub > 0) { const A = Ship.addedMass(this, ax, ay, az, gk, _t3); ax = A.x; ay = A.y; az = A.z; }
+    }
     this.vx += ax * dt; this.vy += ay * dt; this.vz += az * dt;
     if (this.kind === 'plane') { // (the rate the flight path turns about the pitch axis: what holds the AoA, for a plane's AoA limit)
       const v2 = this.vx * this.vx + this.vy * this.vy + this.vz * this.vz, R = qrot(this.q, this.pilot.R.x, this.pilot.R.y, this.pilot.R.z, _t3);
       this.pathQ = v2 > 1 ? ((this.vy * az - this.vz * ay) * R.x + (this.vz * ax - this.vx * az) * R.y + (this.vx * ay - this.vy * ax) * R.z) / v2 : 0;
     }
     const Iw = this.mulI(wb, _t2), gyro = cross3(wb, Iw, _t3);
-    const dw = this.mulInvI(v3(T.x - gyro.x, T.y - gyro.y, T.z - gyro.z));
+    const dw = this.mulInvI(sh && this.hT ? v3(T.x + this.hT.x - gyro.x, T.y + this.hT.y - gyro.y, T.z + this.hT.z - gyro.z) : v3(T.x - gyro.x, T.y - gyro.y, T.z - gyro.z));
+    if (sh && sh.fsub > 0) { const k = sh.kI, f = sh.fsub; dw.x /= 1 + k.x * f; dw.y /= 1 + k.y * f; dw.z /= 1 + k.z * f; } // (the water's added inertia)
     wb.x += dw.x * dt; wb.y += dw.y * dt; wb.z += dw.z * dt;
     const sp = len3(wb);
     if (sp > MAX_SPIN) { wb.x *= MAX_SPIN / sp; wb.y *= MAX_SPIN / sp; wb.z *= MAX_SPIN / sp; }
@@ -1397,7 +1492,7 @@ class Vessel {
     this.x += this.vx * dt; this.y += this.vy * dt; this.z += this.vz * dt;
     this.integrateSpin(dt);
 
-    this.thrust = eng.total;
+    this.thrust = sh ? eng.total + sh.T : eng.total; // (a ship's screws push too)
     this.accel = eng.total / m0;
     this.gForce = Math.hypot(ax - gk * this.x, ay - gk * this.y, az - gk * this.z) / G0;
     this.ground(dt, sim);
@@ -1420,6 +1515,12 @@ class Vessel {
   updateHeat(dt, rho, v, vb, sim) {
     // compression heating only matters well above the speed of sound (jets don't glow; reentries do)
     const flux = rho > 0 ? rho * v * v * v * smoothstep(500, 1400, v) : 0;
+    // [WP10b] a ship under 500 m/s (no flux) with every part at AMBIENT_T after the last step's heat (shipLoops' cool): the
+    // loop below would leave each part's temperature as it is (T + (0 - 0·0.08)·dt), burn none and find the worst 0.
+    // (Only this method changes a vessel's parts' temperatures; a part new or restored comes with a new parts array, or
+    // a longer one: death.js's cut half, Vessel.restore, makePart's AMBIENT_T)
+    const SL = this.shipLoops();
+    if (SL && SL.cool && flux === 0 && Number.isFinite(dt)) { this.maxHeat = 0; this.heatFlux = flux; return false; }
     let front = -Infinity;
     if (flux > 2e6) {
       const lx = vb.x / v, ly = vb.y / v, sz = vb.z / v, lz = Math.abs(sz);
@@ -1447,9 +1548,59 @@ class Vessel {
       sim.breakParts(this, burned, 'heat');
       return true;
     }
+    // [WP10b] (a ship: cool when every part came out of this at AMBIENT_T exactly, with no flux; none warmer than it if
+    // the worst is 0, so this looks only while it could be so, and stops at the first part that isn't)
+    if (SL && SL === this._shl) SL.cool = flux === 0 && worst === 0 && Number.isFinite(dt) && this.parts.every((p) => p.temp === AMBIENT_T);
     return false;
   }
 
+  // [WP10b] How far under its centre of mass (along its vertical) its hull's and wheels' lowest point can lie (less a
+  // wheel's radius): their box in body axes (made once a hull) against the way down in those axes, 1 cm more; never short
+  lowReach() {
+    let H = this._hb;
+    if (!H || H.hull !== this.hull || H.wheels !== this.wheelPts) {
+      H = this._hb = { hull: this.hull, wheels: this.wheelPts, x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity, r: 0, u: v3(), qc: { w: 1, x: 0, y: 0, z: 0 } };
+      for (const L of [this.hull, this.wheelPts]) for (const k of L) {
+        const z = k.z || 0;
+        if (k.x < H.x0) H.x0 = k.x; if (k.x > H.x1) H.x1 = k.x; if (k.y < H.y0) H.y0 = k.y; if (k.y > H.y1) H.y1 = k.y; if (z < H.z0) H.z0 = z; if (z > H.z1) H.z1 = z;
+        if (L === this.wheelPts && k.r > H.r) H.r = k.r;
+      }
+    }
+    if (!(H.x1 >= H.x0)) return 0;
+    const r = Math.hypot(this.x, this.y, this.z) || 1, c = this.com, cz = c.z || 0, q = this.q;
+    H.qc.w = q.w; H.qc.x = -q.x; H.qc.y = -q.y; H.qc.z = -q.z;
+    const u = qrot(H.qc, this.x / r, this.y / r, this.z / r, H.u); // (up, in body axes)
+    const lo = (a, b, m) => Math.min(a * m, b * m);
+    return -(lo(H.x0 - c.x, H.x1 - c.x, u.x) + lo(H.y0 - c.y, H.y1 - c.y, u.y) + lo(H.z0 - cz, H.z1 - cz, u.z)) + H.r + 0.01;
+  }
+  // [WP10b] The highest the bed can lie (over the body's radius) under any of its hull's and wheels' points: the top
+  // lattice node within BED_M steps of each one's cell when they were last looked at (Terrain.latticeTop), kept while
+  // none of them can have moved 0.9 of BED_M steps since (its centre's way and its turn times its farthest point); then
+  // looked at again. +Infinity by the track. (lowReach first: its box gives the farthest point)
+  bedTop(b) {
+    const H = this._hb, c = this.com, cz = c.z || 0, q = this.q;
+    let M = this._bt;
+    if (M && M.hull === this.hull && M.wheels === this.wheelPts && M.b === b && M.cx === c.x && M.cy === c.y && M.cz === cz) {
+      const d = Math.hypot(this.x - M.x, this.y - M.y, this.z - M.z), th = 2 * Math.acos(Math.min(1, Math.abs(q.w * M.qw + q.x * M.qx + q.y * M.qy + q.z * M.qz)));
+      if (d + M.lever * th < M.lim) return M.top;
+    }
+    if (!H || H.hull !== this.hull || H.wheels !== this.wheelPts || !(H.x1 >= H.x0)) return Infinity;
+    const lever = Math.hypot(Math.max(Math.abs(H.x0 - c.x), Math.abs(H.x1 - c.x)), Math.max(Math.abs(H.y0 - c.y), Math.abs(H.y1 - c.y)), Math.max(Math.abs(H.z0 - cz), Math.abs(H.z1 - cz)));
+    const N = this.hull.length + this.wheelPts.length, m = BED_M;
+    // (a point d m off moves by under d·R/(ρ·GS) lattice steps in angle, ρ its distance from the axis; d·R/|P| in z)
+    const rho = Math.hypot(this.x, this.y) - lever - 2 * m * Terrain.GS;
+    if (!M || M.A.length < N) M = { A: new Float64Array(N), Z: new Float64Array(N), loc: {} };
+    Object.assign(M, { hull: this.hull, wheels: this.wheelPts, b, cx: c.x, cy: c.y, cz, x: this.x, y: this.y, z: this.z, qw: q.w, qx: q.x, qy: q.y, qz: q.z, lever,
+      lim: rho > 0 ? (0.9 * m * Terrain.GS * rho) / b.radius : 0 });
+    this._bt = M;
+    let i = 0;
+    for (const L of [this.hull, this.wheelPts]) for (const k of L) {
+      const o = qrot(q, k.x - c.x, k.y - c.y, (k.z || 0) - cz);
+      Terrain.locate(b, this.x + o.x, this.y + o.y, this.z + o.z, M.loc);
+      M.A[i] = M.loc.a; M.Z[i] = M.loc.z; i++;
+    }
+    return (M.top = Terrain.latticeTop(b, M.A, M.Z, N, m));
+  }
   // Ground and water contact with impulses at the hull's corners and the wheels' rims.
   ground(dt, sim) {
     if (this.gear.length) return Gear.ground(this, dt, sim); // tracks and armoured wheels: their own contact (gear.js)
@@ -1459,26 +1610,39 @@ class Vessel {
     // near, the same steps as ever
     const pb = b === EARTH && typeof Props !== 'undefined' ? Props.solidAt(this, dt) : null;
     if (!pb && r - this.reach > R + b.terrainMax + 5) return clear();
+    // (the ships update: a craft that floats meets the sea bed, the ground and the carriers' decks, never the sea's
+    // surface: ship.js floats it; one copy of the crash, dent, friction and rest rules below, with the bed's own limit)
+    const hy = this.sh, surf = hy ? Ship.floorAt : Terrain.surfaceAt;
     const L0 = this.surfaceSpot(), dk = Terrain.deckAt(b, L0.a, L0.z, this.reach + 2); // part of the craft may be over a carrier's deck
-    const h0 = Math.max(Terrain.surfaceAt(b, L0.a, L0.z), dk === dk ? dk : -Infinity), lim0 = R + h0 + 2 + this.reach * 0.3;
+    const dkT = typeof Ship !== 'undefined' && Ship.D.length ? Ship.deckTop(this) : -Infinity; // [WP6] (a ship's deck near: its top is ground too)
+    const h0 = Math.max(surf(b, L0.a, L0.z), dk === dk ? dk : -Infinity, dkT), lim0 = R + h0 + 2 + this.reach * 0.3;
     if (!pb && r - this.reach > lim0) return clear();
+    // [WP10b] a craft that floats, all of its hull's and wheels' points over lim0 (each probe's own test below, worked out
+    // at once from their box: a ship's hull has hundreds, every step, and in a shallow sea, the Shetland Sound's 15-40 m,
+    // the reach test above never clears a long ship); no deck near, no props. Or all of them over the highest the bed can
+    // be under them (bedTop: every probe's floor, the lattice's, no higher; no carrier's deck near)
+    if (hy && !pb && dkT === -Infinity) { const lo = r - this.lowReach(); if (lo > lim0 || (!(dk === dk) && lo > R + this.bedTop(b))) return clear(); }
     const contacts = [], loc = {}, cz = this.com.z || 0;
     const probe = (k, rad, wheel) => {
       const o = qrot(this.q, k.x - this.com.x, k.y - this.com.y, k.z - cz);
       const px = this.x + o.x, py = this.y + o.y, pz = this.z + o.z, pr = Math.hypot(px, py, pz);
       if (pr - rad > lim0) return;
       Terrain.locate(b, px, py, pz, loc);
-      const pen = R + Terrain.surfaceAt(b, loc.a, loc.z) - (pr - rad);
+      const pen = R + surf(b, loc.a, loc.z, pr - rad - R) - (pr - rad);
       if (pen <= 0) return;
-      const n = Terrain.normalAt(b, loc.a, loc.z);
+      const n = hy ? Ship.floorNormal(b, loc.a, loc.z) : Terrain.normalAt(b, loc.a, loc.z);
       if (rad) { o.x -= n.x * rad; o.y -= n.y * rad; o.z -= n.z * rad; }
-      // deep under a deck's edge: that's the ship's side, not the deck (a crash, not a lift onto it)
-      const side = pen > 4 && Terrain.deckAt(b, loc.a, loc.z) === Terrain.deckAt(b, loc.a, loc.z);
-      contacts.push({ p: k.p, k, r: o, pen, n, wheel, side, float: !!k.p.def.float, water: Terrain.waterAt(b, loc.a, loc.z) });
+      // deep under a deck's edge: that's the ship's side, not the deck (a crash, not a lift onto it; a craft that floats
+      // meets a carrier's hull as a box instead: Ship.bump)
+      const side = !hy && pen > 4 && Terrain.deckAt(b, loc.a, loc.z) === Terrain.deckAt(b, loc.a, loc.z);
+      const c = { p: k.p, k, r: o, pen, n, wheel, side, float: !!k.p.def.float, water: hy ? false : Terrain.waterAt(b, loc.a, loc.z) };
+      if (hy) c.bed = Terrain.waterAt(b, loc.a, loc.z); // (aground under water: the sea bed's limit and grip)
+      contacts.push(c);
     };
     for (const k of this.hull) probe(k, 0, false);
     for (const k of this.wheelPts) if (!(k.retract && this.gearUp)) probe(k, k.r, true);
     if (pb) this.propContacts(pb, contacts, dt);
+    if (dkT > -Infinity) Ship.deckContacts(this, contacts); // [WP6] (a moving deck: contacts relative to it, deckRel)
     if (!contacts.length) return clear();
 
     // crash check: far past a part's limit it breaks at once; a bit past it (or near it), it's dented (Gear.ground in
@@ -1486,14 +1650,19 @@ class Vessel {
     const broken = new Set(), dents = new Map(), vp = v3();
     for (const k of contacts) {
       this.pointVel(k.r, vp);
-      const lim = (k.p.def.breakSpeed || DEFAULT_BREAK_SPEED) * (k.water ? 1.8 : 1), s = -dot3(vp, k.n);
-      if (k.side || s > lim * (hasCombat() ? 1.6 : 1)) broken.add(k.p);
+      if (k.deck) Ship.deckRel(k, vp); // [WP6]
+      const lim = (k.p.def.breakSpeed || DEFAULT_BREAK_SPEED) * (k.water ? 1.8 : k.bed ? SHIP.BED_CRASH : 1), s = -dot3(vp, k.n);
+      if (k.side || s > lim * (hasCombat() ? 1.6 : 1)) { broken.add(k.p); if (hy) this.bedHit(k, s, lim); }
+      else if (k.water && !k.float && s > 0 && isAirKind(this.kind) && waterSlam(s, len3(vp))) broken.add(k.p); // (into the sea fast: no skipping on like a stone. Only vessel.js's: gear.js's copy is for ground vehicles)
       else if (hasCombat() && s > lim * 0.75) dents.set(k.p, Math.max(dents.get(k.p) || 0, s / lim));
       // a spinning propeller or rotor that touches the ground shatters
       const air = k.p.def.air;
       if (air && (air.kind === 'prop' || air.kind === 'rotor') && (k.p.rpm || 0) > 8 && !k.water && !(this.dr && this.dr.guarded.has(k.p.id) && s < 6)) broken.add(k.p); // (a drone's guarded motor: a light touch)
     }
-    if (broken.size && (!Silly.on('bouncy') || contacts.some((k) => k.side))) { sim.breakParts(this, [...broken], 'impact'); return; }
+    if (broken.size && (!Silly.on('bouncy') || contacts.some((k) => k.side))) {
+      sim.breakParts(this, [...broken], 'impact');
+      if (!hy || this.dead || [...broken].some((p) => !this.byId.has(p.id))) return; // [WP6] (a hull holed and kept by Ship.impactSea: its contacts still hold her)
+    }
     if (dents.size && sim.vessels && !Silly.on('bouncy')) for (const [p, ratio] of dents) Combat.impact(this, p, ratio, sim);
     if (this.dead || !this.parts.length) return;
     const bounce = Silly.on('bouncy') ? 0.75 : 0;
@@ -1536,15 +1705,18 @@ class Vessel {
       for (const k of contacts) {
         const n = k.n;
         this.pointVel(k.r, vp);
+        if (k.deck) Ship.deckRel(k, vp); // [WP6]
         const vn = dot3(vp, n);
         if (vn >= 0) continue;
         const jn = -vn * (vn < -2 ? 1 + bounce : 1) / effMass(k, n);
         impulse(k, n, jn);
         this.pointVel(k.r, vp);
+        if (k.deck) Ship.deckRel(k, vp); // [WP6]
         if (k.t1) {
           let vt = dot3(vp, k.t1);
           impulse(k, k.t1, clamp(-vt / effMass(k, k.t1), -k.mu1 * jn, k.mu1 * jn));
           this.pointVel(k.r, vp);
+          if (k.deck) Ship.deckRel(k, vp); // [WP6]
           vt = dot3(vp, k.t2);
           impulse(k, k.t2, clamp(-vt / effMass(k, k.t2), -k.mu2 * jn, k.mu2 * jn));
         } else {
@@ -1552,7 +1724,7 @@ class Vessel {
           t.x = vp.x - n.x * vnn; t.y = vp.y - n.y * vnn; t.z = vp.z - n.z * vnn;
           const vt = len3(t);
           if (vt < 1e-6) continue;
-          const dir = v3(t.x / vt, t.y / vt, t.z / vt), mu = k.water ? 0.15 : 0.9;
+          const dir = v3(t.x / vt, t.y / vt, t.z / vt), mu = k.water ? 0.15 : k.bed ? SHIP.BED_MU : 0.9;
           impulse(k, dir, Math.max(-vt / effMass(k, dir), -mu * jn));
         }
       }
@@ -1592,6 +1764,15 @@ class Vessel {
       this.restTime += dt;
       if (this.restTime > 0.5) { this.vx = 0; this.vy = 0; this.vz = 0; this.av.x *= 0.5; this.av.y *= 0.5; this.av.z *= 0.5; }
     } else this.restTime = 0;
+  }
+
+  // [WP6] a hydro vessel's broken part's worst contact this step (Ship.impactSea reads it: a hull holed and kept, or past
+  // IMPACT.remove × its limit torn off): its speed into the bed over the limit, and where (part space)
+  bedHit(k, s, lim) {
+    const H = this._bedHit || (this._bedHit = new Map()), h = H.get(k.p), r = s / lim;
+    if (h && h.r >= r) return;
+    const c = this.com, o = qunrot(this.q, k.r.x, k.r.y, k.r.z);
+    H.set(k.p, { r, s, lim, x: o.x + c.x, y: o.y + c.y });
   }
 
   // The props' solid boxes (Props.solidAt: { c, u: three unit axes, e: half sizes }) against the hull's points and the
@@ -1704,8 +1885,6 @@ class Vessel {
     return { fuel, cap };
   }
 
-  value() { return designCost(this.parts); }
-
   // Split off every part not connected to the control part (or the first part).
   splitComponents() {
     const ctrl = this.keepPart || this.parts[0];
@@ -1742,6 +1921,7 @@ class Vessel {
       v.isDebris = !v.control;
       v.name = v.control ? `${this.name} (${v.control.def.name})` : 'Debris';
       v.stages = remaining.map((st) => st.filter((id) => ids.has(id))).filter((st) => st.length);
+      if (this.hydro) v.hydroFrom = true; // (the ships update: a piece of a craft that floated sinks or floats in the water, never on a solid sea)
       v.rebuildGroups();
       out.push(v);
     }
@@ -1749,6 +1929,7 @@ class Vessel {
     for (const set of this.adj.values()) for (const id of [...set]) if (!this.adj.has(id)) set.delete(id);
     const mine = new Set(this.parts.map((p) => p.id));
     this.stages = [...this.stages.slice(0, this.stageIdx + 1), ...remaining.map((st) => st.filter((id) => mine.has(id))).filter((st) => st.length)];
+    if (this.hydro) this.hydroFrom = true; // (and so does what is left of it, its hull shot away or not)
     this.rebuildGroups();
     return out;
   }
@@ -1760,10 +1941,12 @@ class Vessel {
       throttle: this.throttle, sas: this.sas, isDebris: this.isDebris, name: this.name, kind: this.kind, flaps: this.flaps, gearUp: this.gearUp,
       stages: this.stages, stageIdx: this.stageIdx, landed: this.landed,
       parts: this.parts.map((p) => gvSave(p, { id: p.id, type: p.type, x: p.x, y: p.y, z: p.z, att: p.att, skin: p.skin, rot: p.rot || 0, flip: p.flip, fuel: p.fuel, active: p.active,
-        deployed: p.deployed, used: p.used, fired: p.fired, temp: p.temp, flameout: p.flameout, hp: p.hp, ammo: p.ammo, store: p.store, ...(p.cut ? { cut: p.cut } : {}) })),
+        deployed: p.deployed, used: p.used, fired: p.fired, temp: p.temp, flameout: p.flameout, hp: p.hp, ammo: p.ammo, store: p.store, ...(p.cut ? { cut: p.cut } : {}) }, !!this.sh)),
       adj: [...this.adj].map(([k, v]) => [k, [...v]]),
       ...(this.tailLost ? { tailLost: true } : {}), // (a helicopter spinning without its tail rotor)
       ...(this.gv && this.swaps && this.swaps.length ? { swaps: this.swaps.map((q) => ({ role: q.role, t: q.t })) } : {}), // (a seat waiting for someone: armour.js)
+      ...(this.sh ? { sh: { tel: this.sh.tel, dcPri: this.sh.dcPri, ciwsOn: this.sh.ciwsOn }, ...(this.fate ? { fate: this.fate } : {}) } : {}), // ([WP8] a ship's helm and how she was lost)
+      ...(this.hydroFrom ? { hydroFrom: true } : {}), // ([WP8] a piece of a ship: in the water, never on a solid sea)
     };
   }
 
@@ -1772,7 +1955,7 @@ class Vessel {
     const parts = d.parts.filter((q) => q && hasOwn(PARTS, q.type)).map((q) => {
       const def = PARTS[q.type], p = makePart(q.type, q.x, q.y);
       Object.assign(p, q, { def, z: cleanZ(q.z, def), skin: cleanSkin(q.skin, def) });
-      gvLoad(p); airLoad(p);
+      gvLoad(p); airLoad(p); seaLoad(p); // ([WP8] seaLoad: holes, water, rudders, fires: a ship's only)
       return p;
     });
     cleanAtt(parts);
@@ -1787,7 +1970,14 @@ class Vessel {
     v.av = d.av ? v3(...d.av) : v3(0, 0, d.w || 0);
     for (const p of parts) if (p.def.wheel && p.def.wheel.retract) p.retracted = v.gearUp;
     if (v.kind === 'drone' && v.sas !== 'hold' && v.sas !== 'acro') v.sas = 'hold'; // (a drone flies Level or Acro)
+    if (d.hydroFrom === true && (isSea(v.kind) || parts.some((p) => p.def.ship))) v.hydroFrom = true; // ([WP8] a piece of a ship reloads in the water: before rebuildGroups' hydro flag; only a sea kind's piece, or one with ship parts aboard: an old craft's save restores as that craft)
     v.rebuildGroups();
+    if (v.sh && d.sh && typeof d.sh === 'object') { // [WP8] (her helm, cleaned)
+      if (Number.isFinite(d.sh.tel)) v.sh.tel = clamp(Math.round(d.sh.tel), -3, 4);
+      if (d.sh.dcPri === 'auto' || d.sh.dcPri === 'flood' || d.sh.dcPri === 'fire') v.sh.dcPri = d.sh.dcPri;
+      if (typeof d.sh.ciwsOn === 'boolean') v.sh.ciwsOn = d.sh.ciwsOn;
+    }
+    if (v.sh && v.sh.hulls.length && (d.fate === 'sunk' || d.fate === 'capsized' || d.fate === 'magazine' || d.fate === 'action')) { v.fate = d.fate; v.doomed = 0; v.ko = { why: 'ship', x: d.fate === 'magazine', t: 0 }; } // ([WP8] still going down)
     if (d.tailLost === true && v.rotors.length && !v.tailRotors.length) v.tailLost = true;
     if (v.gv && Array.isArray(d.swaps)) { const sw = d.swaps.filter((q) => q && (q.role === 'driver' || q.role === 'gunner') && Number.isFinite(q.t)).slice(0, 4).map((q) => ({ role: q.role, t: clamp(q.t, 0, 4) })); if (sw.length) v.swaps = sw; }
     // rebuildGroups shifts position for the COM; restore the saved values

@@ -1,0 +1,1792 @@
+{
+ "sim:hbBowM": {
+  "tris": "b265c02a49a3ee0d",
+  "n": 630,
+  "rings": 21
+ },
+ "sim:hbMidM": {
+  "tris": "3f8bd83e1365d1b1",
+  "n": 510,
+  "rings": 17
+ },
+ "sim:hbSternM": {
+  "tris": "df39ac0c41a6d9f2",
+  "n": 390,
+  "rings": 13
+ },
+ "sim:hbBowS": {
+  "tris": "80d2cd0f2e90079a",
+  "n": 360,
+  "rings": 12
+ },
+ "sim:hbMidS": {
+  "tris": "b2a1be0dfd9ed63c",
+  "n": 270,
+  "rings": 9
+ },
+ "sim:hbSternS": {
+  "tris": "4a54703322c5990c",
+  "n": 210,
+  "rings": 7
+ },
+ "sim:hbBowL": {
+  "tris": "7523cfa790a44057",
+  "n": 810,
+  "rings": 27
+ },
+ "sim:hbMidL": {
+  "tris": "070917dfd620b1f4",
+  "n": 750,
+  "rings": 25
+ },
+ "sim:hbSternL": {
+  "tris": "a538dc8d5c13f156",
+  "n": 750,
+  "rings": 25
+ },
+ "sim:hbBowX": {
+  "tris": "f087449bb49faf19",
+  "n": 780,
+  "rings": 26
+ },
+ "sim:hbMidX": {
+  "tris": "e7ba4bcbb4d1f6ec",
+  "n": 750,
+  "rings": 25
+ },
+ "sim:hbSternX": {
+  "tris": "0aabe50b271b2ac3",
+  "n": 780,
+  "rings": 26
+ },
+ "sim:ribHull": {
+  "tris": "7154032a295b3d3c",
+  "n": 600,
+  "rings": 20
+ },
+ "sim:lcHull": {
+  "tris": "e4ef79ebda9d9021",
+  "n": 750,
+  "rings": 25
+ },
+ "sim:pontoon": {
+  "tris": "ee428a446440ccb3",
+  "n": 480,
+  "rings": 16
+ },
+ "sim:stepHull": {
+  "tris": "4cc9e461a074d1d1",
+  "n": 840,
+  "rings": 28
+ },
+ "sim:outboard": {
+  "screwY": -0.62,
+  "hubY": -0.62
+ },
+ "sim:foilBow": {
+  "y": -1.6,
+  "chord": 1.2,
+  "yf": -1.6,
+  "c": 1.2
+ },
+ "sim:foilAft": {
+  "y": -1.6,
+  "chord": 1.6,
+  "yf": -1.6,
+  "c": 1.6
+ },
+ "sim:ciws": {
+  "gun": {
+   "x": 0.264,
+   "y": -0.336,
+   "L": 0.792,
+   "r": 0.165,
+   "br": 0.044
+  }
+ },
+ "sim:asm2": {
+  "mouths": [
+   {
+    "x": 2.28809797076,
+    "y": 0.657900918387,
+    "z": -0.65
+   },
+   {
+    "x": 2.28809797076,
+    "y": 0.657900918387,
+    "z": 0.65
+   }
+  ]
+ },
+ "sim:asm4": {
+  "mouths": [
+   {
+    "x": 2.46280082621,
+    "y": 0.457900918387,
+    "z": -1.15
+   },
+   {
+    "x": 2.34633225591,
+    "y": 0.892567540217,
+    "z": -1.15
+   },
+   {
+    "x": 2.46280082621,
+    "y": 0.457900918387,
+    "z": 1.15
+   },
+   {
+    "x": 2.34633225591,
+    "y": 0.892567540217,
+    "z": 1.15
+   }
+  ]
+ },
+ "sim:vls8": {
+  "cells": [
+   {
+    "x": -1.17,
+    "z": -0.78
+   },
+   {
+    "x": -1.17,
+    "z": 0.78
+   },
+   {
+    "x": -0.39,
+    "z": -0.78
+   },
+   {
+    "x": -0.39,
+    "z": 0.78
+   },
+   {
+    "x": 0.39,
+    "z": -0.78
+   },
+   {
+    "x": 0.39,
+    "z": 0.78
+   },
+   {
+    "x": 1.17,
+    "z": -0.78
+   },
+   {
+    "x": 1.17,
+    "z": 0.78
+   }
+  ]
+ },
+ "model:pod": {
+  "": "894b73daf27c3e41",
+  "f": "894b73daf27c3e41"
+ },
+ "model:podSmall": {
+  "": "51ee0c466dfcc440",
+  "f": "51ee0c466dfcc440"
+ },
+ "model:probe": {
+  "": "dc798d504fbc9568",
+  "f": "dc798d504fbc9568"
+ },
+ "model:probeL": {
+  "": "1209fcb65fdd06fb",
+  "f": "1209fcb65fdd06fb"
+ },
+ "model:tankS": {
+  "": "d69fd164351909fc",
+  "f": "d69fd164351909fc"
+ },
+ "model:tankM": {
+  "": "bb2525b693a906b9",
+  "f": "bb2525b693a906b9"
+ },
+ "model:tankL": {
+  "": "5ed0c7b00f9b5a10",
+  "f": "5ed0c7b00f9b5a10"
+ },
+ "model:tankXL": {
+  "": "cea9241647b4ea99",
+  "f": "cea9241647b4ea99"
+ },
+ "model:tankThinS": {
+  "": "a46e6f7053ec7f79",
+  "f": "a46e6f7053ec7f79"
+ },
+ "model:tankThin": {
+  "": "bd94c48e32c11df9",
+  "f": "bd94c48e32c11df9"
+ },
+ "model:tankThinL": {
+  "": "63888be064c462bd",
+  "f": "63888be064c462bd"
+ },
+ "model:tankWide": {
+  "": "f1581f18d6e962e8",
+  "f": "f1581f18d6e962e8"
+ },
+ "model:tankWideL": {
+  "": "1257fd9eedef3e20",
+  "f": "1257fd9eedef3e20"
+ },
+ "model:hawk": {
+  "": "24e2267ad12facf4",
+  "f": "24e2267ad12facf4"
+ },
+ "model:titan": {
+  "": "c52a4d689adcff16",
+  "f": "c52a4d689adcff16"
+ },
+ "model:valiant": {
+  "": "4b87b7dc76e648c0",
+  "f": "4b87b7dc76e648c0"
+ },
+ "model:kolibri": {
+  "": "6d2a73a58c23dce7",
+  "f": "6d2a73a58c23dce7"
+ },
+ "model:spire": {
+  "": "2bb10c1b85406260",
+  "f": "2bb10c1b85406260"
+ },
+ "model:prometheus": {
+  "": "9b19bed2c9de6fd3",
+  "f": "9b19bed2c9de6fd3"
+ },
+ "model:whisper": {
+  "": "25625553d87ea19b",
+  "f": "25625553d87ea19b"
+ },
+ "model:spark": {
+  "": "70f057c02b3025a6",
+  "f": "70f057c02b3025a6"
+ },
+ "model:thunder": {
+  "": "3d2e02b109e1c925",
+  "f": "3d2e02b109e1c925"
+ },
+ "model:separator": {
+  "": "2ff77d298042cf5f",
+  "f": "2ff77d298042cf5f"
+ },
+ "model:separatorS": {
+  "": "2e764b0540b06229",
+  "f": "2e764b0540b06229"
+ },
+ "model:separatorL": {
+  "": "7b28cba549c87b9f",
+  "f": "7b28cba549c87b9f"
+ },
+ "model:sideSep": {
+  "": "f083acf09c7c0f6d",
+  "f": "f083acf09c7c0f6d"
+ },
+ "model:nose": {
+  "": "91f70d6966b4d6c6",
+  "f": "91f70d6966b4d6c6"
+ },
+ "model:noseS": {
+  "": "3b84273ac514ddd4",
+  "f": "3b84273ac514ddd4"
+ },
+ "model:noseL": {
+  "": "3c1b227b3078313b",
+  "f": "3c1b227b3078313b"
+ },
+ "model:fin": {
+  "": "c65280a4fdf556be",
+  "f": "9f0d062b639ca6a1"
+ },
+ "model:heatShield": {
+  "": "92c21144f44b822c",
+  "f": "92c21144f44b822c"
+ },
+ "model:heatShieldL": {
+  "": "acb4e5a1fd0fb085",
+  "f": "acb4e5a1fd0fb085"
+ },
+ "model:chute": {
+  "": "82b2bf98732b6019",
+  "f": "82b2bf98732b6019"
+ },
+ "model:chuteL": {
+  "": "a3c25b5e9276d51c",
+  "f": "a3c25b5e9276d51c"
+ },
+ "model:leg": {
+  "": "3f7511cd236934d6",
+  "f": "899ca226f16fd6c4"
+ },
+ "model:wheel": {
+  "": "1052b687b78a4c96",
+  "f": "1052b687b78a4c96"
+ },
+ "model:rcs": {
+  "": "3dc16d30c90866b7",
+  "f": "cc854a303b686dfc"
+ },
+ "model:girder": {
+  "": "4450d17a25d146f0",
+  "f": "4450d17a25d146f0"
+ },
+ "model:adapter": {
+  "": "a57943402947e45f",
+  "f": "a57943402947e45f"
+ },
+ "model:adapterL": {
+  "": "deb9848000c81967",
+  "f": "deb9848000c81967"
+ },
+ "model:cockpitS": {
+  "": "5c9f084e86074ec1",
+  "f": "5c9f084e86074ec1"
+ },
+ "model:cockpit": {
+  "": "361288a84404e904",
+  "f": "361288a84404e904"
+ },
+ "model:cockpitJet": {
+  "": "2ef4555c7d2d0d80",
+  "f": "2ef4555c7d2d0d80"
+ },
+ "model:cockpitAir": {
+  "": "1c70030a4f4d2fb5",
+  "f": "1c70030a4f4d2fb5"
+ },
+ "model:cockpitTandem": {
+  "": "d8d70bc202ba1427",
+  "f": "d8d70bc202ba1427"
+ },
+ "model:cockpitStealth": {
+  "": "ade1b575f78cee1c",
+  "f": "ade1b575f78cee1c"
+ },
+ "model:cockpitBomber": {
+  "": "74cee1086be3a6af",
+  "f": "74cee1086be3a6af"
+ },
+ "model:cockpitWarbird": {
+  "": "4a3db4f16bb1602b",
+  "f": "4a3db4f16bb1602b"
+ },
+ "model:cockpitHeli": {
+  "": "de99a0ba260abe56",
+  "f": "de99a0ba260abe56"
+ },
+ "model:droneCore": {
+  "": "bdd2b48c4888da08",
+  "f": "bdd2b48c4888da08"
+ },
+ "model:radome": {
+  "": "2cb923262efd5513",
+  "f": "2cb923262efd5513"
+ },
+ "model:fuselageS": {
+  "": "bb2525b693a906b9",
+  "f": "bb2525b693a906b9"
+ },
+ "model:fuselage": {
+  "": "5ed0c7b00f9b5a10",
+  "f": "5ed0c7b00f9b5a10"
+ },
+ "model:fuselageL": {
+  "": "29ef2b1653e848a1",
+  "f": "29ef2b1653e848a1"
+ },
+ "model:fuselageSlim": {
+  "": "c1cc9618952fc3c6",
+  "f": "c1cc9618952fc3c6"
+ },
+ "model:fuselageW": {
+  "": "1257fd9eedef3e20",
+  "f": "1257fd9eedef3e20"
+ },
+ "model:fuselageAd": {
+  "": "7609b0d64d433927",
+  "f": "7609b0d64d433927"
+ },
+ "model:tailconeS": {
+  "": "556c2abc1ee3c63f",
+  "f": "556c2abc1ee3c63f"
+ },
+ "model:tailcone": {
+  "": "5a5c8a47f7447fd1",
+  "f": "5a5c8a47f7447fd1"
+ },
+ "model:tailconeL": {
+  "": "3591f7a7583ca558",
+  "f": "3591f7a7583ca558"
+ },
+ "model:tailconeW": {
+  "": "3027158bc0178781",
+  "f": "3027158bc0178781"
+ },
+ "model:fuselageCargo": {
+  "": "8e22b1de5b34cf56",
+  "f": "8e22b1de5b34cf56"
+ },
+ "model:fuselageTank": {
+  "": "5ed0c7b00f9b5a10",
+  "f": "5ed0c7b00f9b5a10"
+ },
+ "model:fuselageArmor": {
+  "": "5ed0c7b00f9b5a10",
+  "f": "5ed0c7b00f9b5a10"
+ },
+ "model:fuselageStealth": {
+  "": "1fe5afa111c20862",
+  "f": "1fe5afa111c20862"
+ },
+ "model:fuselageIntake": {
+  "": "97f258079d749d07",
+  "f": "97f258079d749d07"
+ },
+ "model:tailBoom": {
+  "": "11dd43a6cc2cc479",
+  "f": "11dd43a6cc2cc479"
+ },
+ "model:fuselageAdS": {
+  "": "07e15d347779eff2",
+  "f": "07e15d347779eff2"
+ },
+ "model:rotodome": {
+  "": "2f74c6e62dc42066",
+  "f": "2f74c6e62dc42066"
+ },
+ "model:wingS": {
+  "": "cc23cd966c6186f3",
+  "navyGrey": "29474bb4699be3ee",
+  "woodland": "c47aabc31e3dfb36",
+  "f": "cc23cd966c6186f3",
+  "fnavyGrey": "29474bb4699be3ee",
+  "fwoodland": "c47aabc31e3dfb36"
+ },
+ "model:wing": {
+  "": "ef14a4b9d74790d9",
+  "navyGrey": "e56ffbeba7d083b5",
+  "woodland": "490d4fa03f217a02",
+  "f": "ef14a4b9d74790d9",
+  "fnavyGrey": "e56ffbeba7d083b5",
+  "fwoodland": "490d4fa03f217a02"
+ },
+ "model:wingL": {
+  "": "c462c6a0879628f6",
+  "navyGrey": "15daeef2e422d9f6",
+  "woodland": "47b8bcb07a71f602",
+  "f": "c462c6a0879628f6",
+  "fnavyGrey": "15daeef2e422d9f6",
+  "fwoodland": "47b8bcb07a71f602"
+ },
+ "model:wingSwept": {
+  "": "1add89b4eed3d3e9",
+  "navyGrey": "6d0a905229ba7f11",
+  "woodland": "e6a79e4099e33bd1",
+  "f": "1add89b4eed3d3e9",
+  "fnavyGrey": "6d0a905229ba7f11",
+  "fwoodland": "e6a79e4099e33bd1"
+ },
+ "model:wingDelta": {
+  "": "140eee69f88dc8dd",
+  "navyGrey": "c9a2606be99822dd",
+  "woodland": "213898cd1acc5087",
+  "f": "140eee69f88dc8dd",
+  "fnavyGrey": "c9a2606be99822dd",
+  "fwoodland": "213898cd1acc5087"
+ },
+ "model:wingGlider": {
+  "": "4f22e7f7e0d69aac",
+  "navyGrey": "818ceb5da8738d37",
+  "woodland": "cb8b12f7fe7e28c5",
+  "f": "4f22e7f7e0d69aac",
+  "fnavyGrey": "818ceb5da8738d37",
+  "fwoodland": "cb8b12f7fe7e28c5"
+ },
+ "model:stabilizer": {
+  "": "22ed4091dd5c53fe",
+  "navyGrey": "dd6f481f956d83d0",
+  "woodland": "59d17bf6a97f6bec",
+  "f": "22ed4091dd5c53fe",
+  "fnavyGrey": "dd6f481f956d83d0",
+  "fwoodland": "59d17bf6a97f6bec"
+ },
+ "model:elevator": {
+  "": "b9089fb6842c2ef7",
+  "navyGrey": "61e64b045bac4b1b",
+  "woodland": "1f4848f32792dffe",
+  "f": "b9089fb6842c2ef7",
+  "fnavyGrey": "61e64b045bac4b1b",
+  "fwoodland": "1f4848f32792dffe"
+ },
+ "model:elevatorL": {
+  "": "0e844d74d7a00af6",
+  "navyGrey": "961eafe6c055a0c8",
+  "woodland": "93a03c780105a7c8",
+  "f": "0e844d74d7a00af6",
+  "fnavyGrey": "961eafe6c055a0c8",
+  "fwoodland": "93a03c780105a7c8"
+ },
+ "model:canard": {
+  "": "a24cf0809861920b",
+  "navyGrey": "3172f5422e66f707",
+  "woodland": "7e3e0cb50964b54a",
+  "f": "a24cf0809861920b",
+  "fnavyGrey": "3172f5422e66f707",
+  "fwoodland": "7e3e0cb50964b54a"
+ },
+ "model:vtailS": {
+  "": "870757459f3dd281",
+  "f": "87b09d6fe3b80190"
+ },
+ "model:vtail": {
+  "": "5d93b492f6d00286",
+  "f": "6727233e5405c188"
+ },
+ "model:vtailL": {
+  "": "e633868e294dab19",
+  "f": "da38cdd439137381"
+ },
+ "model:vtailTwin": {
+  "": "5d93b492f6d00286",
+  "f": "6727233e5405c188"
+ },
+ "model:airbrake": {
+  "": "8dd103031b7e0968",
+  "f": "8dd103031b7e0968"
+ },
+ "model:wingSwing": {
+  "": "cf9e543a3abca260",
+  "navyGrey": "b23905a6f990e863",
+  "woodland": "8d1863e608660a6b",
+  "f": "cf9e543a3abca260",
+  "fnavyGrey": "b23905a6f990e863",
+  "fwoodland": "8d1863e608660a6b"
+ },
+ "model:wingForward": {
+  "": "bdbeba2dc3d44b1b",
+  "navyGrey": "3f893ee73deca997",
+  "woodland": "84aac9e2a58155d4",
+  "f": "bdbeba2dc3d44b1b",
+  "fnavyGrey": "3f893ee73deca997",
+  "fwoodland": "84aac9e2a58155d4"
+ },
+ "model:wingElliptical": {
+  "": "5c87b320c487d82c",
+  "navyGrey": "f455484a3fe33c8e",
+  "woodland": "134116b0df1591d0",
+  "f": "5c87b320c487d82c",
+  "fnavyGrey": "f455484a3fe33c8e",
+  "fwoodland": "134116b0df1591d0"
+ },
+ "model:wingBiplane": {
+  "": "fe50e4a5e0ab5a70",
+  "navyGrey": "1bf6ccbd7d17f49e",
+  "woodland": "99a9a5c17e3a5626",
+  "f": "fe50e4a5e0ab5a70",
+  "fnavyGrey": "1bf6ccbd7d17f49e",
+  "fwoodland": "99a9a5c17e3a5626"
+ },
+ "model:wingStraightL": {
+  "": "3b197139228e8eb4",
+  "navyGrey": "c09e86bb157cd144",
+  "woodland": "a52d5ed086239a34",
+  "f": "3b197139228e8eb4",
+  "fnavyGrey": "c09e86bb157cd144",
+  "fwoodland": "a52d5ed086239a34"
+ },
+ "model:wingWinglet": {
+  "": "969abd673c9a394c",
+  "navyGrey": "e5f2e9f1a94c2e8b",
+  "woodland": "fbccdb9dcdd49ba4",
+  "f": "969abd673c9a394c",
+  "fnavyGrey": "e5f2e9f1a94c2e8b",
+  "fwoodland": "fbccdb9dcdd49ba4"
+ },
+ "model:wingStrake": {
+  "": "af166b00dd9e2dac",
+  "navyGrey": "97261806d2cad6f1",
+  "woodland": "5198ffe13719c84a",
+  "f": "af166b00dd9e2dac",
+  "fnavyGrey": "97261806d2cad6f1",
+  "fwoodland": "5198ffe13719c84a"
+ },
+ "model:stabilizerL": {
+  "": "1be8cce513ea4315",
+  "navyGrey": "2baedd2f6474cd74",
+  "woodland": "4cc05e24cdb94bee",
+  "f": "1be8cce513ea4315",
+  "fnavyGrey": "2baedd2f6474cd74",
+  "fwoodland": "4cc05e24cdb94bee"
+ },
+ "model:vtailV": {
+  "": "17395212bd808616",
+  "navyGrey": "fb97d1983780f3c9",
+  "woodland": "448e731734819acf",
+  "f": "17395212bd808616",
+  "fnavyGrey": "fb97d1983780f3c9",
+  "fwoodland": "448e731734819acf"
+ },
+ "model:propS": {
+  "": "ab4c192b81425100",
+  "f": "ab4c192b81425100"
+ },
+ "model:propeller": {
+  "": "c9baad48116b8044",
+  "f": "c9baad48116b8044"
+ },
+ "model:propL": {
+  "": "37b0390301e449c4",
+  "f": "37b0390301e449c4"
+ },
+ "model:turboprop": {
+  "": "cbf1fd7c7b7e99c4",
+  "f": "cbf1fd7c7b7e99c4"
+ },
+ "model:pusher": {
+  "": "c9baad48116b8044",
+  "f": "c9baad48116b8044"
+ },
+ "model:propTwin": {
+  "": "95ff2f2c08018ffc",
+  "f": "95ff2f2c08018ffc"
+ },
+ "model:jetS": {
+  "": "eb2ee62b34c2df27",
+  "f": "eb2ee62b34c2df27"
+ },
+ "model:jet": {
+  "": "c2c6fe8a98af9789",
+  "f": "c2c6fe8a98af9789"
+ },
+ "model:jetAB": {
+  "": "989e57e4d7fdf8ca",
+  "f": "989e57e4d7fdf8ca"
+ },
+ "model:jetPods": {
+  "": "039b509ff4ed7465",
+  "f": "039b509ff4ed7465"
+ },
+ "model:turbofan": {
+  "": "d36f9deccf65b338",
+  "f": "d36f9deccf65b338"
+ },
+ "model:fanPods": {
+  "": "5f515d4d4986945a",
+  "f": "5f515d4d4986945a"
+ },
+ "model:jetF": {
+  "": "008a50b7cf3969b9",
+  "f": "008a50b7cf3969b9"
+ },
+ "model:jetTV": {
+  "": "e1f6f08467fef1d0",
+  "f": "e1f6f08467fef1d0"
+ },
+ "model:ramjet": {
+  "": "99a0d4b405a95730",
+  "f": "99a0d4b405a95730"
+ },
+ "model:jato": {
+  "": "f446a70f43f5987d",
+  "f": "f446a70f43f5987d"
+ },
+ "model:propContra": {
+  "": "d3cf58538a2fdaf0",
+  "f": "d3cf58538a2fdaf0"
+ },
+ "model:propV12": {
+  "": "ea11bf986fa4c42f",
+  "f": "ea11bf986fa4c42f"
+ },
+ "model:ductedFan": {
+  "": "34b673743fcb725b",
+  "f": "34b673743fcb725b"
+ },
+ "model:electric": {
+  "": "4d20a4a0077feaf7",
+  "f": "4d20a4a0077feaf7"
+ },
+ "model:turbofanHB": {
+  "": "ae930babb792159c",
+  "f": "ae930babb792159c"
+ },
+ "model:fanPodsL": {
+  "": "7867ba804a1b0065",
+  "f": "7867ba804a1b0065"
+ },
+ "model:scramjet": {
+  "": "17a6a92abdb84777",
+  "f": "17a6a92abdb84777"
+ },
+ "model:pulsejet": {
+  "": "09934ebaf546a96a",
+  "f": "09934ebaf546a96a"
+ },
+ "model:rocketPlane": {
+  "": "2cfa8bd9cd25fa64",
+  "f": "2cfa8bd9cd25fa64"
+ },
+ "model:rotor": {
+  "": "106c09262b8cfbf2",
+  "f": "106c09262b8cfbf2"
+ },
+ "model:tailRotor": {
+  "": "fbc485bd0fd3eb55",
+  "f": "fbc485bd0fd3eb55"
+ },
+ "model:gearS": {
+  "": "260b2522e201fd51",
+  "f": "f02eff1b7628ecb3"
+ },
+ "model:gear": {
+  "": "a55b87494612e713",
+  "f": "a737a68b671047f3"
+ },
+ "model:gearL": {
+  "": "391377041fc04655",
+  "f": "677aee46d652b23e"
+ },
+ "model:gearR": {
+  "": "fa4ea693df314d0c",
+  "f": "ca1a1b4805d54ec8"
+ },
+ "model:gearSR": {
+  "": "260b2522e201fd51",
+  "f": "f02eff1b7628ecb3"
+ },
+ "model:gearRL": {
+  "": "391377041fc04655",
+  "f": "677aee46d652b23e"
+ },
+ "model:gearBogie": {
+  "": "5bda4bc89be3d7f5",
+  "f": "8d90bf9cd264981c"
+ },
+ "model:gearTundra": {
+  "": "12d0e127258c7bb4",
+  "f": "641deefff703faf2"
+ },
+ "model:skids": {
+  "": "0b50137e66c89368",
+  "f": "0b50137e66c89368"
+ },
+ "model:tailWheel": {
+  "": "fe7b7fe70779bc3e",
+  "f": "ceda364315361548"
+ },
+ "model:floats": {
+  "": "701cd1714e2db841",
+  "f": "701cd1714e2db841"
+ },
+ "model:dropTanks": {
+  "": "a54ef0ef5357df3c",
+  "f": "a54ef0ef5357df3c"
+ },
+ "model:brakeChute": {
+  "": "54299d747b1256a3",
+  "f": "54299d747b1256a3"
+ },
+ "model:smoke": {
+  "": "ba651b213295a999",
+  "f": "ba651b213295a999"
+ },
+ "model:gun": {
+  "": "ddefa643975579ba",
+  "f": "ddefa643975579ba"
+ },
+ "model:cannon": {
+  "": "7b8af69b32269c04",
+  "f": "7b8af69b32269c04"
+ },
+ "model:gunPods": {
+  "": "d1054a80057b003c",
+  "f": "d1054a80057b003c"
+ },
+ "model:rocketPods": {
+  "": "9cf5993c95efeb76",
+  "f": "9cf5993c95efeb76"
+ },
+ "model:aam": {
+  "": "11912837e1bec0aa",
+  "f": "11912837e1bec0aa"
+ },
+ "model:radarMissiles": {
+  "": "66eef39a722fc33f",
+  "f": "66eef39a722fc33f"
+ },
+ "model:agm": {
+  "": "99db4d29bbd8098d",
+  "f": "99db4d29bbd8098d"
+ },
+ "model:bombs": {
+  "": "5bd7d2525ff6860d",
+  "f": "5bd7d2525ff6860d"
+ },
+ "model:bombL": {
+  "": "8f4182c09e153ba4",
+  "f": "8f4182c09e153ba4"
+ },
+ "model:flares": {
+  "": "1bdb852dabcb1acb",
+  "f": "1bdb852dabcb1acb"
+ },
+ "model:chaff": {
+  "": "1bdb852dabcb1acb",
+  "f": "1bdb852dabcb1acb"
+ },
+ "model:rwr": {
+  "": "e6afa3d29500d00f",
+  "f": "e6afa3d29500d00f"
+ },
+ "model:rwrPlus": {
+  "": "f4e01d30b6be5d00",
+  "f": "f4e01d30b6be5d00"
+ },
+ "model:gatling": {
+  "": "fb3de50e43ddf579",
+  "f": "fb3de50e43ddf579"
+ },
+ "model:turret": {
+  "": "c042af68c7653379",
+  "f": "c042af68c7653379"
+ },
+ "model:turretL": {
+  "": "d938347567467968",
+  "f": "d938347567467968"
+ },
+ "model:bombBay": {
+  "": "5ed0c7b00f9b5a10",
+  "f": "5ed0c7b00f9b5a10"
+ },
+ "model:clusterBombs": {
+  "": "01424dd87ad630f8",
+  "f": "01424dd87ad630f8"
+ },
+ "model:glideBombs": {
+  "": "bbcaa3731656e5fe",
+  "f": "bbcaa3731656e5fe"
+ },
+ "model:torpedo": {
+  "": "0508c58a2a3eb71c",
+  "f": "0508c58a2a3eb71c"
+ },
+ "model:harm": {
+  "": "484b6b2c5e07975a",
+  "f": "484b6b2c5e07975a"
+ },
+ "model:cruiseMissile": {
+  "": "45480810eabefc76",
+  "f": "45480810eabefc76"
+ },
+ "model:ecm": {
+  "": "1f4ecef82f7e1ac5",
+  "f": "1f4ecef82f7e1ac5"
+ },
+ "model:radarRanging": {
+  "": "8bb2c040e2c18f83",
+  "f": "8bb2c040e2c18f83"
+ },
+ "model:radarPulse": {
+  "": "5ab1b85029fec9f0",
+  "f": "5ab1b85029fec9f0"
+ },
+ "model:radarPD": {
+  "": "7c20d46cbc6c5a41",
+  "f": "7c20d46cbc6c5a41"
+ },
+ "model:radarPESA": {
+  "": "3d2853daf10e454e",
+  "f": "3d2853daf10e454e"
+ },
+ "model:radarAESA": {
+  "": "486a478f699f2801",
+  "f": "486a478f699f2801"
+ },
+ "model:radarTail": {
+  "": "acffb926d88c4a00",
+  "f": "acffb926d88c4a00"
+ },
+ "model:radarPod": {
+  "": "5c1279efa2fb6139",
+  "f": "5c1279efa2fb6139"
+ },
+ "model:radarMast": {
+  "": "16ea229bf46d70cd",
+  "f": "16ea229bf46d70cd"
+ },
+ "model:radarMissilesA": {
+  "": "621c26789f463c1f",
+  "f": "621c26789f463c1f"
+ },
+ "model:cab": {
+  "": "2130f24f97d08698",
+  "f": "2130f24f97d08698"
+ },
+ "model:chassis": {
+  "": "b0396b5daaa157ef",
+  "f": "b0396b5daaa157ef"
+ },
+ "model:chassisL": {
+  "": "a0b8b6758cd85798",
+  "f": "a0b8b6758cd85798"
+ },
+ "model:carWheel": {
+  "": "f18ce70b2250675b",
+  "f": "f18ce70b2250675b"
+ },
+ "model:us5Nose22": {
+  "": "db3f8762cbdef6c6",
+  "f": "db3f8762cbdef6c6"
+ },
+ "model:us5Intake22": {
+  "": "2c841f3e05d5c15b",
+  "f": "2c841f3e05d5c15b"
+ },
+ "model:us5Bay22": {
+  "": "3642d9a7ae1f5332",
+  "f": "3642d9a7ae1f5332"
+ },
+ "model:us5Aft22": {
+  "": "db97d825431b0026",
+  "f": "db97d825431b0026"
+ },
+ "model:us5Eng22": {
+  "": "dc3981829085f824",
+  "f": "dc3981829085f824"
+ },
+ "model:us5Wing22": {
+  "": "f07b1b5bba56bbb6",
+  "navyGrey": "bbfe91809911087b",
+  "woodland": "f07b1b5bba56bbb6",
+  "f": "f07b1b5bba56bbb6",
+  "fnavyGrey": "bbfe91809911087b",
+  "fwoodland": "f07b1b5bba56bbb6"
+ },
+ "model:us5Tail22": {
+  "": "6a361451ad830b55",
+  "navyGrey": "b160285d2e5c68b1",
+  "woodland": "6a361451ad830b55",
+  "f": "6a361451ad830b55",
+  "fnavyGrey": "b160285d2e5c68b1",
+  "fwoodland": "6a361451ad830b55"
+ },
+ "model:us5Fins22": {
+  "": "01f443984ced3a0e",
+  "f": "a8d99e6de7fc506b"
+ },
+ "model:us5Gun": {
+  "": "f345d4847a7c3a84",
+  "f": "b34a5a9859f2bbdc"
+ },
+ "model:us5GearN": {
+  "": "16568c834e71dd56",
+  "f": "2e545c407d5f7eb6"
+ },
+ "model:us5GearM": {
+  "": "826201aafa9e7353",
+  "f": "c527351299b8af5a"
+ },
+ "model:us5Nose35": {
+  "": "2a9f4378e596d8a4",
+  "f": "2a9f4378e596d8a4"
+ },
+ "model:us5Intake35": {
+  "": "1dc3e7bdb494f71c",
+  "f": "1dc3e7bdb494f71c"
+ },
+ "model:us5Bay35": {
+  "": "56a8a4c333ad51c6",
+  "f": "56a8a4c333ad51c6"
+ },
+ "model:us5Aft35": {
+  "": "2a05837042094c80",
+  "f": "2a05837042094c80"
+ },
+ "model:us5Eng35": {
+  "": "e9fb923da2486792",
+  "f": "e9fb923da2486792"
+ },
+ "model:us5Wing35": {
+  "": "9d7af8c1f34ceb07",
+  "navyGrey": "55361db3550d6740",
+  "woodland": "9d7af8c1f34ceb07",
+  "f": "9d7af8c1f34ceb07",
+  "fnavyGrey": "55361db3550d6740",
+  "fwoodland": "9d7af8c1f34ceb07"
+ },
+ "model:us5Tail35": {
+  "": "7dfcac015359d31f",
+  "navyGrey": "7d9870219f8ded4b",
+  "woodland": "7dfcac015359d31f",
+  "f": "7dfcac015359d31f",
+  "fnavyGrey": "7d9870219f8ded4b",
+  "fwoodland": "7dfcac015359d31f"
+ },
+ "model:us5Fins35": {
+  "": "40bbdeb785ce457d",
+  "f": "ce108f4bc0ba5d3b"
+ },
+ "model:ruIRST": {
+  "": "f952879a0201ae24",
+  "f": "f952879a0201ae24"
+ },
+ "model:ruGearNoseL": {
+  "": "d737b45ab326bf2d",
+  "f": "e66b3ef31a00b0e5"
+ },
+ "model:ruGearMainL": {
+  "": "8da4d810c479b337",
+  "f": "18203077a201ad76"
+ },
+ "model:ruNose27": {
+  "": "2f2b40da2cad3c65",
+  "f": "2f2b40da2cad3c65"
+ },
+ "model:ruBody27": {
+  "": "080c4f4c916be21b",
+  "f": "080c4f4c916be21b"
+ },
+ "model:ruNacelle27": {
+  "": "b5e6149dfc2b683d",
+  "f": "b5e6149dfc2b683d"
+ },
+ "model:ruAL31": {
+  "": "2c0d81fff519aa52",
+  "f": "2c0d81fff519aa52"
+ },
+ "model:ruStinger27": {
+  "": "be6d0d403d4366fa",
+  "f": "be6d0d403d4366fa"
+ },
+ "model:ruBoom27": {
+  "": "113bf0b25d905923",
+  "f": "113bf0b25d905923"
+ },
+ "model:ruFins27": {
+  "": "5c1903d025db3553",
+  "f": "86f482e0b8907f2c"
+ },
+ "model:ruVentral27": {
+  "": "47b41dd3701b5656",
+  "f": "65e19f28d47b35be"
+ },
+ "model:ruWing27": {
+  "": "68676724d6b07ded",
+  "navyGrey": "ce24c8ea9ac12f87",
+  "woodland": "f0122285b5cf4e5f",
+  "f": "68676724d6b07ded",
+  "fnavyGrey": "ce24c8ea9ac12f87",
+  "fwoodland": "f0122285b5cf4e5f"
+ },
+ "model:ruTail27": {
+  "": "f186c748c8346ffc",
+  "navyGrey": "583c3290128b1bee",
+  "woodland": "26c6afbc25ab176d",
+  "f": "f186c748c8346ffc",
+  "fnavyGrey": "583c3290128b1bee",
+  "fwoodland": "26c6afbc25ab176d"
+ },
+ "model:ruNose35": {
+  "": "6520396d334dc34d",
+  "f": "6520396d334dc34d"
+ },
+ "model:ruAL41": {
+  "": "bdb021873c19719e",
+  "f": "bdb021873c19719e"
+ },
+ "model:ruStinger35": {
+  "": "c99ae9aead00d849",
+  "f": "c99ae9aead00d849"
+ },
+ "model:ruGearNose2": {
+  "": "eead3d4223cf8da4",
+  "f": "59b8f773afd08a07"
+ },
+ "model:ruGearMain": {
+  "": "47db64dfd6b3baf4",
+  "f": "3bdbc7302b655f5b"
+ },
+ "model:ruNose29": {
+  "": "f3d06e4ba25884aa",
+  "f": "f3d06e4ba25884aa"
+ },
+ "model:ruBody29": {
+  "": "6d55c58575416080",
+  "f": "6d55c58575416080"
+ },
+ "model:ruNacelle29": {
+  "": "59383ac3c49aff35",
+  "f": "59383ac3c49aff35"
+ },
+ "model:ruRD33": {
+  "": "35d7d369fb39fda4",
+  "f": "35d7d369fb39fda4"
+ },
+ "model:ruBeaver29": {
+  "": "fe6d0262fe6cd19a",
+  "f": "fe6d0262fe6cd19a"
+ },
+ "model:ruBoom29": {
+  "": "01cd70470a91a891",
+  "f": "01cd70470a91a891"
+ },
+ "model:ruFins29": {
+  "": "fb434f4dcc6a200d",
+  "f": "78c31865306d396e"
+ },
+ "model:ruTail29": {
+  "": "25a0da2825c6535a",
+  "navyGrey": "ecf18ad0e1f19113",
+  "woodland": "74894c7870a2c755",
+  "f": "25a0da2825c6535a",
+  "fnavyGrey": "ecf18ad0e1f19113",
+  "fwoodland": "74894c7870a2c755"
+ },
+ "model:ruWing29": {
+  "": "6b2289cc3f7f76ec",
+  "navyGrey": "882e0a62434882ae",
+  "woodland": "a840a9094d2ea2c9",
+  "f": "6b2289cc3f7f76ec",
+  "fnavyGrey": "882e0a62434882ae",
+  "fwoodland": "a840a9094d2ea2c9"
+ },
+ "model:ruGearNose2L": {
+  "": "1c24cb9cb6777bc6",
+  "f": "60453fe8c9250a77"
+ },
+ "model:ruNose57": {
+  "": "b2c3da2c2d176c50",
+  "f": "b2c3da2c2d176c50"
+ },
+ "model:ruBody57": {
+  "": "9cda2ab8f7752a6a",
+  "f": "9cda2ab8f7752a6a"
+ },
+ "model:ruNacelle57": {
+  "": "5c2516ce73df5302",
+  "f": "5c2516ce73df5302"
+ },
+ "model:ruAL41F1": {
+  "": "686a8f84f2fe6131",
+  "f": "686a8f84f2fe6131"
+ },
+ "model:ruBay57": {
+  "": "a33d0a1f4b68507b",
+  "f": "a33d0a1f4b68507b"
+ },
+ "model:ruBayS57": {
+  "": "ca6c76610e84cb00",
+  "f": "ca6c76610e84cb00"
+ },
+ "model:ruStinger57": {
+  "": "0c08121f9cce1227",
+  "f": "0c08121f9cce1227"
+ },
+ "model:ruBoom57": {
+  "": "a35f548eb6688380",
+  "f": "a35f548eb6688380"
+ },
+ "model:ruFins57": {
+  "": "0f39b383e9150baa",
+  "f": "029a6e75c66c0571"
+ },
+ "model:ruTail57": {
+  "": "f748ac43559432da",
+  "navyGrey": "9aa8efdb4fa27ece",
+  "woodland": "1fa7b8b3d37b0b88",
+  "f": "f748ac43559432da",
+  "fnavyGrey": "9aa8efdb4fa27ece",
+  "fwoodland": "1fa7b8b3d37b0b88"
+ },
+ "model:ruLevcon57": {
+  "": "ed62f6f20cf54c07",
+  "navyGrey": "4a08c6caacf56737",
+  "woodland": "134fb97e2b85a0c3",
+  "f": "ed62f6f20cf54c07",
+  "fnavyGrey": "4a08c6caacf56737",
+  "fwoodland": "134fb97e2b85a0c3"
+ },
+ "model:ruWing57": {
+  "": "150ef3942d149bae",
+  "navyGrey": "5764f1d6e844df11",
+  "woodland": "9c70e43dc2d30619",
+  "f": "150ef3942d149bae",
+  "fnavyGrey": "5764f1d6e844df11",
+  "fwoodland": "9c70e43dc2d30619"
+ },
+ "model:ruGearNose": {
+  "": "12b9c9b3ae781dbd",
+  "f": "36ecb81250fb2f82"
+ },
+ "model:ruNose21": {
+  "": "8b3480c89f78e325",
+  "f": "8b3480c89f78e325"
+ },
+ "model:ruBody21": {
+  "": "c8076eced58ef3da",
+  "f": "c8076eced58ef3da"
+ },
+ "model:ruR25": {
+  "": "4635d1f8864a6c8e",
+  "f": "4635d1f8864a6c8e"
+ },
+ "model:ruWing21": {
+  "": "704e385d689e4188",
+  "navyGrey": "b9bed6e3386af3ba",
+  "woodland": "b094f56078ad36e0",
+  "f": "704e385d689e4188",
+  "fnavyGrey": "b9bed6e3386af3ba",
+  "fwoodland": "b094f56078ad36e0"
+ },
+ "model:ruTail21": {
+  "": "d74d4fd8a052ca3b",
+  "navyGrey": "7f669f0a7755fa3d",
+  "woodland": "b36975e4aa62a9b4",
+  "f": "d74d4fd8a052ca3b",
+  "fnavyGrey": "7f669f0a7755fa3d",
+  "fwoodland": "b36975e4aa62a9b4"
+ },
+ "model:ruFin21": {
+  "": "63d01362f99bf156",
+  "f": "4e5c41da7998b756"
+ },
+ "model:ruAAM21": {
+  "": "edad45d45b6be268",
+  "f": "edad45d45b6be268"
+ },
+ "model:ruVentral21": {
+  "": "6f39e7bf136e6a09",
+  "f": "7505efd3b8a4391a"
+ },
+ "model:us4LegS": {
+  "": "4baee1d14d1cfa31",
+  "f": "bdd22ce37cc5c766"
+ },
+ "model:us4LegM": {
+  "": "21707b0c8967d5a1",
+  "f": "0a58b1c410501643"
+ },
+ "model:us4LegL": {
+  "": "02563ef308ba019a",
+  "f": "b0f41d739b7c1f6a"
+ },
+ "model:us4Vulcan": {
+  "": "285c27f0d6c8511f",
+  "f": "285c27f0d6c8511f"
+ },
+ "model:us4f4Nose": {
+  "": "b3ba0c5fa5501069",
+  "f": "b3ba0c5fa5501069"
+ },
+ "model:us4f4Body": {
+  "": "3f565a9fef1782e8",
+  "f": "3f565a9fef1782e8"
+ },
+ "model:us4f4Intakes": {
+  "": "02b91aedf8165f42",
+  "f": "02b91aedf8165f42"
+ },
+ "model:us4f4Engines": {
+  "": "30401458e7369a3f",
+  "f": "30401458e7369a3f"
+ },
+ "model:us4f4Wing": {
+  "": "051aae1aefebb9fa",
+  "navyGrey": "2e445f84a90fc713",
+  "woodland": "acd1cfd5d70304be",
+  "f": "051aae1aefebb9fa",
+  "fnavyGrey": "2e445f84a90fc713",
+  "fwoodland": "acd1cfd5d70304be"
+ },
+ "model:us4f4Stab": {
+  "": "fbc37126a037b3ff",
+  "navyGrey": "546ce5d4b8357eb2",
+  "woodland": "f615693d9198c6b1",
+  "f": "fbc37126a037b3ff",
+  "fnavyGrey": "546ce5d4b8357eb2",
+  "fwoodland": "f615693d9198c6b1"
+ },
+ "model:us4f4Fin": {
+  "": "8108907e3e068f96",
+  "f": "3afc744e7d9e7049"
+ },
+ "model:us4f4Gun": {
+  "": "bfcd76d889a1aa85",
+  "f": "bfcd76d889a1aa85"
+ },
+ "model:us4f16Nose": {
+  "": "7166eb0c44b67f0e",
+  "f": "7166eb0c44b67f0e"
+ },
+ "model:us4f16Body": {
+  "": "9289a5dcdf07b0cc",
+  "f": "9289a5dcdf07b0cc"
+ },
+ "model:us4f16Intake": {
+  "": "e4e6f6e7391cae03",
+  "f": "e4e6f6e7391cae03"
+ },
+ "model:us4f16Engine": {
+  "": "e27e2ec4f91f53a5",
+  "f": "e27e2ec4f91f53a5"
+ },
+ "model:us4f16Wing": {
+  "": "bda6eaae9f74a4c3",
+  "navyGrey": "4e5d8ec8621c61e9",
+  "woodland": "2906bd4a29e80ae9",
+  "f": "bda6eaae9f74a4c3",
+  "fnavyGrey": "4e5d8ec8621c61e9",
+  "fwoodland": "2906bd4a29e80ae9"
+ },
+ "model:us4f16Lerx": {
+  "": "08797e08c03b31fa",
+  "navyGrey": "58b9364ed4384c57",
+  "woodland": "9eebf4c17d789d70",
+  "f": "08797e08c03b31fa",
+  "fnavyGrey": "58b9364ed4384c57",
+  "fwoodland": "9eebf4c17d789d70"
+ },
+ "model:us4f16Fin": {
+  "": "fbfdf1fcbe5a226a",
+  "f": "2358b528f8381767"
+ },
+ "model:us4f16Stab": {
+  "": "0ffb387592dc523c",
+  "navyGrey": "d6315333a9786088",
+  "woodland": "6b47409840d841e3",
+  "f": "0ffb387592dc523c",
+  "fnavyGrey": "d6315333a9786088",
+  "fwoodland": "6b47409840d841e3"
+ },
+ "model:us4f16Ventral": {
+  "": "9366c73dd07e2139",
+  "f": "58448e650051d4d9"
+ },
+ "model:us4f15Nose": {
+  "": "d468cc8c613158f3",
+  "f": "d468cc8c613158f3"
+ },
+ "model:us4f15Body": {
+  "": "b61806d05aca0c5d",
+  "f": "b61806d05aca0c5d"
+ },
+ "model:us4f15Intakes": {
+  "": "3a51f76bcb618aca",
+  "f": "3a51f76bcb618aca"
+ },
+ "model:us4f15Engines": {
+  "": "ef7ac66b9d2fb97c",
+  "f": "ef7ac66b9d2fb97c"
+ },
+ "model:us4f15Wing": {
+  "": "e1e6ec312768d56f",
+  "navyGrey": "c047201f174bc2fc",
+  "woodland": "4e0f4fd49e6a1214",
+  "f": "e1e6ec312768d56f",
+  "fnavyGrey": "c047201f174bc2fc",
+  "fwoodland": "4e0f4fd49e6a1214"
+ },
+ "model:us4f15Tails": {
+  "": "e4c5165f3265c85d",
+  "f": "4762e992154c7a5b"
+ },
+ "model:us4f15Stab": {
+  "": "e0fa53451ccb19ab",
+  "navyGrey": "92d60553661503de",
+  "woodland": "a00167ad81199a56",
+  "f": "e0fa53451ccb19ab",
+  "fnavyGrey": "92d60553661503de",
+  "fwoodland": "a00167ad81199a56"
+ },
+ "model:hullLight": {
+  "": "de681f4e37a4a451"
+ },
+ "model:hullMedium": {
+  "": "11d41f1609a1fa8f"
+ },
+ "model:hullHeavy": {
+  "": "6e68ab1ec2df4922"
+ },
+ "model:hullMBT": {
+  "": "acd3272a9b874a14"
+ },
+ "model:hullIFV": {
+  "": "01f3acdad323e93f"
+ },
+ "model:hullWheeled": {
+  "": "ef6565029f96c7f8"
+ },
+ "model:hullCasemate": {
+  "": "29fd5b7ee6e33acc"
+ },
+ "model:ringS": {
+  "": "606e29f9919b0b34"
+ },
+ "model:ringM": {
+  "": "72290a404d92cfa8"
+ },
+ "model:ringL": {
+  "": "4872d222c42c387a"
+ },
+ "model:ringP": {
+  "": "e1fe125b5206067a"
+ },
+ "model:turretSmall": {
+  "": "9f7c3a2f94adcd61"
+ },
+ "model:turretCast": {
+  "": "4a4da7347f6999c7"
+ },
+ "model:turretBox": {
+  "": "af81b6380594a27b"
+ },
+ "model:turretWedge": {
+  "": "a1e2e3a8fe5c7be1"
+ },
+ "model:turretAuto": {
+  "": "e293c48e4a5e9a24"
+ },
+ "model:turretOpen": {
+  "": "9e07166174f1b670"
+ },
+ "model:turretAA": {
+  "": "ffe7a29c9d63044b"
+ },
+ "model:trackLight": {
+  "": "833924e9428f3e60"
+ },
+ "model:trackMed": {
+  "": "6556e5b1c4db558d"
+ },
+ "model:trackHeavy": {
+  "": "b91e7ef45c2e0c14"
+ },
+ "model:trackMBT": {
+  "": "f3b9da77fecff13c"
+ },
+ "model:wheelArm": {
+  "": "001dce1565c755fc"
+ },
+ "model:wheelArmS": {
+  "": "84a7fbeb4a6f7e3a"
+ },
+ "model:engPetrol": {
+  "": "1bc42fd920681297"
+ },
+ "model:engDiesel": {
+  "": "857da90950fc031a"
+ },
+ "model:engDieselL": {
+  "": "57a199c9d0d86aab"
+ },
+ "model:engTurbine": {
+  "": "5f72e90994ca54d1"
+ },
+ "model:gun37": {
+  "": "b87a9f91c50fba39"
+ },
+ "model:gun50": {
+  "": "4ddc37fb29b4c211"
+ },
+ "model:gun75": {
+  "": "1988a32e31c57a35"
+ },
+ "model:gun76L": {
+  "": "29a8b72aa3fd3e27"
+ },
+ "model:gun85": {
+  "": "6286132f0422fe1e"
+ },
+ "model:gun88": {
+  "": "70fbdc367c7a7bb2"
+ },
+ "model:gun105": {
+  "": "f9719ec0b57869a3"
+ },
+ "model:gun120": {
+  "": "26a9ae65be775a72"
+ },
+ "model:gun125": {
+  "": "4319c6dd3e485dab"
+ },
+ "model:gun152": {
+  "": "f0b9d350b1d3bbf6"
+ },
+ "model:ac20": {
+  "": "9807ba5acf306f0a"
+ },
+ "model:ac30": {
+  "": "d313544cdb711c07"
+ },
+ "model:ac35": {
+  "": "0636e9e739b0eb5f"
+ },
+ "model:aa23q": {
+  "": "b519c69e1971c8f2"
+ },
+ "model:mgCoax": {
+  "": "1e656f5db3543c93"
+ },
+ "model:mgHeavy": {
+  "": "eb814c216447e78c"
+ },
+ "model:atgmWire": {
+  "": "69c5783070c1c37c"
+ },
+ "model:atgmTube": {
+  "": "01fce5b79dad2623"
+ },
+ "model:atgmTop": {
+  "": "80d50473dac41572"
+ },
+ "model:samIR": {
+  "": "57215fb619c41285"
+ },
+ "model:samCmd": {
+  "": "da2e19d0525814ab"
+ },
+ "model:samLong": {
+  "": "f89ceb74270762a3"
+ },
+ "model:mlrsLight": {
+  "": "8b1112bcb61d3289"
+ },
+ "model:mlrsPod": {
+  "": "4cd687227d05cb1e"
+ },
+ "model:seatDriver": {
+  "": "e74f66898f80a9ec"
+ },
+ "model:seatGunner": {
+  "": "e74f66898f80a9ec"
+ },
+ "model:seatCommander": {
+  "": "da655a49291f5baa"
+ },
+ "model:seatLoader": {
+  "": "e74f66898f80a9ec"
+ },
+ "model:ammoRack": {
+  "": "d3f3ede988600f4f"
+ },
+ "model:ammoRackL": {
+  "": "40d7dad9d428406d"
+ },
+ "model:wetRack": {
+  "": "d3f3ede988600f4f"
+ },
+ "model:autoloader": {
+  "": "d5412ae9e2978379"
+ },
+ "model:troopBay": {
+  "": "904da0c936870a83"
+ },
+ "model:fuelCell": {
+  "": "7d6d2cb9c93f0d0a"
+ },
+ "model:radarSearch": {
+  "": "90cb3410a1ec8732"
+ },
+ "model:radarTrack": {
+  "": "ec29d954a655186a"
+ },
+ "model:thermal": {
+  "": "d95817b9b06b1a46"
+ },
+ "model:lrf": {
+  "": "a5ca7979440b21ee"
+ },
+ "model:smokeL": {
+  "": "71979e322f7ab063"
+ },
+ "model:era": {
+  "": "dab7f72900070844"
+ },
+ "model:skirts": {
+  "": "c3989fa9f010310a"
+ },
+ "model:plateApp": {
+  "": "ffc90dc9bbec47c8"
+ },
+ "model:slatCage": {
+  "": "a6f110a788960c09"
+ },
+ "model:drFC": {
+  "": "fbc843355891d46f",
+  "f": "fbc843355891d46f"
+ },
+ "model:drFCgps": {
+  "": "cd34ddf03982ce02",
+  "f": "cd34ddf03982ce02"
+ },
+ "model:drFrameS": {
+  "": "7fa7b8d86dfeff39",
+  "f": "7fa7b8d86dfeff39"
+ },
+ "model:drFrameM": {
+  "": "20ce71d878116c52",
+  "f": "20ce71d878116c52"
+ },
+ "model:drFrameH": {
+  "": "4797591a5ae05d27",
+  "f": "4797591a5ae05d27"
+ },
+ "model:drFrameO": {
+  "": "653482f83245866f",
+  "f": "653482f83245866f"
+ },
+ "model:drLegs": {
+  "": "1557c3ceab130767",
+  "f": "1557c3ceab130767"
+ },
+ "model:drLegsL": {
+  "": "7572fe863539dd16",
+  "f": "7572fe863539dd16"
+ },
+ "model:drGuard": {
+  "": "08ab2db63c2121b0",
+  "f": "08ab2db63c2121b0"
+ },
+ "model:drBody": {
+  "": "7cb08ea5e6c68c9b",
+  "f": "7cb08ea5e6c68c9b"
+ },
+ "model:drWing": {
+  "": "f2e9a24167696b05",
+  "navyGrey": "8222325b25c67525",
+  "woodland": "3318336479718c2d",
+  "f": "f2e9a24167696b05",
+  "fnavyGrey": "8222325b25c67525",
+  "fwoodland": "3318336479718c2d"
+ },
+ "model:drTail": {
+  "": "58d8fe040f34b307",
+  "navyGrey": "12378f02df2987a1",
+  "woodland": "d6975fa90a5e1834",
+  "f": "58d8fe040f34b307",
+  "fnavyGrey": "12378f02df2987a1",
+  "fwoodland": "d6975fa90a5e1834"
+ },
+ "model:drFin": {
+  "": "430a3a25ce4b00bc",
+  "f": "c4279873e1ade4af"
+ },
+ "model:drMotorS": {
+  "": "2df98101664e0b9f",
+  "f": "2df98101664e0b9f"
+ },
+ "model:drMotorM": {
+  "": "5d80ee3966b99d6c",
+  "f": "5d80ee3966b99d6c"
+ },
+ "model:drMotorL": {
+  "": "017a4d9e12c5bd91",
+  "f": "017a4d9e12c5bd91"
+ },
+ "model:drFan": {
+  "": "f54b7f51cec3fac9",
+  "f": "f54b7f51cec3fac9"
+ },
+ "model:drPusher": {
+  "": "4d768eb44c675d9d",
+  "f": "4d768eb44c675d9d"
+ },
+ "model:drBattS": {
+  "": "a4fbc99afc045f77",
+  "f": "a4fbc99afc045f77"
+ },
+ "model:drBattM": {
+  "": "38e05a2689cf2dc4",
+  "f": "38e05a2689cf2dc4"
+ },
+ "model:drBattL": {
+  "": "6fdce60e4c7dd148",
+  "f": "6fdce60e4c7dd148"
+ },
+ "model:drGen": {
+  "": "f6f0ee8d7757532a",
+  "f": "f6f0ee8d7757532a"
+ },
+ "model:drLink": {
+  "": "1e83c11caabe8752",
+  "f": "1e83c11caabe8752"
+ },
+ "model:drLinkL": {
+  "": "fa15584658238cc1",
+  "f": "fa15584658238cc1"
+ },
+ "model:drSpool": {
+  "": "33c106d76f5683eb",
+  "f": "33c106d76f5683eb"
+ },
+ "model:drSpoolL": {
+  "": "18fb52fb5e00af22",
+  "f": "18fb52fb5e00af22"
+ },
+ "model:drSat": {
+  "": "fb07dcc074d485dd",
+  "f": "fb07dcc074d485dd"
+ },
+ "model:drCam": {
+  "": "e6a5962fe23c5164",
+  "f": "e6a5962fe23c5164"
+ },
+ "model:drGimbal": {
+  "": "4145dde2d1ee2899",
+  "f": "4145dde2d1ee2899"
+ },
+ "model:drCharge": {
+  "": "d3c3f8f15d1a9159",
+  "f": "d3c3f8f15d1a9159"
+ },
+ "model:drChargeT": {
+  "": "de749b3c3a1be300",
+  "f": "de749b3c3a1be300"
+ },
+ "model:drChargeHE": {
+  "": "4404393140154318",
+  "f": "4404393140154318"
+ },
+ "model:drGrenade": {
+  "": "7d467155ee088bbe",
+  "f": "7d467155ee088bbe"
+ },
+ "model:drBombs": {
+  "": "13e73f60b5074959",
+  "f": "13e73f60b5074959"
+ },
+ "model:drMissile": {
+  "": "3f0126809da6d23c",
+  "f": "3f0126809da6d23c"
+ },
+ "model:dockRack": {
+  "": "831c97e2b8eb7389"
+ },
+ "model:dockHangar": {
+  "": "5359d96b9d96d25c"
+ },
+ "model:dockTubes": {
+  "": "68c640b2c0c23e8f"
+ },
+ "model:cdJam": {
+  "": "91774a119506f348"
+ },
+ "model:cdJamL": {
+  "": "7b21e81579351a6e"
+ },
+ "model:cdDetect": {
+  "": "a87204cf28695e07"
+ },
+ "model:cdRadar": {
+  "": "a81c434498794dd1"
+ },
+ "model:cdGun": {
+  "": "a1b95b2100dc79e3"
+ },
+ "model:cdLaser": {
+  "": "75484f675b4d733f"
+ },
+ "model:cdCage": {
+  "": "1c0fe39f05ae55af"
+ }
+}
