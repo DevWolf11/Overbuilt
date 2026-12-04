@@ -7300,8 +7300,8 @@ function shKitLay(d, ctx) {
     L.notches.push({ x0: X - 0.6, x1: X, z0: Z - 0.6, z1: Z, y0: Y - 0.62, kit: ['searchlight', 'horn'] });
     L.far = { band: [ys, yw, 'win'] };
   } else if (st === 'bridgeL') { // the Bridge: the operations deck below, the pilot house above (wings enclosed to the sides), open wing platforms aft
-    const e = 0.2, th = 0.25, yw = Y - th, yd = -Y + 3.2, ln = lean ? 0.3 : 0;
-    L.e = e; L.roof = { th, e: ln ? 0.3 : 0 }; L.ch = ln ? 0.5 : 0; L.decks = [yd];
+    const e = 0.2, th = 0.25, yw = Y - th, yd = -Y + 3.2, ln = lean ? 0.25 : 0; // (leaning 0.25 m: the window band's back still within 0.5 m of the box face)
+    L.e = e; L.roof = { th, e: ln ? 0.25 : 0 }; L.ch = ln ? 0.5 : 0; L.decks = [yd];
     L.levels = ln ? [[-Y, e, e, e, e], [-Y + 2, e, e, e, e], [yw, e + ln, e + ln, e + ln, e + ln]] : [[-Y, e, e, e, e], [yd + 0.9, e, e, e, e], [yw, e + 0.3, e, e, e]];
     const b0 = ln ? Y - 1.6 : yd + 1.3, b1 = ln ? Y - 0.7 : yw - 0.45;
     add({ k: 'win', f: 'fore', a0: -Z + (ln ? 1.4 : 0.9), a1: Z - (ln ? 1.4 : 0.9), b0, b1, panes: 10 });
@@ -7312,12 +7312,12 @@ function shKitLay(d, ctx) {
     if (!ln) for (const a of [-Z + 2, -Z + 3.5, Z - 3.5, Z - 2]) add({ k: 'port', f: 'fore', a, b: -Y + 1.9, r: 0.2 });
     if (c.aegis) for (const f of ['fore', 'aft']) for (const s of [-1, 1]) add({ k: 'array', f, a: s * (Z - 2.75), b: -Y + 3.6, r: 1.55 }); // (§3.3: four octagonal array faces, the front and rear corners)
     add({ k: 'light', f: 'stbd', a: X - 0.5, b: b1 + 0.1, rgb: 'green' }, { k: 'light', f: 'port', a: X - 0.5, b: b1 + 0.1, rgb: 'red' });
-    if (!ln) for (const s of [-1, 1]) L.notches.push({ x0: -X, x1: -X + 2, z0: s > 0 ? Z - 0.6 : -Z, z1: s > 0 ? Z : -Z + 0.6, y0: yd, bulwark: 1.0, kit: ['searchlight', 'pelorus'] });
+    if (!ln) for (const s of [-1, 1]) L.notches.push({ x0: -X, x1: -X + 2, z0: s > 0 ? Z - 0.6 : -Z, z1: s > 0 ? Z : -Z + 0.6, y0: yd, bulwark: 1.0, cover: true, kit: ['searchlight', 'pelorus'] }); // (cover: the roof runs on over the wing)
     L.far = { band: [b0, b1, 'win'], step: yd };
   } else if (st === 'house' || st === 'hangar') { // the Deckhouse (with the boat bays when bay) and the Helicopter Hangar (its roller door aft)
-    const e = 0.2, th = 0.25, yw = Y - th, hg = st === 'hangar', ln = lean ? 0.3 : 0, yl = -Y + 2.5;
-    L.e = e; L.roof = { th, e: ln ? 0.3 : 0 }; L.ch = ln ? 0.4 : 0;
-    L.levels = ln ? [[-Y, e, e, e, e], [yl, e, e, e, e], [yw, e + ln, e + ln, e + ln, e + ln]] : [[-Y, e, e, e, e], [yw, e, e, e, e]];
+    const e = 0.2, ef = 0.1, th = 0.25, yw = Y - th, hg = st === 'hangar', ln = lean ? 0.25 : 0, yl = -Y + 2.5; // (the end walls 0.1 m in: each side seen whole to its ends from beside her, with the boat bay's open half; the sides 0.2 m, room for their louvres and ladders)
+    L.e = e; L.roof = { th, e: ln ? 0.25 : 0 }; L.ch = ln ? 0.3 : 0;
+    L.levels = ln ? [[-Y, ef, ef, e, e], [yl, ef, ef, e, e], [yw, ef + ln, ef + ln, e + ln, e + ln]] : [[-Y, ef, ef, e, e], [yw, ef, ef, e, e]];
     if (hg) {
       add({ k: 'roller', f: 'aft', a0: -Z + 0.9, a1: Z - 0.9, b1: (ln ? yl : yw) - 0.5 });
       if (free('fore')) add({ k: 'door', f: 'fore', a: Z - 1.6, w: 0.8, h: 1.9 });
@@ -7328,17 +7328,21 @@ function shKitLay(d, ctx) {
       }
     } else {
       const bay = !!c.bay;
-      if (bay) L.bay = { x0: -3, x1: 3, y1: -Y + 2.4, dz: 2.2 };
+      if (bay) L.bay = { x0: -3, x1: 3, y1: -Y + 2.4, dz: 2.15 }; // (2.15 m into a wall 0.2 m in: its back 2.35 m from the box face)
       for (const s of ['stbd', 'port']) {
         if (!ln) for (let i = 0; i < 5; i++) { const a = -X + 1.4 + i * 1.6; if (!bay || a < -3.3 || a > 3.3) add({ k: 'port', f: s, a, b: Y - 1.5, r: 0.2 }); }
         add({ k: 'louvre', f: s, a: bay ? X - 2.2 : -3.6, b: -Y + 1.2, w: 1.0, h: 0.8 }, { k: 'louvre', f: s, a: bay ? -X + 2.6 : -2.4, b: -Y + 1.2, w: 1.0, h: 0.8 });
         if (free(s)) {
           add({ k: 'door', f: s, a: bay ? X - 3.8 : -X + 2.2, w: 0.8, h: 1.9 });
-          if (!bay) add({ k: 'rafts', f: s, a0: X - 4.6, a1: X - 1.2, b0: -Y + 0.3, n: 2, rows: 2 }, { k: 'rafts', f: s, a0: -1.7, a1: 1.7, b0: -Y + 0.3, n: 2, rows: 2 });
+          if (!bay) add({ k: 'rafts', f: s, a0: -1.7, a1: 1.7, b0: -Y + 0.3, n: 2, rows: 2 }); // (§3.2: four canisters a side)
           if (bay) add({ k: 'davit', f: s, a: 0 });
         }
       }
-      for (const f of ['fore', 'aft']) if (free(f)) { add({ k: 'door', f, a: f === 'fore' ? 2.4 : -2.4, w: 0.8, h: 1.9 }); if (!ln) add({ k: 'ladder', f, a: f === 'fore' ? -Z + 1.2 : Z - 1.2, h: yw + Y }); }
+      for (const f of ['fore', 'aft']) if (free(f)) { // (a door in each free end; the ladder up at that end on the side beside it: the ends' walls stand too near the box for one)
+        const sd = f === 'fore' ? 'stbd' : 'port';
+        add({ k: 'door', f, a: f === 'fore' ? 2.4 : -2.4, w: 0.8, h: 1.9 });
+        if (!ln && free(sd)) add({ k: 'ladder', f: sd, a: f === 'fore' ? X - 0.6 : -X + 0.6, h: yw + Y });
+      }
     }
     L.far = {};
   } else if (st === 'shStealth') { // the Stealth Superstructure: facets about a knuckle, a raked front with the flush window band
@@ -7361,7 +7365,7 @@ function shKitLay(d, ctx) {
     L.pad = { hw: dk.hw, hl: dk.hl, circle: { x: 0, r: R, t: 0.4 }, lineUp: { t: 0.4 }, edge: { inset: 0.3, t: 0.4 }, groove: { x0: -R * 0.9, x1: R * 0.9, w: 0.35, d: 0.06 }, net: { z0: dk.hw, z1: Z, drop: 0.3 }, lights: Math.max(4, Math.round(w / 2.2)) };
     L.far = {};
   } else if (st === 'console') { // the Helm Console: its body, a curved windscreen, the wheel, a binnacle, a leaning post, a pintle post to its top
-    L.con = { body: [-X + 0.12, X - 0.06, -Y, -Y + 0.92], dash: 0.22, screen: { x: X - 0.06, y0: -Y + 0.92, y1: Y - 0.12, rake: 0.18 }, post: { x: 0, r: 0.05 }, lean: -X + 0.18, seat: true };
+    L.con = { body: [-X + 0.02, X - 0.06, -Y, -Y + 0.92], dash: 0.22, screen: { x: X - 0.06, y0: -Y + 0.92, y1: Y - 0.03, rake: 0.18 }, post: { x: 0, r: 0.05 }, lean: -X + 0.18, seat: true };
     L.far = {};
   } else if (st === 'lattice') { // the Lattice Mast: a truss raked aft (or, aegis, a raked tripod), platforms, yards, domes, a top block
     const aeg = !!c.aegis;

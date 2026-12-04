@@ -2954,7 +2954,7 @@ const Parts3D = (() => {
     const C = [[-X + I('aft'), -Z + I('port')], [X - I('fore'), -Z + I('port')], [X - I('fore'), Z - I('stbd')], [-X + I('aft'), Z - I('stbd')]], out = [];
     for (let k = 0; k < 4; k++) {
       const [cx, cz] = C[k], aftC = k === 0 || k === 3, portC = k <= 1;
-      const q = L.notches.find((n) => ny >= n.y0 - 1e-6 && (aftC ? n.x0 <= -X + 1e-6 : n.x1 >= X - 1e-6) && (portC ? n.z0 <= -Z + 1e-6 : n.z1 >= Z - 1e-6));
+      const q = L.notches.find((n) => !(o.roof && n.cover) && ny >= n.y0 - 1e-6 && (aftC ? n.x0 <= -X + 1e-6 : n.x1 >= X - 1e-6) && (portC ? n.z0 <= -Z + 1e-6 : n.z1 >= Z - 1e-6));
       if (q) { const ix = aftC ? q.x1 + ex : q.x0 - ex, iz = portC ? q.z1 + ex : q.z0 - ex; if (k % 2 === 0) out.push([cx, iz], [ix, iz], [ix, cz]); else out.push([ix, cz], [ix, iz], [cx, iz]); }
       else if (ch > 0) { const P = C[(k + 3) % 4], N = C[(k + 1) % 4], up = (A) => { const dx = A[0] - cx, dz = A[1] - cz, l = Math.hypot(dx, dz) || 1; return [cx + (dx / l) * ch, cz + (dz / l) * ch]; }; out.push(up(P), up(N)); }
       else out.push([cx, cz]);
@@ -3010,7 +3010,7 @@ const Parts3D = (() => {
   // a compact searchlight (near) for a notch: pedestal, yoke and drum along +x (local), its lens forward
   function shLamp(at, r) {
     const g = SG(null), [x, y, z] = at, yc = y + 0.12 + r;
-    g.cyl([x, y, z], [x, y + 0.12, z], 0.05, 0.05, SC.steelDark, { seg: 8, caps: [false, true] }).cyl([x - r * 1.1, yc, z], [x + r * 0.9, yc, z], r, r, SC.white, { seg: 12 }).cyl([x + r * 0.9, yc, z], [x + r * 0.9 + 0.04, yc, z], r * 0.8, r * 0.8, SC.lamp, { seg: 12, caps: [false, true] });
+    g.cyl([x, y, z], [x, y + 0.12, z], 0.05, 0.05, SC.steelDark, { seg: 8, caps: [false, true] }).cyl([x - r * 1.1, yc, z], [x + r * 0.9, yc, z], r, r, SC.white, { seg: 12 }).cyl([x + r * 0.9, yc, z], [x + r * 0.9 + 0.04, yc, z], r * 0.8, r * 0.8, SC.lamp, { seg: 12, caps: [false, true], phase: Math.PI / 12 }); // (the lens's facets between the drum's: never a step under 3 cm beside them)
     for (const s of [-1, 1]) g.box(x - 0.03, x + 0.03, y + 0.1, yc, z + s * (r + 0.005), z + s * (r + 0.04), SC.steelDark, '-y');
     return g.pieces('near');
   }
@@ -3090,8 +3090,8 @@ const Parts3D = (() => {
       cuts.push([f, shHole(M, f, [[Math.min(ua, ub), 0], [Math.max(ua, ub), 0], [Math.max(ua, ub), vl], [Math.min(ua, ub), vl]]), SC.winBack]);
     }
     for (const n of L.notches) { // what stands in a notch
-      const zc = n.z1 >= Z - 1e-6 ? (n.z0 + Math.min(n.z1, Z - L.e)) / 2 : (Math.max(n.z0, -Z + L.e) + n.z1) / 2, aftN = n.x0 <= -X + 1e-6;
-      if (n.kit.includes('searchlight')) list.push(...shLamp([aftN ? n.x0 + 1.0 : n.x0 + 0.22, n.y0, zc], aftN ? 0.13 : 0.1));
+      const bw = n.bulwark ? 0.08 : 0, zc = n.z1 >= Z - 1e-6 ? (n.z0 + Math.min(n.z1, Z - L.e) - bw) / 2 : (Math.max(n.z0, -Z + L.e) + bw + n.z1) / 2, aftN = n.x0 <= -X + 1e-6; // (between the wall and the bulwark)
+      if (n.kit.includes('searchlight')) list.push(...shLamp([aftN ? n.x0 + 1.0 : n.x0 + 0.22, n.y0, zc], 0.1));
       if (n.kit.includes('horn')) { const hg = SG(null), x = n.x0 + 0.08, y = n.y0 + 0.45; hg.cyl([x, n.y0, zc], [x, y, zc], 0.025, 0.025, SC.steelDark, { seg: 6, caps: [false, false] }).cyl([x - 0.06, y, zc], [x + 0.2, y, zc], 0.03, 0.08, SC.k(paint, 0.95), { seg: 10 }); list.push(...hg.pieces('fine')); }
       if (n.kit.includes('pelorus')) { const pg = SG(null), x = n.x0 + 1.6; pg.cyl([x, n.y0, zc], [x, n.y0 + 1.0, zc], 0.05, 0.05, SC.steelDark, { seg: 8, caps: [false, false] }).cyl([x, n.y0 + 1.0, zc], [x, n.y0 + 1.1, zc], 0.13, 0.13, SC.bronze, { seg: 12 }); list.push(...pg.pieces('fine')); }
     }
@@ -3221,16 +3221,17 @@ const Parts3D = (() => {
         const ya = -Y + ((yt + Y) * (i - 1)) / nb + (i === 1 ? 0.12 : 0), yb = -Y + ((yt + Y) * i) / nb - (i === nb ? 0.12 : 0);
         for (let l = 0; l < n; l++) {
           const l1 = (l + 1) % n;
-          if (i < nb) mid.rod(at(l, yb), at(l1, yb), M.r * 0.55, col(yb), 6);
-          near.rod(at(l, ya), at(l1, yb), M.r * 0.5, col((ya + yb) / 2), 6);
+          // (each face's hexagons turned its own way: two braces meeting at a leg never share a plane)
+          if (i < nb) mid.cyl(at(l, yb), at(l1, yb), M.r * 0.55, M.r * 0.55, col(yb), { seg: 6, smooth: false, phase: Math.PI / 18 + (l * Math.PI) / (6 * n) });
+          near.cyl(at(l, ya), at(l1, yb), M.r * 0.5, M.r * 0.5, col((ya + yb) / 2), { seg: 6, smooth: false, phase: Math.PI / 12 + (l * Math.PI) / (6 * n) });
         }
       }
-      const cxAt = (y) => legs.reduce((s, _, l) => s + at(l, y)[0], 0) / legs.length, P = M.plat[0], ox = cxAt(P.y), pr = P.r, pz = Math.min(pr, Z - 0.42);
+      const cxAt = (y) => legs.reduce((s, _, l) => s + at(l, y)[0], 0) / legs.length, P = M.plat[0], ox = cxAt(P.y), pr = Math.min(P.r, X - 0.02 - Math.abs(ox)), pz = Math.min(pr, Z - 0.42);
       mid.box(ox - pr, ox + pr, P.y - 0.08, P.y, -pz, pz, SC.k(paint, 0.92));
-      for (const dm of M.domes) { const z = Math.sign(dm.z) * (pz + 0.2), r = Math.min(dm.r, 0.2); mid.box(ox - 0.15, ox + 0.15, P.y - 0.08, P.y, Math.min(Math.sign(dm.z) * pz, z + 0.08 * Math.sign(dm.z)), Math.max(Math.sign(dm.z) * pz, z + 0.08 * Math.sign(dm.z)), SC.k(paint, 0.92), dm.z > 0 ? '-z' : '+z'); mid.cyl([ox, P.y, z], [ox, P.y + 0.1, z], 0.05, 0.05, SC.steelDark, { seg: 6, caps: [false, false] }).lathe([[r, P.y + 0.1], [r, P.y + 0.1 + r * 0.6], [r * 0.7, P.y + 0.1 + r * 1.3], [0.001, P.y + 0.1 + r * 1.55]].map(([q, y]) => [q, y]), SC.white, { seg: 12 }); }
+      for (const dm of M.domes) { const z = Math.sign(dm.z) * (pz + 0.2), r = Math.min(dm.r, 0.2); mid.box(ox - 0.15, ox + 0.15, P.y - 0.08, P.y, Math.min(Math.sign(dm.z) * pz, z + 0.08 * Math.sign(dm.z)), Math.max(Math.sign(dm.z) * pz, z + 0.08 * Math.sign(dm.z)), SC.k(paint, 0.92), dm.z > 0 ? '-z' : '+z'); mid.cyl([ox, P.y, z], [ox, P.y + 0.1, z], 0.05, 0.05, SC.steelDark, { seg: 6, caps: [false, false] }).place([ox, 0, z]).lathe([[r, P.y + 0.1], [r, P.y + 0.1 + r * 0.6], [r * 0.7, P.y + 0.1 + r * 1.3], [0.001, P.y + 0.1 + r * 1.55]].map(([q, y]) => [q, y]), SC.white, { seg: 12 }).frame(); }
       mid.frame();
       fine.frame();
-      const rp = [[ox - pr + 0.04, P.y, -pz + 0.04], [ox + pr - 0.04, P.y, -pz + 0.04], [ox + pr - 0.04, P.y, pz - 0.04], [ox - pr + 0.04, P.y, pz - 0.04], [ox - pr + 0.04, P.y, -pz + 0.04]];
+      const ri = 0.07, rp = [[ox - pr + ri, P.y, -pz + ri], [ox + pr - ri, P.y, -pz + ri], [ox + pr - ri, P.y, pz - ri], [ox - pr + ri, P.y, pz - ri], [ox - pr + ri, P.y, -pz + ri + 0.9]]; // (open at the aft port corner: the way up)
       list.push(...FIT.railRun(rp, { h: 0.9, n: 2, step: 1.0, S: Sk }));
       const Yd = M.yard, yx = cxAt(Yd.y);
       mid.cyl([yx, Yd.y, -Yd.half], [yx, Yd.y, Yd.half], 0.05, 0.05, paint, { seg: 6 });
@@ -3260,25 +3261,28 @@ const Parts3D = (() => {
     list.push(...g.pieces('mid'));
     const gt = SG(null), slot = [[G.x0, -G.w / 2], [G.x1, -G.w / 2], [G.x1, G.w / 2], [G.x0, G.w / 2]];
     gt.quad([-X, Y, -hw], [-X, Y, hw], [X, Y, hw], [X, Y, -hw], SC.nonSkid);
-    const top = cutColour(gt.take().vc, [slot], null, 'plan');
-    const rect = (x0, x1, z0, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], disc = (r, n = 40) => Array.from({ length: n }, (_, k) => [P.circle.x + r * Math.cos((k / n) * TAU), r * Math.sin((k / n) * TAU)]);
+    const plain = gt.take().vc, top = cutColour(plain, [slot], null, 'plan');
+    const rect = (x0, x1, z0, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], disc = (r, n = 28) => Array.from({ length: n }, (_, k) => [P.circle.x + r * Math.cos((k / n) * TAU), r * Math.sin((k / n) * TAU)]);
     const E = P.edge, R = P.circle.r, t = P.circle.t;
-    let marked = cutColour(top, [rect(-X + E.inset, X - E.inset, -hw + E.inset, hw - E.inset)], SC.white, 'plan');
+    // (cut in the order that leaves the fewest triangles: the edge line, the circle, the line-up line, the tie-down spots,
+    // the groove's slot last, as the plain top has it)
+    let marked = cutColour(plain, [rect(-X + E.inset, X - E.inset, -hw + E.inset, hw - E.inset)], SC.white, 'plan');
     marked = cutColour(marked, [rect(-X + E.inset + E.t, X - E.inset - E.t, -hw + E.inset + E.t, hw - E.inset - E.t)], SC.nonSkid, 'plan');
-    marked = cutColour(marked, [rect(-X + E.inset + E.t + 0.6, X - E.inset - E.t - 0.6, -P.lineUp.t / 2, P.lineUp.t / 2)], SC.white, 'plan');
     marked = cutColour(marked, [disc(R + t / 2)], SC.yellow, 'plan');
     marked = cutColour(marked, [disc(R - t / 2)], SC.nonSkid, 'plan');
+    marked = cutColour(marked, [rect(-X + E.inset + E.t + 0.6, X - E.inset - E.t - 0.6, -P.lineUp.t / 2, P.lineUp.t / 2)], SC.white, 'plan');
     const spots = [];
     for (const [x, z] of [[-R * 0.55, -R * 0.55], [R * 0.55, -R * 0.55], [-R * 0.55, R * 0.55], [R * 0.55, R * 0.55], [0, -R * 0.75], [0, R * 0.75]]) spots.push(rect(x - 0.15, x + 0.15, z - 0.15, z + 0.15));
     marked = cutColour(marked, spots, SC.k(SC.nonSkid, 0.7), 'plan');
+    marked = cutColour(marked, [slot], null, 'plan');
     list.push([top, 'shipVC', 'midOnly'], [marked, 'shipVC', 'near']);
     // edge lights on the deck's sides, the nets: a frame along the outer edge, struts out to it, strands between (fine)
     const fn = SG(null);
-    for (let i = 0; i < P.lights; i++) { const x = -X + 0.5 + ((2 * X - 1) * i) / (P.lights - 1); for (const s of [-1, 1]) fn.box(x - 0.08, x + 0.08, yt + 0.02, Y - 0.02, s * hw, s * (hw + 0.06), i % 2 ? SC.navGreen : SC.lamp, s > 0 ? '-z' : '+z'); }
+    for (let i = 0; i < P.lights; i++) { const x = -X + 0.5 + ((2 * X - 1) * i) / (P.lights - 1); for (const s of [-1, 1]) fn.box(x - 0.08, x + 0.08, yt, Y, s * hw, s * (hw + 0.06), i % 2 ? SC.navGreen : SC.lamp, s > 0 ? '-z' : '+z'); }
     const zo = Z - 0.04, yo = Y - 0.06 - P.net.drop;
     for (const s of [-1, 1]) {
       fn.cyl([-X + 0.1, yo, s * zo], [X - 0.1, yo, s * zo], 0.03, 0.03, SC.steelDark, { seg: 6 });
-      for (let x = -X + 0.1; x <= X - 0.1 + 1e-6; x += (2 * X - 0.2) / 8) fn.rod([x, Y - 0.08, s * (hw + 0.07)], [x, yo, s * zo], 0.03, SC.steelDark, 5);
+      for (let x = -X + 0.3; x <= X - 0.3 + 1e-6; x += (2 * X - 0.6) / 8) fn.rod([x, Y - 0.08, s * (hw + 0.07)], [x, yo, s * zo], 0.03, SC.steelDark, 5);
       for (let x = -X + 0.4; x < X - 0.2; x += 0.5) fn.rod([x, Y - 0.1, s * (hw + 0.08)], [x, yo + 0.04, s * (zo - 0.05)], 0.02, SC.k(SC.steelDark, 1.3), 4);
     }
     list.push(...fn.pieces('fine'));
@@ -3293,14 +3297,16 @@ const Parts3D = (() => {
     g.box(-0.1, 0.1, Y - 0.04, Y, -0.3, 0.3, SC.steelDark).cyl([0, by1, 0], [0, Y - 0.04, 0], C.post.r, C.post.r, SC.steelDark, { seg: 8, caps: [false, false] }); // (the pintle post and its plate)
     list.push(...g.pieces('mid'));
     // the screens: a raked front from the dash's front edge, side screens back from it (glass, both faces)
-    const S0 = C.screen, xs0 = S0.x, xs1 = S0.x - S0.rake, ya = S0.y0, yb = S0.y1, za = Z - 0.03, xs = -X + 0.3, gl = SG(null);
+    const S0 = C.screen, xs0 = S0.x, xs1 = S0.x - S0.rake, ya = S0.y0, yb = S0.y1, za = Z - 0.08, xs = -X + 0.22, gl = SG(null); // (8 cm in: its frame's flats 3.5 cm inside the body's sides)
     const glass = (a, b, c, e) => { gl.quad(a, b, c, e, SC.white); gl.quad(e, c, b, a, SC.white); };
     glass([xs0, ya, za], [xs0, ya, -za], [xs1, yb, -za], [xs1, yb, za]);
     for (const s of [-1, 1]) glass([xs, ya, s * za], [xs0, ya, s * za], [xs1, yb, s * za], [xs, yb, s * za]);
     list.push(...gl.pieces('mid', null, 'glass'));
     const fr = SG(null), fc = SC.k(SC.white, 0.85);
-    fr.rod([xs1, yb, -za], [xs1, yb, za], 0.025, fc, 6);
-    for (const s of [-1, 1]) fr.rod([xs0, ya, s * za], [xs1, yb, s * za], 0.025, fc, 6).rod([xs1, yb, s * za], [xs, yb, s * za], 0.025, fc, 6).rod([xs, ya, s * za], [xs, yb, s * za], 0.025, fc, 6);
+    // (the top frame across, turned so its flats are never in the side frames' planes, its ends past the side screens; the
+    // side frames open-ended, their ends inside it, the body and the bolster)
+    fr.cyl([xs1, yb, -za - 0.03], [xs1, yb, za + 0.03], 0.025, 0.025, fc, { seg: 6, smooth: false, phase: Math.PI / 6 });
+    for (const s of [-1, 1]) fr.cyl([xs0, ya, s * za], [xs1, yb, s * za], 0.025, 0.025, fc, { seg: 6, smooth: false, caps: [false, false], phase: Math.PI / 12 }).cyl([xs1, yb, s * za], [xs, yb, s * za], 0.025, 0.025, fc, { seg: 6, smooth: false, caps: [false, false] });
     fr.rod([xs1 - 0.12, yb - 0.1, -0.3], [xs1 - 0.12, yb - 0.1, 0.3], 0.02, SC.steelDark, 6); // (the grab rail inside the screen)
     list.push(...fr.pieces('fine'));
     const nr = SG(null), wx = bx1 - 0.3, wy = by1 + 0.18;
