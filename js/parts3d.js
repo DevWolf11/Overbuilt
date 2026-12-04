@@ -3125,12 +3125,13 @@ const Parts3D = (() => {
   // flaring back out to the box at a top raked 0.44 m down aft, two uptakes standing out of it to the box top with rims and
   // their dark mouths, louvred intake grilles let into each side, a whistle, the ladder up its aft face
   function shFunnel(d, Sk) {
-    const X = d.w / 2, Y = d.h / 2, Z = (d.depth || d.w) / 2, paint = SC.paint(Sk), list = [], L = shKitLay(d), F = L.funnel, rc = 0.6, rk = F.rake;
+    const X = d.w / 2, Y = d.h / 2, Z = (d.depth || d.w) / 2, paint = SC.paint(Sk), list = [], L = shKitLay(d), F = L.funnel, rc = 0.45, rk = F.rake;
     const xb0 = -X + 0.2, xb1 = X - 0.02, zb = Z - 0.02, cx = (xb0 + xb1) / 2, xt0 = -X + 0.03, xt1 = X - 0.03, zt = Z - 0.03;
     const rr = (x0, x1, z, r) => { const out = [], C = [[x1 - r, z - r, 0], [x0 + r, z - r, Math.PI / 2], [x0 + r, -z + r, Math.PI], [x1 - r, -z + r, 1.5 * Math.PI]]; for (const [ax, az, a0] of C) for (let k = 0; k <= 3; k++) { const a = a0 + (k / 3) * (Math.PI / 2); out.push([ax + r * Math.cos(a), az + r * Math.sin(a), Math.cos(a), Math.sin(a)]); } return out; }; // ([x, z, nx, nz]: anticlockwise from the fore starboard corner)
     const B0 = rr(xb0, xb1, zb, rc), T0 = rr(xt0, xt1, zt, rc), m = B0.length, yTop = (x) => Y - 0.04 - (rk * (xt1 - x)) / (xt1 - xt0);
     const sAt = (y) => 1 - (F.tp * (y + Y)) / d.h, P = (k, y) => { const s = sAt(y); return [cx + (B0[k][0] - cx) * s, y, B0[k][1] * s]; };
-    const yc = T0.map(([x]) => yTop(x) - F.cap);
+    // (the cap's foot on a plane raked as its top, at each point's own place on the tapered casing: its facets flat)
+    const yc = B0.map(([x0]) => { let y = yTop(x0) - F.cap; for (let i = 0; i < 6; i++) y = yTop(cx + (x0 - cx) * sAt(y)) - F.cap; return y; });
     const g = SG(Sk);
     // the casing, in columns (one per outline point, its normal the outline's): the foot band, then up to the cap
     for (let k = 0; k < m; k++) {
@@ -3166,12 +3167,19 @@ const Parts3D = (() => {
       for (let y = gy0 + 0.05; y + 0.05 <= gy1 - 0.05 + 1e-6; y += 0.15) grill.box(gx0, gx1, y, y + 0.05, Math.min(zbk, zbk + s * 0.06), Math.max(zbk, zbk + s * 0.06), SC.k(paint, 0.88));
     }
     // the cap: from the casing's top outline flaring out to the box, black; its top a plane raked aft
-    const gc = SG(null), soot = SC.soot;
+    // The cap: its top ring, and its foot ring that ring scaled down about one point (so each facet is flat) to sit 3.5 cm
+    // inside the casing's top all round, on the casing's raked top plane; a ledge in that plane between them
+    const gc = SG(null), soot = SC.soot, bk = rk / (xt1 - xt0), ak = Y - 0.04 - bk * xt1, sMin = Math.min(...yc.map(sAt));
+    const nu = Math.min((((xb1 - xb0) / 2) * sMin - 0.035) / ((xt1 - xt0) / 2), (zb * sMin - 0.035) / zt), cxt = (xt0 + xt1) / 2;
+    const a2x = (cx - nu * cxt) / (1 - nu), a2y = ak + bk * a2x - F.cap / (1 - nu);
+    const Q = T0.map(([x, z]) => [a2x + nu * (x - a2x), a2y + nu * (yTop(x) - a2y), nu * z]);
+    gc.region();
+    { const ln = [-bk, 1, 0], lc = SC.k(soot, 0.8); for (let k = 0; k < m; k++) { const k1 = (k + 1) % m, q = [gc.v(P(k, yc[k]), ln, lc), gc.v(P(k1, yc[k1]), ln, lc), gc.v(Q[k1], ln, lc), gc.v(Q[k], ln, lc)]; gc.tw(q[0], q[1], q[2], ln).tw(q[0], q[2], q[3], ln); } }
     for (let k = 0; k < m; k++) {
       const k1 = (k + 1) % m;
       gc.region();
       const n0 = [T0[k][2], -0.25, T0[k][3]], n1 = [T0[k1][2], -0.25, T0[k1][3]];
-      const q = [gc.v(P(k, yc[k]), n0, soot), gc.v(P(k1, yc[k1]), n1, soot), gc.v([T0[k1][0], yTop(T0[k1][0]), T0[k1][1]], n1, soot), gc.v([T0[k][0], yTop(T0[k][0]), T0[k][1]], n0, soot)];
+      const q = [gc.v(Q[k], n0, soot), gc.v(Q[k1], n1, soot), gc.v([T0[k1][0], yTop(T0[k1][0]), T0[k1][1]], n1, soot), gc.v([T0[k][0], yTop(T0[k][0]), T0[k][1]], n0, soot)];
       const w = [(T0[k][2] + T0[k1][2]) / 2, 0, (T0[k][3] + T0[k1][3]) / 2];
       gc.tw(q[0], q[1], q[2], w).tw(q[0], q[2], q[3], w);
     }
@@ -3321,11 +3329,39 @@ const Parts3D = (() => {
   // outboard (cowl, leg, plate, gearcase, propeller and bracket, all swinging: rig.shOut); a waterjet (duct, flange and
   // intake grille fixed; nozzle, bucket and its arms swinging: rig.shJet); hydrofoils (struts, the foil and its flap,
   // pods and fairings, by height grey, boot-top and antifouling)
+  // The corners of a closed 2D section kept where it turns by deg° or more (the smallest turn dropped first, again and
+  // again): a foil's facets near its trailing edge, nearly flat, stood as steps under 3 cm between neighbours
+  function shThin(pts, deg) {
+    const keep = pts.map((_, i) => i), lim = (deg * Math.PI) / 180;
+    const turn = (j) => { const n = keep.length, a = pts[keep[(j + n - 1) % n]], b = pts[keep[j]], c = pts[keep[(j + 1) % n]]; return Math.abs(Math.atan2((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]), (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]))); };
+    while (keep.length > 4) { let w = -1, wt = lim; for (let j = 0; j < keep.length; j++) { const t = turn(j); if (t < wt) { wt = t; w = j; } } if (w < 0) break; keep.splice(w, 1); }
+    return keep;
+  }
+  // a screw's blade: a lens section at the root and the tip, untwisted, its thickness scaled with its chord, so every
+  // facet is a flat trapezoid and each turns from its neighbour by 15° or more (bladeGeo's ellipse and its 1 cm tip band
+  // stood steps under 3 cm on the blade's flat faces)
+  const SH_LENS = [[0, 0], [0.22, 0.75], [0.62, 0.75], [1, 0], [0.62, -0.75], [0.22, -0.75]];
+  function shBlade(r0, r1, c0, c1, th, p, col) {
+    const co = Math.cos(p), si = Math.sin(p), A = [0, -si, co], B = [0, co, si], pos = [];
+    const ring = (r, c) => SH_LENS.map(([f, q]) => { const a = (f - 0.3) * c, b = q * th * (c / c0); return [r + A[0] * a + B[0] * b, A[1] * a + B[1] * b, A[2] * a + B[2] * b]; });
+    const R0 = ring(r0, c0), R1 = ring(r1, c1), m = SH_LENS.length, tri = (a, b, c) => pos.push(...a, ...b, ...c);
+    for (let k = 0; k < m; k++) { const k1 = (k + 1) % m; tri(R0[k], R0[k1], R1[k1]); tri(R0[k], R1[k1], R1[k]); }
+    for (let k = 1; k + 1 < m; k++) { tri(R0[0], R0[k + 1], R0[k]); tri(R1[0], R1[k], R1[k + 1]); }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.computeVertexNormals();
+    // (the winding out: the first side face's normal away from the blade's axis line)
+    const P = geo.attributes.position.array, u = [P[3] - P[0], P[4] - P[1], P[5] - P[2]], v = [P[6] - P[0], P[7] - P[1], P[8] - P[2]], n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const mid = [(R0[0][0] + R0[1][0] + R1[1][0]) / 3, (R0[0][1] + R0[1][1] + R1[1][1]) / 3, (R0[0][2] + R0[1][2] + R1[1][2]) / 3], ax = [mid[0], A[1] * 0.2 * c0, A[2] * 0.2 * c0];
+    if (n[0] * (mid[0] - ax[0]) + n[1] * (mid[1] - ax[1]) + n[2] * (mid[2] - ax[2]) < 0) { for (let i = 0; i < P.length; i += 9) for (let q = 0; q < 3; q++) { const t = P[i + 3 + q]; P[i + 3 + q] = P[i + 6 + q]; P[i + 6 + q] = t; } geo.computeVertexNormals(); }
+    void col;
+    return geo;
+  }
   function shDrive(d, Sk) {
     const w = d.w, h = d.h, D = d.depth || w, st = d.style, paint = SC.paint(Sk);
     if (st === 'screw') {
       const L = shKitLay(d), R = h / 2 - 0.01, hb = Math.min(0.2, w * 0.32), rot = SG(null), fix = SG(null);
-      for (let i = 0; i < L.screw.n; i++) rot.add(bladeGeo(hb * 0.8, R, Math.min(0.62, R * 0.62) * (4 / L.screw.n) ** 0.5, Math.min(0.5, R * 0.48) * (4 / L.screw.n) ** 0.5, Math.min(0.05, w * 0.08), 0.75, 0.35, 'xz', SC.bronze, SC.bronze, 0.01).rotateZ(-L.screw.skew * 0.25).rotateY((i * TAU) / L.screw.n).rotateZ(-Math.PI / 2), SC.bronze);
+      for (let i = 0; i < L.screw.n; i++) rot.add(shBlade(hb * 0.8, R, Math.min(0.62, R * 0.62) * (4 / L.screw.n) ** 0.5, Math.min(0.5, R * 0.48) * (4 / L.screw.n) ** 0.5, Math.min(0.05, w * 0.08), 0.45, SC.bronze).rotateZ(-L.screw.skew * 0.25).rotateY((i * TAU) / L.screw.n).rotateZ(-Math.PI / 2), SC.bronze);
       rot.frame([0, 0, 0], [0, 0, 1], [1, 0, 0], [0, 1, 0]).lathe([[0.001, -w * 0.5], [hb * 0.6, -w * 0.42], [hb * 1.05, -w * 0.2], [hb * 1.05, w * 0.12], [hb * 0.8, w * 0.2]], SC.bronze, { seg: 18, crease: 0.5 });
       fix.cyl([w * 0.2, 0, 0], [w * 0.5, 0, 0], hb * 0.45, hb * 0.45, SC.steelDark, { seg: 12, caps: [false, true] });
       const fixN = SG(null);
@@ -3334,7 +3370,7 @@ const Parts3D = (() => {
     }
     if (st === 'rudder') {
       const L = shRudderLay(d), c = L.le - L.te, g = SG(null), sec = (sc) => FOIL.map(([f, t]) => [L.le - f * c * sc - L.xs, ((t * L.t) / 2) * 0.98 * sc]);
-      const A = sec(0.82), B = sec(1), m = A.length;
+      const ki = shThin(sec(1), 2.5), A = ki.map((i) => sec(0.82)[i]), B = ki.map((i) => sec(1)[i]), m = A.length;
       for (let k = 0; k < m; k++) {
         const k1 = (k + 1) % m, n = [B[k1][1] - B[k][1], 0, -(B[k1][0] - B[k][0])], cx = B.reduce((s, p) => s + p[0], 0) / m;
         if (n[0] * ((B[k][0] + B[k1][0]) / 2 - cx) + n[2] * ((B[k][1] + B[k1][1]) / 2) < 0) { n[0] = -n[0]; n[2] = -n[2]; }
@@ -3345,8 +3381,10 @@ const Parts3D = (() => {
       g.region(); { const ia = A.map(([x, z]) => g.v([x, L.bot, z], [0, -1, 0], SC.red)); for (let k = 1; k + 1 < m; k++) g.tw(ia[0], ia[k], ia[k + 1], [0, -1, 0]); }
       g.region(); { const ib = B.map(([x, z]) => g.v([x, L.top, z], [0, 1, 0], SC.k(SC.red, 0.9))); for (let k = 1; k + 1 < m; k++) g.tw(ib[0], ib[k], ib[k + 1], [0, 1, 0]); }
       g.cyl([0, L.top, 0], [0, h / 2, 0], L.rs, L.rs, SC.steelDark, { seg: 12, caps: [false, true] });
-      const n2 = SG(null), pz = Math.min(D / 2 - 0.005, L.t * 0.5 + 0.05), px = Math.min(c * 0.18, 0.5);
-      n2.box(-px, px, L.top, L.top + Math.min(0.12, (h / 2 - L.top) * 0.4), -pz, pz, SC.steelDark, '-y'); // (the palm)
+      const n2 = SG(null), px = Math.min(c * 0.18, 0.5), hp = Math.min(0.12, (h / 2 - L.top) * 0.4);
+      // (the palm: a plate wider than the blade where the box has room; else a round boss, its facets never parallel the blade's)
+      if (D / 2 - 0.005 >= L.t * 0.49 + 0.035) n2.box(-px, px, L.top, L.top + hp, -Math.min(D / 2 - 0.005, L.t * 0.5 + 0.05), Math.min(D / 2 - 0.005, L.t * 0.5 + 0.05), SC.steelDark, '-y');
+      else n2.cyl([0, L.top, 0], [0, L.top + hp, 0], Math.min(D / 2 - 0.005, px), Math.min(D / 2 - 0.005, px), SC.steelDark, { seg: 8, smooth: false, caps: [false, true] });
       const u = 0.7, ht = shFoilT(u, L.t) * 0.98, ax = L.le - u * c - L.xs, ay = L.bot + (L.top - L.bot) * 0.3;
       if (ht + 0.04 <= D / 2 - 0.002) for (const s of [-1, 1]) n2.box(ax - 0.12, ax + 0.12, ay - 0.06, ay + 0.06, s > 0 ? ht - 0.01 : -ht - 0.035, s > 0 ? ht + 0.035 : -ht + 0.01, SC.salt); // (zinc anodes)
       return node([], [node([...g.pieces('mid'), ...n2.pieces('near')], [], { role: 'shRud', pos: [L.xs, 0, 0] })]);
@@ -3358,8 +3396,8 @@ const Parts3D = (() => {
       sw.box(L.plate.x0 - cl, L.plate.x1 - cl, L.plate.y, L.plate.y + 0.04, -Math.min(D * 0.4, 0.2), Math.min(D * 0.4, 0.2), SC.k(SC.lowVis, 0.9));
       sw.add(new THREE.CapsuleGeometry(Hb.r, (G.x1 - G.x0) * 1.2, 4, 10).rotateZ(Math.PI / 2).translate((G.x0 + G.x1) / 2 - cl, Hb.y, 0), SC.k(SC.lowVis, 0.9));
       for (let i = 0; i < 3; i++) sw.add(new THREE.BoxGeometry(0.03, Hb.R - Hb.r, 0.12).translate(0, Hb.r + (Hb.R - Hb.r) / 2, 0).rotateY(0.4).rotateX((i * TAU) / 3).translate(Hb.x - cl, Hb.y, 0), SC.k(SC.steelDark, 1.3));
-      sw.box(0.0, 0.08, G.y1 - 0.32, G.y1 - 0.02, -0.09, 0.09, SC.steelDark); // (the swivel bracket on its stock)
-      fix.box(cl + 0.09, w / 2, G.y1 - 0.4, G.y1 - 0.06, -0.12, 0.12, SC.steelDark);
+      sw.box(0.0, 0.04, G.y1 - 0.32, G.y1 - 0.02, -0.09, 0.09, SC.steelDark); // (the swivel bracket on its stock)
+      fix.box(cl + 0.04, w / 2, G.y1 - 0.4, G.y1 - 0.06, -0.12, 0.12, SC.steelDark);
       return node(fix.pieces('mid'), [node(sw.pieces('mid'), [], { role: 'shOut', pos: [cl, 0, 0] })]);
     }
     if (st === 'waterjet') {
@@ -3373,7 +3411,7 @@ const Parts3D = (() => {
       return node([...fix.pieces('mid'), ...fn.pieces('fine')], [node(sw.pieces('mid'), [], { role: 'shJet', pos: [L.xn, 0, 0] })]);
     }
     // the hydrofoils
-    const L = shFoilLay(d), sec = (c, th) => FOIL.map(([f, k]) => [c / 2 - f * c, ((k * th) / 2) * 0.98]), g = SG(null), yA = L.top - (L.top - L.yf) * 0.3, yB = yA - 0.25;
+    const L = shFoilLay(d), sec = (c, th) => { const P = FOIL.map(([f, k]) => [c / 2 - f * c, ((k * th) / 2) * 0.98]); return shThin(P, 2.5).map((i) => P[i]); }, g = SG(null), yA = L.top - (L.top - L.yf) * 0.3, yB = yA - 0.25;
     for (const z of L.zs) for (const [y0, y1, rgb] of [[yA, L.top, paint], [yB, yA, SC.boot], [L.yf, yB, SC.red]]) g.add(prismY(sec(L.sc, L.st), y0, y1).translate(0, 0, z), rgb);
     const cm = L.c * 0.72, cf = L.c * 0.24;
     g.add(prismY(sec(cm, L.t), -L.span, L.span).rotateX(Math.PI / 2).translate(L.c / 2 - cm / 2, L.yf, 0), SC.red);
@@ -3432,7 +3470,7 @@ const Parts3D = (() => {
       const pcs = gp.pieces('mid');
       for (const p of pcs) void p;
       const fn = SG(null);
-      fn.rod([dr.x, 0.04 + dr.r, 0], [X - 0.12, by + 0.02, 0], 0.02, SC.steelDark, 5).cyl([X - 0.12, by + 0.1, -0.035], [X - 0.12, by + 0.1, 0.035], 0.09, 0.09, SC.steelDark, { seg: 10 });
+      fn.rod([dr.x, 0.04 + dr.r, 0], [X - 0.12, by + 0.02, 0], 0.02, SC.steelDark, 5).cyl([X - 0.12, by + 0.1, -0.06], [X - 0.12, by + 0.1, 0.06], 0.09, 0.09, SC.steelDark, { seg: 10 });
       void by;
       return node([...pcs, ...fn.pieces('fine')]);
     }
