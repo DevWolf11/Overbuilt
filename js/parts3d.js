@@ -3559,13 +3559,16 @@ const Parts3D = (() => {
       quad(X(-1, -1), y, Z(-1, -1), X(1, -1), y, Z(1, -1), X(1, -1), yt, Z(1, -1), X(-1, -1), yt, Z(-1, -1), uz / s, 0, -ux / s);
       quad(X(-1, -1), yt, Z(-1, -1), X(1, -1), yt, Z(1, -1), X(1, 1), yt, Z(1, 1), X(-1, 1), yt, Z(-1, 1), 0, 1, 0);
     }
+    // (a lifeline's facets are exact parallelograms in float32: its ends on a 1/1024 m grid and the facets' offsets on a
+    // 1/4096 m one, so a long thin facet along a chamfer is drawn flat, its two triangles in one plane)
+    const g1 = (u) => Math.round(u * 1024) / 1024, g4 = (u) => Math.round(u * 4096) / 4096;
     for (let i = 0; i + 1 < pts.length; i++) {
-      const A = pts[i], B = pts[i + 1], dx = B[0] - A[0], dz = B[2] - A[2], l = Math.hypot(dx, dz) || 1, ex = -dz / l, ez = dx / l;
+      const A = pts[i].map(g1), B = pts[i + 1].map(g1), dx = B[0] - A[0], dz = B[2] - A[2], l = Math.hypot(dx, dz) || 1, ex = -dz / l, ez = dx / l;
       for (let k = 1; k <= n; k++) {
-        const yk = (H * k) / n - (k === n ? 0.05 : 0), ya = A[1] + yk, yb = B[1] + yk;
+        const yk = g4((H * k) / n - (k === n ? 0.05 : 0)), ya = A[1] + yk, yb = B[1] + yk;
         for (let m = 0; m < 6; m++) {
-          const [c0, s0, cm, sm] = SH_CS[m], [c1, s1] = SH_CS[m + 1];
-          quad(A[0] + r * c0 * ex, ya + r * s0, A[2] + r * c0 * ez, B[0] + r * c0 * ex, yb + r * s0, B[2] + r * c0 * ez, B[0] + r * c1 * ex, yb + r * s1, B[2] + r * c1 * ez, A[0] + r * c1 * ex, ya + r * s1, A[2] + r * c1 * ez, cm * ex, sm, cm * ez);
+          const [c0, s0, cm, sm] = SH_CS[m], [c1, s1] = SH_CS[m + 1], x0 = g4(r * c0 * ex), y0 = g4(r * s0), z0 = g4(r * c0 * ez), x1 = g4(r * c1 * ex), y1 = g4(r * s1), z1 = g4(r * c1 * ez);
+          quad(A[0] + x0, ya + y0, A[2] + z0, B[0] + x0, yb + y0, B[2] + z0, B[0] + x1, yb + y1, B[2] + z1, A[0] + x1, ya + y1, A[2] + z1, cm * ex, sm, cm * ez);
         }
       }
     }
