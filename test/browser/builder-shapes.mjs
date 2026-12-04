@@ -309,6 +309,75 @@ r = await ev(() => {
   return { ...seen, same, tall: [...tall], bad: bad.slice(0, 12), nBad: bad.length };
 });
 ok(`the hulls' dressing stands on its hulls, out of other parts and the bridge eye, the same twice (${r.designs} designs, ${r.verts} vertices, ${r.screw} on screws; tall: ${r.tall.join(' ')})`, r.designs >= 12 && r.verts > 20000 && r.screw > 0 && r.same && !r.nBad, JSON.stringify(r));
+// 3g. [WP16c] nothing floats: on every stock ship, and on each with parts stood on every roof (pole masts near its corners,
+// helm consoles in its middle, 0.6 m in from its edges: the design's leans and chamfers are ≤ 0.5 m), every part resting on
+// a superstructure, drive or kit part (its box's bottom within 2 cm of that part's box top) meets that part's drawn top
+// within 2 cm: rays down at its footprint's middle and corners (shrunk 10 %) inside the other's box (a helideck's haul-down
+// groove left out: a part across it stands on the deck either side); and a helicopter lands on what is drawn: the deck's
+// surface at the box top over its deck.hl × deck.hw
+r = await ev(() => {
+  const C_CATS = new Set(['shSuper', 'shDrive', 'shKit']), ROOFED = new Set(['bridge', 'bridgeL', 'house', 'hangar', 'shStealth', 'helipad']);
+  const SHIPS = ['cyclon', 'zodiak', 'higgens', 'pegazus', 'osca', 'vizby', 'olivar', 'arley'], ray = new THREE.Raycaster(), V = THREE.Vector3;
+  const clutter = (rows) => {
+    const out = rows.slice();
+    for (const p of partsFromDesign(rows)) {
+      if (!ROOFED.has(p.def.style)) continue;
+      const R = partRect(p), z = partZ(p), hd = partDepth(p) / 2, cx = (R.l + R.r) / 2;
+      for (const [type, w, dp, at] of [['mastPole', 0.6, 0.6, [[1, 1], [1, -1], [-1, 1], [-1, -1]]], ['consoleS', 1.2, 1.0, [[0, 0], [0.5, -0.5]]]]) {
+        const ax = (R.r - R.l) / 2 - w / 2 - 0.6, az = hd - dp / 2 - 0.6;
+        if (ax < 0 || az < 0) continue;
+        for (const [fx, fz] of at) out.push({ type, x: cx + fx * ax, y: R.t + PARTS[type].h / 2, z: z + fz * az, flip: false, rot: 0, skin: p.skin });
+      }
+    }
+    return out;
+  };
+  const groove = (Sp, bs, x, z) => { if (!Sp.def.deck) return false; const G = shKitLay(Sp.def).pad.groove, cx = (bs.l + bs.r) / 2, cz = (bs.z0 + bs.z1) / 2; return x - cx > G.x0 - 0.02 && x - cx < G.x1 + 0.02 && Math.abs(z - cz) < G.w / 2 + 0.02; };
+  const down = (objs, x, z, bs) => { ray.set(new V(x, bs.t + 0.3, z), new V(0, -1, 0)); ray.far = 0.3 + (bs.t - bs.b); const h = ray.intersectObjects(objs, true).filter((q) => !q.object.userData.tall)[0]; return h ? h.point.y : null; };
+  const rest = (rows, name) => {
+    const A = partsFromDesign(rows), vm = new Parts3D.VesselMesh(A, {}), bad = [];
+    vm.group.updateMatrixWorld(true);
+    const box = new Map(A.map((p) => { const R = partRect(p), z = partZ(p), hd = partDepth(p) / 2; return [p, { l: R.l, r: R.r, b: R.b, t: R.t, z0: z - hd, z1: z + hd }]; }));
+    let n = 0, pads = 0;
+    for (const P of A) {
+      if (P.def.inner || P.def.shull) continue;
+      const bp = box.get(P), cx = (bp.l + bp.r) / 2, cz = (bp.z0 + bp.z1) / 2, hx = ((bp.r - bp.l) / 2) * 0.9, hz = ((bp.z1 - bp.z0) / 2) * 0.9;
+      for (const Sp of A) {
+        if (Sp === P || Sp.def.inner || !C_CATS.has(Sp.def.cat)) continue;
+        const bs = box.get(Sp);
+        if (Math.abs(bp.b - bs.t) > 0.02) continue;
+        const rig = vm.items.get(Sp), objs = rig.holders || rig.meshes;
+        for (const [x, z] of [[cx, cz], [cx - hx, cz - hz], [cx + hx, cz - hz], [cx - hx, cz + hz], [cx + hx, cz + hz]]) {
+          if (!(x > bs.l && x < bs.r && z > bs.z0 && z < bs.z1) || groove(Sp, bs, x, z)) continue;
+          const y = down(objs, x, z, bs), off = y == null ? null : +(y - bp.b).toFixed(3);
+          n++;
+          if (off == null || Math.abs(off) > 0.02) bad.push(`${name}: ${P.type} on ${Sp.type} at ${x.toFixed(2)},${z.toFixed(2)} ${off}`);
+        }
+      }
+    }
+    for (const Sp of A) {
+      const dk = Sp.def.deck;
+      if (!dk) continue;
+      const bs = box.get(Sp), rig = vm.items.get(Sp), objs = rig.holders || rig.meshes, cx = (bs.l + bs.r) / 2, cz = (bs.z0 + bs.z1) / 2;
+      let worst = 0, miss = 0;
+      for (let i = 0; i <= 12; i++) for (let j = 0; j <= 10; j++) {
+        const x = cx + (i / 6 - 1) * dk.hl * 0.99, z = cz + (j / 5 - 1) * dk.hw * 0.99;
+        if (groove(Sp, bs, x, z)) continue;
+        const y = down(objs, x, z, bs);
+        if (y == null) miss++; else worst = Math.max(worst, Math.abs(y - bs.t));
+      }
+      pads++;
+      if (worst > 0.02 || miss) bad.push(`${name}: the helideck's surface ${worst.toFixed(3)} m off, ${miss} rays missed`);
+    }
+    vm.dispose();
+    return { n, pads, bad };
+  };
+  const out = { n: 0, pads: 0, bad: [] };
+  for (const key of SHIPS) for (const [rows, name] of [[templateRows(TEMPLATES[key]), key], [clutter(templateRows(TEMPLATES[key])), key + '+clutter']]) { const q = rest(rows, name); out.n += q.n; out.pads += q.pads; out.bad.push(...q.bad); }
+  const lone = rest([{ type: 'helipad', x: 0, y: 0, flip: false, rot: 0 }], 'a helideck alone');
+  out.pads += lone.pads; out.bad.push(...lone.bad);
+  return out;
+});
+ok(`3g nothing floats: every part resting on a superstructure, drive or kit part meets its drawn top within 2 cm, on every stock ship and with parts stood on every roof (${r.n} rays), and a helicopter lands on the drawn deck (${r.pads} decks)`, r.n > 400 && r.pads >= 7 && !r.bad.length, r.bad.slice(0, 8).join(' | '));
 await ev(() => App.setPreview3D(false));
 
 // 4. cheap enough to run on every pointer move: snap against a whole jet

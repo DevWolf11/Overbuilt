@@ -3111,7 +3111,7 @@ const Parts3D = (() => {
     for (const n of L.notches) { // what stands in a notch
       const bw = n.bulwark ? 0.08 : 0, zc = n.z1 >= Z - 1e-6 ? (n.z0 + Math.min(n.z1, Z - L.e) - bw) / 2 : (Math.max(n.z0, -Z + L.e) + bw + n.z1) / 2, aftN = n.x0 <= -X + 1e-6; // (between the wall and the bulwark)
       if (n.kit.includes('searchlight')) list.push(...shLamp([aftN ? n.x0 + 1.0 : n.x0 + 0.22, n.y0, zc], 0.1));
-      if (n.kit.includes('horn')) { const hg = SG(null), x = n.x0 + 0.08, y = n.y0 + 0.45; hg.cyl([x, n.y0, zc], [x, y, zc], 0.025, 0.025, SC.steelDark, { seg: 6, caps: [false, false] }).cyl([x - 0.06, y, zc], [x + 0.2, y, zc], 0.03, 0.08, SC.k(paint, 0.95), { seg: 10 }); list.push(...hg.pieces('fine')); }
+      if (n.kit.includes('horn')) { const hg = SG(null), x = n.x0 + 0.08, y = n.y0 + (n.cover ? 0.28 : 0.45) /* (under a roof run on over the notch: below its slab) */; hg.cyl([x, n.y0, zc], [x, y, zc], 0.025, 0.025, SC.steelDark, { seg: 6, caps: [false, false] }).cyl([x - 0.06, y, zc], [x + 0.2, y, zc], 0.03, 0.08, SC.k(paint, 0.95), { seg: 10 }); list.push(...hg.pieces('fine')); }
       if (n.kit.includes('pelorus')) { const pg = SG(null), x = n.x0 + 1.6; pg.cyl([x, n.y0, zc], [x, n.y0 + 1.0, zc], 0.05, 0.05, SC.steelDark, { seg: 8, caps: [false, false] }).cyl([x, n.y0 + 1.0, zc], [x, n.y0 + 1.1, zc], 0.13, 0.13, SC.bronze, { seg: 12 }); list.push(...pg.pieces('fine')); }
     }
     if (L.bay) { // the boat bays: each side's recess, its boat filling the lower half to the face, the davit over it

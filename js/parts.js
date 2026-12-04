@@ -7297,7 +7297,7 @@ function shKitLay(d, ctx) {
     add({ k: 'port', f: 'aft', a: -Z * 0.5, b: Y * 0.3, r: 0.2 }, { k: 'port', f: 'aft', a: Z * 0.5, b: Y * 0.3, r: 0.2 });
     if (free('aft')) add({ k: 'ladder', f: 'aft', a: Z - 0.75, h: h - th });
     add({ k: 'light', f: 'stbd', a: X - 0.35, b: yw - 0.4, rgb: 'green' }, { k: 'light', f: 'port', a: X - 0.35, b: yw - 0.4, rgb: 'red' });
-    L.notches.push({ x0: X - 0.6, x1: X, z0: Z - 0.6, z1: Z, y0: Y - 0.62, kit: ['searchlight', 'horn'] });
+    L.notches.push({ x0: X - 0.6, x1: X, z0: Z - 0.6, z1: Z, y0: Y - 0.62, cover: true, kit: ['searchlight', 'horn'] }); // (cover: the roof runs on over it, so a part may stand there)
     L.far = { band: [ys, yw, 'win'] };
   } else if (st === 'bridgeL') { // the Bridge: the operations deck below, the pilot house above (wings enclosed to the sides), open wing platforms aft
     const e = 0.2, th = 0.25, yw = Y - th, yd = -Y + 3.2, ln = lean ? 0.25 : 0; // (leaning 0.25 m: the window band's back still within 0.5 m of the box face)
