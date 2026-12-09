@@ -515,7 +515,7 @@ const TEMPLATES = {
       ['rudderM', -6.34, -2.182, 0, { att: 0 }], ['troopBay', 1.2, -0.814, 0, { att: 0 }], ['troopBay', 3.4, -0.814, 0, { att: 0 }],
       ['mgHeavy', -1.4, 3.05, 3, { z: -0.25, att: 1 }], ['mgHeavy', -1.4, 3.05, 3, { z: 0.25, att: 1 }],
       ['seatGunner', -0.6, -0.917, 0, { z: -0.4, att: 0 }], ['seatGunner', -0.6, -0.917, 0, { z: 0.4, att: 0 }]], // (the troops forward in the well and two gunners for the MGs: trimmed 0.8° by the stern, as a loaded LCVP)
-    paint: { lcHull: 'navyGrey', consoleS: 'navyGrey' },
+    paint: { lcHull: 'navyGrey', consoleS: 'navyGrey', mgHeavy: 'navyGrey' }, // ([WP16e] her MGs naval grey, not tank olive)
   },
   pegazus: { // (the Pegasus-class hydrofoil: an M hull, a bow and a main foil, a gas turbine for the waterjet and two diesels) [WP5]
     // ([WP9] armed: a 76 mm in a gun house on the bow, two twin anti-ship launchers aft at the stern, a surface and a
