@@ -6272,7 +6272,9 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
       const N = typeof EARTH !== 'undefined' && EARTH.navalRange, W = typeof SHIP !== 'undefined' && SHIP.NRANGE && SHIP.NRANGE.waves;
       if (N) { if (N.hulk) keys.add(N.hulk.key); for (const L of N.loops || []) keys.add(L.key); }
       if (Array.isArray(W)) for (const w of W) for (const k of w) keys.add(k);
-      for (const k of keys) if (typeof TEMPLATES !== 'undefined' && hasOwn(TEMPLATES, k)) Parts3D.shipWarm(partsFromDesign(templateRows(TEMPLATES[k])), 0, TEMPLATES[k].name);
+      // ([WP16 final] those after her as a background job: their far stand-ins now, their models a part a step behind
+      // every ship's own jobs, so the load builds only the ship in view)
+      for (const k of keys) if (typeof TEMPLATES !== 'undefined' && hasOwn(TEMPLATES, k)) (Parts3D.shipWarmLater || Parts3D.shipWarm)(partsFromDesign(templateRows(TEMPLATES[k])), 0, TEMPLATES[k].name);
     } catch (err) { console.error('Render3D: the ships\' models could not be built ahead', err); }
     note('shipWarm', performance.now() - t0); S.shipWarmKeys = [...keys];
   }

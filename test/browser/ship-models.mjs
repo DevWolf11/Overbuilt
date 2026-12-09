@@ -515,7 +515,7 @@ try {
     hangar.length === 8 && hangar.every((r) => r.ship > 0 && r.runs === r.ship && r.hookBad === 0 && r.hooks === r.classed), hangar.map((r) => `${r.key} ${r.meshes}/${r.runs}/${r.hooks}`).join(' '));
   const H = Object.fromEntries(hangar.map((r) => [r.key, r]));
   ok('1 the context in the hangar: the Arley aegis (her after deckhouse at x -12 carrying the boats), the Olivar not (the boats at x 0, her forward fire-control radar the egg)',
-    H.arley.aegis && !H.olivar.aegis && JSON.stringify(H.arley.bay) === '[[28,0],[-12,1]]' && JSON.stringify(H.olivar.bay) === '[[14,0],[0,1]]' && JSON.stringify(H.olivar.egg) === '[[26.25,0],[27.5,1]]', JSON.stringify([H.arley, H.olivar]).slice(0, 600));
+    H.arley.aegis && !H.olivar.aegis && JSON.stringify(H.arley.bay) === '[[30,0],[-12,1]]' && JSON.stringify(H.olivar.bay) === '[[14,0],[0,1]]' && JSON.stringify(H.olivar.egg) === '[[26.25,0],[27.5,1]]', JSON.stringify([H.arley, H.olivar]).slice(0, 600));
   // 2 the blueprint: PartPaint.ship while a ship's parts are drawn, null after and for a jet
   const bp = await page.evaluate(() => {
     const out = {}, cv = document.createElement('canvas'); cv.width = 800; cv.height = 500;
@@ -646,10 +646,11 @@ try {
     const sh = await D.page.evaluate(() => {
       const v = Flight.active, c = v.com, S2 = __sea.size(v);
       __sea.cam([c.x, c.y, c.z || 0], 150, 18, 1.5 * S2.L); __sl.settle();
-      // a tap on each of five parts' middles (her merged layers and her rigs): the part under it
+      // a tap on each of five parts' middles (her merged layers and her rigs): the part under it (the bridge's a metre under
+      // its roof: [WP16e] her forward deckhouse, butted on its aft face, hides its middle from astern)
       const taps = [];
       for (const type of ['funnel', 'bridgeL', 'deckhouseL', 'vls8', 'nGun127']) {
-        const p = v.parts.find((q) => q.type === type), R = partRect(p), w = v.toWorld((R.l + R.r) / 2, (R.b + R.t) / 2, partZ(p)), bp = bodyPos(v.body, Flight.time), s = Render3D.project(bp.x + w.x, bp.y + w.y, w.z), rc = document.getElementById('view3d').getBoundingClientRect();
+        const p = v.parts.find((q) => q.type === type), R = partRect(p), w = v.toWorld((R.l + R.r) / 2, type === 'bridgeL' ? R.t - 1 : (R.b + R.t) / 2, partZ(p)), bp = bodyPos(v.body, Flight.time), s = Render3D.project(bp.x + w.x, bp.y + w.y, w.z), rc = document.getElementById('view3d').getBoundingClientRect();
         const got = s && !s.behind ? Render3D.pickPart(rc.left + s.x, rc.top + s.y) : null;
         Render3D.shipMerge = false; __sl.frame(true);
         const got2 = s && !s.behind ? Render3D.pickPart(rc.left + s.x, rc.top + s.y) : null;

@@ -1070,9 +1070,15 @@ const Parts3D = (() => {
     g.place = (O, yaw = 0) => { const c = Math.cos(yaw), s = Math.sin(yaw); return g.frame(O, [c, 0, -s], [0, 1, 0], [s, 0, c]); };
     g.wall = (O, n) => { const w = unit([n[0], 0, n[2]]); return g.frame(O, [w[2], 0, -w[0]], [0, 1, 0], w); };
     g.region = () => { r0 = P.length / 3; return g; };
-    g.v = (p, n, rgb) => {
-      const q = xp(p), m = unit(xn(n)), c = typeof rgb === 'function' ? rgb(q[0], q[1], q[2], m[0], m[1], m[2]) : rgb || SC.white;
-      P.push(q[0], q[1], q[2]); N.push(m[0], m[1], m[2]); C.push(c[0], c[1], c[2]); Tg.push(camo && c.paint ? 1 : 0);
+    g.v = (p, n, rgb) => g.v3(p[0], p[1], p[2], n[0], n[1], n[2], rgb);
+    g.v3 = (px, py, pz, n0, n1, n2, rgb) => { // ([WP16 final] xp, xn and unit worked inline, the same sums in the same order: no arrays made a vertex)
+      let qx, qy, qz, nx, ny, nz;
+      if (F) {
+        qx = F[0] + px * F[3] + py * F[6] + pz * F[9]; qy = F[1] + px * F[4] + py * F[7] + pz * F[10]; qz = F[2] + px * F[5] + py * F[8] + pz * F[11];
+        nx = n0 * F[3] + n1 * F[6] + n2 * F[9]; ny = n0 * F[4] + n1 * F[7] + n2 * F[10]; nz = n0 * F[5] + n1 * F[8] + n2 * F[11];
+      } else { qx = px; qy = py; qz = pz; nx = n0; ny = n1; nz = n2; }
+      const L = Math.hypot(nx, ny, nz) || 1, mx = nx / L, my = ny / L, mz = nz / L, c = typeof rgb === 'function' ? rgb(qx, qy, qz, mx, my, mz) : rgb || SC.white;
+      P.push(qx, qy, qz); N.push(mx, my, mz); C.push(c[0], c[1], c[2]); Tg.push(camo && c.paint ? 1 : 0);
       return P.length / 3 - 1;
     };
     g.t = (a, b, c) => {
@@ -1081,10 +1087,13 @@ const Parts3D = (() => {
       return g;
     };
     // a triangle turned to face `want` (a direction in the frame)
-    const tw = (a, b, c, want) => {
-      const A = [P[a * 3], P[a * 3 + 1], P[a * 3 + 2]], n = cross(sub([P[b * 3], P[b * 3 + 1], P[b * 3 + 2]], A), sub([P[c * 3], P[c * 3 + 1], P[c * 3 + 2]], A)), w = xn(want);
-      if (n[0] * n[0] + n[1] * n[1] + n[2] * n[2] < 1e-18) return;
-      if (n[0] * w[0] + n[1] * w[1] + n[2] * w[2] < 0) I.push(a, c, b); else I.push(a, b, c);
+    const tw = (a, b, c, want) => { // ([WP16 final] sub, cross and xn inline: the same sums, no arrays)
+      const ax = P[a * 3], ay = P[a * 3 + 1], az = P[a * 3 + 2], ux = P[b * 3] - ax, uy = P[b * 3 + 1] - ay, uz = P[b * 3 + 2] - az, vx = P[c * 3] - ax, vy = P[c * 3 + 1] - ay, vz = P[c * 3 + 2] - az;
+      const n0 = uy * vz - uz * vy, n1 = uz * vx - ux * vz, n2 = ux * vy - uy * vx;
+      if (n0 * n0 + n1 * n1 + n2 * n2 < 1e-18) return;
+      let w0 = want[0], w1 = want[1], w2 = want[2];
+      if (F) { w0 = want[0] * F[3] + want[1] * F[6] + want[2] * F[9]; w1 = want[0] * F[4] + want[1] * F[7] + want[2] * F[10]; w2 = want[0] * F[5] + want[1] * F[8] + want[2] * F[11]; }
+      if (n0 * w0 + n1 * w1 + n2 * w2 < 0) I.push(a, c, b); else I.push(a, b, c);
     };
     // a flat convex polygon (local points) facing n
     const flat = (pts, n, rgb) => {
@@ -1193,28 +1202,31 @@ const Parts3D = (() => {
     };
     g.tris = () => I.length / 3;
     // the triangles of one target (0 vc, 1 camo; all: every one) as a geometry, or null
+    // ([WP16 final] straight into float32 arrays, as Float32BufferAttribute would round them: the same bytes, a third of the time)
     const build = (which, all) => {
-      const map = new Int32Array(P.length / 3).fill(-1), pos = [], nor = [], col = [], uv = [], idx = [];
+      const nv = P.length / 3, map = new Int32Array(nv).fill(-1), pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), idx = new Uint32Array(I.length);
+      let n = 0, ni = 0;
       for (let j = 0; j < I.length; j += 3) {
         if (!all && Tg[I[j]] !== which) continue;
         for (let q = 0; q < 3; q++) {
           const i = I[j + q];
           if (map[i] < 0) {
-            map[i] = pos.length / 3;
-            const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], nx = N[i * 3], ny = N[i * 3 + 1], nz = N[i * 3 + 2], ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
-            pos.push(x, y, z); nor.push(nx, ny, nz); col.push(C[i * 3], C[i * 3 + 1], C[i * 3 + 2]);
-            if (az >= ax && az >= ay) uv.push(x / CAMO_M, y / CAMO_M); else if (ay >= ax) uv.push(x / CAMO_M, z / CAMO_M); else uv.push(z / CAMO_M, y / CAMO_M);
+            map[i] = n;
+            const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], nx = N[i * 3], ny = N[i * 3 + 1], nz = N[i * 3 + 2], ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz), o = n * 3, u = n * 2;
+            pos[o] = x; pos[o + 1] = y; pos[o + 2] = z; nor[o] = nx; nor[o + 1] = ny; nor[o + 2] = nz; col[o] = C[i * 3]; col[o + 1] = C[i * 3 + 1]; col[o + 2] = C[i * 3 + 2];
+            if (az >= ax && az >= ay) { uv[u] = x / CAMO_M; uv[u + 1] = y / CAMO_M; } else if (ay >= ax) { uv[u] = x / CAMO_M; uv[u + 1] = z / CAMO_M; } else { uv[u] = z / CAMO_M; uv[u + 1] = y / CAMO_M; }
+            n++;
           }
-          idx.push(map[i]);
+          idx[ni++] = map[i];
         }
       }
-      if (!idx.length) return null;
-      const out = new THREE.BufferGeometry(), n = pos.length / 3;
-      out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-      out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-      out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-      out.setIndex(new THREE.BufferAttribute(new (n > 65535 ? Uint32Array : Uint16Array)(idx), 1));
+      if (!ni) return null;
+      const out = new THREE.BufferGeometry();
+      out.setAttribute('position', new THREE.Float32BufferAttribute(pos.subarray(0, n * 3), 3));
+      out.setAttribute('normal', new THREE.Float32BufferAttribute(nor.subarray(0, n * 3), 3));
+      out.setAttribute('color', new THREE.Float32BufferAttribute(col.subarray(0, n * 3), 3));
+      out.setAttribute('uv', new THREE.Float32BufferAttribute(uv.subarray(0, n * 2), 2));
+      out.setIndex(new THREE.BufferAttribute(n > 65535 ? idx.slice(0, ni) : Uint16Array.from(idx.subarray(0, ni)), 1));
       return out;
     };
     g.take = (all) => { const o = all ? { vc: build(0, true), camo: null } : { vc: build(0), camo: build(1) }; if (o.camo) o.camo.userData.camo = true; reset(); return o; };
@@ -2446,7 +2458,7 @@ const Parts3D = (() => {
     for (let k = 0; k < n; k++) {
       if (k) s += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1], pts[k][2] - pts[k - 1][2]);
       const R0 = rad(k), row = [];
-      for (let j = 0; j < seg; j++) { const th = (j / seg) * TAU, c = Math.cos(th), si = Math.sin(th), nn = [c * E1[k][0] + si * E2[k][0], c * E1[k][1] + si * E2[k][1], c * E1[k][2] + si * E2[k][2]]; row.push(g.v([pts[k][0] + nn[0] * R0, pts[k][1] + nn[1] * R0, pts[k][2] + nn[2] * R0], nn, col(k, j, s, nn))); }
+      for (let j = 0; j < seg; j++) { const th = (j / seg) * TAU, c = Math.cos(th), si = Math.sin(th), nn = [c * E1[k][0] + si * E2[k][0], c * E1[k][1] + si * E2[k][1], c * E1[k][2] + si * E2[k][2]]; row.push(g.v3(pts[k][0] + nn[0] * R0, pts[k][1] + nn[1] * R0, pts[k][2] + nn[2] * R0, nn[0], nn[1], nn[2], col(k, j, s, nn))); }
       ring.push(row);
     }
     for (let k = 0; k + 1 < n; k++) for (let j = 0; j < seg; j++) {
@@ -2944,11 +2956,12 @@ const Parts3D = (() => {
     for (const [a, b, c] of tri) g.tw(ix[a], ix[b], ix[c], [0, s, 0]);
   }
   // pieces of a geometry cut (its openings, then its colours), split by paint for a camouflage skin
-  function shCutAll(geo, Sk, cls, holes, cuts) {
+  // (as steps: [WP16 final] a building's cuts are most of its cost, sliced so a ship built in flight keeps the frame)
+  function* shCutAll(geo, Sk, cls, holes, cuts) {
     if (!geo) return [];
     let g2 = geo;
-    for (const f of Object.keys(SHF)) if (holes[f].length) g2 = cutColour(g2, holes[f], null, SHF[f][2]);
-    for (const [f, poly, rgb] of cuts) g2 = cutColour(g2, [poly], rgb, SHF[f][2]);
+    for (const f of Object.keys(SHF)) if (holes[f].length) g2 = yield* cutColourSteps(g2, holes[f], null, SHF[f][2]);
+    for (const [f, poly, rgb] of cuts) g2 = yield* cutColourSteps(g2, [poly], rgb, SHF[f][2]);
     return camoSplit(g2, Sk, cls);
   }
   const SH_ARRAY = hexLin('#59616a'), SH_ROLL = hexLin('#7d858c');
@@ -2992,12 +3005,12 @@ const Parts3D = (() => {
   // The buildings (§3.3): the Wheelhouse, the Bridge, the Deckhouse, the Hangar and the Stealth Superstructure, from
   // shKitLay's layout: walls in panels (leaning, raked or faceted as it says), openings cut into them, fittings on them
   // in each wall's own frame, notches, the boat bays, the roof a slab at the box top (its top plain at T2 and with its
-  // walkway at T1)
-  function shBuilding(d, Sk, ctx) {
+  // walkway at T1). As steps ([WP16 final]: a part model built in flight, a far-only stub's, keeps within the frame's slice)
+  function* shBuilding(d, Sk, ctx) {
     const L = shKitLay(d, ctx), X = d.w / 2, Y = d.h / 2, Z = (d.depth || d.w) / 2, paint = SC.paint(Sk), list = [], g = SG(Sk);
     const holes = { fore: [], aft: [], port: [], stbd: [] }, cuts = [], th = L.roof ? L.roof.th : 0, yt = Y - th, stealth = d.style === 'shStealth';
     const ys = [...new Set([...L.levels.map((l) => l[0]), ...L.notches.map((n) => n.y0), yt])].filter((y) => y > -Y - 1e-6 && y < yt + 1e-6).sort((a, b) => a - b);
-    for (let i = 0; i + 1 < ys.length; i++) { const ya = ys[i], yb = ys[i + 1], ny = (ya + yb) / 2; shWallsSeg(g, L, shOutline(L, ya, { ny }), shOutline(L, yb, { ny }), ya, yb, paint, -Y + 0.4); }
+    for (let i = 0; i + 1 < ys.length; i++) { const ya = ys[i], yb = ys[i + 1], ny = (ya + yb) / 2; shWallsSeg(g, L, shOutline(L, ya, { ny }), shOutline(L, yb, { ny }), ya, yb, paint, -Y + 0.4); yield; }
     for (const n of L.notches) { // the notch's floor and, on a wing, its bulwark
       const A = shOutline(L, n.y0, { ny: n.y0 - 0.01 }), xs = A.map((p) => p[0]), zs = A.map((p) => p[1]);
       const x0 = Math.max(n.x0, Math.min(...xs)), x1 = Math.min(n.x1, Math.max(...xs)), z0 = Math.max(n.z0, Math.min(...zs)), z1 = Math.min(n.z1, Math.max(...zs));
@@ -3010,8 +3023,10 @@ const Parts3D = (() => {
     const R = th > 0 ? shOutline(L, Y, { roof: true }) : shOutline(L, Y);
     if (th > 0) { shWallsSeg(g, L, R, R, yt, Y, paint, -1e9); shCap(g, R, yt, -1, SC.k(paint, 0.82)); }
     // the fittings on the walls
+    yield;
     for (const it of L.items) {
       const f = it.f;
+      if (slDue()) yield;
       if (it.k === 'win') {
         const M = shWallM(L, f, 0, it.b0), vl = (it.b1 - it.b0) / M.elements[5], ua = shU(f, it.a0), ub = shU(f, it.a1), u0 = Math.min(ua, ub), u1 = Math.max(ua, ub);
         list.push(...shXf(FIT.windowBand([[u0, 0], [u1, vl]], { at: O3, n: N3, panes: it.panes, S: Sk, depth: 0.06 }), M));
@@ -3082,16 +3097,19 @@ const Parts3D = (() => {
         list.push(...dv.pieces('fine'));
       }
     }
+    yield;
     const T = g.take();
-    list.push(...shCutAll(T.vc, Sk, 'mid', holes, cuts), ...shCutAll(T.camo, Sk, 'mid', holes, cuts));
+    yield;
+    list.push(...(yield* shCutAll(T.vc, Sk, 'mid', holes, cuts)));
+    list.push(...(yield* shCutAll(T.camo, Sk, 'mid', holes, cuts)));
     // the roof's top: plain at T2 (midOnly), its walkway darker inside a margin at T1 (near), the same planes
     const gt = SG(null);
     shCap(gt, R, Y, 1, SC.deck);
     const top = gt.take().vc, inner = th > 0 ? shOutline(L, Y, { roof: true, ex: 0.4 }) : shOutline(L, Y, { ex: 0.4 });
-    let topN = cutColour(top, [inner], SC.nonSkid, 'plan');
+    let topN = yield* cutColourSteps(top, [inner], SC.nonSkid, 'plan');
     if (stealth) { // (its roof's flush hatches as tone steps: a recess would sink under whatever stands on the roof)
       const sq = (x, z, a) => [[x - a, z - a], [x + a, z - a], [x + a, z + a], [x - a, z + a]];
-      topN = cutColour(topN, [sq(-X + 2.2, 0, 0.5), sq(X - 7.5, -Z + 2, 0.4)], SC.k(SC.nonSkid, 0.8), 'plan');
+      topN = yield* cutColourSteps(topN, [sq(-X + 2.2, 0, 0.5), sq(X - 7.5, -Z + 2, 0.4)], SC.k(SC.nonSkid, 0.8), 'plan');
     }
     list.push([top, 'shipVC', 'midOnly'], [topN, 'shipVC', 'near']);
     return node(list);
@@ -3099,7 +3117,7 @@ const Parts3D = (() => {
   // The Funnel (§3.3): a casing (aft face 0.2 m in, for its ladder) tapering 6 % to the foot of its black cap, the cap
   // flaring back out to the box at a top raked 0.44 m down aft, two uptakes standing out of it to the box top with rims and
   // their dark mouths, louvred intake grilles let into each side, a whistle, the ladder up its aft face
-  function shFunnel(d, Sk) {
+  function* shFunnel(d, Sk) { // (as steps: [WP16 final])
     const X = d.w / 2, Y = d.h / 2, Z = (d.depth || d.w) / 2, paint = SC.paint(Sk), list = [], L = shKitLay(d), F = L.funnel, rc = 0.45, rk = F.rake;
     const xb0 = -X + 0.2, xb1 = X - 0.02, zb = Z - 0.02, cx = (xb0 + xb1) / 2, xt0 = -X + 0.03, xt1 = X - 0.03, zt = Z - 0.03;
     const rr = (x0, x1, z, r) => { const out = [], C = [[x1 - r, z - r, 0], [x0 + r, z - r, Math.PI / 2], [x0 + r, -z + r, Math.PI], [x1 - r, -z + r, 1.5 * Math.PI]]; for (const [ax, az, a0] of C) for (let k = 0; k <= 3; k++) { const a = a0 + (k / 3) * (Math.PI / 2); out.push([ax + r * Math.cos(a), az + r * Math.sin(a), Math.cos(a), Math.sin(a)]); } return out; }; // ([x, z, nx, nz]: anticlockwise from the fore starboard corner)
@@ -3141,6 +3159,7 @@ const Parts3D = (() => {
       void R;
       for (let y = gy0 + 0.05; y + 0.05 <= gy1 - 0.05 + 1e-6; y += 0.15) grill.box(gx0, gx1, y, y + 0.05, Math.min(zbk, zbk + s * 0.06), Math.max(zbk, zbk + s * 0.06), SC.k(paint, 0.88));
     }
+    yield;
     // the cap: from the casing's top outline flaring out to the box, black; its top a plane raked aft
     // The cap: its top ring, and its foot ring that ring scaled down about one point (so each facet is flat) to sit 3.5 cm
     // inside the casing's top all round, on the casing's raked top plane; a ledge in that plane between them
@@ -3169,7 +3188,7 @@ const Parts3D = (() => {
     }
     // the openings cut from the casing, which is then classed; the rest
     const T = g.take();
-    for (const geo of [T.vc, T.camo]) { if (!geo) continue; let c = geo; for (const [proj, poly] of holes) c = cutColour(c, [poly], null, proj); list.push(...camoSplit(c, Sk, 'mid')); }
+    for (const geo of [T.vc, T.camo]) { if (!geo) continue; let c = geo; for (const [proj, poly] of holes) c = yield* cutColourSteps(c, [poly], null, proj); list.push(...camoSplit(c, Sk, 'mid')); }
     list.push(...grill.pieces('mid'), ...gc.pieces('mid'));
     // the whistle on the cap's top between the uptakes, the ladder up the aft face (fine)
     const fn = SG(null), wx = cx, wy = yTop(cx);
@@ -3182,7 +3201,7 @@ const Parts3D = (() => {
   // A mast: the Lattice Mast's truss raked aft (a raked tripod on an area-defence ship), its bays braced, a platform with
   // its rail and two ESM domes, the yard with its lights, the top block at the box top a radar stands on, sooty above
   // 1.5 m from its top; the Pole Mast's tapered pole, yard, lights and block, its top black
-  function shMast(d, Sk, ctx) {
+  function* shMast(d, Sk, ctx) { // (as steps: [WP16 final])
     const X = d.w / 2, Y = d.h / 2, Z = (d.depth || d.w) / 2, L = shKitLay(d, ctx), M = L.mast, paint = SC.paint(Sk), soot = SC.soot, ys = Y - M.soot, list = [];
     const mid = SG(Sk), near = SG(Sk), fine = SG(null), col = (y) => (y > ys ? soot : paint);
     if (M.pole) {
@@ -3209,6 +3228,7 @@ const Parts3D = (() => {
           near.cyl(at(l, ya), at(l1, yb), M.r * 0.5, M.r * 0.5, col((ya + yb) / 2), { seg: 6, smooth: false, phase: Math.PI / 12 + (l * Math.PI) / (6 * n) });
         }
       }
+      yield;
       const cxAt = (y) => legs.reduce((s, _, l) => s + at(l, y)[0], 0) / legs.length, P = M.plat[0], ox = cxAt(P.y), pr = Math.min(P.r, X - 0.02 - Math.abs(ox)), pz = Math.min(pr, Z - 0.42);
       mid.box(ox - pr, ox + pr, P.y - 0.08, P.y, -pz, pz, SC.k(paint, 0.92));
       for (const dm of M.domes) { const z = Math.sign(dm.z) * (pz + 0.2), r = Math.min(dm.r, 0.2); mid.box(ox - 0.15, ox + 0.15, P.y - 0.08, P.y, Math.min(Math.sign(dm.z) * pz, z + 0.08 * Math.sign(dm.z)), Math.max(Math.sign(dm.z) * pz, z + 0.08 * Math.sign(dm.z)), SC.k(paint, 0.92), dm.z > 0 ? '-z' : '+z'); mid.cyl([ox, P.y, z], [ox, P.y + 0.1, z], 0.05, 0.05, SC.steelDark, { seg: 6, caps: [false, false] }).place([ox, 0, z]).lathe([[r, P.y + 0.1], [r, P.y + 0.1 + r * 0.6], [r * 0.7, P.y + 0.1 + r * 1.3], [0.001, P.y + 0.1 + r * 1.55]].map(([q, y]) => [q, y]), SC.white, { seg: 12 }).frame(); }
@@ -3224,13 +3244,16 @@ const Parts3D = (() => {
       mid.box(-B.hx, B.hx, B.y0, B.y1, -B.hz, B.hz, soot);
       void top;
     }
-    list.push(...mid.pieces('mid'), ...near.pieces('near'), ...fine.pieces('fine'));
+    yield;
+    list.push(...mid.pieces('mid'));
+    yield;
+    list.push(...near.pieces('near'), ...fine.pieces('fine'));
     return node(list);
   }
   // The Helicopter Deck: its slab to the box top (plain at T2; marked at T1: the deck-edge line, the line-up line, the
   // landing circle, tie-down spots), the haul-down groove let into it, the beams under it, edge lights and the safety nets
   // dropping from its edges
-  function shHelipad(d, Sk) {
+  function* shHelipad(d, Sk) { // (as steps: [WP16 final] its markings' cuts sliced)
     const X = d.w / 2, Y = d.h / 2, Z = (d.depth || d.w) / 2, L = shKitLay(d), P = L.pad, hw = P.hw, paint = SC.paint(Sk), list = [], yt = Y - 0.12, G = P.groove;
     const g = SG(Sk);
     g.box(-X, X, yt, Y, -hw, hw, paint, '+y');
@@ -3244,20 +3267,20 @@ const Parts3D = (() => {
     list.push(...g.pieces('mid'));
     const gt = SG(null), slot = [[G.x0, -G.w / 2], [G.x1, -G.w / 2], [G.x1, G.w / 2], [G.x0, G.w / 2]];
     gt.quad([-X, Y, -hw], [-X, Y, hw], [X, Y, hw], [X, Y, -hw], SC.nonSkid);
-    const plain = gt.take().vc, top = cutColour(plain, [slot], null, 'plan');
+    const plain = gt.take().vc, top = yield* cutColourSteps(plain, [slot], null, 'plan');
     const rect = (x0, x1, z0, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], disc = (r, n = 28) => Array.from({ length: n }, (_, k) => [P.circle.x + r * Math.cos((k / n) * TAU), r * Math.sin((k / n) * TAU)]);
     const E = P.edge, R = P.circle.r, t = P.circle.t;
     // (cut in the order that leaves the fewest triangles: the edge line, the circle, the line-up line, the tie-down spots,
     // the groove's slot last, as the plain top has it)
-    let marked = cutColour(plain, [rect(-X + E.inset, X - E.inset, -hw + E.inset, hw - E.inset)], SC.white, 'plan');
-    marked = cutColour(marked, [rect(-X + E.inset + E.t, X - E.inset - E.t, -hw + E.inset + E.t, hw - E.inset - E.t)], SC.nonSkid, 'plan');
-    marked = cutColour(marked, [disc(R + t / 2)], SC.yellow, 'plan');
-    marked = cutColour(marked, [disc(R - t / 2)], SC.nonSkid, 'plan');
-    marked = cutColour(marked, [rect(-X + E.inset + E.t + 0.6, X - E.inset - E.t - 0.6, -P.lineUp.t / 2, P.lineUp.t / 2)], SC.white, 'plan');
+    let marked = yield* cutColourSteps(plain, [rect(-X + E.inset, X - E.inset, -hw + E.inset, hw - E.inset)], SC.white, 'plan');
+    marked = yield* cutColourSteps(marked, [rect(-X + E.inset + E.t, X - E.inset - E.t, -hw + E.inset + E.t, hw - E.inset - E.t)], SC.nonSkid, 'plan');
+    marked = yield* cutColourSteps(marked, [disc(R + t / 2)], SC.yellow, 'plan');
+    marked = yield* cutColourSteps(marked, [disc(R - t / 2)], SC.nonSkid, 'plan');
+    marked = yield* cutColourSteps(marked, [rect(-X + E.inset + E.t + 0.6, X - E.inset - E.t - 0.6, -P.lineUp.t / 2, P.lineUp.t / 2)], SC.white, 'plan');
     const spots = [];
     for (const [x, z] of [[-R * 0.55, -R * 0.55], [R * 0.55, -R * 0.55], [-R * 0.55, R * 0.55], [R * 0.55, R * 0.55], [0, -R * 0.75], [0, R * 0.75]]) spots.push(rect(x - 0.15, x + 0.15, z - 0.15, z + 0.15));
-    marked = cutColour(marked, spots, SC.k(SC.nonSkid, 0.7), 'plan');
-    marked = cutColour(marked, [slot], null, 'plan');
+    marked = yield* cutColourSteps(marked, spots, SC.k(SC.nonSkid, 0.7), 'plan');
+    marked = yield* cutColourSteps(marked, [slot], null, 'plan');
     list.push([top, 'shipVC', 'midOnly'], [marked, 'shipVC', 'near']);
     // edge lights on the deck's sides, the nets: a frame along the outer edge, struts out to it, strands between (fine)
     const fn = SG(null);
@@ -6193,8 +6216,8 @@ void main() {
     for (const p of parts) if (!p.def.inner && !modelCached(p.def, !!p.flip, p.skin, p.def.ship && ctxUse(p.def) ? vm.ctxOf(p) : undefined)) return false;
     return true;
   }
-  // Every part model a ship can show, built now (the flight's load: the player's ship and the ships the flight can
-  // bring): parts as Flight or Ship make them, worked out in a context of their own (a throwaway table on copies of the
+  // Every part model a ship can show, built now (the flight's load: the player's ship; shipWarmLater the ships the
+  // flight can bring after her): parts as Flight or Ship make them, worked out in a context of their own (a throwaway table on copies of the
   // parts, the same keys: the live parts' own context, with her real salt and name, is her VesselMesh's to make); its far
   // stand-ins too. The time it took (ms).
   function shipWarm(parts0, salt, name) {
@@ -6208,6 +6231,34 @@ void main() {
       slFarOf(p, d.ship && ctxUse(d) && T ? shipCtxOf(p) : undefined);
     }
     return performance.now() - t0;
+  }
+  // [WP16 final] The same for a design the flight may bring later (the Range's and its waves' stock ships, not the
+  // player's own): her far stand-ins now (cheap: first sight draws them), her part models as a background job behind every
+  // ship's own (a part a step, a recipe's steps inside it), so the load builds only the ship in view. One that comes in
+  // sight before it is done is a far-only stub as ever, her own stub job building what is still missing.
+  const SL_WARM = { sl: { k: -1, jobs: {}, what: '' } }; // (the job's stand-in owner: last in shipTick's order)
+  function shipWarmLater(parts0, salt, name) {
+    need(); ensureShared();
+    const parts = parts0.map((p) => (p && p.def ? { ...p } : p)), T = shipCtxKeep(parts, salt || 0, name || '', true), todo = [];
+    for (const p of parts) {
+      const d = p.def;
+      if (!d || d.inner) continue;
+      const C = d.ship && ctxUse(d) && T ? shipCtxOf(p) : undefined;
+      slFarOf(p, C);
+      todo.push([p, C]);
+    }
+    (SL_WARM.list || (SL_WARM.list = [])).push(...todo);
+    if (!SL_WARM.sl.jobs.warm) slQueue(SL_WARM, 'warm', slWarmJob());
+  }
+  function* slWarmJob() {
+    const L = SL_WARM.list;
+    while (L.length) {
+      const [p, C] = L.shift(), d = p.def;
+      if (modelCached(d, !!p.flip, p.skin, C)) continue;
+      SL_WARM.sl.what = 'warm ' + d.type;
+      if (d.ship) yield* modelSteps(d, p.skin, C); else model(d, !!p.flip, p.skin);
+      yield;
+    }
   }
 
   // ---- a hull's far stand-in when WP16b's FAR row isn't there: its rings decimated (every third, and the last), keel, the
@@ -7513,6 +7564,7 @@ void main() {
     shipFrame,
     shipTick,
     shipWarm,
+    shipWarmLater, // [WP16 final] (the ships the flight may bring later: far stand-ins now, models as a background job)
     shipFinish,
     shipBusy: () => SL.q.length > 0 || [...SL.all].some((vm) => vm.sl && vm.sl.pend.length > 0),
     get shipMerge() { return SL.on; },

@@ -499,14 +499,14 @@ const TEMPLATES = {
       ['mgHeavy', -13.6, 2.25, 3, { z: -2.6, att: 0 }], ['mgHeavy', -13.6, 2.25, 3, { z: 2.6, att: 0 }],
       ['mastPole', 2, 8, 0, { att: 4 }], ['dcLocker', 2, -0.709, 0, { att: 2 }], ['ballast', -14, -1.131, 0, { att: 0 }],
       ['seatGunner', -12, -1.351, 0, { att: 0 }]], // (a gunner for the after MGs: her three weapon stations, three gunners)
-    paint: { hbSternM: 'patrolWhite', hbMidM: 'patrolWhite', hbBowM: 'patrolWhite', bridgeM: 'patrolWhite', mastPole: 'patrolWhite', ringS: 'patrolWhite', turretSmall: 'patrolWhite' },
+    paint: { hbSternM: 'patrolWhite', hbMidM: 'patrolWhite', hbBowM: 'patrolWhite', bridgeM: 'patrolWhite', mastPole: 'patrolWhite', ringS: 'patrolWhite', turretSmall: 'patrolWhite', ac30: 'navyGrey', mgHeavy: 'navyGrey' }, // ([WP16e] her guns naval grey, not tank olive)
   },
   zodiak: { // (a 9 m rigid inflatable: two outboards, a console, a heavy MG) [WP5]
     name: 'Zodiak RIB', kind: 'ship', tier: 1,
     blurb: 'A fast 9 m inflatable on two big outboards: up on the plane in seconds and over 35 knots. A heavy machine gun on the console, and nothing between her crew and the bullets.',
     parts: [['ribHull', 0, 0], ['consoleS', -1.4, 1.353, 0, { att: 0 }], ['outboard', -4.9, -0.2, 0, { z: -0.5, att: 0 }],
       ['outboard', -4.9, -0.2, 0, { z: 0.5, att: 0 }], ['mgHeavy', -1.4, 2.303, 3, { att: 1 }], ['seatGunner', -2.6, -0.028, 0, { att: 0 }]], // (her gunner, behind the console)
-    paint: { ribHull: 'navyDark', consoleS: 'navyDark' },
+    paint: { ribHull: 'navyDark', consoleS: 'navyDark', mgHeavy: 'navyGrey' }, // ([WP16e] her MG naval grey, not tank olive)
   },
   higgens: { // (the LCVP: a plywood-and-steel box with a bow ramp, a small diesel, two MGs at the stern) [WP5]
     name: 'Higgens Landing Craft', kind: 'ship', tier: 1,
@@ -515,7 +515,7 @@ const TEMPLATES = {
       ['rudderM', -6.34, -2.182, 0, { att: 0 }], ['troopBay', 1.2, -0.814, 0, { att: 0 }], ['troopBay', 3.4, -0.814, 0, { att: 0 }],
       ['mgHeavy', -1.4, 3.05, 3, { z: -0.25, att: 1 }], ['mgHeavy', -1.4, 3.05, 3, { z: 0.25, att: 1 }],
       ['seatGunner', -0.6, -0.917, 0, { z: -0.4, att: 0 }], ['seatGunner', -0.6, -0.917, 0, { z: 0.4, att: 0 }]], // (the troops forward in the well and two gunners for the MGs: trimmed 0.8° by the stern, as a loaded LCVP)
-    paint: { lcHull: 'navyGrey', consoleS: 'navyGrey' },
+    paint: { lcHull: 'navyGrey', consoleS: 'navyGrey', mgHeavy: 'navyGrey' }, // ([WP16e] her MGs naval grey, not tank olive)
   },
   pegazus: { // (the Pegasus-class hydrofoil: an M hull, a bow and a main foil, a gas turbine for the waterjet and two diesels) [WP5]
     // ([WP9] armed: a 76 mm in a gun house on the bow, two twin anti-ship launchers aft at the stern, a surface and a
@@ -528,7 +528,7 @@ const TEMPLATES = {
       ['dieselS', 2, -1.234, 0, { z: 0.46, att: 2 }], ['dieselS', 2, -1.234, 0, { z: -0.46, att: 2 }], ['dieselS', 0.3, -1.37, 0, { att: 2 }],
       ['waterjet', -15.16, -1.35, 0, { att: 0 }], ['rudderM', -15.55, -2.67, 0, { z: -1.4, att: 0 }], ['rudderM', -15.55, -2.67, 0, { z: 1.4, att: 0 }],
       ['mastPole', 8.5, 8, 0, { att: 5 }], ['ballast', -11.53, -1.193, 0, { att: 0 }],
-      ['nRingM', 21.3, 2.65, 0, { att: 4 }], ['nHouse127', 21.3, 4.3, 0, { att: 17 }], ['nGun76', 25.154, 4.3, 3, { att: 18 }],
+      ['nRingM', 17.75, 2.422, 0, { att: 4 }], ['nHouse127', 17.75, 4.072, 0, { att: 17 }], ['nGun76', 21.604, 4.072, 3, { att: 18 }], // ([WP16e] aft until the house's fore corners are inside her deck, and a step more: at 18-18.5 the house touches her bow segment and the turret jams)
       ['asm2', -13, 2.9, 0, { att: 0 }], ['asm2', -6.5, 2.9, 0, { att: 1 }], ['nRadarSea', 8.5, 11.3, 0, { att: 15 }],
       ['nRadarFC', 9.5, 5.6, 0, { att: 5 }], ['decoy', 5.9, 2.5, 0, { z: 3, att: 2 }], ['decoy', 5.9, 2.5, 0, { z: -3, att: 2 }],
       ['seatGunner', 4, -1.442, 0, { att: 2 }]],
@@ -549,7 +549,7 @@ const TEMPLATES = {
       ['nRadarSea', 8.5, 11.3, 0, { att: 14 }], ['nRadarFC', 9.5, 5.6, 0, { att: 5 }], ['decoy', -0.1, 2.5, 0, { z: 3, att: 2 }],
       ['decoy', -0.1, 2.5, 0, { z: -3, att: 2 }], ['seatGunner', -0.25, -1.442, 0, { att: 2 }], ['seatGunner', -1.25, -1.442, 0, { att: 2 }],
       ['seatGunner', 4, -1.017, 0, { z: 1.36, att: 2 }]],
-    paint: { hbSternM: 'navySplinter', hbMidM: 'navySplinter', hbBowM: 'navySplinter', bridgeM: 'navySplinter', mastPole: 'navySplinter' },
+    paint: { hbSternM: 'navySplinter', hbMidM: 'navySplinter', hbBowM: 'navySplinter', bridgeM: 'navySplinter', mastPole: 'navySplinter', ringS: 'navyGrey', ac30: 'navyGrey' }, // ([WP16e] her guns naval grey, not tank olive)
   },
   vizby: { // (a Visby-class corvette: an L hull under a faceted superstructure, a turbine and two diesels on two waterjets, a
     // helicopter deck aft) [WP5] ([WP9] armed: a 57 mm in a gun house on the bow, two twin anti-ship launchers (two, not the
@@ -560,7 +560,7 @@ const TEMPLATES = {
       ['turbine', -8, -1.299, 0, { att: 1 }], ['dieselM', 2, -1.645, 0, { z: 0.91, att: 2 }], ['dieselM', 2, -1.645, 0, { z: -0.91, att: 2 }],
       ['waterjet', -32.84, -2.15, 0, { z: -1.6, att: 0 }], ['waterjet', -32.84, -2.15, 0, { z: 1.6, att: 0 }], ['helipad', -24, 3.2, 0, { att: 0 }],
       ['magazine', 13.97, -1.462, 0, { att: 2 }], ['dcLocker', 8, -1.886, 0, { att: 2 }],
-      ['nRingM', 35.3, 4.217, 0, { att: 3 }], ['nHouse127', 35.3, 5.867, 0, { att: 13 }], ['nGun57', 38.962, 5.867, 3, { att: 14 }],
+      ['nRingM', 31.5, 3.824, 0, { att: 3 }], ['nHouse127', 31.5, 5.474, 0, { att: 13 }], ['nGun57', 35.162, 5.474, 3, { att: 14 }], // ([WP16e] 6.5 m back from her stem, was 2.7: its house no longer over it)
       ['asm2', 21, 4.136, 0, { z: 3.857, att: 3 }], ['asm2', 21, 4.136, 0, { z: -3.857, att: 3 }], ['torpTube', -13.7, 3.4, 0, { z: 5, att: 1 }],
       ['torpTube', -13.7, 3.4, 0, { z: -5, att: 1 }], ['nRadarAir', 3, 9.657, 0, { att: 4 }], ['nRadarSea', 6.25, 9.357, 0, { att: 4 }],
       ['nRadarFC', 0.25, 9.657, 0, { att: 4 }], ['decoy', -32.6, 3.5, 0, { z: 4.733, att: 0 }], ['decoy', -32.6, 3.5, 0, { z: -4.733, att: 0 }],
@@ -580,7 +580,7 @@ const TEMPLATES = {
       ['screwL', -46.85, -6.052, 0, { att: 0 }], ['rudderL', -49.5, -6.038, 0, { att: 0 }], ['magazine', 30, -4.074, 0, { att: 3 }],
       ['dcLocker', 10, -4.355, 0, { z: 1.01, att: 2 }], ['dcLocker', 10, -4.355, 0, { z: -1.01, att: 2 }], ['pump', -5, -4.94, 0, { att: 1 }],
       ['bulkhead', -0.18, -4.412, 0, { att: 1 }], ['bulkhead', 23.82, -4.412, 0, { att: 2 }],
-      ['nRingM', 55.3, 7.09, 0, { att: 3 }], ['nHouse127', 55.3, 8.74, 0, { att: 22 }], ['nGun76', 59.154, 8.74, 3, { att: 23 }],
+      ['nRingM', 52.6, 6.928, 0, { att: 3 }], ['nHouse127', 52.6, 8.578, 0, { att: 22 }], ['nGun76', 56.454, 8.578, 3, { att: 23 }], // ([WP16e] its house off the stem, clear of the launchers at 48.4)
       ['ciws', -19, 13.6, 0, { att: 10 }], ['vls8', 45, 5.055, 0, { att: 3 }], ['vls8', 48.4, 5.237, 0, { att: 3 }], ['asm4', -28, 6.7, 0, { att: 0 }],
       ['torpTube', -26.7, 5.9, 0, { z: 7.474, att: 0 }], ['torpTube', -26.7, 5.9, 0, { z: -7.474, att: 0 }], ['nRadarAir', 24, 27.291, 0, { att: 7 }],
       ['nRadarSea', -3, 24.8, 0, { att: 8 }], ['nRadarFC', 26.25, 13.291, 0, { att: 4 }], ['nRadarFC', 27.5, 13.291, 0, { att: 4 }],
@@ -595,7 +595,7 @@ const TEMPLATES = {
     name: 'Arley Berk Destroyer', kind: 'ship', tier: 3,
     blurb: 'A 156 m destroyer, 8,000 tonnes, four gas turbines on two propellers: the biggest thing afloat in a battle. A 127 mm gun, sixteen SAM cells, four anti-ship missiles, a close-in gun and torpedoes.',
     parts: [['hbSternX', -61, 0], ['hbMidX', -36, 0], ['hbMidX', -12, 0], ['hbMidX', 12, 0], ['hbMidX', 36, 0], ['hbBowX', 65, 0.5],
-      ['bridgeL', 42, 9, 0, { att: 4 }], ['deckhouseL', 28, 8, 0, { att: 4 }], ['deckhouseL', -12, 8, 0, { att: 2 }],
+      ['bridgeL', 42, 9, 0, { att: 4 }], ['deckhouseL', 30, 8, 0, { att: 4 }], ['deckhouseL', -12, 8, 0, { att: 2 }], // ([WP16e] the forward deckhouse on the bridge's aft face: one block, as hers is)
       ['mastLattice', 39, 19.5, 0, { att: 6 }], ['funnel', 26, 13.5, 0, { att: 7 }], ['funnel', -10, 13.5, 0, { att: 8 }],
       ['helipad', -63, 5.7, 0, { att: 0 }], ['turbine', -28.03, -3.711, 0, { z: 1.51, att: 1 }], ['turbine', -28.03, -3.711, 0, { z: -1.51, att: 1 }],
       ['turbine', -36.25, -3.711, 0, { z: 1.51, att: 1 }], ['turbine', -36.25, -3.711, 0, { z: -1.51, att: 1 }],
@@ -603,8 +603,8 @@ const TEMPLATES = {
       ['rudderL', -73.5, -6.038, 0, { z: 3.2, att: 0 }], ['rudderL', -73.5, -6.038, 0, { z: -3.2, att: 0 }], ['magazine', 52, -4.083, 0, { att: 5 }],
       ['magazine', -45.97, -4.106, 0, { att: 1 }], ['dcLocker', -1.03, -4.412, 0, { att: 2 }], ['pump', -12, -4.911, 0, { att: 2 }],
       ['bulkhead', -40.43, -4.412, 0, { att: 1 }], ['bulkhead', -2.18, -4.412, 0, { att: 2 }], ['bulkhead', 23.82, -4.412, 0, { att: 3 }],
-      ['bulkhead', 47.82, -4.412, 0, { att: 4 }], ['nRingM', 79.3, 7.09, 0, { att: 5 }], ['nHouse127', 79.3, 8.74, 0, { att: 29 }],
-      ['nGun127', 83.794, 8.74, 3, { att: 30 }], ['vls8', 62, 4.736, 0, { att: 5 }], ['vls8', -72.4, 4.3, 0, { att: 0 }],
+      ['bulkhead', 47.82, -4.412, 0, { att: 4 }], ['nRingM', 70, 6.547, 0, { att: 5 }], ['nHouse127', 70, 8.197, 0, { att: 29 }], // ([WP16e] the gun 12 m back from her stem, not 2.7: its house over the bow's breadth)
+      ['nGun127', 74.494, 8.197, 3, { att: 30 }], ['vls8', 62, 4.736, 0, { att: 5 }], ['vls8', -72.4, 4.3, 0, { att: 0 }], // ([WP16e] her aft cells stay on the transom: ahead of the flight deck they stand over her aft magazine and go up with it, blowing her stern off)
       ['asm4', -22, 6.7, 0, { att: 2 }], ['ciws', -13.75, 12.6, 0, { att: 8 }], ['torpTube', -20.7, 5.9, 0, { z: 7.5, att: 2 }],
       ['nRadarAir', 39, 27.1, 0, { att: 9 }], ['nRadarSea', 42, 12.8, 0, { att: 6 }], ['nRadarFC', 44, 13.1, 0, { att: 6 }],
       ['decoy', -23.1, 6, 0, { z: 7.5, att: 2 }], ['decoy', -23.1, 6, 0, { z: -7.5, att: 2 }], ['seatGunner', 4, -4.999, 0, { att: 3 }]],
