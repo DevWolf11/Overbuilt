@@ -4106,8 +4106,9 @@ const Ship = (() => {
       const P = posOf(aim, TPO), spd = s.spd || 260;
       if (aim.sh && aim.bounds && aim.toWorld) { // ([WP9 review] a ship at a point of her own along her length (the middle 70 %), as a torpedo: every missile at her middle merged into one capped hole)
         if (s.ao == null || s.aoT !== aim) { s.aoT = aim; s.ao = (crnd() * 2 - 1) * 0.35; }
-        const B = aim.bounds, c = aim.com || { x: 0, y: 0, z: 0 }, Q = aim.toWorld((B.minX + B.maxX) / 2 + s.ao * (B.maxX - B.minX), c.y, 0);
+        const B = aim.bounds, c = aim.com || { x: 0, y: 0, z: 0 }, ax = (B.minX + B.maxX) / 2 + s.ao * (B.maxX - B.minX), Q = aim.toWorld(ax, c.y, 0);
         P.x = Q.x; P.y = Q.y; P.z = Q.z;
+        if (s.seen) s.side = sideBand(aim, ax, s); // [WP14] (terminal: her side at that station, deck edge to keel or waterline)
       }
       d = Math.hypot(P.x - s.x, P.y - s.y, P.z - s.z);
       const tgo = Math.min(d / spd, 30);
@@ -4126,7 +4127,11 @@ const Ship = (() => {
     }
     // the vertical: up out of the canister to 30 m, then down to the skim height, the terminal height inside ASM.term
     if (s.ph === 0 && (over >= A.climb || s.t > 4)) s.ph = 1;
-    const want = s.ph === 0 ? A.climb : s.seen ? A.termH : A.skim;
+    let want = s.ph === 0 ? A.climb : s.seen ? A.termH : A.skim;
+    if (s.seen && s.side && aim && !s.lure) { // [WP14] (a low deck or a hull up on her foils: termH would pass over or under her side, so in at its middle)
+      const lo = Math.max(0, s.side.lo), hi = s.side.hi;
+      if (hi > lo && !(A.termH > lo + 0.5 && A.termH < hi - 0.5)) want = Math.max(0.6, (lo + hi) / 2);
+    }
     const spd = Math.min(s.spd || 260, 40 + (s.spd || 260) * Math.min(1, s.t / 1.5)); // (its booster: to full speed in 1.5 s)
     const vz = s.ph === 0 ? Math.max(12, Math.min(spd * 0.45, (A.climb - over) * 2 + 8)) : clamp((want - over) * 2.2, -0.2 * spd, 0.25 * spd);
     const vh = Math.sqrt(Math.max(0, spd * spd - vz * vz));
@@ -4134,6 +4139,28 @@ const Ship = (() => {
     s.dx = s.vx / spd; s.dy = s.vy / spd; s.dz = s.vz / spd;
     if (s.run > (s.range || 18000) + 500) s.life = Math.min(s.life, s.t); // (out of fuel past its range: down it goes)
     return d;
+  }
+  // [WP14] ship v's side at her part-space station x, as heights over the sea under missile s (its s.lev and s.wh): hi
+  // her deck edge, lo her keel (under the water for a hull afloat; above it for one up on her foils). null: no hull there
+  // (a ghost without hull sections, or past her ends)
+  const SB = { lo: 0, hi: 0 };
+  function sideBand(v, x, s) {
+    const S = v.sh, b = s.b;
+    if (!S || !S.hulls || !S.hulls.length || !b) return null;
+    let yd = -Infinity, yk = Infinity;
+    for (const p of S.hulls) {
+      const r = p.rot & 3;
+      if (r & 1) continue;
+      const H = shullOf(p.def), lx = r === 2 ? p.x - x : x - p.x;
+      if (lx < H.x0 || lx > H.x1) continue;
+      secAt(p.def.shull.st, lx, SEC);
+      const d = r === 2 ? p.y - SEC[1] : p.y + SEC[0], k = r === 2 ? p.y - SEC[0] : p.y + SEC[1];
+      if (d > yd) yd = d; if (k < yk) yk = k;
+    }
+    if (!(yd > yk)) return null;
+    const lev = b.radius + (s.lev || 0) + (s.wh || 0), D = v.toWorld(x, yd, 0), dh = Math.hypot(D.x, D.y, D.z) - lev, K = v.toWorld(x, yk, 0);
+    SB.hi = dh; SB.lo = Math.hypot(K.x, K.y, K.z) - lev;
+    return SB;
   }
   // an anti-ship missile chaff took in (combat.js moveShot: decoyed, at the existing odds, took its target away): it
   // flies at the cloud that did it (the nearest it weighed to the ship it was after) until it is past it

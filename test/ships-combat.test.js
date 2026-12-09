@@ -263,6 +263,40 @@ Ship.seed(9090); Armour.seed(77); Ship.setSea('calm'); Combat.reset({});`);
     o.chaff.lured >= 0.6 * o.chaff.N && o.chaff.hitL === 0, o.chaff);
 }
 
+// 8b. [WP14] A locked anti-ship missile hits a ship wherever along her length it aims: an Arley's missile at each stock
+// ship, 20 bearings round her (its terminal run from 2.6 km at its skim height; no chaff, no close-in gun, its proximity
+// fuse off so only a hit on her counts), calm sea; the Pegazus run up onto her foils first. Before WP14 a missile aimed at
+// a low deck flew over it at ASM.termH 3 m (Zodiak 0 of 24, Higgens 9, Cyclon 14, Osca 17): now it goes in at her side's
+// middle there (sideBand). Hit rate ≥ 0.95 each. (Ship.asmHit is stubbed to note the hit and spend the missile, so one
+// target serves all 20.)
+{
+  const o = R(`(() => { const out = {}; const AH = Ship.asmHit;
+    for (const key of ['zodiak', 'cyclon', 'higgens', 'pegazus', 'osca', 'vizby', 'olivar', 'arley']) {
+      Combat.reset({}); Ship.resetCombat(); Ship.seed(500);
+      const a = ship('arley', { e: 3000, z: 0, yaw: 0 }), tg = ship(key, { e: -12000, z: 0, yaw: 0 }), F = fsim(a, [tg]);
+      Ship.ciwsOn(tg, false); if (key === 'pegazus') { tg.sh.tel = 4; tick(F, 60); }
+      tick(F, 1);
+      const p = a.parts.find((q) => q.type === 'asm4'); let hit = false, n = 0, foil = key === 'pegazus' ? tg.sh.fsub : null;
+      Ship.asmHit = (s, v) => { if (v === tg) hit = true; s.dead = true; return false; };
+      for (let k = 0; k < 20; k++) {
+        Ship.seed(700 + k * 13); p.ammo = 4;
+        const s = Combat.launchMissile(a, p, tg, F), br = (k / 20) * TAU + 0.1, e1 = tg.axis(1, 0, 0), e3 = tg.axis(0, 0, 1);
+        let hx = e1.x * Math.cos(br) + e3.x * Math.sin(br), hy = e1.y * Math.cos(br) + e3.y * Math.sin(br), hz = e1.z * Math.cos(br) + e3.z * Math.sin(br);
+        { const X = tg.x + hx * 2600, Y = tg.y + hy * 2600, Z = tg.z + hz * 2600, q = (EARTH.radius + 8) / Math.hypot(X, Y, Z); s.x = X * q; s.y = Y * q; s.z = Z * q;
+          const r = EARTH.radius + 8, dn = (hx * s.x + hy * s.y + hz * s.z) / r; hx -= (s.x / r) * dn; hy -= (s.y / r) * dn; hz -= (s.z / r) * dn; const l = Math.hypot(hx, hy, hz); hx /= l; hy /= l; hz /= l; }
+        const sp = s.spd || 260; s.vx = -hx * sp; s.vy = -hy * sp; s.vz = -hz * sp; s.dx = -hx; s.dy = -hy; s.dz = -hz; s.t = 5; s.ph = 1; s.wT = 0; s.run = 3000; s.prox = 0.01;
+        hit = false; tick(F, 12, () => Combat.S.shots.includes(s));
+        if (Combat.S.shots.includes(s)) { s.dead = true; Combat.S.shots.splice(Combat.S.shots.indexOf(s), 1); }
+        if (hit) n++;
+      }
+      Ship.asmHit = AH;
+      out[key] = { n, foil };
+    }
+    return out; })()`);
+  const rows = Object.entries(o);
+  t(`[WP14] a locked anti-ship missile hits each stock ship wherever along her length it aims (of 20 bearings: ${rows.map(([k, r]) => k + ' ' + r.n).join(', ')}; the Pegazus on her foils, ${(100 * o.pegazus.foil).toFixed(0)} % of her hull in the water)`,
+    rows.every(([, r]) => r.n >= 19) && o.pegazus.foil < 0.02, o);
+}
 // ================================================================ vertical-launch SAMs (§8.6, S3)
 // 9. The Arley's SAM at a jet crossing 10-11 km off, 3 km up (three seeded runs): straight up out of its cell, over toward
 // it in about 2 s, guided by her fire-control radar's lock, and the jet down at 10-12 km; at an Osca's anti-ship missile
