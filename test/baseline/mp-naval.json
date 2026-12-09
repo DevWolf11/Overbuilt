@@ -585,7 +585,7 @@
      "fate": null,
      "sinking": false,
      "parts": 43,
-     "holes": 6.558,
+     "holes": 6.549,
      "fires": 0
     },
     "wreck": null,
@@ -612,9 +612,9 @@
      "afloat": true,
      "fate": null,
      "wreck": false,
-     "holes": 6.558,
-     "water": 378.3,
-     "hp": 172157,
+     "holes": 6.549,
+     "water": 377,
+     "hp": 172162,
      "tel": 0
     },
     "ghost": {
@@ -658,7 +658,7 @@
      "fate": null,
      "sinking": false,
      "parts": 43,
-     "holes": 6.558,
+     "holes": 6.549,
      "fires": 0
     },
     "wreck": null,
@@ -683,9 +683,9 @@
      "afloat": true,
      "fate": null,
      "wreck": false,
-     "holes": 6.558,
-     "water": 393.7,
-     "hp": 172157,
+     "holes": 6.549,
+     "water": 392.4,
+     "hp": 172162,
      "tel": 0
     },
     "ghost": {
@@ -732,7 +732,7 @@
      "fate": null,
      "sinking": false,
      "parts": 43,
-     "holes": 6.558,
+     "holes": 6.549,
      "fires": 0
     },
     "wreck": null,
@@ -758,9 +758,9 @@
      "afloat": true,
      "fate": null,
      "wreck": false,
-     "holes": 6.558,
-     "water": 625.2,
-     "hp": 172157,
+     "holes": 6.549,
+     "water": 623.4,
+     "hp": 172162,
      "tel": 0
     },
     "ghost": {
@@ -808,7 +808,7 @@
      "fate": "sunk",
      "sinking": true,
      "parts": 43,
-     "holes": 156.558,
+     "holes": 156.549,
      "fires": 0
     },
     "wreck": null,
@@ -834,9 +834,9 @@
      "afloat": true,
      "fate": "sunk",
      "wreck": false,
-     "holes": 156.558,
-     "water": 18717.6,
-     "hp": 172157,
+     "holes": 156.549,
+     "water": 18708.2,
+     "hp": 172162,
      "tel": 0
     },
     "ghost": {
@@ -901,9 +901,9 @@
      "afloat": true,
      "fate": "sunk",
      "wreck": true,
-     "holes": 156.558,
+     "holes": 156.549,
      "water": 22989.1,
-     "hp": 172157,
+     "hp": 172162,
      "tel": 0
     },
     "ghost": {
@@ -964,9 +964,9 @@
      "afloat": true,
      "fate": "sunk",
      "wreck": true,
-     "holes": 156.558,
+     "holes": 156.549,
      "water": 22989.1,
-     "hp": 172157,
+     "hp": 172162,
      "tel": 0
     },
     "ghost": {

@@ -604,7 +604,7 @@ const TEMPLATES = {
       ['magazine', -45.97, -4.106, 0, { att: 1 }], ['dcLocker', -1.03, -4.412, 0, { att: 2 }], ['pump', -12, -4.911, 0, { att: 2 }],
       ['bulkhead', -40.43, -4.412, 0, { att: 1 }], ['bulkhead', -2.18, -4.412, 0, { att: 2 }], ['bulkhead', 23.82, -4.412, 0, { att: 3 }],
       ['bulkhead', 47.82, -4.412, 0, { att: 4 }], ['nRingM', 70, 6.547, 0, { att: 5 }], ['nHouse127', 70, 8.197, 0, { att: 29 }], // ([WP16e] the gun 12 m back from her stem, not 2.7: its house over the bow's breadth)
-      ['nGun127', 74.494, 8.197, 3, { att: 30 }], ['vls8', 62, 4.736, 0, { att: 5 }], ['vls8', -50, 4.3, 0, { att: 0 }], // ([WP16e] her aft cells ahead of the flight deck, out of her transom)
+      ['nGun127', 74.494, 8.197, 3, { att: 30 }], ['vls8', 62, 4.736, 0, { att: 5 }], ['vls8', -72.4, 4.3, 0, { att: 0 }], // ([WP16e] her aft cells stay on the transom: ahead of the flight deck they stand over her aft magazine and go up with it, blowing her stern off)
       ['asm4', -22, 6.7, 0, { att: 2 }], ['ciws', -13.75, 12.6, 0, { att: 8 }], ['torpTube', -20.7, 5.9, 0, { z: 7.5, att: 2 }],
       ['nRadarAir', 39, 27.1, 0, { att: 9 }], ['nRadarSea', 42, 12.8, 0, { att: 6 }], ['nRadarFC', 44, 13.1, 0, { att: 6 }],
       ['decoy', -23.1, 6, 0, { z: 7.5, att: 2 }], ['decoy', -23.1, 6, 0, { z: -7.5, att: 2 }], ['seatGunner', 4, -4.999, 0, { att: 3 }]],

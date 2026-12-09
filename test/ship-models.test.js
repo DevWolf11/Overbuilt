@@ -448,7 +448,8 @@ const BUILDINGS = ['bridgeM', 'bridgeL', 'deckhouseL', 'stealthHouse', 'hangar',
   const NB = R('SHIP_NB'), nbAt = (S1, type, x) => S1.own.get(S1.ps.find((p) => p.type === type && Math.abs(p.x - x) < 1e-6)).nb;
   t('2 nb: the Olivar\'s deckhouses end to end with her bridge (x 14: fore and aft butted; x 0: fore; the bridge: aft)', nbAt(O, 'deckhouseL', 14) === (NB.fore | NB.aft) && nbAt(O, 'deckhouseL', 0) === NB.fore && nbAt(O, 'bridgeL', 26) === NB.aft,
     short([nbAt(O, 'deckhouseL', 14), nbAt(O, 'deckhouseL', 0), nbAt(O, 'bridgeL', 26)]));
-  t('2 nb: the Arley\'s forward deckhouse stands 2 m clear of her bridge (WP16e closes the gap), hulls and inner parts never butted', nbAt(A, 'deckhouseL', 28) === 0 && A.ps.filter((p) => p.def.shull || p.def.inner).every((p) => A.own.get(p).nb === 0));
+  t('2 nb: the Arley\'s forward deckhouse on her bridge\'s aft face (WP16e closed the 2 m gap: x 30 fore butted, the bridge aft), hulls and inner parts never butted', nbAt(A, 'deckhouseL', 30) === NB.fore && nbAt(A, 'bridgeL', 42) === NB.aft && A.ps.filter((p) => p.def.shull || p.def.inner).every((p) => A.own.get(p).nb === 0),
+    short([nbAt(A, 'deckhouseL', 30), nbAt(A, 'bridgeL', 42)]));
   // every wall, and the part turned: another deckhouse (14 × 5 × 12 m) against each face of one at the origin
   const H = PARTS.deckhouseL, mk = (type, x, y, extra) => ctx.makePart(type, x, y, extra || {});
   const nbWith = (x, y, z, rot, nrot) => { const h = mk('deckhouseL', 0, 0, { rot: rot || 0 }), b = mk('deckhouseL', x, y, { z, rot: nrot || 0 }), ps = [h, b]; return ctx.shipPartCtx(h, ps, ctx.shipCtx(ps)).nb; };
