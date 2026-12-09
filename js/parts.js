@@ -4986,6 +4986,7 @@ function gvHull(ctx, p, lw) {
 // ---- turrets (tturret): plate turrets by style (small, box, wedge, open, aa). The outline runs from the bottom rear
 // along the bottom, up the face (a wedge's in two), back along the roof to the top rear.
 function gvTurret(ctx, p, lw) {
+  if (p.def.ship) { nvHouseDraw(ctx, p, lw); return; } // [WP16d] (the Gun House)
   const d = p.def, x = p.x, y = p.y, w = d.w, h = d.h, l = x - w / 2, r = x + w / 2, b = y - h / 2, t = y + h / 2, P = gvPts(d, x, y), st = d.style, n = P.length;
   const front = (yy) => gvSpan(P, yy)[1], back = (yy) => gvSpan(P, yy)[0], rf = P[n - 2][0], k = Math.min(0.08, h * 0.08);
   gvPoly(ctx, P); ctx.fillStyle = gvFill(ctx, b, t, l, r); ctx.fill();
@@ -5119,6 +5120,7 @@ function gvRingPath(ctx, d, x, y) {
   ctx.moveTo(l, b); ctx.lineTo(r, b); ctx.lineTo(r, t - c); ctx.lineTo(r - c, t); ctx.lineTo(l + c, t); ctx.lineTo(l, t - c); ctx.closePath();
 }
 function gvRing(ctx, p, lw) {
+  if (p.def.ship && !PartPaint.skin && p.def.look && hasOwn(SKINS, p.def.look)) { nvLook(p.def, () => gvRing(ctx, p, lw)); return; } // [WP16d] (in its own look: navy grey)
   const d = p.def, x = p.x, y = p.y, w = d.w, h = d.h, l = x - w / 2, r = x + w / 2, b = y - h / 2, t = y + h / 2;
   ctx.beginPath(); gvRingPath(ctx, d, x, y); ctx.fillStyle = PartPaint.skin ? gvTone(-0.12) : PartPaint.flat ? '#5a614c' : gvFill(ctx, b, t, l, r); ctx.fill();
   ctx.fillStyle = '#25292d'; ctx.fillRect(l, y + h * 0.12, w, h * 0.1); // the race between the fixed and the turning ring
@@ -5305,6 +5307,7 @@ function gvAWheel(ctx, p, lw) {
 // and flash hider), quad (four barrels in a cradle), mg (a coaxial MG's receiver), pintle (a heavy MG on its post, an
 // ammunition can beside it).
 function gunLayout(d) {
+  if (d.ship && d.style === 'naval') return nvGunLay(d); // [WP16d] (a naval gun's barrel, bag and breech)
   let G = GV_LAYOUT.get(d);
   if (G) return G;
   const w = d.w, h = d.h, D = d.depth || w, wp = d.weapon || {}, a = d.aim || {}, st = d.style || '', cal = (wp.cal || 30) / 1000;
@@ -5351,6 +5354,7 @@ function gvBand(ctx, lw, x, y0, y1, r, col) {
   ctx.lineWidth = lw * 0.6; ctx.strokeStyle = GV_INK; ctx.strokeRect(x - r, y0, r * 2, y1 - y0);
 }
 function gvGun(ctx, p, lw) {
+  if (p.def.ship && p.def.style === 'naval') { nvGunDraw(ctx, p, lw); return; } // [WP16d]
   const d = p.def, G = gunLayout(d), x = p.x, y = p.y;
   if (G.post) { // the pintle's post down to the roof, and its foot
     ctx.fillStyle = '#3a3f45'; ctx.fillRect(x, y + G.ty - G.post.r, G.post.x1 - 0.03, G.post.r * 2);
@@ -5495,6 +5499,7 @@ function gvLaunch(ctx, p, lw) {
 // ---- radars (tradar): a search antenna turning on a mast (flight only, so the hangar stays still), or a tracking dish
 // that aims (yaw and pitch at its trunnion) on its pedestal.
 function radarLayout(d) {
+  if (d.ship) return nvRadarLay(d); // [WP16d] (the naval radars' own)
   let R = GV_LAYOUT.get(d);
   if (R) return R;
   const w = d.w, h = d.h, D = d.depth || w, track = d.style === 'track' || !!d.trackRadar;
@@ -5511,6 +5516,7 @@ function gvRadarPath(ctx, d, x, y) {
   ctx.rect(x - R.mast.r, y + R.mast.y0, R.mast.r * 2, R.mast.y1 - R.mast.y0); ctx.rect(x - R.ant.hw, y + R.ant.y - R.ant.hh, R.ant.hw * 2, R.ant.hh * 2);
 }
 function gvRadar(ctx, p, lw) {
+  if (p.def.ship) { nvRadarDraw(ctx, p, lw); return; } // [WP16d]
   const d = p.def, R = radarLayout(d), x = p.x, y = p.y;
   ctx.lineWidth = lw * 0.7; ctx.strokeStyle = GV_INK;
   if (R.track) { // pedestal, the yoke, the dish (its rim towards +y) and the feed on its struts
@@ -7593,27 +7599,36 @@ function nvVlsLay(d) {
   NV_LAY.set(d, L);
   return L;
 }
-// Torpedo tubes: three side by side across z on a training pedestal, along x (their muzzles forward)
+// Torpedo tubes: three in a triangle (two below side by side across z, one above between them) along x, their muzzles
+// forward, in two end frames on a cradle, its training pedestal on a deck plate. tri: the 3D's and the art's (cs: each
+// tube's centre [y, z]; R: an end ring's radius; cy0..cy1: the cradle; fy: the frames' top; cz: their half width)
 function nvTorpLay(d) {
   let L = NV_LAY.get(d);
   if (L) return L;
-  const w = d.w, h = d.h, D = d.depth, r = Math.min(0.15, D / 6.6), y = h / 2 - r - 0.02;
-  L = { r, y, x0: -w / 2 + 0.05, x1: w / 2 - 0.05, zs: [-2.15 * r, 0, 2.15 * r], post: { r: Math.min(0.12, D * 0.12), y0: -h / 2 + 0.06, y1: y - r }, plate: { y0: -h / 2, y1: -h / 2 + 0.06, hx: w * 0.12, hz: D * 0.4 } };
+  const w = d.w, h = d.h, D = d.depth, r = Math.min(0.14, D / 7), sp = 2 * r + 0.1, y = -h / 2 + 0.28, yu = y + sp * Math.sin(Math.PI / 3), x0 = -w / 2 + 0.05, x1 = w / 2 - 0.05;
+  L = { r, y, x0, x1, zs: [-sp / 2, 0, sp / 2], post: { r: 0.1, y0: -h / 2 + 0.03, y1: y - r - 0.05 }, plate: { y0: -h / 2, y1: -h / 2 + 0.03, hx: w * 0.12, hz: D * 0.4 },
+    tri: { r, R: r + 0.04, cs: [[y, -sp / 2], [y, sp / 2], [yu, 0]], x0, x1, post: 0.1, cy0: y - r - 0.05, cy1: y - 0.06, cz: sp / 2 + r + 0.06, fy: yu, yu } };
   NV_LAY.set(d, L);
   return L;
 }
-// A decoy launcher: a base and a block of tubes (rows × cols of mouths, seen end on from the side)
+// A decoy launcher: a base block on a deck plate and six launch tubes (tr) in two rows across z, the front row at 45° and
+// the back row at 60°, firing forward and up (tubes: each one's foot x, y, z, its angle a and length L)
 function nvDecoyLay(d) {
   let L = NV_LAY.get(d);
   if (L) return L;
-  const w = d.w, h = d.h;
-  L = { base: { y0: -h / 2, y1: -h / 2 + h * 0.32, hx: w * 0.3 }, block: { x0: -w * 0.42, x1: w * 0.42, y0: -h / 2 + h * 0.32, y1: h / 2 - 0.02 }, r: Math.min(w, h) * 0.11, rows: 2, cols: 3 };
+  const w = d.w, h = d.h, D = d.depth || w, tr = 0.08, y1 = -h / 2 + 0.2, tubes = [];
+  for (const [x, a, len] of [[-w * 0.233, Math.PI / 3, 0.55], [w * 0.067, Math.PI / 4, 0.5]]) for (const z of [-D * 0.28, 0, D * 0.28]) tubes.push({ x, y: y1 - tr, z, a, L: len });
+  L = { base: { y0: -h / 2, y1, hx: w * 0.35 }, tr, tubes, block: { x0: -w * 0.42, x1: w * 0.42, y0: y1, y1: h / 2 - 0.02 } };
   NV_LAY.set(d, L);
   return L;
 }
-function nvKit(ctx, p, lw) {
-  const d = p.def, x = p.x, y = p.y, w = d.w, h = d.h, st = d.style;
+// the art of NV_KIT (in the part's own look: navy grey, never the armour's olive). With stealth aboard (PartPaint.ship),
+// the canisters, tubes and decoys are under their faceted housings, as in 3D
+function nvKit(ctx, p, lw) { nvLook(p.def, () => nvKit0(ctx, p, lw)); }
+function nvKit0(ctx, p, lw) {
+  const d = p.def, x = p.x, y = p.y, w = d.w, h = d.h, st = d.style, sp = PartPaint.ship, stealth = !!(sp && sp.stealth);
   ctx.lineWidth = lw * 0.7; ctx.strokeStyle = GV_INK;
+  const housing = (l, r, b, t, k) => { ctx.beginPath(); ctx.moveTo(l, b); ctx.lineTo(r, b); ctx.lineTo(r - k, t); ctx.lineTo(l + k, t); ctx.closePath(); ctx.fillStyle = gvFill(ctx, b, t, l, r); ctx.fill(); ctx.stroke(); };
   if (st === 'nvCiws') {
     const L = nvCiwsLay(d), B = L.base, M = L.mount, Dm = L.dome, G = L.gun;
     ctx.fillStyle = gvTone(-0.18); ctx.fillRect(x - B.r, y + B.y0, B.r * 2, B.y1 - B.y0); ctx.strokeRect(x - B.r, y + B.y0, B.r * 2, B.y1 - B.y0); // the pedestal
@@ -7630,63 +7645,265 @@ function nvKit(ctx, p, lw) {
     const gx = x + G.x, gy = y + G.y;
     ctx.fillStyle = GV_GUN; ctx.fillRect(gx, gy - G.r, G.L, G.r * 2); ctx.lineWidth = lw * 0.6; ctx.strokeStyle = GV_INK; ctx.strokeRect(gx, gy - G.r, G.L, G.r * 2);
     ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fillRect(gx, gy + G.r * 0.2, G.L, G.r * 0.4);
-    for (const f of [0.3, 0.92]) { ctx.fillStyle = '#1d2024'; ctx.fillRect(gx + G.L * f - 0.03, gy - G.r * 1.25, 0.06, G.r * 2.5); }
+    for (const f of [0.45, 0.86]) { ctx.fillStyle = '#1d2024'; ctx.fillRect(gx + G.L * f - 0.03, gy - G.r * 1.25, 0.06, G.r * 2.5); }
     return;
   }
   if (st === 'nvAsm') {
     const L = nvAsmLay(d), n = p.ammo == null ? Infinity : p.ammo;
-    // the legs: an A-frame under the canisters' back and front, on a deck plate
+    if (stealth) { // the deck box, its front through the mouths, a hatch per row (dark once fired)
+      const M0 = L.mouth(0), Mt = L.mouth(L.rows - 1), on = (yy) => M0.x - L.s * ((yy - M0.y) / L.c), yT = Math.min(h / 2 - 0.02, Mt.y + L.c * (L.ch / 2 + 0.12)), xb = -w / 2 + 0.15;
+      ctx.beginPath(); ctx.moveTo(x + xb, y - h / 2); ctx.lineTo(x + on(-h / 2), y - h / 2); ctx.lineTo(x + on(yT), y + yT); ctx.lineTo(x + xb + 0.5, y + yT); ctx.lineTo(x + xb, y + yT - 0.4); ctx.closePath();
+      ctx.fillStyle = gvFill(ctx, y - h / 2, y + yT, x + xb, x + w / 2); ctx.fill(); ctx.stroke();
+      ctx.lineWidth = Math.max(lw * 1.4, 0.05);
+      for (let r = 0; r < L.rows; r++) { const Mo = L.mouth(r), a = L.ch * 0.42; ctx.strokeStyle = r < n ? gvTone(-0.2) : '#121416'; ctx.beginPath(); ctx.moveTo(x + Mo.x + L.s * a, y + Mo.y - L.c * a); ctx.lineTo(x + Mo.x - L.s * a, y + Mo.y + L.c * a); ctx.stroke(); }
+      return;
+    }
+    // the legs to the deck under the canisters, a deck plate
     ctx.fillStyle = gvTone(-0.25);
     const B0 = L.box(0);
-    for (const f of [0.18, 0.78]) { const lx = B0[0][0] + (B0[1][0] - B0[0][0]) * f, ly = B0[0][1] + (B0[1][1] - B0[0][1]) * f; ctx.fillRect(x + lx - 0.06, y - h / 2, 0.12, ly + h / 2); ctx.strokeRect(x + lx - 0.06, y - h / 2, 0.12, ly + h / 2); }
-    ctx.fillRect(x + B0[0][0] - 0.1, y - h / 2, B0[1][0] - B0[0][0] + 0.2, 0.06);
+    for (const f of [0.16, 0.74]) { const lx = B0[0][0] + (B0[1][0] - B0[0][0]) * f, ly = B0[0][1] + (B0[1][1] - B0[0][1]) * f; ctx.fillRect(x + lx - 0.05, y - h / 2, 0.1, ly + h / 2); ctx.strokeRect(x + lx - 0.05, y - h / 2, 0.1, ly + h / 2); }
+    ctx.fillRect(x + B0[0][0] - 0.1, y - h / 2, B0[1][0] - B0[0][0] + 0.2, 0.04);
     for (let r = 0; r < L.rows; r++) {
       const B = L.box(r).map(([u, v]) => [x + u, y + v]);
       gvPoly(ctx, B); ctx.fillStyle = gvFill(ctx, B[0][1], B[2][1], B[0][0], B[1][0]); ctx.fill(); ctx.stroke();
-      // ribs round the canister, and its front cover (dark once fired: the near column's)
+      // rings round the canister, and its front cover (dark once fired: the near column's)
       ctx.lineWidth = lw * 0.5; ctx.strokeStyle = 'rgba(10,12,14,0.35)'; ctx.beginPath();
-      for (const f of [0.08, 0.3, 0.55, 0.8]) { ctx.moveTo(B[0][0] + (B[1][0] - B[0][0]) * f, B[0][1] + (B[1][1] - B[0][1]) * f); ctx.lineTo(B[3][0] + (B[2][0] - B[3][0]) * f, B[3][1] + (B[2][1] - B[3][1]) * f); }
+      for (const f of L.rows > 1 ? [0.1, 0.88] : [0.08, 0.5, 0.9]) { ctx.moveTo(B[0][0] + (B[1][0] - B[0][0]) * f, B[0][1] + (B[1][1] - B[0][1]) * f); ctx.lineTo(B[3][0] + (B[2][0] - B[3][0]) * f, B[3][1] + (B[2][1] - B[3][1]) * f); }
       ctx.stroke();
       ctx.lineWidth = lw * 0.7; ctx.strokeStyle = GV_INK;
       const fired = r >= n;
-      ctx.beginPath(); ctx.moveTo(B[1][0], B[1][1]); ctx.lineTo(B[2][0], B[2][1]); ctx.lineTo(B[2][0] - L.c * 0.08, B[2][1] - L.s * 0.08); ctx.lineTo(B[1][0] - L.c * 0.08, B[1][1] - L.s * 0.08); ctx.closePath();
-      ctx.fillStyle = fired ? '#121416' : '#d8d2bd'; ctx.fill(); ctx.stroke();
-      if (!fired) { const cx = (B[1][0] + B[2][0]) / 2 - L.c * 0.35, cy = (B[1][1] + B[2][1]) / 2 - L.s * 0.35; ctx.fillStyle = '#b23a2c'; ctx.fillRect(cx - 0.04, cy - 0.04, 0.08, 0.08); } // (its stencil)
+      ctx.beginPath(); ctx.moveTo(B[1][0], B[1][1]); ctx.lineTo(B[2][0], B[2][1]); ctx.lineTo(B[2][0] + L.c * 0.04, B[2][1] + L.s * 0.04); ctx.lineTo(B[1][0] + L.c * 0.04, B[1][1] + L.s * 0.04); ctx.closePath();
+      ctx.fillStyle = fired ? '#121416' : NV_WHITE; ctx.fill(); ctx.stroke();
     }
     return;
   }
-  if (st === 'nvVls') {
-    const L = nvVlsLay(d), l = x - w / 2, b = y - h / 2, t = y + h / 2;
-    ctx.fillStyle = '#3a3f45'; ctx.fillRect(l, b, w, h); ctx.strokeRect(l, b, w, h); // (the module, down in the hull)
-    ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(l, b, w, h * 0.2);
-    ctx.lineWidth = lw * 0.5; ctx.strokeStyle = 'rgba(0,0,0,0.4)'; ctx.beginPath();
-    for (let i = 1; i < L.nx; i++) { const xx = l + (w * i) / L.nx; ctx.moveTo(xx, b); ctx.lineTo(xx, t - 0.12); }
-    ctx.stroke();
+  if (st === 'nvVls') { // the module's top 0.45 m (its cells' pits under the hatches); the rest of its box is the hull's
+    const L = nvVlsLay(d), l = x - w / 2, t = y + h / 2, b = t - 0.45;
+    ctx.fillStyle = gvTone(-0.2); ctx.fillRect(l, b, w, t - b); ctx.strokeRect(l, b, w, t - b);
+    ctx.fillStyle = '#1c2023';
+    for (let i = 0; i < L.nx; i++) { const c = L.cells[i * L.nz]; ctx.fillRect(x + c.x - L.cx / 2, t - 0.34, L.cx, 0.3); }
     ctx.lineWidth = lw * 0.7; ctx.strokeStyle = GV_INK;
-    for (let i = 0; i < L.nx; i++) { const c = L.cells[i * L.nz]; ctx.fillStyle = gvTone(0.04); ctx.fillRect(x + c.x - L.cx / 2, t - 0.1, L.cx, 0.1); ctx.strokeRect(x + c.x - L.cx / 2, t - 0.1, L.cx, 0.1); } // (the hatches, flush with the deck)
+    for (let i = 0; i < L.nx; i++) { const c = L.cells[i * L.nz]; ctx.fillStyle = gvTone(0.04); ctx.fillRect(x + c.x - L.cx / 2 + 0.02, t - 0.1, L.cx - 0.04, 0.06); ctx.strokeRect(x + c.x - L.cx / 2 + 0.02, t - 0.1, L.cx - 0.04, 0.06); } // (the hatches)
     return;
   }
   if (st === 'nvTorp') {
-    const L = nvTorpLay(d), P = L.plate;
+    if (stealth) { const mid = h / 2 - 0.25; ctx.fillStyle = gvFill(ctx, y - h / 2, y + mid, x - w / 2, x + w / 2); ctx.fillRect(x - w / 2 + 0.02, y - h / 2, w - 0.04, mid + h / 2); ctx.strokeRect(x - w / 2 + 0.02, y - h / 2, w - 0.04, mid + h / 2); housing(x - w / 2 + 0.02, x + w / 2 - 0.02, y + mid, y + h / 2, 0.2); ctx.fillStyle = gvTone(-0.1); ctx.fillRect(x - w * 0.25, y - h / 2 + 0.12, w * 0.5, mid + h / 2 - 0.22); return; }
+    const L = nvTorpLay(d), T = L.tri, P = L.plate;
     ctx.fillStyle = gvTone(-0.25); ctx.fillRect(x - P.hx, y + P.y0, P.hx * 2, P.y1 - P.y0); ctx.strokeRect(x - P.hx, y + P.y0, P.hx * 2, P.y1 - P.y0);
-    ctx.fillRect(x - L.post.r, y + L.post.y0, L.post.r * 2, L.post.y1 - L.post.y0); ctx.strokeRect(x - L.post.r, y + L.post.y0, L.post.r * 2, L.post.y1 - L.post.y0);
-    const ty = y + L.y, r = L.r;
-    ctx.fillStyle = gvFill(ctx, ty - r, ty + r, x + L.x0, x + L.x1); ctx.fillRect(x + L.x0, ty - r, L.x1 - L.x0, r * 2); ctx.strokeRect(x + L.x0, ty - r, L.x1 - L.x0, r * 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fillRect(x + L.x0, ty + r * 0.3, L.x1 - L.x0, r * 0.35);
-    for (const f of [0.03, 0.5, 0.97]) { ctx.fillStyle = gvTone(-0.3); ctx.fillRect(x + L.x0 + (L.x1 - L.x0) * f - 0.05, ty - r * 1.15, 0.1, r * 2.3); } // (bands; the breech and muzzle doors)
+    ctx.fillRect(x - T.post, y + P.y1, T.post * 2, T.cy0 - P.y1); ctx.strokeRect(x - T.post, y + P.y1, T.post * 2, T.cy0 - P.y1);
+    ctx.fillRect(x - w * 0.16, y + T.cy0, w * 0.32, T.cy1 - T.cy0); ctx.strokeRect(x - w * 0.16, y + T.cy0, w * 0.32, T.cy1 - T.cy0);
+    for (const ty of [T.yu, L.y]) { // the upper tube behind, the lower pair's near one in front
+      const r = T.r;
+      ctx.fillStyle = PartPaint.flat ? '#b9bfc2' : (() => { const g = ctx.createLinearGradient(0, y + ty - r, 0, y + ty + r); g.addColorStop(0, '#8f979b'); g.addColorStop(0.6, '#c9cfd2'); g.addColorStop(1, '#a3aaae'); return g; })();
+      ctx.fillRect(x + T.x0, y + ty - r, T.x1 - T.x0, r * 2); ctx.strokeRect(x + T.x0, y + ty - r, T.x1 - T.x0, r * 2);
+      ctx.fillStyle = '#2a2e32'; for (const xx of [T.x0 + 0.04, T.x1 - 0.12]) ctx.fillRect(x + xx, y + ty - T.R, 0.08, T.R * 2);
+    }
+    ctx.fillStyle = gvTone(-0.2); for (const f of [-0.33, 0.33]) { ctx.fillRect(x + f * w - 0.08, y + T.cy0, 0.16, T.fy - T.cy0); ctx.strokeRect(x + f * w - 0.08, y + T.cy0, 0.16, T.fy - T.cy0); }
     return;
   }
   if (st === 'nvDecoy') {
-    const L = nvDecoyLay(d), B = L.block;
-    ctx.fillStyle = gvTone(-0.22); ctx.fillRect(x - L.base.hx, y + L.base.y0, L.base.hx * 2, L.base.y1 - L.base.y0); ctx.strokeRect(x - L.base.hx, y + L.base.y0, L.base.hx * 2, L.base.y1 - L.base.y0);
-    ctx.fillStyle = gvFill(ctx, y + B.y0, y + B.y1, x + B.x0, x + B.x1); ctx.fillRect(x + B.x0, y + B.y0, B.x1 - B.x0, B.y1 - B.y0); ctx.strokeRect(x + B.x0, y + B.y0, B.x1 - B.x0, B.y1 - B.y0);
-    const n = p.ammo == null ? Infinity : p.ammo;
-    for (let i = 0; i < L.rows; i++) for (let j = 0; j < L.cols; j++) {
-      const cx = x + B.x0 + ((B.x1 - B.x0) * (j + 0.5)) / L.cols, cy = y + B.y0 + ((B.y1 - B.y0) * (i + 0.5)) / L.rows, k = i * L.cols + j;
-      ctx.beginPath(); ctx.arc(cx, cy, L.r, 0, TAU); ctx.fillStyle = '#16191c'; ctx.fill();
-      if (k * 2 < n) { ctx.beginPath(); ctx.arc(cx, cy, L.r * 0.6, 0, TAU); ctx.fillStyle = '#c9b26a'; ctx.fill(); } // (a rocket's nose, while it has them)
+    if (stealth) { housing(x - w / 2 + 0.02, x + w / 2 - 0.02, y - h / 2, y + h / 2, 0.14); return; }
+    const L = nvDecoyLay(d), B = L.base, n = p.ammo == null ? Infinity : p.ammo;
+    ctx.fillStyle = gvTone(-0.22); ctx.fillRect(x - B.hx, y + B.y0, B.hx * 2, B.y1 - B.y0); ctx.strokeRect(x - B.hx, y + B.y0, B.hx * 2, B.y1 - B.y0);
+    for (const [i, T] of L.tubes.entries()) {
+      if (T.z !== 0) continue; // (the middle tube of each row: the others are behind it)
+      const c = Math.cos(T.a), s = Math.sin(T.a), r = L.tr, ex = T.x + c * T.L, ey = T.y + s * T.L;
+      ctx.beginPath(); ctx.moveTo(x + T.x + s * r, y + T.y - c * r); ctx.lineTo(x + ex + s * r, y + ey - c * r); ctx.lineTo(x + ex - s * r, y + ey + c * r); ctx.lineTo(x + T.x - s * r, y + T.y + c * r); ctx.closePath();
+      ctx.fillStyle = gvFill(ctx, y + T.y, y + ey, x + T.x - r, x + ex + r); ctx.fill(); ctx.stroke();
+      ctx.lineWidth = Math.max(lw * 1.2, 0.04); ctx.strokeStyle = i * 2 < n ? '#2a2e32' : '#0e1012'; ctx.beginPath(); ctx.moveTo(x + ex + s * r, y + ey - c * r); ctx.lineTo(x + ex - s * r, y + ey + c * r); ctx.stroke();
+      ctx.lineWidth = lw * 0.7; ctx.strokeStyle = GV_INK;
     }
   }
+}
+// ==== ships: the naval weapons' layouts and art [WP16d] (the guns, the gun house, the ring, the radars; the art of NV_KIT
+// below) ====
+// What the 3D models (parts3d.js, WP16d's region) and these 2D views share, per part, in its own frame. nvLook(d, f): f
+// drawn in the part's own look when it wears no skin (navy grey, never the armour's olive).
+function nvLook(d, f) {
+  const prev = PartPaint.skin;
+  if (!prev && d.look && hasOwn(SKINS, d.look)) PartPaint.skin = SKINS[d.look];
+  try { return f(); } finally { PartPaint.skin = prev; }
+}
+const NV_RUBBER = '#26282b', NV_WHITE = '#e6e8e6', NV_DARK = '#1c2529';
+// A naval gun (gunLayout's naval branch): the trunnion ty (Aim's, from def.aim.pivot), the muzzle at y1 = +h/2; the barrel
+// as a profile prof ([[r, y], ...] from its root, inside the house, to the muzzle: a lathe in 3D), its kind's details: the
+// 57's ribbed cooling jacket (ribs), the 76's bore evacuator and slotted brake, the 127's long plain taper and muzzle ring,
+// the 152's heavy barrel with an evacuator and reinforced muzzle; the rubber blast bag (bag: a bellows from r0 at y0 to r1
+// at y1, its folds) round the barrel's root where it leaves the house; the breech behind the trunnion (inside the house).
+// The fields gunLayout's users read (rb, rm, y0, y1, barrels, box, breech) are there too.
+function nvGunLay(d) {
+  let G = NV_LAY.get(d);
+  if (G) return G;
+  const w = d.w, h = d.h, D = d.depth || w, cal = (d.weapon && d.weapon.cal) || 76, ty = -h / 2 + (d.aim && d.aim.pivot != null ? d.aim.pivot : 0.18) * h, y1 = h / 2;
+  const kind = cal < 66 ? 'jacket' : cal < 100 ? 'brake' : cal < 140 ? 'plain' : 'heavy', R = Math.min(w, D) / 2;
+  const k = { jacket: { root: 0.1, r0: 0.07, r1: 0.06, bag: 0.5 }, brake: { root: 0.11, r0: 0.07, r1: 0.07, bag: 0.55 }, plain: { root: 0.24, r0: 0.2, r1: 0.1, bag: 0.75 }, heavy: { root: 0.26, r0: 0.21, r1: 0.16, bag: 0.9 } }[kind];
+  const yb = ty - 0.3, yr = ty + k.bag + 0.25, L = y1 - yr, prof = kind === 'jacket' ? [[k.root, yb]] : [[k.root, yb], [k.root, yr]]; // (a step in it 3.5 cm or more, or none)
+  G = { naval: true, kind, ty, st: d.style, y1, barrels: [[0, 0]], rb: k.r0, rm: k.r1, y0: yr, ribs: [], bands: [] };
+  const at = (f) => yr + L * f, rAt = (y) => k.r0 + (k.r1 - k.r0) * clamp((y - yr) / L, 0, 1);
+  if (kind === 'jacket') { // a water jacket over most of the barrel, ribbed; a plain muzzle beyond it
+    const j0 = yr, j1 = y1 - 0.55, rj = 0.1;
+    prof.push([rj, j1], [k.r1, j1], [k.r1, y1 - 0.12], [0.1, y1 - 0.12], [0.1, y1]);
+    G.jacket = { y0: j0, y1: j1, r: rj };
+    const n = Math.max(3, Math.round((j1 - j0 - 0.3) / 0.42));
+    for (let i = 0; i <= n; i++) { const y = j0 + 0.15 + ((j1 - j0 - 0.35) * i) / n; G.ribs.push({ y0: y, y1: y + 0.05, r0: rj, r1: rj + 0.038 }); }
+    G.muzzle = { y0: y1 - 0.12, r: 0.1 };
+  } else if (kind === 'brake') { // a slim barrel, the bore evacuator 0.4 along it, a slotted brake at the muzzle
+    const e0 = at(0.36), e1 = e0 + 0.45, b0 = y1 - 0.42, rb = 0.11;
+    prof.push([k.r0, yr + 0.001], [k.r0, e0], [rb, e0 + 0.08], [rb, e1 - 0.08], [k.r0, e1], [k.r0, b0]);
+    const sl = [[0, 0.2, 1], [0.2, 0.4, 0], [0.4, 0.6, 1], [0.6, 0.8, 0], [0.8, 1, 1]];
+    for (const [a, c, solid] of sl) { const r = solid ? rb : k.r0; prof.push([r, b0 + 0.42 * a + (a ? 0.001 : 0)], [r, b0 + 0.42 * c]); }
+    G.evac = { y0: e0, y1: e1, r: rb }; G.brake = { y0: b0, r: rb, slots: sl.filter((s) => !s[2]).map(([a, c]) => [b0 + 0.42 * a, b0 + 0.42 * c]) };
+  } else if (kind === 'plain') { // long, plain and tapering from a thickened root; a ring at the muzzle
+    prof.push([k.r0, yr + 0.001], [k.r1, y1 - 0.15], [0.155, y1 - 0.15], [0.155, y1]);
+    G.muzzle = { y0: y1 - 0.15, r: 0.155 };
+  } else { // heavy: an evacuator at its middle and a reinforced muzzle
+    const e0 = at(0.42), e1 = e0 + 0.8, m0 = y1 - 0.4;
+    prof.push([k.r0, yr + 0.001], [rAt(e0), e0], [0.25, e0 + 0.12], [0.25, e1 - 0.12], [rAt(e1), e1], [rAt(m0), m0], [0.205, m0 + 0.06], [0.205, y1]);
+    G.evac = { y0: e0, y1: e1, r: 0.25 }; G.muzzle = { y0: m0, r: 0.205 };
+  }
+  // its end: the bore, dark, 0.15 m in
+  const rEnd = prof[prof.length - 1][0];
+  prof.push([rEnd * 0.55, y1], [rEnd * 0.55, y1 - 0.15]);
+  G.prof = prof; G.bore = rEnd * 0.55;
+  const r0 = Math.min(R - 0.02, k.root + (kind === 'heavy' ? 0.2 : kind === 'plain' ? 0.17 : 0.13)), by0 = ty - 0.12, by1 = ty + k.bag, folds = 2;
+  G.bag = { y0: by0, y1: by1, r0, r1: k.root + 0.045, folds };
+  G.box = { y0: by0, y1: by1, hx: r0, hz: r0 };
+  G.breech = { y0: Math.max(-h / 2 + 0.05, yb - 1.1), y1: yb, hx: Math.min(w / 2 - 0.03, k.root * 1.5), hz: Math.min(D / 2 - 0.03, k.root * 1.7) };
+  NV_LAY.set(d, G);
+  return G;
+}
+// the barrel's outline in 2D: the profile's radius at y (its last value below y)
+function nvGunR(G, y) { let r = G.prof[0][0]; for (const [q, yy] of G.prof) { if (yy > y + 1e-9) break; r = q; } return r; }
+function nvGunDraw(ctx, p, lw) {
+  const d = p.def, G = nvGunLay(d), x = p.x, y = p.y, B = G.bag;
+  nvLook(d, () => {
+    // the barrel's silhouette from its profile (the outer points: up to where the bore turns in)
+    const P = G.prof.slice(0, -2);
+    ctx.beginPath(); P.forEach(([r, yy], i) => (i ? ctx.lineTo(x - r, y + yy) : ctx.moveTo(x - r, y + yy))); for (let i = P.length - 1; i >= 0; i--) ctx.lineTo(x + P[i][0], y + P[i][1]); ctx.closePath();
+    ctx.fillStyle = gvFill(ctx, y + G.y0, y + G.y1, x - G.rb, x + G.rb); ctx.fill(); ctx.lineWidth = lw * 0.6; ctx.strokeStyle = GV_INK; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(x + G.rm * 0.2, y + G.y0, G.rm * 0.45, G.y1 - G.y0); // (lit along one side)
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    for (const R of G.ribs) ctx.fillRect(x - R.r1, y + R.y0, R.r1 * 2, R.y1 - R.y0);
+    if (G.brake) for (const [a, c] of G.brake.slots) ctx.fillRect(x - G.brake.r, y + a, G.brake.r * 2, c - a);
+    // soot at the muzzle
+    const s = ctx.createLinearGradient(0, y + G.y1 - 0.6, 0, y + G.y1); s.addColorStop(0, 'rgba(30,30,32,0)'); s.addColorStop(1, 'rgba(30,30,32,0.55)');
+    ctx.fillStyle = s; ctx.fillRect(x - 0.3, y + G.y1 - 0.6, 0.6, 0.6);
+    // the blast bag, its folds
+    ctx.beginPath(); ctx.moveTo(x - B.r0, y + B.y0); ctx.lineTo(x - B.r1, y + B.y1); ctx.lineTo(x + B.r1, y + B.y1); ctx.lineTo(x + B.r0, y + B.y0); ctx.closePath();
+    ctx.fillStyle = NV_RUBBER; ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.beginPath();
+    for (let i = 1; i <= B.folds; i++) { const t = i / (B.folds + 1), yy = B.y0 + (B.y1 - B.y0) * t, r = B.r0 + (B.r1 - B.r0) * t; ctx.moveTo(x - r, y + yy); ctx.lineTo(x + r, y + yy); }
+    ctx.stroke();
+  });
+}
+// The Gun House (gvTurret's naval branch): its outline in the paint, a plate seam on every facet, the side door, the gun
+// port's slot and the sight window on the raked front, the roof hatch, soot round the port, grime at its foot
+function nvHouseDraw(ctx, p, lw) {
+  const d = p.def;
+  nvLook(d, () => {
+    const x = p.x, y = p.y, w = d.w, h = d.h, P = gvPts(d, x, y), b = y - h / 2, t = y + h / 2, l = x - w / 2, r = x + w / 2, Lh = nvHouseLay(d);
+    gvPoly(ctx, P); ctx.fillStyle = gvFill(ctx, b, t, l, r); ctx.fill();
+    ctx.save(); ctx.clip();
+    gvShade(ctx, l, r, b, t);
+    ctx.lineWidth = lw * 0.6; ctx.strokeStyle = 'rgba(0,0,0,0.22)'; ctx.beginPath();
+    for (const f of [-0.18, 0.22]) { ctx.moveTo(x + f * w, b); ctx.lineTo(x + f * w, t); } // (plate seams)
+    ctx.stroke();
+    const D0 = Lh.door; ctx.fillStyle = gvTone(-0.12); ctx.fillRect(x + D0.x0, y + D0.y0, D0.x1 - D0.x0, D0.y1 - D0.y0); ctx.strokeStyle = GV_INK; ctx.lineWidth = lw * 0.7; ctx.strokeRect(x + D0.x0, y + D0.y0, D0.x1 - D0.x0, D0.y1 - D0.y0);
+    gvGrime(ctx, l, r, b, t, 0.22, 0.25);
+    const s = ctx.createRadialGradient(x + Lh.port.x, y + Lh.port.y, 0, x + Lh.port.x, y + Lh.port.y, 1.1); s.addColorStop(0, 'rgba(32,32,34,0.5)'); s.addColorStop(1, 'rgba(32,32,34,0)');
+    ctx.fillStyle = s; ctx.fillRect(x + Lh.port.x - 1.1, y + Lh.port.y - 1.1, 2.2, 2.2);
+    ctx.restore();
+    // the raked front's slot and window, the roof hatch (edge on)
+    ctx.lineWidth = Math.max(lw * 1.6, 0.06); ctx.strokeStyle = NV_DARK;
+    const F = Lh.rake, at = (v) => [x + F[0][0] + (F[1][0] - F[0][0]) * v, y + F[0][1] + (F[1][1] - F[0][1]) * v];
+    ctx.beginPath(); let q = at(Lh.port.v0); ctx.moveTo(q[0], q[1]); q = at(Lh.port.v1); ctx.lineTo(q[0], q[1]); ctx.stroke();
+    ctx.strokeStyle = '#3a4a55'; ctx.beginPath(); q = at(Lh.sight.v0); ctx.moveTo(q[0], q[1]); q = at(Lh.sight.v1); ctx.lineTo(q[0], q[1]); ctx.stroke();
+    ctx.strokeStyle = gvTone(-0.25); ctx.beginPath(); ctx.moveTo(x + Lh.hatch.x - 0.35, t); ctx.lineTo(x + Lh.hatch.x + 0.35, t); ctx.stroke();
+    gvPoly(ctx, P); ctx.lineWidth = lw; ctx.strokeStyle = GV_INK; ctx.stroke();
+  });
+}
+// the house's layout from its outline (in metres, its own frame): the raked front face rake [[x, y] bottom, [x, y] top],
+// the gun port's slot and the sight window along it (v: 0 at its foot, 1 at its top; z across), a side door, the roof
+// hatch
+function nvHouseLay(d) {
+  let L = NV_LAY.get(d);
+  if (L) return L;
+  const w = d.w, h = d.h, D = d.depth || w, P = (d.outline || BOX_OUTLINE).map(([fx, fy]) => [fx * w, fy * h]);
+  let k = 0, best = -1; // (the raked face: the longest edge facing up and forward)
+  for (let i = 0; i < P.length; i++) { const a = P[i], c = P[(i + 1) % P.length], ex = c[0] - a[0], ey = c[1] - a[1], s = Math.hypot(ex, ey); if (ex < 0 && ey > 0 && s > best) { best = s; k = i; } }
+  const A = P[k], B = P[(k + 1) % P.length], len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+  const vy = (yy) => clamp((yy - A[1]) / (B[1] - A[1]), 0, 1); // (where on it a height is)
+  L = { P, rake: [A, B], len, D,
+    port: { v0: vy(-0.2), v1: vy(Math.min(B[1] - 0.25, 1.05)), hz: Math.min(0.45, D * 0.11), x: A[0] + (B[0] - A[0]) * vy(0.4), y: 0.4 },
+    sight: { v0: vy(0.35), v1: vy(0.7), z0: D * 0.24, z1: D * 0.36 },
+    door: { x0: -w * 0.36, x1: -w * 0.2, y0: -h / 2 + 0.25, y1: Math.min(-h / 2 + 2.05, h / 2 - 0.5), d: 0.05 },
+    hatch: { x: P.reduce((a, q) => (q[1] > h / 2 - 1e-6 ? Math.min(a, q[0]) : a), Infinity) + 0.75, z: -D * 0.22, s: 0.7 } };
+  NV_LAY.set(d, L);
+  return L;
+}
+// A naval radar's layout (radarLayout's naval branch; ctx: the part's model context: stealth, egg): the air search radar a
+// mesh reflector (ant: its middle, hw × hh, deep its curve) over a 0.15 m turntable (table), its horn feed on a boom; the
+// surface radar a slotted-waveguide bar (ant, its slot row's groove) over a gearbox (gear), a feed horn behind; the
+// fire-control radar a dish on a yoke at the trunnion ty (Aim's, from def.aim.pivot) on a pedestal (ped), or an egg
+// radome (eggR; egg: the context's, a flag). The fields radarLayout's users read (track, ty, post, dish, feed; mast, ant) are there too.
+function nvRadarLay(d, ctx) {
+  let R = NV_LAY.get(d);
+  if (!R) {
+    const w = d.w, h = d.h, D = d.depth || w, track = d.style === 'track' || !!d.trackRadar;
+    if (track) {
+      const ty = -h / 2 + ((d.aim && d.aim.pivot) || 0.3) * h, dr = Math.min(w, D) * 0.42;
+      R = { naval: true, track, ty, post: { x1: w / 2, r: 0.07 }, dish: { y: ty + 0.2, r: dr, deep: dr * 0.38 }, feed: ty + 0.2 + dr * 0.95,
+        ped: { y0: -h / 2, x0: 0.3, x1: 0.52, hz: 0.14 }, fork: { x0: 0.18, x1: 0.26, z: Math.min(D / 2 - 0.03, dr + 0.066) }, eggR: { rx: Math.min(w / 2 - 0.04, 0.5), r: Math.min(ty + h / 2 - 0.03, D / 2 - 0.04, 0.32) } };
+    } else if (d.searchRadar && d.searchRadar.air) {
+      const t0 = -h / 2 + 0.15;
+      R = { naval: true, track, kind: 'air', table: { y0: -h / 2, y1: t0, r: Math.min(0.35, D * 0.3) }, ant: { y: (t0 + h / 2) / 2, hw: w / 2 - 0.02, hh: (h / 2 - t0) / 2, deep: Math.min(0.3, D * 0.25) }, feed: { z: D / 2 - 0.08 } };
+      R.mast = { y0: -h / 2, y1: t0, r: R.table.r };
+    } else {
+      const g1 = -h / 2 + 0.24, hh = 0.15;
+      R = { naval: true, track, kind: 'sea', gear: { y0: -h / 2, y1: g1, hx: Math.min(0.3, w * 0.12), hz: Math.min(0.22, D * 0.36) }, ant: { y: h / 2 - 0.02 - hh, hw: w / 2 - 0.02, hh, deep: 0.1, slot: 0.1 }, horn: { z0: -D / 2 + 0.04, hx: 0.3 } };
+      R.mast = { y0: -h / 2, y1: g1, r: R.gear.hx };
+    }
+    NV_LAY.set(d, R);
+  }
+  if (!ctx) return R;
+  return Object.assign({}, R, { stealth: !!ctx.stealth, egg: !!ctx.egg && !ctx.stealth });
+}
+function nvRadarDraw(ctx, p, lw) {
+  const d = p.def;
+  nvLook(d, () => {
+    const sp = PartPaint.ship, c = sp ? { stealth: sp.stealth, ...(sp.of ? sp.of(p) : {}) } : null, R = nvRadarLay(d, c), x = p.x, y = p.y, w = d.w, h = d.h;
+    ctx.lineWidth = lw * 0.7; ctx.strokeStyle = GV_INK;
+    if (R.stealth) { // a faceted dome or director head
+      const b = y - h / 2, t = R.track ? y + R.ty + 0.35 : y + h / 2 - 0.02, hw = R.track ? 0.45 : w * 0.42;
+      ctx.beginPath(); ctx.moveTo(x - hw, b); ctx.lineTo(x + hw, b); ctx.lineTo(x + hw * 0.7, t); ctx.lineTo(x - hw * 0.7, t); ctx.closePath(); ctx.fillStyle = gvFill(ctx, b, t, x - hw, x + hw); ctx.fill(); ctx.stroke();
+      return;
+    }
+    if (R.track) {
+      const Pd = R.ped; ctx.fillStyle = gvTone(-0.15); ctx.fillRect(x + Pd.x0, y + Pd.y0, Pd.x1 - Pd.x0, R.ty + 0.12 - Pd.y0); ctx.strokeRect(x + Pd.x0, y + Pd.y0, Pd.x1 - Pd.x0, R.ty + 0.12 - Pd.y0);
+      if (R.egg) { const E = R.eggR; ctx.beginPath(); ctx.ellipse(x, y + R.ty, E.rx, E.r, 0, 0, TAU); ctx.fillStyle = NV_WHITE; ctx.fill(); ctx.stroke(); return; }
+      const S = R.dish, yd = y + S.y;
+      ctx.fillStyle = gvTone(-0.05); ctx.fillRect(x + R.fork.x0, y + R.ty - 0.08, Pd.x0 - R.fork.x0, 0.16); ctx.strokeRect(x + R.fork.x0, y + R.ty - 0.08, Pd.x0 - R.fork.x0, 0.16);
+      ctx.fillStyle = '#4a5157'; ctx.fillRect(x - 0.12, y + R.ty - 0.06, 0.24, S.y - R.ty); // (the housing behind the dish)
+      ctx.beginPath(); ctx.moveTo(x - S.r, yd + S.deep); ctx.quadraticCurveTo(x, yd - S.deep * 0.9, x + S.r, yd + S.deep); ctx.lineTo(x + S.r * 0.92, yd + S.deep * 1.1); ctx.quadraticCurveTo(x, yd - S.deep * 0.6, x - S.r * 0.92, yd + S.deep * 1.1); ctx.closePath();
+      ctx.fillStyle = '#c4cbd3'; ctx.fill(); ctx.stroke();
+      ctx.lineWidth = Math.max(lw * 0.6, 0.015); ctx.beginPath(); ctx.moveTo(x - S.r * 0.8, yd + S.deep); ctx.lineTo(x, y + R.feed); ctx.lineTo(x + S.r * 0.8, yd + S.deep); ctx.stroke();
+      ctx.fillStyle = '#2b2f34'; ctx.fillRect(x - 0.05, y + R.feed - 0.04, 0.1, 0.08);
+      return;
+    }
+    const A = R.ant;
+    if (R.kind === 'air') { // the turntable, the mesh in its frame (dark through the bars), the feed's boom
+      const T = R.table; ctx.fillStyle = gvTone(-0.2); ctx.fillRect(x - T.r, y + T.y0, T.r * 2, T.y1 - T.y0); ctx.strokeRect(x - T.r, y + T.y0, T.r * 2, T.y1 - T.y0);
+      ctx.fillStyle = '#3b4146'; ctx.fillRect(x - A.hw, y + A.y - A.hh, A.hw * 2, A.hh * 2);
+      ctx.strokeStyle = gvTone(0.05); ctx.lineWidth = Math.max(lw * 0.5, 0.03); ctx.beginPath();
+      for (let i = 0; i <= 16; i++) { const xx = x - A.hw + (A.hw * 2 * i) / 16; ctx.moveTo(xx, y + A.y - A.hh); ctx.lineTo(xx, y + A.y + A.hh); }
+      for (let j = 0; j <= 4; j++) { const yy = y + A.y - A.hh + (A.hh * 2 * j) / 4; ctx.moveTo(x - A.hw, yy); ctx.lineTo(x + A.hw, yy); }
+      ctx.stroke(); ctx.lineWidth = lw * 0.8; ctx.strokeStyle = GV_INK; ctx.strokeRect(x - A.hw, y + A.y - A.hh, A.hw * 2, A.hh * 2);
+      return;
+    }
+    const Gb = R.gear; ctx.fillStyle = gvTone(-0.2); ctx.fillRect(x - Gb.hx, y + Gb.y0, Gb.hx * 2, Gb.y1 - Gb.y0); ctx.strokeRect(x - Gb.hx, y + Gb.y0, Gb.hx * 2, Gb.y1 - Gb.y0);
+    ctx.fillStyle = gvFill(ctx, y + A.y - A.hh, y + A.y + A.hh, x - A.hw, x + A.hw); ctx.fillRect(x - A.hw, y + A.y - A.hh, A.hw * 2, A.hh * 2); ctx.strokeRect(x - A.hw, y + A.y - A.hh, A.hw * 2, A.hh * 2);
+    ctx.fillStyle = NV_DARK; ctx.fillRect(x - A.hw + 0.06, y + A.y - A.slot / 2, A.hw * 2 - 0.12, A.slot); // (the slot row's groove)
+  });
 }
 // their plan views (x along, z across, the part's middle at the origin) and ends, for a plated part's texture
 function nvKitPlan(ctx, p, lw) {

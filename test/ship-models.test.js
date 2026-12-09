@@ -408,21 +408,21 @@ const CAPS_C = { // [WP16c] superstructure, drive, kit
   superDress: { midOnly: 0, mid: 0, near: 2000, fine: 8000 },
 };
 const CAPS_D = { // [WP16d] naval weapons and sensors
-  nRingM: { old: true, midOnly: 0, mid: 264, near: 0, fine: 0 },
-  nHouse127: { old: true, midOnly: 0, mid: 20, near: 0, fine: 0 },
-  nGun57: { old: true, midOnly: 0, mid: 324, near: 0, fine: 0 },
-  nGun76: { old: true, midOnly: 0, mid: 324, near: 0, fine: 0 },
-  nGun127: { old: true, midOnly: 0, mid: 324, near: 0, fine: 0 },
-  nGun152: { old: true, midOnly: 0, mid: 324, near: 0, fine: 0 },
-  ciws: { old: true, midOnly: 0, mid: 804, near: 0, fine: 0 },
-  asm2: { old: true, midOnly: 0, mid: 108, near: 0, fine: 0 },
-  asm4: { old: true, midOnly: 0, mid: 156, near: 0, fine: 0 },
-  vls8: { old: true, midOnly: 0, mid: 204, near: 0, fine: 0 },
-  torpTube: { old: true, midOnly: 0, mid: 836, near: 0, fine: 0 },
-  nRadarAir: { old: true, midOnly: 0, mid: 460, near: 0, fine: 0, box: [[-0.05, 0.05], [0.35, 0.45], [0.6, 1.15]] }, // (box: today's feed boom, out of its box along +z: drop it with the new model)
-  nRadarFC: { old: true, midOnly: 0, mid: 692, near: 0, fine: 0 },
-  nRadarSea: { old: true, midOnly: 0, mid: 460, near: 0, fine: 0, box: [[-0.05, 0.05], [0.05, 0.15], [0.3, 0.71]] }, // (box: likewise)
-  decoy: { old: true, midOnly: 0, mid: 360, near: 0, fine: 0 },
+  nRingM: { midOnly: 0, mid: 300, near: 100, fine: 0 },
+  nHouse127: { midOnly: 0, mid: 1000, near: 1000, fine: 0 },
+  nGun57: { midOnly: 0, mid: 600, near: 600, fine: 0 },
+  nGun76: { midOnly: 0, mid: 600, near: 600, fine: 0 },
+  nGun127: { midOnly: 0, mid: 600, near: 600, fine: 0 },
+  nGun152: { midOnly: 0, mid: 600, near: 600, fine: 0 },
+  ciws: { midOnly: 0, mid: 1500, near: 1500, fine: 300 },
+  asm2: { midOnly: 0, mid: 1000, near: 800, fine: 300 },
+  asm4: { midOnly: 0, mid: 1000, near: 800, fine: 300 },
+  vls8: { midOnly: 0, mid: 400, near: 400, fine: 200 },
+  torpTube: { midOnly: 0, mid: 500, near: 500, fine: 0 },
+  nRadarAir: { midOnly: 0, mid: 800, near: 1200, fine: 1500 },
+  nRadarFC: { midOnly: 0, mid: 600, near: 600, fine: 0 },
+  nRadarSea: { midOnly: 0, mid: 400, near: 400, fine: 0 },
+  decoy: { midOnly: 0, mid: 300, near: 300, fine: 0 },
 };
 const CAPS = { ...CAPS_B, ...CAPS_C, ...CAPS_D };
 // WP16 §6.3: the Arley's triangles at each tier (T2 [midOnly | mid], T1 [mid | near], T0 [mid | near | fine]), her parts as
