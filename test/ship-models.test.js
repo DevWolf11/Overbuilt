@@ -1878,6 +1878,21 @@ const counts = {};
     }
     t(`[WP16b] what is drawn is what is hit: every vertex of ${nGeo} hull lofts and ${nLab} label patch pieces on a shullTris triangle within 1 mm (the patches ${S.hull.lift * 1000} mm off it) (worst ${worst.toExponential(1)} m)`, !off.length && nGeo >= 50 && nLab >= 12, off.slice(0, 6).join('; '));
     t(`[WP16b] a label patch within its 0.8 k triangles (the most ${patchMax}: her number and her name, plain and camouflage, on every hull that has them)`, !patchOver.length && patchMax > 0, patchOver.slice(0, 6).join('; '));
+    // ...and for every number shipNumber can give (an X or L bow 100-899, an M bow 10-89; the plain paint, which cuts
+    // more than camouflage) and the longest, widest names shipName lets through (14 characters), plain and camouflage
+    {
+      const triN = (lp) => { let n = 0; for (const pc of lp || []) n += (pc[0].index ? pc[0].index.count : pc[0].attributes.position.count) / 3; return n; };
+      const over = [], most = { num: 0, name: 0 };
+      const NAMES = ['88888888888888', 'MMMMMMMMMMMMMM', 'WWWWWWW WWWWWW', 'BBBBBBBBBBBBBB', 'MWMWMWMWMWMWMW', 'ARLEY BERK'];
+      for (const k of Object.keys(PARTS)) {
+        const d = PARTS[k];
+        if (!d.shull || !['X', 'L', 'M'].includes(d.shull.cls)) continue;
+        const nums = d.shull.cls === 'M' ? Array.from({ length: 80 }, (_, i) => 10 + i) : d.shull.cls === 'X' ? Array.from({ length: 800 }, (_, i) => 100 + i) : [100, 262, 552, 808, 888];
+        for (const n of nums) { const c = triN(S.hull.labelPatch(d, 'fore', String(n), { S: ctx.SKINS.navyGrey, skin: 'navyGrey' })); most.num = Math.max(most.num, c); if (c > 800) over.push(`${k} ${n} ${c}`); }
+        for (const nm of NAMES) for (const sk of ['navyGrey', 'navySplinter']) { const c = triN(S.hull.labelPatch(d, 'aft', ctx.shipName(nm), { S: ctx.SKINS[sk], skin: sk })); most.name = Math.max(most.name, c); if (c > 800) over.push(`${k} ${nm} ${sk} ${c}`); }
+      }
+      t(`[WP16b] ...for every X bow's number (100-899), every M bow's (10-89) and the longest, widest names (the most: a number ${most.num}, a name ${most.name})`, !over.length && most.num > 0 && most.name > 0, over.slice(0, 6).join('; '));
+    }
     // the cap rows themselves within the brief's (WP16b: midOnly ≤ 1.4 k a segment; the near loft X ≤ 4.5 k bow / 3.5 k,
     // L ≤ 3.8 / 3.0 k, M ≤ 2.2 / 1.8 k, S ≤ 1.0 k, one-piece ≤ 1.5 k): a row raised past them to admit a loft fails here
     {
