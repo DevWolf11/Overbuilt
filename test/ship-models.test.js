@@ -1542,6 +1542,7 @@ const counts = {};
     t(`7d picking: ${rays.length} rays at every part from nine sides pick what they pick with her rigs alone (${same} the same; ${mergedHit} on parts whose meshes are merged away)`, same === rays.length && mergedHit > rays.length / 4, short({ same, n: rays.length, mergedHit }));
 
     // ---- 7e the bake: a wreck folds her rigs alone (whatever her tier hid), her layers kept and charred with her
+    frames(vm, v, q(30)); // ([WP16c] at T0 first: her superstructure's fine runs in a layer, so the bake keeps her layers)
     v.wreck = true; frames(vm, v, q(0.2), 3); // (at T3: every rig hidden for its tier)
     const want3 = [];
     for (const r of vm.list) S.bakeList(r, want3);
