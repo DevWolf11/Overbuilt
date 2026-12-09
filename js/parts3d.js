@@ -2386,62 +2386,13 @@ const Parts3D = (() => {
     return f ? f(d, skinFor(skin, d), ctx || {}) : node([[plated(d), 'plate']]);
   }
   // [WP9] the naval weapons' models (parts.js NV_KIT, from the layouts their 2D art is drawn from: nvCiwsLay, nvAsmLay,
-  // nvVlsLay, nvTorpLay, nvDecoyLay), in the paint (shipGrey, haze grey unless painted): the close-in gun's mount turning on
-  // its pedestal (rig.nvYaw: p.aimYaw, ship.js's) under its white radome, its six barrels elevating (rig.nvPitch: p.aimEl)
-  // and spinning while it fires (rig.nvSpin); canisters whose front covers go as their missiles do and launch cells whose
-  // hatch lids do (rig.nvCap0.., by p.ammo); torpedo tubes on their pedestal; a decoy launcher's block of tubes
-  function navalKit(d) {
-    const w = d.w, h = d.h, D = d.depth || w, st = d.style, subs = [];
-    if (st === 'nvCiws') {
-      const L = nvCiwsLay(d), B = L.base, M = L.mount, Dm = L.dome, G = L.gun, yb = L.yb, r = Dm.r;
-      const dome = new THREE.LatheGeometry([[0.001, Dm.y0], [r, Dm.y0], [r, Dm.y1 - r], ...[1, 2, 3, 4, 5, 6].map((i) => { const a = (i / 6) * (Math.PI / 2); return [r * Math.cos(a), Dm.y1 - r + r * Math.sin(a)]; })].map(([q, y]) => v2(Math.max(0.001, q), y - yb)), 24).translate(Dm.x, 0, 0);
-      const bar = [];
-      for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU, R = G.r * 0.62; bar.push(rod([0, R * Math.cos(a), R * Math.sin(a)], [G.L, R * Math.cos(a), R * Math.sin(a)], G.br, 6)); }
-      for (const f of [0.3, 0.92]) bar.push(new THREE.CylinderGeometry(G.r * 1.15, G.r * 1.15, 0.06, 14).rotateZ(Math.PI / 2).translate(G.L * f, 0, 0));
-      return node([[new THREE.CylinderGeometry(B.r * 0.92, B.r, B.y1 - B.y0, 24).translate(0, (B.y0 + B.y1) / 2, 0), 'shipGrey']],
-        [{ role: 'nvYaw', pos: [0, yb, 0], pieces: [[box(M.x1 - M.x0, M.y1 - M.y0, M.z * 2, (M.x0 + M.x1) / 2, (M.y0 + M.y1) / 2 - yb, 0), 'shipGrey'], [dome, 'white']],
-          subs: [{ role: 'nvPitch', pos: [G.x, G.y - yb, 0], pieces: [[new THREE.CylinderGeometry(G.r * 1.1, G.r * 1.1, 0.16, 14).rotateZ(Math.PI / 2).translate(0.04, 0, 0), 'steelDark']],
-            subs: [{ role: 'nvSpin', pieces: [[merge(bar), 'gunmetal']], subs: [] }] }] }]);
-    }
-    if (st === 'nvAsm') {
-      const L = nvAsmLay(d), a = Math.atan2(L.s, L.c), legs = [], cans = [];
-      const B0 = L.box(0);
-      for (const z of L.zs) for (const f of [0.18, 0.78]) { const lx = B0[0][0] + (B0[1][0] - B0[0][0]) * f, ly = B0[0][1] + (B0[1][1] - B0[0][1]) * f; legs.push(box(0.12, ly + h / 2, 0.12, lx, (ly - h / 2) / 2, z)); }
-      legs.push(box(B0[1][0] - B0[0][0] + 0.2, 0.06, D - 0.1, (B0[0][0] + B0[1][0]) / 2, -h / 2 + 0.03, 0));
-      for (let r = 0; r < L.rows; r++) {
-        const B = L.box(r), cx = (B[0][0] + B[2][0]) / 2, cy = (B[0][1] + B[2][1]) / 2;
-        for (let c = 0; c < 2; c++) {
-          const z = L.zs[c], k = c * L.rows + r;
-          cans.push(box(L.len, L.ch, L.cw, 0, 0, 0).rotateZ(a).translate(cx, cy, z));
-          const m = L.mouth(k);
-          subs.push({ role: 'nvCap' + k, pieces: [[box(0.06, L.ch * 0.9, L.cw * 0.9, 0, 0, 0).rotateZ(a).translate(m.x + L.c * 0.02, m.y + L.s * 0.02, m.z), 'white']], subs: [] });
-        }
-      }
-      return node([[merge(legs), 'steelDark'], [merge(cans), 'shipGrey']], subs);
-    }
-    if (st === 'nvVls') { // (its body a little under the deck line: the deck covers it; its hatch lids just over it, dark cells under them)
-      const L = nvVlsLay(d), t = h / 2, pits = [];
-      for (let i = 0; i < L.cells.length; i++) {
-        const c = L.cells[i];
-        pits.push(box(L.cx, 0.006, L.cz, c.x, t + 0.003, c.z));
-        subs.push({ role: 'nvCap' + i, pieces: [[box(L.cx * 0.98, 0.006, L.cz * 0.98, c.x, t + 0.009, c.z), 'shipGrey']], subs: [] });
-      }
-      return node([[plated(d, { pts: [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, t - 0.03], [-w / 2, t - 0.03]], zh: D / 2 }), 'plate'], [merge(pits), 'ink']], subs);
-    }
-    if (st === 'nvTorp') {
-      const L = nvTorpLay(d), P = L.plate, tubes = [], bands = [];
-      for (const z of L.zs) {
-        tubes.push(new THREE.CylinderGeometry(L.r, L.r, L.x1 - L.x0, 16).rotateZ(Math.PI / 2).translate((L.x0 + L.x1) / 2, L.y, z));
-        for (const f of [0.03, 0.5, 0.97]) bands.push(new THREE.CylinderGeometry(L.r * 1.12, L.r * 1.12, 0.1, 16).rotateZ(Math.PI / 2).translate(L.x0 + (L.x1 - L.x0) * f, L.y, z));
-      }
-      return node([[merge(tubes), 'shipGrey'], [merge([...bands, box(P.hx * 2, P.y1 - P.y0, P.hz * 2, 0, (P.y0 + P.y1) / 2, 0), new THREE.CylinderGeometry(L.post.r, L.post.r, L.post.y1 - L.post.y0, 14).translate(0, (L.post.y0 + L.post.y1) / 2, 0)]), 'steelDark']]);
-    }
-    if (st === 'nvDecoy') {
-      const L = nvDecoyLay(d), B = L.block, mouths = [];
-      for (let i = 0; i < L.rows; i++) for (let j = 0; j < L.cols; j++) mouths.push(new THREE.CylinderGeometry(L.r, L.r, 0.02, 14).translate(B.x0 + ((B.x1 - B.x0) * (j + 0.5)) / L.cols, B.y1 + 0.006, -D * 0.4 + ((D * 0.8) * (i + 0.5)) / L.rows));
-      return node([[merge([box(B.x1 - B.x0, B.y1 - B.y0, D * 0.9, (B.x0 + B.x1) / 2, (B.y0 + B.y1) / 2, 0)]), 'shipGrey'], [box(L.base.hx * 2, L.base.y1 - L.base.y0, D * 0.6, 0, (L.base.y0 + L.base.y1) / 2, 0), 'steelDark'], [merge(mouths), 'ink']]);
-    }
-    return node([[plated(d), 'plate']]);
+  // nvVlsLay, nvTorpLay, nvDecoyLay), built to the contract by WP16d's recipes below (NVK, by style): the close-in gun's
+  // mount turning on its pedestal (rig.nvYaw: p.aimYaw, ship.js's) under its white radome, its six barrels elevating
+  // (rig.nvPitch: p.aimEl) and spinning while it fires (rig.nvSpin); canisters whose covers go as their missiles do and
+  // launch cells whose hatches do (rig.nvCap0.., by p.ammo); torpedo tubes on their pedestal; a decoy launcher's tubes
+  function navalKit(d, skin, ctx) {
+    const f = d.ship && hasOwn(NVK, d.style) ? NVK[d.style] : null;
+    return f ? f(d, skin, ctx || {}) : node([[plated(d), 'plate']]);
   }
   // their motion: the close-in gun trained and elevated where ship.js has it, its barrels spinning while it fires; a
   // launcher's covers and lids as its missiles are (p.ammo)
@@ -3734,8 +3685,415 @@ const Parts3D = (() => {
   }
 
   // ==== ships: naval weapons (WP16d) ====
-  // WP16d's region: its helpers for navalKit and the d.ship branches of BUILD.tankGun, radarAnt, extrude and lathe, the
-  // FAR rows of its parts and its CTX_USE rows (Object.assign(CTX_USE, { ... })). a1: empty.
+  // The naval weapons' and sensors' models to the contract (SG pieces, classed), from the layouts their 2D art is drawn from
+  // (parts.js nvGunLay, nvHouseLay, nvRadarLay, nvCiwsLay, nvAsmLay, nvVlsLay, nvTorpLay, nvDecoyLay): called from the
+  // d.ship branches at the top of BUILD.tankGun (the guns), radarAnt (the radars), extrude (the Gun House) and lathe (the
+  // ring), and from navalKit (NV_KIT, by style: NVK); their FAR rows and CTX_USE rows. The roles and pivots are today's
+  // (yaw, pitch, recoil at a gun's trunnion; yaw, pitch at a dish's; antenna at a search radar's layout height; nvYaw,
+  // nvPitch, nvSpin; nvCap<k> over each cell and canister mouth), each moving node one mesh a kind. Relief is 3.5 cm or
+  // more; a lathe next to a cylinder shares its sides (a cylinder along its frame's y matches a lathe of its side count
+  // when that count is a multiple of four, or with phase π/seg when it is two more than one).
+  Object.assign(CTX_USE, { nvAsm: ['stealth'], nvTorp: ['stealth'], nvDecoy: ['stealth'], nRadarAir: ['stealth'], nRadarSea: ['stealth'], nRadarFC: ['stealth', 'egg'] });
+  const nvCross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const nvAdd = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+  // a frame whose y runs along dir from O (a lathe's or a cylinder's axis), right-handed
+  function nvAxis(g, O, dir) {
+    const V = unit3(dir), U = unit3(nvCross(V, Math.abs(V[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0])), W = nvCross(U, V);
+    return g.frame(O, U, V, W);
+  }
+  // a flat convex polygon facing n
+  function nvPoly(g, pts, n, rgb) {
+    g.region();
+    const ix = pts.map((p) => g.v(p, n, rgb));
+    for (let k = 1; k + 1 < ix.length; k++) g.tw(ix[0], ix[k], ix[k + 1], n);
+  }
+  // a flat polygon (3D points on one plane, any simple outline) with holes (loops on that plane), facing n
+  function nvFace(g, pts, holes, n, rgb) {
+    const N = unit3(n), U = unit3(nvCross(Math.abs(N[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], N)), V = nvCross(N, U);
+    const to2 = (p) => new THREE.Vector2(p[0] * U[0] + p[1] * U[1] + p[2] * U[2], p[0] * V[0] + p[1] * V[1] + p[2] * V[2]);
+    const tri = THREE.ShapeUtils.triangulateShape(pts.map(to2), holes.map((h) => h.map(to2))), all = pts.concat(...holes);
+    g.region();
+    const ix = all.map((p) => g.v(p, N, rgb));
+    for (const [a, b, c] of tri) g.tw(ix[a], ix[b], ix[c], N);
+  }
+  // a recess behind a convex hole (loop, on a face whose outward normal is n), dep deep: its walls facing in, its back out
+  function nvRecess(g, loop, n, dep, wall, back) {
+    const m = loop.length, c = loop.reduce((a, p) => nvAdd(a, p, 1 / m), [0, 0, 0]), q = loop.map((p) => nvAdd(p, n, -dep));
+    for (let k = 0; k < m; k++) {
+      const a = loop[k], b = loop[(k + 1) % m], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], to = nvAdd(c, mid, -1), dn = to[0] * n[0] + to[1] * n[1] + to[2] * n[2];
+      nvPoly(g, [a, b, q[(k + 1) % m], q[k]], nvAdd(to, n, -dn), wall);
+    }
+    if (back) nvPoly(g, q, n, back);
+  }
+  // a convex frustum between two outlines ([[x, z], ...], as many points) at y0 and y1: its walls, its caps [bottom, top];
+  // doors: { wall index: [x0, x1, y0, y1, rgb] }, a flush panel of another tone in that (upright, z-facing) wall
+  function nvFrustum(g, A, B, y0, y1, rgb, caps = [true, true], doors = {}) {
+    const m = A.length, cx = A.reduce((s, p) => s + p[0] / m, 0), cz = A.reduce((s, p) => s + p[1] / m, 0);
+    for (let k = 0; k < m; k++) {
+      const a = A[k], b = A[(k + 1) % m], c = B[(k + 1) % m], d = B[k], P = [[a[0], y0, a[1]], [b[0], y0, b[1]], [c[0], y1, c[1]], [d[0], y1, d[1]]];
+      let n = unit3(nvCross(nvAdd(P[1], P[0], -1), nvAdd(P[3], P[0], -1)));
+      if (n[0] * ((a[0] + b[0]) / 2 - cx) + n[2] * ((a[1] + b[1]) / 2 - cz) < 0) n = n.map((v) => -v);
+      const Dr = doors[k];
+      if (Dr) {
+        const z = a[1], hole = [[Dr[0], Dr[2], z], [Dr[1], Dr[2], z], [Dr[1], Dr[3], z], [Dr[0], Dr[3], z]];
+        nvFace(g, P, [hole], n, rgb);
+        nvPoly(g, hole, n, Dr[4]);
+      } else nvPoly(g, P, n, rgb);
+    }
+    if (caps[0]) nvPoly(g, A.map(([x, z]) => [x, y0, z]), [0, -1, 0], rgb);
+    if (caps[1]) nvPoly(g, B.map(([x, z]) => [x, y1, z]), [0, 1, 0], rgb);
+  }
+  const nvOct = (hx, hz, c) => [[-hx, -hz + c], [-hx + c, -hz], [hx - c, -hz], [hx, -hz + c], [hx, hz - c], [hx - c, hz], [-hx + c, hz], [-hx, hz - c]];
+  // paint grimed toward a point (a muzzle, a port): mixed to soot within R of it, at most k
+  const nvSoot = (base, P, R, k) => (x, y, z) => SC.mix(base, SC.soot, k * clamp(1 - Math.hypot(x - P[0], y - P[1], z - P[2]) / R, 0, 1));
+
+  // ---- the ring: gvRingPath's outline turned (inside its chamfered top), the weather seal's groove (rubber) under the
+  // chamfer, its lower wall in facets with four drain slots (3.5 cm recesses)
+  function nvRing(d, skin) {
+    const S = skinFor(skin, d), g = SG(S), paint = SC.paint(S), R = d.w / 2, h = d.h / 2, seg = 20, yS = h - 0.13, ys0 = -h + 0.04, ys1 = -h + 0.09, dr = 0.035, cs = Math.cos(Math.PI / seg);
+    const at = (k, r, y) => { const t = (k / seg) * TAU; return [r * Math.cos(t), y, r * Math.sin(t)]; };
+    for (let k = 0; k < seg; k++) {
+      const tm = ((k + 0.5) / seg) * TAU, n = [Math.cos(tm), 0, Math.sin(tm)], tone = wear(paint, n[0] * R, 0, n[2] * R), col = (x, y) => SC.foot(tone, y + h);
+      if (k % 5 === 2) { // a drain: the band from ys0 to ys1 set back
+        nvPoly(g, [at(k, R, -h), at(k + 1, R, -h), at(k + 1, R, ys0), at(k, R, ys0)], n, col);
+        nvPoly(g, [at(k, R, ys1), at(k + 1, R, ys1), at(k + 1, R, yS), at(k, R, yS)], n, col);
+        nvRecess(g, [at(k, R, ys0), at(k + 1, R, ys0), at(k + 1, R, ys1), at(k, R, ys1)], n, dr, SC.k(tone, 0.7), SC.k(SC.steelDark, 0.8));
+      } else nvPoly(g, [at(k, R, -h), at(k + 1, R, -h), at(k + 1, R, yS), at(k, R, yS)], n, col);
+    }
+    const Rg = R - dr / cs, seal = (x, y, z) => (y > yS - 0.001 && y < yS + 0.061 && Math.hypot(x, z) < R - 0.01 ? SC.rubber : paint);
+    g.lathe([[R, yS], [Rg, yS], [Rg, yS + 0.06], [R, yS + 0.06], [R - 0.04, h]], seal, { seg, crease: 0.3, caps: [false, true] });
+    return node(g.pieces('mid'));
+  }
+
+  // ---- the Gun House: its outline's prism (the hit prism) in the paint, each facet its own plate tone, grimed at its
+  // foot and sooted round the gun port; the side doors and the roof hatch recessed 5 cm, the port's slot and the sight
+  // window cut into the raked front
+  function nvHouse(d, skin) {
+    const S = skinFor(skin, d), g = SG(S), paint = SC.paint(S), L = nvHouseLay(d), P = L.P, h = d.h / 2, zh = (d.depth || d.w) / 2, m = P.length, dep = 0.05;
+    const A = L.rake[0], B = L.rake[1], onRake = (v, z) => [A[0] + (B[0] - A[0]) * v, A[1] + (B[1] - A[1]) * v, z], port = onRake((L.port.v0 + L.port.v1) / 2, 0);
+    const toneAt = (c) => { const s = nvSoot(wear(paint, c[0], c[1], c[2], 1.4), port, 1.6, 0.4); return (x, y, z) => SC.foot(s(x, y, z), y + h); };
+    const D0 = L.door;
+    for (const s of [1, -1]) { // the sides, each with its door
+      const z = s * zh, hole = [[D0.x0, D0.y0, z], [D0.x1, D0.y0, z], [D0.x1, D0.y1, z], [D0.x0, D0.y1, z]];
+      nvFace(g, P.map(([x, y]) => [x, y, z]), [hole], [0, 0, s], toneAt([0, 0, z]));
+      nvRecess(g, hole, [0, 0, s], dep, SC.k(paint, 0.8), SC.k(paint, 0.9));
+    }
+    for (let k = 0; k < m; k++) { // the facets round the outline: the raked front with its port and window, the roof's hatch
+      const a = P[k], b = P[(k + 1) % m], ex = b[0] - a[0], ey = b[1] - a[1], l = Math.hypot(ex, ey), n = [ey / l, -ex / l, 0], c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0];
+      const quad = [[a[0], a[1], -zh], [b[0], b[1], -zh], [b[0], b[1], zh], [a[0], a[1], zh]], holes = [], backs = [];
+      if (a === A && b === B) {
+        const Pt = L.port, St = L.sight;
+        holes.push([onRake(Pt.v0, -Pt.hz), onRake(Pt.v1, -Pt.hz), onRake(Pt.v1, Pt.hz), onRake(Pt.v0, Pt.hz)], [onRake(St.v0, St.z0), onRake(St.v1, St.z0), onRake(St.v1, St.z1), onRake(St.v0, St.z1)]);
+        backs.push(SC.k(SC.soot, 0.8), SC.winBack);
+      } else if (Math.abs(a[1] - h) < 1e-6 && Math.abs(b[1] - h) < 1e-6) {
+        const H = L.hatch, q = H.s / 2;
+        holes.push([[H.x - q, h, H.z - q], [H.x + q, h, H.z - q], [H.x + q, h, H.z + q], [H.x - q, h, H.z + q]]);
+        backs.push(SC.k(paint, 0.9));
+      }
+      nvFace(g, quad, holes, n, toneAt(c));
+      holes.forEach((hl, i) => nvRecess(g, hl, n, dep, SC.k(paint, 0.75), backs[i]));
+    }
+    return node(g.pieces('mid'));
+  }
+
+  // ---- a naval gun (nvGunLay): an empty yaw node at the trunnion (the house turns it), on its pitch node the rubber blast
+  // bag, on the recoil node the barrel turned from its profile (the paint, sooted toward the muzzle, the bore dark) and the
+  // breech behind it; the 57's jacket ribs near
+  function nvGun(d, skin) {
+    const S = skinFor(skin, d), G = nvGunLay(d), ty = G.ty, paint = SC.paint(S), y1 = G.y1 - ty, seg = G.kind === 'brake' ? 12 : 14, g = SG(S);
+    const col = (x, y, z) => (Math.hypot(x, z) < G.bore + 0.005 && y < y1 - 0.005 ? SC.k(SC.soot, 0.6) : SC.mix(paint, SC.soot, 0.55 * clamp((y - (y1 - 0.9)) / 0.9, 0, 1)));
+    g.lathe(G.prof.map(([r, y]) => [r, y - ty]).concat([[0.001, G.y1 - 0.15 - ty]]), col, { seg, crease: 0.5, caps: [true, false] });
+    g.box(-G.breech.hx, G.breech.hx, G.breech.y0 - ty, G.breech.y1 - ty, -G.breech.hz, G.breech.hz, SC.steelDark);
+    const bar = g.pieces('mid');
+    for (const R of G.ribs) g.lathe([[R.r0, R.y0 - ty], [R.r1, R.y0 - ty], [R.r1, R.y1 - ty], [R.r0, R.y1 - ty]], paint, { seg, crease: 0.3, caps: [false, false] });
+    bar.push(...g.pieces('near'));
+    const Bg = G.bag, bp = []; // (the bag: a bellows from inside the house out along the barrel)
+    for (let i = 0; i <= Bg.folds * 2; i++) { const t = i / (Bg.folds * 2); bp.push([Bg.r0 + (Bg.r1 - Bg.r0) * t - (i % 2 ? 0.04 : 0), Bg.y0 + (Bg.y1 - Bg.y0) * t - ty]); }
+    g.lathe(bp, SC.rubber, { seg: 10, crease: 0.3, caps: [false, true] });
+    const bag = g.pieces('mid');
+    return node([], [node([], [node(bag, [node(bar, null, { role: 'recoil' })], { role: 'pitch' })], { role: 'yaw', pos: [0, ty, 0] })]);
+  }
+
+  // ---- the radars (nvRadarLay): the air search radar's open-mesh reflector on its turntable, the surface radar's slotted
+  // bar on its gearbox, the fire-control radar's dish on its fork and pedestal (or the white egg); with stealth each under
+  // a faceted housing (its moving node kept, empty)
+  function nvRadar(d, skin, ctx) {
+    const S = skinFor(skin, d), R = nvRadarLay(d, ctx || {}), g = SG(S), paint = SC.paint(S), w = d.w / 2, h = d.h / 2, D = (d.depth || d.w) / 2;
+    if (R.track) {
+      const ty = R.ty, yaw = [], pitch = [];
+      const rig = (st) => node(st, [node(yaw, [node(pitch, null, { role: 'pitch' })], { role: 'yaw', pos: [0, ty, 0] })]);
+      if (R.stealth) { // a faceted director head (along the yaw axis, so it reads the same however it turns) on its base
+        g.cyl([0, -h, 0], [0, -h + 0.1, 0], 0.32, 0.28, paint, { seg: 8, smooth: false, caps: [false, true] });
+        const st = g.pieces('mid');
+        nvAxis(g, [-0.42, 0, 0], [1, 0, 0]).cyl([0, 0, 0], [0, 0.84, 0], 0.3, 0.3, (x, y, z, nx, ny, nz) => (nx > 0.9 ? SC.winBack : wear(paint, nx, ny, nz, 1.5)), { seg: 8, smooth: false, phase: Math.PI / 8 }).frame();
+        yaw.push(...g.pieces('mid'));
+        return rig(st);
+      }
+      if (R.egg) { // the white egg about the yaw axis, on a short pedestal
+        g.cyl([0, -h, 0], [0, ty - R.eggR.r * 0.5, 0], 0.22, 0.2, paint, { seg: 12, caps: [false, false] });
+        const st = g.pieces('mid'), E = R.eggR, prof = [];
+        for (let i = 0; i <= 10; i++) { const t = -1 + i / 5; prof.push([i === 0 || i === 10 ? 0.001 : E.r * Math.sqrt(1 - t * t) * (1 + 0.06 * t), t * E.rx]); }
+        nvAxis(g, [0, 0, 0], [1, 0, 0]).lathe(prof, SC.white, { seg: 20, caps: [false, false] }).frame();
+        yaw.push(...g.pieces('mid'));
+        return rig(st);
+      }
+      // the pedestal (a cable box on its back) and the yaw bearing (static); the fork (yaw); the dish, its feed on three
+      // struts, the housing behind it and its trunnion pins (pitch), the housing's cable boot (near)
+      const Pd = R.ped, F = R.fork, Sd = R.dish, zi = F.z - 0.06;
+      g.box(Pd.x0, Pd.x1, -h, ty + 0.12, -Pd.hz, Pd.hz, (x, y) => SC.foot(wear(paint, 0.4, 0, 0), y + h), '-y');
+      g.box(Pd.x0 - 0.035, Pd.x0, -h, -h + 0.25, -Pd.hz * 0.6, Pd.hz * 0.6, SC.k(paint, 0.9), '-y+x');
+      nvAxis(g, [F.x1, ty, 0], [1, 0, 0]).cyl([0, 0, 0], [0, Pd.x0 - F.x1, 0], 0.1, 0.1, SC.steelDark, { seg: 12, caps: [false, false] }).frame();
+      const st = g.pieces('mid');
+      g.box(F.x0, F.x1, -0.06, 0.06, -zi, zi, paint).box(-0.07, F.x1, -0.06, 0.06, zi, F.z, paint).box(-0.07, F.x1, -0.06, 0.06, -F.z, -zi, paint);
+      yaw.push(...g.pieces('mid'));
+      const yv = Sd.y - ty, y0 = yv - Sd.deep * 0.45, top = [], light = SC.lin('#c4cbd3');
+      for (let i = 0; i <= 4; i++) { const k = i / 4; top.push([Math.max(0.001, Sd.r * k), y0 + Sd.deep * 1.45 * k * k]); }
+      g.lathe(top.map(([r, y]) => [r, y - 0.035]).concat(top.slice().reverse()), light, { seg: 16, crease: 0.5, caps: [false, false] }); // (its back, the rim, its face)
+      g.box(-0.14, 0.14, -0.1, y0 - 0.025, -0.16, 0.16, SC.k(paint, 0.85));
+      for (const s of [-1, 1]) g.cyl([0, 0, s * 0.16], [0, 0, s * zi], 0.04, 0.04, SC.steelDark, { seg: 8, caps: [false, false] });
+      const fy = R.feed - ty, kr = 0.82;
+      for (let i = 0; i < 3; i++) { const a = (i / 3) * TAU + 0.5; g.rod([Sd.r * kr * Math.cos(a), y0 + Sd.deep * 1.45 * kr * kr, Sd.r * kr * Math.sin(a)], [0, fy - 0.05, 0], 0.022, SC.steelDark, 4); }
+      g.box(-0.06, 0.06, fy - 0.06, fy + 0.06, -0.06, 0.06, SC.steelDark);
+      pitch.push(...g.pieces('mid'));
+      g.box(-0.1, 0.1, -0.15, -0.1, -0.09, 0.09, SC.rubber, '+y');
+      pitch.push(...g.pieces('near'));
+      return rig(st);
+    }
+    const A = R.ant;
+    if (R.stealth) { // a low faceted housing round it
+      if (R.kind === 'air') { const hx = w - 0.05, hz = D - 0.05; nvFrustum(g, nvOct(hx, hz, 0.3), nvOct(hx - 0.4, hz - 0.3, 0.2), -h, h - 0.2, paint, [true, false]); nvFrustum(g, nvOct(hx - 0.4, hz - 0.3, 0.2), nvOct(hx - 0.8, hz - 0.45, 0.1), h - 0.2, h, SC.k(paint, 1.04), [false, true]); }
+      else { const hx = w * 0.4, hz = D - 0.04; nvFrustum(g, nvOct(hx, hz, 0.12), nvOct(hx - 0.15, hz - 0.1, 0.08), -h, h - 0.1, paint, [true, false]); nvFrustum(g, nvOct(hx - 0.15, hz - 0.1, 0.08), nvOct(hx - 0.3, hz - 0.18, 0.05), h - 0.1, h, SC.k(paint, 1.04), [false, true]); }
+      return node(g.pieces('mid'), [node([], null, { role: 'antenna', pos: [0, A.y, 0] })]);
+    }
+    if (R.kind === 'air') {
+      const T = R.table;
+      g.cyl([0, T.y0, 0], [0, T.y1, 0], T.r, T.r * 0.85, SC.k(paint, 0.85), { seg: 16, caps: [false, true] });
+      const st = g.pieces('mid'), nx = 16, cz = 0.12, th = 0.04, zf = (u) => cz - A.deep * u * u, hh = A.hh, ant = [], mesh = SC.k(SC.steelDark, 0.6), grid = [];
+      for (let i = 0; i <= nx; i++) { const u = -1 + (2 * i) / nx; grid.push([u * A.hw, zf(u)]); }
+      for (let i = 0; i < nx; i++) { // the reflector: a curved board 4 cm thick, its mesh dark
+        const [xa, za] = grid[i], [xb, zb] = grid[i + 1], n = unit3([-(zb - za), 0, xb - xa]);
+        nvPoly(g, [[xa, -hh, za], [xb, -hh, zb], [xb, hh, zb], [xa, hh, za]], n, mesh);
+        nvPoly(g, [[xa, -hh, za - th], [xb, -hh, zb - th], [xb, hh, zb - th], [xa, hh, za - th]], n.map((v) => -v), mesh);
+        for (const s of [-1, 1]) nvPoly(g, [[xa, s * hh, za], [xb, s * hh, zb], [xb, s * hh, zb - th], [xa, s * hh, za - th]], [0, s, 0], mesh);
+      }
+      for (const s of [-1, 1]) { const [x, z] = grid[s < 0 ? 0 : nx]; nvPoly(g, [[x, -hh, z], [x, hh, z], [x, hh, z - th], [x, -hh, z - th]], [s, 0, 0], mesh); }
+      const fz = R.feed.z; // (the feed: a boom from the board's foot out to the horn at its focus, looking back at it)
+      g.rod([0, -hh + 0.05, zf(0) - 0.02], [0, -hh + 0.2, fz - 0.12], 0.04, paint, 6);
+      nvAxis(g, [0, -hh + 0.24, fz], [0, 0, -1]).cyl([0, 0, 0], [0, 0.16, 0], 0.06, 0.13, SC.k(paint, 0.9), { seg: 4, smooth: false, phase: Math.PI / 4 }).frame();
+      ant.push(...g.pieces('mid'));
+      // its bars: the frame and ribs (near) and the finer bars (fine), 6 cm in front of the board, diamond rods
+      const bar = (a, c, r) => g.cyl(a, c, r, r, paint, { seg: 4, smooth: false, caps: [false, false] });
+      const along = (y, r) => { for (let i = 0; i < nx; i += 2) bar([grid[i][0], y, grid[i][1] + 0.06], [grid[i + 2][0], y, grid[i + 2][1] + 0.06], r); };
+      for (const y of [-hh + 0.03, -hh / 3, hh / 3, hh - 0.03]) along(y, 0.03);
+      for (const i of [0, 4, 8, 12, 16]) bar([grid[i][0], -hh, grid[i][1] + 0.06], [grid[i][0], hh, grid[i][1] + 0.06], 0.03);
+      ant.push(...g.pieces('near'));
+      for (let i = 1; i < nx; i++) if (i % 4) bar([grid[i][0], -hh + 0.03, grid[i][1] + 0.06], [grid[i][0], hh - 0.03, grid[i][1] + 0.06], 0.02);
+      for (const y of [-hh * 0.67, 0, hh * 0.67]) along(y, 0.02);
+      ant.push(...g.pieces('fine'));
+      return node(st, [node(ant, null, { role: 'antenna', pos: [0, A.y, 0] })]);
+    }
+    // the surface radar: the gearbox (static); the bar with its slot row's groove, the feed horn behind it, its collar
+    const Gb = R.gear, hh = A.hh, s2 = A.slot / 2, zf = 0.1, zb = -0.05, ins = 0.06, x1 = A.hw, yc = Gb.y1 - A.y, ant = [];
+    g.box(-Gb.hx, Gb.hx, Gb.y0, Gb.y1, -Gb.hz, Gb.hz, (x, y) => SC.foot(wear(paint, 0, 0, 0), y - Gb.y0), '-y');
+    const st = g.pieces('mid');
+    g.box(-x1, x1, -hh, hh, zb, zf, paint, '+z');
+    g.quad([-x1, s2, zf], [x1, s2, zf], [x1, hh, zf], [-x1, hh, zf], paint).quad([-x1, -hh, zf], [x1, -hh, zf], [x1, -s2, zf], [-x1, -s2, zf], paint);
+    g.quad([-x1, -s2, zf], [-x1 + ins, -s2, zf], [-x1 + ins, s2, zf], [-x1, s2, zf], paint).quad([x1 - ins, -s2, zf], [x1, -s2, zf], [x1, s2, zf], [x1 - ins, s2, zf], paint);
+    nvRecess(g, [[-x1 + ins, -s2, zf], [x1 - ins, -s2, zf], [x1 - ins, s2, zf], [-x1 + ins, s2, zf]], [0, 0, 1], 0.035, SC.k(paint, 0.7), SC.k(SC.steelDark, 0.7));
+    g.box(-R.horn.hx, R.horn.hx, -hh + 0.03, hh - 0.03, R.horn.z0, zb, SC.k(paint, 0.92), '+z');
+    g.cyl([0, yc, 0], [0, -hh, 0], 0.11, 0.11, SC.k(SC.steelDark, 0.75), { seg: 12, caps: [false, false] });
+    ant.push(...g.pieces('mid'));
+    return node(st, [node(ant, null, { role: 'antenna', pos: [0, A.y, 0] })]);
+  }
+
+  // ---- the close-in gun (nvCiwsLay): the pedestal (static; its access door near); on nvYaw the turntable, the carriage's
+  // arms, the platform and the white radome (a barrel with its tracking face flat, the search dome above), the FLIR box
+  // (near); on nvPitch the cradle and the ammunition drum; on nvSpin six barrels, their rotor and two clamps
+  function nvCiws(d, skin) {
+    const S = skinFor(skin, d), L = nvCiwsLay(d), B = L.base, M = L.mount, Dm = L.dome, Gn = L.gun, yb = L.yb, g = SG(S), paint = SC.paint(S), white = SC.white, rp = B.r * 0.72;
+    g.lathe([[B.r, B.y0], [B.r, B.y0 + 0.1], [rp, B.y0 + 0.1], [rp, B.y1]], (x, y) => SC.foot(paint, y - B.y0), { seg: 20, crease: 0.4, caps: [false, true] });
+    const st = g.pieces('mid');
+    g.box(rp - 0.01, rp + 0.04, B.y0 + 0.2, B.y0 + 0.75, -0.2, 0.2, SC.k(paint, 0.9), '-x');
+    st.push(...g.pieces('near'));
+    const yr = Dm.y0 - yb, arm1 = Math.min(M.z, d.w / 2 - 0.25), yaw = []; // (nvYaw's frame: at yb)
+    g.cyl([0, 0, 0], [0, 0.12, 0], rp + 0.045, rp + 0.045, SC.k(paint, 0.85), { seg: 20, caps: [false, true] });
+    for (const s of [-1, 1]) g.box(M.x0 + 0.5, M.x1 - 0.05, 0.12, yr - 0.08, s * 0.5, s * arm1, wear(paint, 0, 0, s), '-y');
+    g.box(M.x0, M.x1, yr - 0.08, yr, -arm1, arm1, SC.k(paint, 0.95));
+    { // the radome: rows round its axis, its lower barrel's front cut flat at xf (the tracking antenna's face)
+      const prof = [[Dm.r * 0.9, Dm.y0], [Dm.r * 0.98, Dm.y0 + 0.3], [Dm.r, Dm.y0 + 0.65], [Dm.r * 0.97, Dm.y0 + 1.0], [Dm.r * 0.86, Dm.y0 + 1.16], [Dm.r * 0.88, Dm.y0 + 1.32]];
+      const yt = Dm.y1, yc = Dm.y0 + 1.32, rc = Dm.r * 0.88, seg = 24, xf = Dm.r * 0.78, rows = [];
+      for (let i = 1; i <= 5; i++) { const a = (i / 5) * (Math.PI / 2); prof.push([Math.max(0.001, rc * Math.cos(a)), yc + (yt - yc) * Math.sin(a)]); }
+      g.region();
+      for (let j = 0; j < prof.length; j++) {
+        const [r, y] = prof[j], p0 = prof[Math.max(0, j - 1)], p1 = prof[Math.min(prof.length - 1, j + 1)], l = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 1, nr = (p1[1] - p0[1]) / l, ny = -(p1[0] - p0[0]) / l, row = [];
+        for (let k = 0; k < seg; k++) { const t = (k / seg) * TAU, c = Math.cos(t), s = Math.sin(t), flat = j < 5 && r * c > xf - 0.012; row.push(g.v([Dm.x + (flat ? xf : r * c), y - yb, r * s], flat ? [1, 0, 0] : [nr * c, ny, nr * s], white)); }
+        rows.push(row);
+      }
+      for (let j = 0; j + 1 < rows.length; j++) for (let k = 0; k < seg; k++) { const k1 = (k + 1) % seg, t = ((k + 0.5) / seg) * TAU, w0 = [Math.cos(t), 0.2, Math.sin(t)]; g.tw(rows[j][k], rows[j][k1], rows[j + 1][k1], w0).tw(rows[j][k], rows[j + 1][k1], rows[j + 1][k], w0); }
+    }
+    yaw.push(...g.pieces('mid'));
+    g.box(0.05, 0.4, Gn.y - yb + 0.25, Gn.y - yb + 0.6, -arm1 - 0.2, -arm1, (x, y, z, nx) => (nx > 0.9 ? SC.winBack : SC.k(paint, 0.9)), '+z');
+    yaw.push(...g.pieces('near'));
+    const pitch = []; // (nvPitch's frame: the trunnion)
+    g.box(-0.18, 0.12, -0.17, 0.17, -0.2, 0.2, SC.k(paint, 0.9));
+    nvAxis(g, [-0.2, -0.04, 0], [-1, 0, 0]).cyl([0, 0, 0], [0, 0.6, 0], 0.3, 0.3, (x, y, z, nx) => (Math.abs(nx) > 0.9 ? SC.k(paint, 0.85) : paint), { seg: 16 }).frame();
+    pitch.push(...g.pieces('mid'));
+    const spin = [], Rb = Gn.r * 0.62, Lb = Gn.L; // (nvSpin: along +x from the trunnion)
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; g.cyl([0.1, Rb * Math.cos(a), Rb * Math.sin(a)], [Lb, Rb * Math.cos(a), Rb * Math.sin(a)], 0.026, 0.026, SC.steelDark, { seg: 6, smooth: false, caps: [false, true] }); }
+    nvAxis(g, [0.12, 0, 0], [1, 0, 0]).cyl([0, 0, 0], [0, 0.1, 0], Gn.r, Gn.r * 0.9, SC.steelDark, { seg: 14 }).frame();
+    for (const f of [0.45, 0.86]) nvAxis(g, [Lb * f - 0.03, 0, 0], [1, 0, 0]).cyl([0, 0, 0], [0, 0.05, 0], Rb + 0.065, Rb + 0.065, SC.steelDark, { seg: 12 }).frame();
+    spin.push(...g.pieces('mid'));
+    return node(st, [node(yaw, [node(pitch, [node(spin, null, { role: 'nvSpin' })], { role: 'nvPitch', pos: [Gn.x, Gn.y - yb, 0] })], { role: 'nvYaw', pos: [0, yb, 0] })]);
+  }
+
+  // ---- anti-ship canisters (nvAsmLay): round canisters along the layout's rows on a welded tube frame (rails, legs, cross
+  // tubes), their white covers on nvCap<k> at their mouths; stiffening rings, the base plate and braces (near), cable runs
+  // (fine). With stealth: a leaning faceted deck box whose front face (through the mouths) has a flush hatch per canister
+  // (nvCap<k>, 2 cm in all round), dark behind
+  function nvAsm(d, skin, ctx) {
+    const S = skinFor(skin, d), L = nvAsmLay(d), g = SG(S), paint = SC.paint(S), w = d.w / 2, h = d.h / 2, D = (d.depth || d.w) / 2, n = d.weapon.ammo, ax = [L.c, L.s, 0], up = [-L.s, L.c, 0];
+    const rc = L.rows > 1 ? 0.19 : 0.215, subs = [], seg = 14, ph = Math.PI / seg;
+    if (ctx && ctx.stealth) {
+      const M0 = L.mouth(0), Mt = L.mouth(L.rows - 1), on = (y) => [M0.x - L.s * ((y - M0.y) / L.c), y], yT = Math.min(h - 0.02, Mt.y + L.c * (L.ch / 2 + 0.12)), xb = -w + 0.15;
+      const side = [[xb, -h], on(-h), on(yT), [xb + 0.5, yT], [xb, yT - 0.4]], m = side.length, lean = 0.15 / (2 * h), zh = (y) => D - 0.05 - lean * (y + h);
+      const P3 = (k, s) => [side[k][0], side[k][1], s * zh(side[k][1])];
+      for (const s of [1, -1]) nvPoly(g, side.map((_, k) => P3(k, s)), [0, lean, s], wear(paint, 0, 0, s));
+      const hole = (k, a, b) => { const Mo = L.mouth(k), c = [Mo.x, Mo.y, Mo.z]; return [[-a, -b], [-a, b], [a, b], [a, -b]].map(([i, j]) => nvAdd(nvAdd(c, up, i), [0, 0, j])); };
+      for (let k = 0; k < m; k++) {
+        const k1 = (k + 1) % m, a = side[k], b = side[k1], ex = b[0] - a[0], ey = b[1] - a[1], q = [P3(k, -1), P3(k1, -1), P3(k1, 1), P3(k, 1)];
+        let nn = unit3(nvCross(nvAdd(q[1], q[0], -1), nvAdd(q[3], q[0], -1)));
+        if (nn[0] * ey - nn[1] * ex < 0) nn = nn.map((v) => -v);
+        const holes = k === 1 ? Array.from({ length: n }, (_, i) => hole(i, L.ch * 0.42, L.cw * 0.4)) : [];
+        nvFace(g, q, holes, nn, wear(paint, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0));
+        for (const hl of holes) nvRecess(g, hl, nn, 0.12, SC.k(paint, 0.7), SC.k(SC.steelDark, 0.6));
+      }
+      const st = g.pieces('mid');
+      for (let k = 0; k < n; k++) { // the hatch: a panel in its opening, flush with the face, 4 cm thick
+        const f = hole(k, L.ch * 0.42 - 0.02, L.cw * 0.4 - 0.02), r = f.map((p) => nvAdd(p, ax, -0.04)), Mo = L.mouth(k), tone = wear(paint, Mo.x, Mo.y, Mo.z, 1.5);
+        nvPoly(g, f, ax, tone);
+        for (let e = 0; e < 4; e++) { const e1 = (e + 1) % 4, mid = nvAdd(f[e], f[e1]); nvPoly(g, [f[e], f[e1], r[e1], r[e]], nvAdd(mid, [Mo.x, Mo.y, Mo.z], -2), SC.k(tone, 0.85)); }
+        subs.push(node(g.pieces('mid'), null, { role: 'nvCap' + k }));
+      }
+      return node(st, subs);
+    }
+    const back = (k) => { const Mo = L.mouth(k); return nvAdd([Mo.x, Mo.y, Mo.z], ax, -L.len); };
+    for (let k = 0; k < n; k++) { const base = wear(paint, 0, k, 0, 1.5); nvAxis(g, back(k), ax).cyl([0, 0, 0], [0, L.len, 0], rc, rc, (x, y, z, nx, ny) => (nx * ax[0] + ny * ax[1] > 0.9 ? SC.k(SC.steelDark, 0.7) : base), { seg, phase: ph }).frame(); }
+    const fr = SC.k(paint, 0.8), cols = [...new Set(L.zs)], stations = [0.16, 0.74], b0 = (z) => back(L.zs.indexOf(z) * L.rows), under = (z, f) => nvAdd(nvAdd(b0(z), ax, L.len * f), up, -(rc + 0.03));
+    for (const z of cols) { // a rail under each column, its legs to the deck, posts between stacked rows
+      g.rod(under(z, 0.06), under(z, 0.94), 0.045, fr, 6);
+      for (const f of stations) { const p = under(z, f); g.rod([p[0], -h, p[2]], p, 0.05, fr, 6); }
+      if (L.rows > 1) for (const f of stations) { const p = nvAdd(nvAdd(b0(z), ax, L.len * f), up, rc); g.rod(p, nvAdd(p, up, L.ch - 2 * rc), 0.04, fr, 6); }
+    }
+    if (cols.length > 1) for (const f of stations) { const p = under(cols[0], f); g.rod(p, [p[0], p[1], cols[cols.length - 1]], 0.045, fr, 6); }
+    const st = g.pieces('mid');
+    for (let k = 0; k < n; k++) for (const f of L.rows > 1 ? [0.1, 0.86] : [0.08, 0.5, 0.88]) nvAxis(g, nvAdd(back(k), ax, L.len * f), ax).lathe([[rc, 0], [rc + 0.04, 0], [rc + 0.04, 0.07], [rc, 0.07]], SC.k(paint, 0.95), { seg, crease: 0.3, caps: [false, false] }).frame();
+    {
+      const p0 = under(cols[0], stations[0]), p1 = under(cols[0], stations[1]), zz = Math.max(...cols.map(Math.abs)) + 0.2;
+      g.box(p0[0] - 0.2, p1[0] + 0.2, -h, -h + 0.04, -zz, zz, SC.k(SC.steelDark, 0.9), '-y');
+      for (const z of cols) { const q0 = under(z, stations[0]), q1 = under(z, stations[1]); g.rod([q0[0] + 0.1, -h + 0.04, z], [q1[0], q1[1] - 0.06, z], 0.035, fr, 6); }
+    }
+    st.push(...g.pieces('near'));
+    for (const z of cols) { const p = b0(z), dz = Math.sign(z || 1) * 0.12; g.rod([p[0] - 0.05, -h + 0.04, z + dz], [p[0] - 0.05, p[1], z + dz], 0.025, SC.steelDark, 4); }
+    st.push(...g.pieces('fine'));
+    for (let k = 0; k < n; k++) { // the cover on its mouth: white, 4 cm proud of it
+      const Mo = L.mouth(k);
+      nvAxis(g, [Mo.x, Mo.y, Mo.z], ax).cyl([0, 0, 0], [0, 0.04, 0], rc, rc, SC.white, { seg, phase: ph, caps: [false, true] }).frame();
+      subs.push(node(g.pieces('mid'), null, { role: 'nvCap' + k }));
+    }
+    return node(st, subs);
+  }
+
+  // ---- the launch cells (nvVlsLay): a shallow module at the deck (its top at the box top, the rim 4 cm over the hatch
+  // plate), the plate between the cells in tones (the uptake strip down the middle darker), each cell a dark pit under its
+  // hatch (nvCap<k>, 2 cm in all round), two hinges on each hatch (near)
+  function nvVls(d, skin) {
+    const S = skinFor(skin, d), L = nvVlsLay(d), g = SG(S), paint = SC.paint(S), w = d.w / 2, D = (d.depth || d.w) / 2, t = d.h / 2, t0 = t - 0.04, yb = t - 0.45, rim = 0.08, deck = SC.k(paint, 0.92), subs = [];
+    const x0 = -w + rim, x1 = w - rim, z0 = -D + rim, z1 = D - rim, C = L.cells, hx = L.cx / 2, hz = L.cz / 2;
+    g.box(-w, w, yb, t, -D, D, (x, y) => SC.foot(SC.k(paint, 0.9), y - yb), '+y');
+    const rimTop = [[[-w, -D], [w, -D], [x1, z0], [x0, z0]], [[w, D], [-w, D], [x0, z1], [x1, z1]], [[-w, D], [-w, -D], [x0, z0], [x0, z1]], [[w, -D], [w, D], [x1, z1], [x1, z0]]];
+    for (const q of rimTop) nvPoly(g, q.map(([x, z]) => [x, t, z]), [0, 1, 0], deck);
+    nvRecess(g, [[x0, t, z0], [x1, t, z0], [x1, t, z1], [x0, t, z1]], [0, 1, 0], t - t0, SC.k(paint, 0.8), null);
+    const xs = [...new Set(C.map((c) => +c.x.toFixed(6)))].sort((a, b) => a - b), zs = [...new Set(C.map((c) => +c.z.toFixed(6)))].sort((a, b) => a - b);
+    const zE = [z0, ...zs.flatMap((z) => [z - hz, z + hz]), z1], xE = [x0, ...xs.flatMap((x) => [x - hx, x + hx]), x1];
+    for (let j = 0; j + 1 < zE.length; j += 2) if (zE[j + 1] - zE[j] > 1e-6) nvPoly(g, [[x0, t0, zE[j]], [x1, t0, zE[j]], [x1, t0, zE[j + 1]], [x0, t0, zE[j + 1]]], [0, 1, 0], j && j + 2 < zE.length ? SC.k(paint, 0.62) : wear(deck, 0, t0, zE[j]));
+    for (const z of zs) for (let i = 0; i + 1 < xE.length; i += 2) if (xE[i + 1] - xE[i] > 1e-6) nvPoly(g, [[xE[i], t0, z - hz], [xE[i + 1], t0, z - hz], [xE[i + 1], t0, z + hz], [xE[i], t0, z + hz]], [0, 1, 0], wear(deck, xE[i], t0, z, 1.5));
+    for (const c of C) nvRecess(g, [[c.x - hx, t0, c.z - hz], [c.x + hx, t0, c.z - hz], [c.x + hx, t0, c.z + hz], [c.x - hx, t0, c.z + hz]], [0, 1, 0], 0.3, SC.k(SC.steelDark, 0.55), SC.k(SC.steelDark, 0.4));
+    const st = g.pieces('mid');
+    C.forEach((c, i) => { // the hatch, 2 cm in from its cell, its top at the plate's; two hinges on its inboard edge
+      const e = 0.02, zi = c.z < 0 ? c.z + hz - e : c.z - hz + e, zo = zi - Math.sign(zi - c.z) * 0.1;
+      g.box(c.x - hx + e, c.x + hx - e, t0 - 0.06, t0, c.z - hz + e, c.z + hz - e, wear(paint, c.x, t0, c.z, 1.5), '-y');
+      const lid = g.pieces('mid');
+      for (const f of [-0.5, 0.5]) g.box(c.x + f * hx - 0.06, c.x + f * hx + 0.06, t0, t, Math.min(zi, zo), Math.max(zi, zo), SC.k(SC.steelDark, 0.9), '-y');
+      subs.push(node(lid.concat(g.pieces('near')), null, { role: 'nvCap' + i }));
+    });
+    return node(st, subs);
+  }
+
+  // ---- torpedo tubes (nvTorpLay's tri): three tubes in a triangle in two end frames on a cradle, its pedestal on a deck
+  // plate; their doors dark (near: the breech and muzzle rings, the training ring). With stealth: a faceted housing round
+  // them, a flush door panel in each long face
+  function nvTorp(d, skin, ctx) {
+    const S = skinFor(skin, d), L = nvTorpLay(d), T = L.tri, g = SG(S), paint = SC.paint(S), w = d.w / 2, h = d.h / 2, D = (d.depth || d.w) / 2;
+    if (ctx && ctx.stealth) {
+      const bot = nvOct(w - 0.02, D - 0.02, 0.12), top = nvOct(w - 0.22, D - 0.14, 0.1), mid = h - 0.25, door = SC.k(paint, 0.9), dr = [-w * 0.5, w * 0.5, -h + 0.12, mid - 0.1];
+      nvFrustum(g, bot, bot, -h, mid, paint, [true, false], { 1: [...dr, door], 5: [...dr, door] });
+      nvFrustum(g, bot, top, mid, h, SC.k(paint, 1.03), [false, true]);
+      return node(g.pieces('mid'));
+    }
+    const P = L.plate, grp = SC.lin('#b9bfc2'), cap = (x, y, z, nx) => (Math.abs(nx) > 0.9 ? SC.k(SC.steelDark, 0.8) : grp);
+    for (const [y, z] of T.cs) g.cyl([T.x0, y, z], [T.x1, y, z], T.r, T.r, cap, { seg: 14 });
+    g.box(-P.hx, P.hx, -h, -h + 0.03, -P.hz, P.hz, SC.steelDark, '-y');
+    g.cyl([0, -h + 0.03, 0], [0, T.cy0, 0], T.post, T.post, SC.steelDark, { seg: 12, caps: [false, false] });
+    g.box(-w * 0.32, w * 0.32, T.cy0, T.cy1, -T.cz, T.cz, SC.k(paint, 0.85));
+    for (const f of [-0.66, 0.66]) g.box(f * w - 0.08, f * w + 0.08, T.cy0, T.fy, -T.cz, T.cz, SC.k(paint, 0.8));
+    const st = g.pieces('mid');
+    for (const [y, z] of T.cs) for (const x of [T.x0 + 0.04, T.x1 - 0.12]) g.cyl([x, y, z], [x + 0.08, y, z], T.R, T.R, SC.k(SC.steelDark, 0.9), { seg: 12 });
+    g.cyl([0, -h + 0.03, 0], [0, -h + 0.07, 0], T.post + 0.06, T.post + 0.06, SC.steelDark, { seg: 12, caps: [false, true] });
+    return node(st.concat(g.pieces('near')));
+  }
+
+  // ---- a decoy launcher (nvDecoyLay): six tubes, the front row at 45°, the back row at 60°, on a base block and deck
+  // plate, their mouths dark (near: a lip round each). With stealth: under a faceted box with two flush hatches in its top
+  function nvDecoy(d, skin, ctx) {
+    const S = skinFor(skin, d), L = nvDecoyLay(d), g = SG(S), paint = SC.paint(S), w = d.w / 2, h = d.h / 2, D = (d.depth || d.w) / 2, B = L.base, tr = L.tr;
+    if (ctx && ctx.stealth) {
+      const bot = nvOct(w - 0.02, D - 0.02, 0.1), top = nvOct(w - 0.16, D - 0.14, 0.08);
+      nvFrustum(g, bot, top, -h, h, paint, [true, false]);
+      const holes = [-0.18, 0.18].map((zc) => [[-w * 0.6, h, zc - 0.12], [w * 0.6, h, zc - 0.12], [w * 0.6, h, zc + 0.12], [-w * 0.6, h, zc + 0.12]]);
+      nvFace(g, top.map(([x, z]) => [x, h, z]), holes, [0, 1, 0], paint);
+      for (const hl of holes) nvPoly(g, hl, [0, 1, 0], SC.k(paint, 0.88));
+      return node(g.pieces('mid'));
+    }
+    g.box(-B.hx, B.hx, B.y0, B.y0 + 0.04, -D + 0.08, D - 0.08, SC.steelDark, '-y');
+    g.box(-B.hx + 0.04, B.hx - 0.04, B.y0 + 0.04, B.y1, -D + 0.14, D - 0.14, (x, y) => SC.foot(paint, y - B.y0), '-y');
+    const dirOf = (T) => [Math.cos(T.a), Math.sin(T.a), 0];
+    for (const T of L.tubes) { const dir = dirOf(T), tone = wear(paint, T.x, 0, T.z); nvAxis(g, [T.x, T.y, T.z], dir).cyl([0, 0, 0], [0, T.L, 0], tr, tr, (x, y, z, nx, ny) => (nx * dir[0] + ny * dir[1] > 0.9 ? SC.k(SC.steelDark, 0.6) : tone), { seg: 12, caps: [false, true] }).frame(); }
+    const st = g.pieces('mid');
+    for (const T of L.tubes) nvAxis(g, [T.x, T.y, T.z], dirOf(T)).lathe([[tr + 0.04, T.L - 0.06], [tr + 0.04, T.L], [tr, T.L]], SC.steelDark, { seg: 12, crease: 0.3, caps: [false, false] }).frame();
+    return node(st.concat(g.pieces('near')));
+  }
+  const NVK = { nvCiws, nvAsm, nvVls, nvTorp, nvDecoy };
+
+  // ---- far (T3): the ring's turned outline, the house's prism, the close-in gun's pedestal and dome, the canister block
+  // or the stealth box, the cells' module, the tube block, a radar's board, bar, dish or egg; nothing for the guns
+  {
+    const base = (S) => (S ? hexLin(S.base) : SC.haze);
+    const blk = (x0, x1, y0, y1, z0, z1, rgb) => { const g = SG(null); g.box(x0, x1, y0, y1, z0, z1, rgb); return g.take().vc; };
+    Object.assign(FAR, {
+      nRingM: (d, S) => { const g = SG(null), R = d.w / 2, h = d.h / 2; g.lathe([[R, -h], [R, h - 0.04], [R - 0.04, h]], base(S), { seg: 10, caps: [false, true] }); return g.take().vc; },
+      nHouse127: (d, S) => { const g = SG(null), D = (d.depth || d.w) / 2; g.slab(nvHouseLay(d).P, -D, D, base(S)); return g.take().vc; },
+      nGun57: () => null, nGun76: () => null, nGun127: () => null, nGun152: () => null,
+      nvCiws: (d, S) => { const L = nvCiwsLay(d), g = SG(null); g.cyl([0, L.base.y0, 0], [0, L.dome.y0, 0], L.base.r * 0.72, L.base.r * 0.72, base(S), { seg: 8, smooth: false, caps: [false, false] }).cyl([L.dome.x, L.dome.y0, 0], [L.dome.x, L.dome.y1, 0], L.dome.r, L.dome.r * 0.6, SC.white, { seg: 8, smooth: false }); return g.take().vc; },
+      nvAsm: (d, S, c) => { const L = nvAsmLay(d), B0 = L.box(0), Bt = L.box(L.rows - 1), D = (d.depth || d.w) / 2; if (c && c.stealth) return blk(B0[0][0], B0[1][0], -d.h / 2, Bt[2][1] - 0.1, -D + 0.1, D - 0.1, base(S)); const g = SG(null); g.slab([B0[0], B0[1], Bt[2], Bt[3]], -D + 0.15, D - 0.15, base(S)); return g.take().vc; },
+      nvVls: (d, S) => blk(-d.w / 2, d.w / 2, d.h / 2 - 0.3, d.h / 2, -(d.depth || d.w) / 2, (d.depth || d.w) / 2, SC.k(base(S), 0.85)),
+      nvTorp: (d, S, c) => { const T = nvTorpLay(d).tri; return c && c.stealth ? blk(-d.w / 2 + 0.02, d.w / 2 - 0.02, -d.h / 2, d.h / 2, -(d.depth || d.w) / 2 + 0.02, (d.depth || d.w) / 2 - 0.02, base(S)) : blk(T.x0, T.x1, T.cy0, T.yu + T.r, -T.cz, T.cz, SC.lin('#b9bfc2')); },
+      nvDecoy: (d, S) => blk(-d.w * 0.4, d.w * 0.4, -d.h / 2, d.h * 0.3, -(d.depth || d.w) * 0.4, (d.depth || d.w) * 0.4, base(S)),
+      nRadarAir: (d, S, c) => { const R = nvRadarLay(d, c); return R.stealth ? blk(-d.w / 2 + 0.1, d.w / 2 - 0.1, -d.h / 2, d.h / 2 - 0.1, -0.5, 0.5, base(S)) : blk(-R.ant.hw, R.ant.hw, R.ant.y - R.ant.hh, R.ant.y + R.ant.hh, -0.1, 0.1, SC.k(SC.steelDark, 0.8)); },
+      nRadarSea: (d, S, c) => { const R = nvRadarLay(d, c); return R.stealth ? blk(-d.w * 0.35, d.w * 0.35, -d.h / 2, d.h / 2 - 0.05, -0.25, 0.25, base(S)) : blk(-R.ant.hw, R.ant.hw, R.ant.y - R.ant.hh, R.ant.y + R.ant.hh, -0.05, 0.1, base(S)); },
+      nRadarFC: (d, S, c) => { const R = nvRadarLay(d, c), g = SG(null); if (R.egg) g.cyl([0, -d.h / 2, 0], [0, R.ty, 0], 0.2, R.eggR.r, SC.white, { seg: 8, smooth: false }).cyl([0, R.ty, 0], [0, R.ty + R.eggR.r * 0.9, 0], R.eggR.r, 0.1, SC.white, { seg: 8, smooth: false, caps: [false, true] }); else g.cyl([0, -d.h / 2, 0], [0, R.ty + 0.3, 0], 0.4, 0.3, base(S), { seg: 8, smooth: false }); return g.take().vc; },
+    });
+  }
+
 
   // ------------------------------------------------------------------ models by recipe
   const y0 = (h, f) => -h / 2 + h * f; // a height up a part, as a fraction
@@ -3798,7 +4156,8 @@ const Parts3D = (() => {
       }
       return node(list, subs);
     },
-    lathe(d, flip) {
+    lathe(d, flip, skin) {
+      if (d.ship && d.shape === 'tring') return nvRing(d, skin); // [WP16d]
       const sh = d.shape, w = d.w, h = d.h, b = -h / 2, t = h / 2, nz = sh === 'engine' || sh === 'srb' || sh === 'jet';
       // glazed parts: the hull below the cut, glass above it
       const glassCut = sh === 'glassnose' ? b + h * 0.6 : sh === 'bubble' ? b + h * 0.26 : null;
@@ -3861,7 +4220,8 @@ const Parts3D = (() => {
       return node([[latheGeo(polys, d, { y1: y }), 'hull']], [node([[latheGeo(polys, d, { y0: y }), 'hull']], null, { role: 'lid' })]);
     },
 
-    extrude(d, flip) {
+    extrude(d, flip, skin) {
+      if (d.ship && d.shape === 'tturret') return nvHouse(d, skin); // [WP16d]
       if (d.outline) { // a hull or plate turret (the ground update's): its outline's prism, its roof's fittings, a hull's exhausts
         const list = [[plated(d), d.armour && d.armour.open ? 'plate2' : 'plate']];
         roofFit(d, list);
@@ -4227,7 +4587,8 @@ const Parts3D = (() => {
 
     // A gun: its own traverse (role yaw, about x: up when it goes on at rot 3) at the trunnion, the elevation (pitch, about z)
     // there too; on the pitch node the mantlet or housing in the paint, and on a recoil node the barrel and breech.
-    tankGun(d) {
+    tankGun(d, flip, skin) {
+      if (d.ship) return nvGun(d, skin); // [WP16d]
       const G = gunLayout(d), ty = G.ty, bar = [], pit = [], root = [];
       const barrel = (bx, bz) => { // a lathe up the barrel, its bands, brake or evacuator, the bore at the muzzle
         const P = [[0.001, G.y0], [G.rb, G.y0]], feats = [];
@@ -4291,7 +4652,8 @@ const Parts3D = (() => {
 
     // A radar: a tracking dish aiming on its pedestal (yaw, pitch at its trunnion), or a search antenna turning on its mast
     // (role antenna: in flight only, so the hangar stays still).
-    radarAnt(d) {
+    radarAnt(d, flip, skin, ctx) {
+      if (d.ship) return nvRadar(d, skin, ctx); // [WP16d]
       const R = radarLayout(d);
       if (R.track) {
         const ty = R.ty, S = R.dish, pts = [];
