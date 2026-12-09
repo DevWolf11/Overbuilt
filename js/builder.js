@@ -580,7 +580,7 @@ const TEMPLATES = {
       ['screwL', -46.85, -6.052, 0, { att: 0 }], ['rudderL', -49.5, -6.038, 0, { att: 0 }], ['magazine', 30, -4.074, 0, { att: 3 }],
       ['dcLocker', 10, -4.355, 0, { z: 1.01, att: 2 }], ['dcLocker', 10, -4.355, 0, { z: -1.01, att: 2 }], ['pump', -5, -4.94, 0, { att: 1 }],
       ['bulkhead', -0.18, -4.412, 0, { att: 1 }], ['bulkhead', 23.82, -4.412, 0, { att: 2 }],
-      ['nRingM', 55.3, 7.09, 0, { att: 3 }], ['nHouse127', 55.3, 8.74, 0, { att: 22 }], ['nGun76', 59.154, 8.74, 3, { att: 23 }],
+      ['nRingM', 52.6, 6.928, 0, { att: 3 }], ['nHouse127', 52.6, 8.578, 0, { att: 22 }], ['nGun76', 56.454, 8.578, 3, { att: 23 }], // ([WP16e] its house off the stem, clear of the launchers at 48.4)
       ['ciws', -19, 13.6, 0, { att: 10 }], ['vls8', 45, 5.055, 0, { att: 3 }], ['vls8', 48.4, 5.237, 0, { att: 3 }], ['asm4', -28, 6.7, 0, { att: 0 }],
       ['torpTube', -26.7, 5.9, 0, { z: 7.474, att: 0 }], ['torpTube', -26.7, 5.9, 0, { z: -7.474, att: 0 }], ['nRadarAir', 24, 27.291, 0, { att: 7 }],
       ['nRadarSea', -3, 24.8, 0, { att: 8 }], ['nRadarFC', 26.25, 13.291, 0, { att: 4 }], ['nRadarFC', 27.5, 13.291, 0, { att: 4 }],
