@@ -3868,7 +3868,7 @@ const Ship = (() => {
     }
     return true;
   }
-  const aliveTgt = (t) => (t.noise ? t.t < t.life : !t.dead && !t.fate && t.parts && t.parts.length > 0 && (!!t.remote || !!t.afloat));
+  const aliveTgt = (t) => (t.noise ? !t.gone : !t.dead && !t.fate && t.parts && t.parts.length > 0 && (!!t.remote || !!t.afloat));
   // the ship a torpedo's seeker finds: hydro vessels afloat (and other players' ships), foes of its owner, in its cone
   // ahead within its acquire range: the nearest
   function acquire(s, F) {
@@ -3943,7 +3943,7 @@ const Ship = (() => {
     column(s.b, { x: at.x * kk, y: at.y * kk, z: at.z * kk }, 3 * k);
     s.dead = true;
   }
-  // ---- torpedo decoys (the kit's torpDecoy): noisemakers streamed TORP_DECOY.m astern on a cable for its life; each
+  // ---- torpedo decoys (the kit's torpDecoy): noisemakers streamed TORP_DECOY.m astern on a cable for its life (and on while a torpedo it drew still runs: noiseHeld); each
   // homing torpedo within TORP_DECOY.r of one weighs it once and goes for it with its p
   const NOISE = [], TORP_DECOY = { m: 150, r: 1500, near: 3000, dep: 5 };
   function noiseFor(s, F) {
@@ -3955,11 +3955,18 @@ const Ship = (() => {
     }
     return null;
   }
+  // [WP14] a torpedo it drew still running after it (a towed noisemaker is streamed until recovered: it outlasts the
+  // torpedo it lured, which never turns back to the ship because the decoy's set time ran out)
+  function noiseHeld(n) {
+    if (typeof Combat === 'undefined') return false;
+    for (const s of Combat.S.shots) if (s.tgt === n && !s.dead) return true;
+    return false;
+  }
   function noiseStep(F, dt) {
     for (let i = NOISE.length - 1; i >= 0; i--) {
       const n = NOISE[i], v = n.owner;
       n.t += dt;
-      if (n.t >= n.life || !v || v.dead || n.F !== F || (v.remote && F.vessels && !F.vessels.includes(v))) { NOISE.splice(i, 1); continue; } // (spent, its ship gone, or another flight's; [WP11] another player's ship's, her ghost gone)
+      if ((n.t >= n.life && !noiseHeld(n)) || !v || v.dead || n.F !== F || (v.remote && F.vessels && !F.vessels.includes(v))) { n.gone = true; NOISE.splice(i, 1); continue; } // (spent, its ship gone, or another flight's; [WP11] another player's ship's, her ghost gone; [WP14] a torpedo it drew still after it: towed on until that one is done)
       // (towed astern: TORP_DECOY.m behind her stern, TORP_DECOY.dep down)
       const st = v.toWorld(n.px, n.py, n.pz), back = v.axis(-n.fx, -n.fy, 0), r = Math.hypot(st.x, st.y, st.z) || 1, k = TORP_DECOY.m;
       n.x = st.x + back.x * k; n.y = st.y + back.y * k; n.z = st.z + back.z * k;

@@ -189,6 +189,30 @@ Ship.seed(9090); Armour.seed(77); Ship.setSea('calm'); Combat.reset({});`);
   t(`...a torpedo decoy streamed astern pulls it off ${o.decoy.pulled} times in ${o.decoy.N} (about 3 in 5); a pulled one hits her ${o.decoy.hitP} times, the others ${o.decoy.hitN} of ${o.decoy.N - o.decoy.pulled}`,
     o.decoy.pulled >= 0.3 * o.decoy.N && o.decoy.pulled <= 0.9 * o.decoy.N && o.decoy.hitP <= 1 && o.decoy.hitN >= o.decoy.N - o.decoy.pulled - 1, o.decoy);
 }
+// 6b. [WP14] A towed decoy holds the torpedo it drew for that torpedo's whole run: the Cyclon at full speed (about 30
+// kn) with her Torpedo Decoy streamed, a homing torpedo fired at her from 700 m astern (8 seeded runs). One drawn onto
+// the noisemaker chases it at 22 m/s and closes on it at under 8 m/s, past the decoy's 60 s; it stays on it (never back
+// to the ship: before WP14 the noisemaker was hauled in at 60 s and the torpedo turned back and hit her)
+{
+  const o = R(`(() => { const rows = templateRows(TEMPLATES.cyclon), ps = partsFromDesign(rows), sp = Ship.spotOf('torpDecoy', ps), extra = [{ type: 'torpDecoy', x: sp.x, y: sp.y, rot: sp.rot, att: ps.indexOf(sp.att) }];
+    const out = [];
+    for (let k = 0; k < 8; k++) {
+      Combat.reset({}); Ship.resetCombat(); Ship.seed(830 + k);
+      const A = ship('arley', { e: -6000, z: 3000, yaw: 0 }), C = ship('cyclon', { e: -12000, z: 0, yaw: Math.PI / 2 }, extra), H = fsim(C, [C]); C.sh.tel = 4;
+      tick(H, 40);
+      const f = C.axis(1, 0, 0), r = Math.hypot(C.x, C.y, C.z), kr = (r - 6) / r, P = { x: (C.x - f.x * 700) * kr, y: (C.y - f.y * 700) * kr, z: (C.z - f.z * 700) * kr };
+      const q = { k: 'stor', b: EARTH, x: P.x, y: P.y, z: P.z, vx: f.x * 22, vy: f.y * 22, vz: f.z * 22, dx: f.x, dy: f.y, dz: f.z, t: 2, t0: 0, run: 0, ph: 'run', owner: A, spd: 22, depth: 6, dep: 6, range: 8000, cone: 30 / ${D}, acquire: 1500,
+        dmg: 4000, blast: 12, seek: 'active', drop: false, gyro: { x: f.x, y: f.y, z: f.z }, tgt: null, look: 0, bub: 0, ship: true, life: 600 };
+      Combat.S.shots.push(q); tick(H, 2); Ship.decoy(C, H);
+      let on = null, back = false, end = null; const kn = C.speed() * 1.944;
+      tick(H, 360, (tt) => { if (q.dead || !Combat.S.shots.includes(q)) { end = +tt.toFixed(0); return false; } if (q.tgt && q.tgt.noise && on == null) on = +tt.toFixed(0); if (on != null && q.tgt === C) back = true; });
+      out.push({ kn: +kn.toFixed(0), on, back, end, holed: holeA(C) > 0 || !!C.fate });
+    }
+    return out; })()`);
+  const L = o.filter((r) => r.on != null);
+  t(`[WP14] a towed decoy holds the torpedo it drew for its whole run: the Cyclon at ${o[0].kn} kn, ${L.length} of ${o.length} torpedoes drawn, gone on the noisemaker at ${L.map((r) => r.end ?? 'past 360').join(', ')} s (past its 60 s), none back onto her (${L.filter((r) => r.back).length}), none of those hit her (${L.filter((r) => r.holed).length})`,
+    L.length >= 2 && L.some((r) => r.end == null || r.end - r.on > 60) && L.every((r) => !r.back && !r.holed), o);
+}
 // 7. The old air torpedo (the Catalyna's, k 'torp': combat.js swim) with ships in play finds a hostile ship afloat and
 // goes off against her hull (Ship.torpHit); with none afloat it runs the old way at the range's patrol boat (no call into
 // Ship at all) and hits it
