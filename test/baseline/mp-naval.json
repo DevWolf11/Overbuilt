@@ -565,7 +565,7 @@
     "20x {\"t\":\"obj\",\"tk\":\"600/600\"}",
     "19x {\"t\":\"pv\"}",
     "{\"t\":\"boom\"}",
-    "{\"t\":\"hit\",\"n\":1,\"k\":\"blast\",\"ho\":1}>2",
+    "{\"t\":\"hit\",\"n\":2,\"k\":\"blast\",\"ho\":1}>2",
     "{\"t\":\"shot\",\"k\":\"stor\",\"id\":1,\"end\":1,\"x\":1}"
    ],
    "sees": {
@@ -585,7 +585,7 @@
      "fate": null,
      "sinking": false,
      "parts": 43,
-     "holes": 6.574,
+     "holes": 6.558,
      "fires": 0
     },
     "wreck": null,
@@ -612,9 +612,9 @@
      "afloat": true,
      "fate": null,
      "wreck": false,
-     "holes": 6.574,
-     "water": 379,
-     "hp": 172164,
+     "holes": 6.558,
+     "water": 378.3,
+     "hp": 172157,
      "tel": 0
     },
     "ghost": {
@@ -658,7 +658,7 @@
      "fate": null,
      "sinking": false,
      "parts": 43,
-     "holes": 6.574,
+     "holes": 6.558,
      "fires": 0
     },
     "wreck": null,
@@ -683,9 +683,9 @@
      "afloat": true,
      "fate": null,
      "wreck": false,
-     "holes": 6.574,
-     "water": 394.4,
-     "hp": 172164,
+     "holes": 6.558,
+     "water": 393.7,
+     "hp": 172157,
      "tel": 0
     },
     "ghost": {
@@ -732,7 +732,7 @@
      "fate": null,
      "sinking": false,
      "parts": 43,
-     "holes": 6.574,
+     "holes": 6.558,
      "fires": 0
     },
     "wreck": null,
@@ -758,9 +758,9 @@
      "afloat": true,
      "fate": null,
      "wreck": false,
-     "holes": 6.574,
-     "water": 626.3,
-     "hp": 172164,
+     "holes": 6.558,
+     "water": 625.2,
+     "hp": 172157,
      "tel": 0
     },
     "ghost": {
@@ -808,7 +808,7 @@
      "fate": "sunk",
      "sinking": true,
      "parts": 43,
-     "holes": 156.574,
+     "holes": 156.558,
      "fires": 0
     },
     "wreck": null,
@@ -834,9 +834,9 @@
      "afloat": true,
      "fate": "sunk",
      "wreck": false,
-     "holes": 156.574,
-     "water": 18718.1,
-     "hp": 172164,
+     "holes": 156.558,
+     "water": 18717.6,
+     "hp": 172157,
      "tel": 0
     },
     "ghost": {
@@ -901,9 +901,9 @@
      "afloat": true,
      "fate": "sunk",
      "wreck": true,
-     "holes": 156.574,
+     "holes": 156.558,
      "water": 22989.1,
-     "hp": 172164,
+     "hp": 172157,
      "tel": 0
     },
     "ghost": {
@@ -964,9 +964,9 @@
      "afloat": true,
      "fate": "sunk",
      "wreck": true,
-     "holes": 156.574,
+     "holes": 156.558,
      "water": 22989.1,
-     "hp": 172164,
+     "hp": 172157,
      "tel": 0
     },
     "ghost": {

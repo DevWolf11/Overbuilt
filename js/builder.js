@@ -595,7 +595,7 @@ const TEMPLATES = {
     name: 'Arley Berk Destroyer', kind: 'ship', tier: 3,
     blurb: 'A 156 m destroyer, 8,000 tonnes, four gas turbines on two propellers: the biggest thing afloat in a battle. A 127 mm gun, sixteen SAM cells, four anti-ship missiles, a close-in gun and torpedoes.',
     parts: [['hbSternX', -61, 0], ['hbMidX', -36, 0], ['hbMidX', -12, 0], ['hbMidX', 12, 0], ['hbMidX', 36, 0], ['hbBowX', 65, 0.5],
-      ['bridgeL', 42, 9, 0, { att: 4 }], ['deckhouseL', 28, 8, 0, { att: 4 }], ['deckhouseL', -12, 8, 0, { att: 2 }],
+      ['bridgeL', 42, 9, 0, { att: 4 }], ['deckhouseL', 30, 8, 0, { att: 4 }], ['deckhouseL', -12, 8, 0, { att: 2 }], // ([WP16e] the forward deckhouse on the bridge's aft face: one block, as hers is)
       ['mastLattice', 39, 19.5, 0, { att: 6 }], ['funnel', 26, 13.5, 0, { att: 7 }], ['funnel', -10, 13.5, 0, { att: 8 }],
       ['helipad', -63, 5.7, 0, { att: 0 }], ['turbine', -28.03, -3.711, 0, { z: 1.51, att: 1 }], ['turbine', -28.03, -3.711, 0, { z: -1.51, att: 1 }],
       ['turbine', -36.25, -3.711, 0, { z: 1.51, att: 1 }], ['turbine', -36.25, -3.711, 0, { z: -1.51, att: 1 }],
@@ -603,8 +603,8 @@ const TEMPLATES = {
       ['rudderL', -73.5, -6.038, 0, { z: 3.2, att: 0 }], ['rudderL', -73.5, -6.038, 0, { z: -3.2, att: 0 }], ['magazine', 52, -4.083, 0, { att: 5 }],
       ['magazine', -45.97, -4.106, 0, { att: 1 }], ['dcLocker', -1.03, -4.412, 0, { att: 2 }], ['pump', -12, -4.911, 0, { att: 2 }],
       ['bulkhead', -40.43, -4.412, 0, { att: 1 }], ['bulkhead', -2.18, -4.412, 0, { att: 2 }], ['bulkhead', 23.82, -4.412, 0, { att: 3 }],
-      ['bulkhead', 47.82, -4.412, 0, { att: 4 }], ['nRingM', 79.3, 7.09, 0, { att: 5 }], ['nHouse127', 79.3, 8.74, 0, { att: 29 }],
-      ['nGun127', 83.794, 8.74, 3, { att: 30 }], ['vls8', 62, 4.736, 0, { att: 5 }], ['vls8', -72.4, 4.3, 0, { att: 0 }],
+      ['bulkhead', 47.82, -4.412, 0, { att: 4 }], ['nRingM', 70, 6.547, 0, { att: 5 }], ['nHouse127', 70, 8.197, 0, { att: 29 }], // ([WP16e] the gun 12 m back from her stem, not 2.7: its house over the bow's breadth)
+      ['nGun127', 74.494, 8.197, 3, { att: 30 }], ['vls8', 62, 4.736, 0, { att: 5 }], ['vls8', -50, 4.3, 0, { att: 0 }], // ([WP16e] her aft cells ahead of the flight deck, out of her transom)
       ['asm4', -22, 6.7, 0, { att: 2 }], ['ciws', -13.75, 12.6, 0, { att: 8 }], ['torpTube', -20.7, 5.9, 0, { z: 7.5, att: 2 }],
       ['nRadarAir', 39, 27.1, 0, { att: 9 }], ['nRadarSea', 42, 12.8, 0, { att: 6 }], ['nRadarFC', 44, 13.1, 0, { att: 6 }],
       ['decoy', -23.1, 6, 0, { z: 7.5, att: 2 }], ['decoy', -23.1, 6, 0, { z: -7.5, att: 2 }], ['seatGunner', 4, -4.999, 0, { att: 3 }]],
