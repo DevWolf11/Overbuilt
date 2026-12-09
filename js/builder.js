@@ -499,7 +499,7 @@ const TEMPLATES = {
       ['mgHeavy', -13.6, 2.25, 3, { z: -2.6, att: 0 }], ['mgHeavy', -13.6, 2.25, 3, { z: 2.6, att: 0 }],
       ['mastPole', 2, 8, 0, { att: 4 }], ['dcLocker', 2, -0.709, 0, { att: 2 }], ['ballast', -14, -1.131, 0, { att: 0 }],
       ['seatGunner', -12, -1.351, 0, { att: 0 }]], // (a gunner for the after MGs: her three weapon stations, three gunners)
-    paint: { hbSternM: 'patrolWhite', hbMidM: 'patrolWhite', hbBowM: 'patrolWhite', bridgeM: 'patrolWhite', mastPole: 'patrolWhite', ringS: 'patrolWhite', turretSmall: 'patrolWhite' },
+    paint: { hbSternM: 'patrolWhite', hbMidM: 'patrolWhite', hbBowM: 'patrolWhite', bridgeM: 'patrolWhite', mastPole: 'patrolWhite', ringS: 'patrolWhite', turretSmall: 'patrolWhite', ac30: 'navyGrey', mgHeavy: 'navyGrey' }, // ([WP16e] her guns naval grey, not tank olive)
   },
   zodiak: { // (a 9 m rigid inflatable: two outboards, a console, a heavy MG) [WP5]
     name: 'Zodiak RIB', kind: 'ship', tier: 1,
