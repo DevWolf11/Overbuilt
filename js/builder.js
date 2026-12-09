@@ -560,7 +560,7 @@ const TEMPLATES = {
       ['turbine', -8, -1.299, 0, { att: 1 }], ['dieselM', 2, -1.645, 0, { z: 0.91, att: 2 }], ['dieselM', 2, -1.645, 0, { z: -0.91, att: 2 }],
       ['waterjet', -32.84, -2.15, 0, { z: -1.6, att: 0 }], ['waterjet', -32.84, -2.15, 0, { z: 1.6, att: 0 }], ['helipad', -24, 3.2, 0, { att: 0 }],
       ['magazine', 13.97, -1.462, 0, { att: 2 }], ['dcLocker', 8, -1.886, 0, { att: 2 }],
-      ['nRingM', 35.3, 4.217, 0, { att: 3 }], ['nHouse127', 35.3, 5.867, 0, { att: 13 }], ['nGun57', 38.962, 5.867, 3, { att: 14 }],
+      ['nRingM', 31.5, 3.824, 0, { att: 3 }], ['nHouse127', 31.5, 5.474, 0, { att: 13 }], ['nGun57', 35.162, 5.474, 3, { att: 14 }], // ([WP16e] 6.5 m back from her stem, was 2.7: its house no longer over it)
       ['asm2', 21, 4.136, 0, { z: 3.857, att: 3 }], ['asm2', 21, 4.136, 0, { z: -3.857, att: 3 }], ['torpTube', -13.7, 3.4, 0, { z: 5, att: 1 }],
       ['torpTube', -13.7, 3.4, 0, { z: -5, att: 1 }], ['nRadarAir', 3, 9.657, 0, { att: 4 }], ['nRadarSea', 6.25, 9.357, 0, { att: 4 }],
       ['nRadarFC', 0.25, 9.657, 0, { att: 4 }], ['decoy', -32.6, 3.5, 0, { z: 4.733, att: 0 }], ['decoy', -32.6, 3.5, 0, { z: -4.733, att: 0 }],
