@@ -7155,19 +7155,7 @@ function shKit(ctx, p, lw) {
     gvPoly(ctx, P); ctx.fillStyle = sk && (sk.camo || sk.paint) ? skinFill(ctx, l, r) : shBase(); ctx.fill();
     ctx.save(); ctx.clip();
     if (!PartPaint.flat) { const g = ctx.createLinearGradient(0, b, 0, t); g.addColorStop(0, 'rgba(0,0,0,0.18)'); g.addColorStop(1, 'rgba(255,255,255,0.1)'); ctx.fillStyle = g; ctx.fillRect(l, b, w, h); }
-    shWindows(ctx, l + w * 0.22, r - w * 0.2, t - h * 0.36, t - h * 0.1, 4); // the window band down the side
-    ctx.fillStyle = SH_GLASS; // the raked front's windows, seen edge on
-    ctx.beginPath(); ctx.moveTo(r - w * 0.005, b + h * 0.6); ctx.lineTo(r - w * 0.13 * 0.86, t - h * 0.07); ctx.lineTo(r - w * 0.15, t - h * 0.07); ctx.lineTo(r - w * 0.03, b + h * 0.6); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = shTone(-0.32); ctx.fillRect(l, t - h * 0.06, w, h * 0.06); // the roof's edge (a visor over the windows)
-    ctx.fillStyle = shTone(-0.12); ctx.fillRect(l, b + h * 0.48, w, h * 0.035); // the deck level inside: a moulding round it
-    // a door aft, two portholes, a ladder up the back
-    ctx.fillStyle = shTone(-0.2); ctx.fillRect(l + w * 0.06, b + 0.05, w * 0.13, h * 0.42); ctx.strokeRect(l + w * 0.06, b + 0.05, w * 0.13, h * 0.42);
-    ctx.fillStyle = '#20262b'; ctx.fillRect(l + w * 0.165, b + h * 0.22, 0.05, 0.12);
-    for (const fx of [0.38, 0.56]) { ctx.beginPath(); ctx.arc(l + w * fx, b + h * 0.3, Math.min(0.14, h * 0.05), 0, TAU); ctx.fillStyle = SH_GLASS; ctx.fill(); ctx.lineWidth = lw * 0.9; ctx.strokeStyle = shTone(-0.35); ctx.stroke(); }
-    ctx.lineWidth = Math.max(lw, 0.03); ctx.strokeStyle = shTone(-0.3); ctx.beginPath();
-    for (const fx of [0.015, 0.045]) { ctx.moveTo(l + w * fx, b); ctx.lineTo(l + w * fx, t); }
-    for (let yy = b + 0.25; yy < t; yy += 0.3) { ctx.moveTo(l + w * 0.015, yy); ctx.lineTo(l + w * 0.045, yy); }
-    ctx.stroke();
+    shLayArt(ctx, p, lw, 'side', x, y); // [WP16c] (from its layout, as the model)
     ctx.restore();
     ctx.lineWidth = lw * 0.7; ctx.strokeStyle = GV_INK; gvPoly(ctx, P); ctx.stroke();
     return;
@@ -7205,12 +7193,7 @@ function shKitPlan(ctx, p, lw) {
   const d = p.def, w = d.w, D = d.depth || w, l = -w / 2, r = w / 2, n = -D / 2, f = D / 2;
   ctx.fillStyle = shBase(); ctx.fillRect(l - 0.2, n - 0.2, w + 0.4, D + 0.4);
   if (SH_KIT2.has(d.style)) { shKit2Plan(ctx, p, lw); return; } // [WP5]
-  if (d.style !== 'bridge') return;
-  ctx.fillStyle = shTone(-0.28); ctx.fillRect(l, n, w, 0.12); ctx.fillRect(l, f - 0.12, w, 0.12); ctx.fillRect(r - 0.12, n, 0.12, D); // the roof's edge
-  ctx.fillStyle = SH_DECK; ctx.fillRect(l + 0.25, n + 0.25, w * 0.55, D - 0.5); // a walkway of deck grey
-  ctx.beginPath(); ctx.arc(l + w * 0.42, 0, Math.min(0.32, D * 0.07), 0, TAU); ctx.fillStyle = shTone(-0.35); ctx.fill(); // the mast's step
-  gvHatch(ctx, lw, l + w * 0.15, D * 0.25, Math.min(0.28, D * 0.06), -0.12);
-  ctx.fillStyle = '#e8e2d0'; ctx.fillRect(l + w * 0.12, -D * 0.38, w * 0.2, D * 0.12); // a life-raft canister
+  if (d.style === 'bridge') shLayArt(ctx, p, lw, 'plan'); // [WP16c] (from its layout, as the model)
 }
 function shKitEnd(ctx, p, lw, end) {
   const d = p.def, w = d.w, h = d.h, D = d.depth || w, n = -D / 2, f = D / 2, b = -h / 2, t = h / 2;
@@ -7218,18 +7201,7 @@ function shKitEnd(ctx, p, lw, end) {
   if (SH_KIT2.has(d.style)) { shKit2End(ctx, p, lw, end); return; } // [WP5]
   if (d.style !== 'bridge') return;
   if (!PartPaint.flat) { const g = ctx.createLinearGradient(0, b, 0, t); g.addColorStop(0, 'rgba(0,0,0,0.18)'); g.addColorStop(1, 'rgba(255,255,255,0.1)'); ctx.fillStyle = g; ctx.fillRect(n, b, D, h); }
-  ctx.fillStyle = shTone(-0.12); ctx.fillRect(n, b + h * 0.48, D, h * 0.035);
-  if (end > 0) {
-    // the raked front holds the upper half of this view: the windows across it, a wiper over each middle one
-    shWindows(ctx, n + D * 0.06, f - D * 0.06, b + h * 0.58, t - h * 0.1, 5);
-    ctx.lineWidth = Math.max(lw, 0.02); ctx.strokeStyle = 'rgba(20,24,28,0.7)'; ctx.beginPath();
-    for (const fz of [-0.18, 0, 0.18]) { ctx.moveTo(fz * D, b + h * 0.62); ctx.lineTo(fz * D + 0.25, b + h * 0.78); }
-    ctx.stroke();
-  } else {
-    ctx.fillStyle = shTone(-0.2); ctx.fillRect(-D * 0.1, b + 0.05, D * 0.2, h * 0.68); ctx.lineWidth = lw; ctx.strokeStyle = GV_INK; ctx.strokeRect(-D * 0.1, b + 0.05, D * 0.2, h * 0.68);
-    for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * D * 0.3, t - h * 0.28, Math.min(0.15, h * 0.05), 0, TAU); ctx.fillStyle = SH_GLASS; ctx.fill(); ctx.strokeStyle = shTone(-0.35); ctx.stroke(); }
-  }
-  ctx.fillStyle = shTone(-0.32); ctx.fillRect(n, t - h * 0.06, D, h * 0.06);
+  shLayArt(ctx, p, lw, end > 0 ? 'fore' : 'aft'); // [WP16c] (from its layout, as the model)
 }
 
 // ==== ships: the rest of the kit's art [WP5] (SH_KIT2: superstructure, masts, the funnel, the helicopter deck and hangar,
@@ -7269,6 +7241,177 @@ function shFoilLay(d) {
 function shLatticeLay(d) { const w = d.w, h = d.h, D = d.depth; return { b: [w / 2 - 0.1, D / 2 - 0.1], t: [w * 0.18, D * 0.18], y0: -h / 2, y1: h / 2 - 0.5, plat: { y: h / 2 - 0.5, th: 0.12, r: Math.min(w, D) * 0.42 }, bays: Math.max(3, Math.round(h / 2.2)), r: Math.min(0.09, w * 0.03) }; }
 // a foil section's half-thickness at u (0 the leading edge, 1 the trailing), for a thickness t (NACA 00xx)
 function shFoilT(u, t) { return 0.5 * t * 5 * (0.2969 * Math.sqrt(u) - 0.126 * u - 0.3516 * u * u + 0.2843 * u ** 3 - 0.1015 * u ** 4); }
+// [WP16c] Where every fitting of a superstructure part goes, read by its 3D model (parts3d shipKit) and its 2D side, plan
+// and end views alike, so the two agree: the body (levels: [y, fore, aft, port, stbd] insets of its walls from the box's
+// faces, linear between; ch: its plan corners chamfered; the roof: a slab at the box top, th thick, e its eave's inset),
+// and items on its faces (f: 'fore' +x, 'aft' -x, 'port' -z, 'stbd' +z; a: along the face, x on a side, z on an end; b:
+// up, y): windows (a0..a1, b0..b1, panes, visor), portholes (r), doors (w, h from b), louvred vents, raft alcoves (n
+// canisters along it, rows high), ladders (to h), array faces (aegis), sidelights; notches (open boxes cut from the roof's
+// corners: x0..x1, z0..z1 from y0 up), the boat bay (bay), the far silhouette. ctx: the part's context (stealth, aegis, nb,
+// bay; none: a part on its own). Looks only: nothing the simulation reads.
+const SHK_NB = { fore: 1, aft: 2, port: 4, stbd: 8 };
+function shKitLay(d, ctx) {
+  const c = ctx || {}, w = d.w, h = d.h, D = d.depth || w, st = d.style, X = w / 2, Y = h / 2, Z = D / 2, nb = c.nb | 0, free = (f) => !(nb & SHK_NB[f]);
+  const L = { w, h, D, items: [], notches: [], bay: null, decks: [], panel: 2.4 };
+  const both = (it) => { L.items.push({ ...it, f: 'stbd' }, { ...it, f: 'port' }); }; // (a pair on both sides, the same a along x)
+  const add = (...its) => L.items.push(...its);
+  const lean = !!(c.aegis || c.stealth) && st !== 'bridge'; // (§3.3: an area-defence or stealth ship's walls lean in above a plain lower band, the top 0.3 m further in)
+  if (st === 'bridge') { // the Wheelhouse: a reverse-raked front (the window band leaning out at its top), a notch for the searchlight and horn
+    const e = 0.15, th = 0.2, yw = Y - th, ys = 0.05 - Y * 0.1;
+    L.e = e; L.roof = { th, e: 0 }; L.panel = 1.7;
+    L.levels = [[-Y, 0.38, 0.2, e, e], [ys, 0.38, 0.2, e, e], [yw, 0.12, 0.2, e, e]]; // (aft 0.2 in: the ladder up it within the box)
+    L.decks = [ys];
+    add({ k: 'win', f: 'fore', a0: -Z + 0.75, a1: Z - 0.75, b0: ys + 0.12, b1: yw - 0.12, panes: 7, wipers: 3 });
+    both({ k: 'win', a0: X - 2.0, a1: X - 0.6, b0: ys + 0.12, b1: yw - 0.12, panes: 3 });
+    both({ k: 'port', a: -X + 1.6, b: -Y * 0.2, r: 0.2 });
+    if (free('stbd')) add({ k: 'door', f: 'stbd', a: -X + 0.75, w: 0.8, h: 1.9 });
+    if (free('port')) add({ k: 'door', f: 'port', a: -X + 0.75, w: 0.8, h: 1.9 });
+    add({ k: 'port', f: 'aft', a: -Z * 0.5, b: Y * 0.3, r: 0.2 }, { k: 'port', f: 'aft', a: Z * 0.5, b: Y * 0.3, r: 0.2 });
+    if (free('aft')) add({ k: 'ladder', f: 'aft', a: Z - 0.75, h: h - th });
+    add({ k: 'light', f: 'stbd', a: X - 0.35, b: yw - 0.4, rgb: 'green' }, { k: 'light', f: 'port', a: X - 0.35, b: yw - 0.4, rgb: 'red' });
+    L.notches.push({ x0: X - 0.6, x1: X, z0: Z - 0.6, z1: Z, y0: Y - 0.62, cover: true, kit: ['searchlight', 'horn'] }); // (cover: the roof runs on over it, so a part may stand there)
+    L.far = { band: [ys, yw, 'win'] };
+  } else if (st === 'bridgeL') { // the Bridge: the operations deck below, the pilot house above (wings enclosed to the sides), open wing platforms aft
+    const e = 0.2, th = 0.25, yw = Y - th, yd = -Y + 3.2, ln = lean ? 0.25 : 0; // (leaning 0.25 m: the window band's back still within 0.5 m of the box face)
+    L.e = e; L.roof = { th, e: ln ? 0.25 : 0 }; L.ch = ln ? 0.5 : 0; L.decks = [yd];
+    L.levels = ln ? [[-Y, e, e, e, e], [-Y + 2, e, e, e, e], [yw, e + ln, e + ln, e + ln, e + ln]] : [[-Y, e, e, e, e], [yd + 0.9, e, e, e, e], [yw, e + 0.3, e, e, e]];
+    const b0 = ln ? Y - 1.6 : yd + 1.3, b1 = ln ? Y - 0.7 : yw - 0.45;
+    add({ k: 'win', f: 'fore', a0: -Z + (ln ? 1.4 : 0.9), a1: Z - (ln ? 1.4 : 0.9), b0, b1, panes: 10 });
+    both({ k: 'win', a0: X - 4.4, a1: X - 0.8, b0, b1, panes: 4 });
+    for (const a of [-X + 3.0, -X + 4.3, -X + 5.6]) both({ k: 'port', a, b: -Y + 1.6, r: 0.2 });
+    for (const s of ['stbd', 'port']) if (free(s)) { add({ k: 'door', f: s, a: -X + 1.4, w: 0.8, h: 1.9 }); add({ k: 'rafts', f: s, a0: X - 4.0, a1: X - 0.6, b0: -Y + 0.3, n: 2, rows: ln ? 1 : 2 }); }
+    if (free('aft')) { add({ k: 'door', f: 'aft', a: 0, w: 0.9, h: 1.9 }); add({ k: 'ladder', f: 'aft', a: Z - 1.6, h: yd + Y }); }
+    if (!ln) for (const a of [-Z + 2, -Z + 3.5, Z - 3.5, Z - 2]) add({ k: 'port', f: 'fore', a, b: -Y + 1.9, r: 0.2 });
+    if (c.aegis) for (const f of ['fore', 'aft']) for (const s of [-1, 1]) add({ k: 'array', f, a: s * (Z - 2.75), b: -Y + 3.6, r: 1.55 }); // (§3.3: four octagonal array faces, the front and rear corners)
+    add({ k: 'light', f: 'stbd', a: X - 0.5, b: b1 + 0.1, rgb: 'green' }, { k: 'light', f: 'port', a: X - 0.5, b: b1 + 0.1, rgb: 'red' });
+    if (!ln) for (const s of [-1, 1]) L.notches.push({ x0: -X, x1: -X + 2, z0: s > 0 ? Z - 0.6 : -Z, z1: s > 0 ? Z : -Z + 0.6, y0: yd, bulwark: 1.0, cover: true, kit: ['searchlight', 'pelorus'] }); // (cover: the roof runs on over the wing)
+    L.far = { band: [b0, b1, 'win'], step: yd };
+  } else if (st === 'house' || st === 'hangar') { // the Deckhouse (with the boat bays when bay) and the Helicopter Hangar (its roller door aft)
+    const e = 0.2, ef = 0.1, th = 0.25, yw = Y - th, hg = st === 'hangar', ln = lean ? 0.25 : 0, yl = -Y + 2.5; // (the end walls 0.1 m in: each side seen whole to its ends from beside her, with the boat bay's open half; the sides 0.2 m, room for their louvres and ladders)
+    L.e = e; L.roof = { th, e: ln ? 0.25 : 0 }; L.ch = ln ? 0.3 : 0;
+    L.levels = ln ? [[-Y, ef, ef, e, e], [yl, ef, ef, e, e], [yw, ef + ln, ef + ln, e + ln, e + ln]] : [[-Y, ef, ef, e, e], [yw, ef, ef, e, e]];
+    if (hg) {
+      add({ k: 'roller', f: 'aft', a0: -Z + 0.9, a1: Z - 0.9, b1: (ln ? yl : yw) - 0.5 });
+      if (free('fore')) add({ k: 'door', f: 'fore', a: Z - 1.6, w: 0.8, h: 1.9 });
+      let lad = !ln; // (one ladder up to the roof, on the first free side)
+      for (const s of ['stbd', 'port']) {
+        if (free(s)) { add({ k: 'door', f: s, a: -X + 1.6, w: 0.8, h: 1.9 }); add({ k: 'rafts', f: s, a0: X - 4.2, a1: X - 0.8, b0: -Y + 0.3, n: 2, rows: 2 }); if (lad) { add({ k: 'ladder', f: s, a: -X + 0.6, h: yw + Y }); lad = false; } }
+        add({ k: 'louvre', f: s, a: 0.4, b: -Y + 1.2, w: 1.2, h: 0.9 });
+        if (!ln) for (const a of [-X + 3.4, -X + 4.6]) add({ k: 'port', f: s, a, b: Y - 1.6, r: 0.2 });
+      }
+    } else {
+      const bay = !!c.bay;
+      if (bay) L.bay = { x0: -3, x1: 3, y1: -Y + 2.4, dz: 2.15 }; // (2.15 m into a wall 0.2 m in: its back 2.35 m from the box face)
+      for (const s of ['stbd', 'port']) {
+        if (!ln) for (let i = 0; i < 5; i++) { const a = -X + 1.4 + i * 1.6; if (!bay || a < -3.3 || a > 3.3) add({ k: 'port', f: s, a, b: Y - 1.5, r: 0.2 }); }
+        add({ k: 'louvre', f: s, a: bay ? X - 2.2 : -3.6, b: -Y + 1.2, w: 1.0, h: 0.8 }, { k: 'louvre', f: s, a: bay ? -X + 2.6 : -2.4, b: -Y + 1.2, w: 1.0, h: 0.8 });
+        if (free(s)) {
+          add({ k: 'door', f: s, a: bay ? X - 3.8 : -X + 2.2, w: 0.8, h: 1.9 });
+          if (!bay) add({ k: 'rafts', f: s, a0: -1.7, a1: 1.7, b0: -Y + 0.3, n: 2, rows: 2 }); // (§3.2: four canisters a side)
+          if (bay) add({ k: 'davit', f: s, a: 0 });
+        }
+      }
+      let lad = !ln; // (one ladder up to the roof: aft if it can, at that end on the side beside it, the ends' walls standing too near the box for one)
+      for (const f of ['aft', 'fore']) if (free(f)) { // (a door in each free end)
+        const sd = f === 'fore' ? 'stbd' : 'port';
+        add({ k: 'door', f, a: f === 'fore' ? 2.4 : -2.4, w: 0.8, h: 1.9 });
+        if (lad && free(sd)) { add({ k: 'ladder', f: sd, a: f === 'fore' ? X - 0.6 : -X + 0.6, h: yw + Y }); lad = false; }
+      }
+    }
+    L.far = {};
+  } else if (st === 'shStealth') { // the Stealth Superstructure: facets about a knuckle, a raked front with the flush window band
+    const k = 0.45, yk = -Y + h * 0.45, e = 0.05;
+    L.facets = { k, yk, rake: 0.45 }; L.e = e; L.roof = { th: 0, e: 0 };
+    L.levels = [[-Y, e, e, k, k], [yk, e + 0.45 * 0.45, e, e, e], [Y, e + 0.45, k, k, k]]; // (fore raked 0.45 m over its height; aft plain to the knuckle; the sides out to it and in above)
+    L.band = { y0: Y - 1.55, y1: Y - 0.7 }; // (the flush window band across the front facet and round the front of each side)
+    for (const s of ['stbd', 'port']) for (const a of [-X + 3, X - 9]) add({ k: 'flushDoor', f: s, a, w: 0.9, h: 1.9 });
+    add({ k: 'flushDoor', f: 'aft', a: 0, w: 1.0, h: 1.9 });
+    L.panel = 3;
+    L.far = {};
+  } else if (st === 'funnel') { // the Funnel: a casing tapering 6 % to a raked top, two uptakes standing out of it, louvred intakes, the black cap
+    const tp = 0.06, rake = 0.45;
+    L.funnel = { tp, rake, cap: 0.8, ups: [[-w * 0.17, 0, Math.min(0.55, D * 0.15)], [w * 0.17, 0, Math.min(0.48, D * 0.13)]], lip: 0.5 };
+    both({ k: 'grille', a: 0.3, b: -Y + 1.6, w: 1.6, h: 1.4 });
+    add({ k: 'ladder', f: 'aft', a: D * 0.25, h: h - 0.9 });
+    L.far = { top: 0.8 };
+  } else if (st === 'helipad') { // the Helicopter Deck: the slab, its markings (the landing circle, line-up line, edge line), nets and lights
+    const dk = d.deck || { hl: w / 2 - 0.5, hw: Z - 0.5 }, R = Math.min(dk.hl, dk.hw) * 0.62;
+    L.pad = { hw: dk.hw, hl: dk.hl, circle: { x: 0, r: R, t: 0.4 }, lineUp: { t: 0.4 }, edge: { inset: 0.3, t: 0.4 }, groove: { x0: -R * 0.9, x1: R * 0.9, w: 0.35, d: 0.06 }, net: { z0: dk.hw, z1: Z, drop: 0.3 }, lights: Math.max(4, Math.round(w / 2.2)) };
+    L.far = {};
+  } else if (st === 'console') { // the Helm Console: its body, a curved windscreen, the wheel, a binnacle, a leaning post, a pintle post to its top
+    L.con = { body: [-X + 0.02, X - 0.06, -Y, -Y + 0.92], dash: 0.22, screen: { x: X - 0.06, y0: -Y + 0.92, y1: Y - 0.03, rake: 0.18 }, post: { x: 0, r: 0.05 }, lean: -X + 0.18, seat: true };
+    L.far = {};
+  } else if (st === 'lattice') { // the Lattice Mast: a truss raked aft (or, aegis, a raked tripod), platforms, yards, domes, a top block
+    const aeg = !!c.aegis;
+    L.mast = { tripod: aeg, foot: [X - 0.12, Z - 0.12], top: [0.38, 0.38], rake: 0.35, y0: -Y, y1: Y - 0.45, r: 0.07, plat: [{ y: -Y + h * 0.52, r: 1.1 }], yard: { y: -Y + h * 0.7, half: Z - 0.06 }, domes: [{ z: -Z + 0.35, y: -Y + h * 0.52 + 0.4, r: 0.26 }, { z: Z - 0.35, y: -Y + h * 0.52 + 0.4, r: 0.26 }], block: { y0: Y - 0.45, y1: Y, hx: 1.2, hz: 0.6 }, soot: 1.5 };
+    L.far = { top: 1.5 };
+  } else if (st === 'pole') { // the Pole Mast: a tapered pole, a yard with its lights, a top bracket with a gearbox block
+    L.mast = { pole: true, r0: w * 0.24, r1: w * 0.11, y0: -Y, y1: Y - 0.3, yard: { y: -Y + h * 0.62, half: Z - 0.04 }, block: { y0: Y - 0.3, y1: Y, hx: w * 0.42, hz: Z - 0.02 }, soot: 0.6 };
+    L.far = { top: 0.6 };
+  } else if (st === 'tdecoy') { // the Torpedo Decoy: its winch drum on a frame, a sheave over the stern and the towed body in its cradle
+    L.tdec = { frame: [-X, -X + w * 0.48], drum: { x: -X + w * 0.24, r: Math.min(Y * 0.7, 0.2), half: Z - 0.08 }, body: { x0: -X + w * 0.52, x1: X - 0.05, r: Math.min(0.13, Y * 0.42) }, sheave: { x: X - 0.12, r: 0.12 } };
+    L.far = {};
+  } else if (st === 'screw') {
+    L.screw = { n: d.type === 'screwS' ? 3 : d.type === 'screwL' ? 5 : 4, skew: 0.55, rake: 0.08, hub: Math.min(0.22, w * 0.3) * (d.type === 'screwL' ? 1.6 : 1) };
+  }
+  return L;
+}
+// [WP16c] a building's 2D art from its layout (shKitLay, as its 3D model is built): view 'side' (seen from starboard, at the
+// part's place x, y: the starboard face's items, the boat bay, the decks' mouldings, the notches, the roof's edge), 'fore'
+// and 'aft' (gvEnd's frame: z across, y up, about 0: that end's items) and 'plan' (gvPlan's: the roof, its walkway inset,
+// the notches and chamfers, a rail line 0.15 m in). The part's context is the design's (PartPaint.ship), so its doors,
+// rafts and boat bay are where the model has them.
+const SH_LAY_ART = new Set(['bridge', 'bridgeL', 'house', 'hangar', 'shStealth']);
+function shLayArt(ctx, p, lw, view, x = 0, y = 0) {
+  const d = p.def, sp = PartPaint.ship, c = sp ? { stealth: sp.stealth, aegis: sp.aegis, ...(sp.of ? sp.of(p) : {}) } : null;
+  const L = shKitLay(d, c), X = d.w / 2, Y = d.h / 2, Z = L.D / 2, f = view === 'side' ? 'stbd' : view, th = (L.roof && L.roof.th) || 0;
+  const rect = (x0, y0, w, h, fill, ink) => { ctx.fillStyle = fill; ctx.fillRect(x0, y0, w, h); if (ink) { ctx.lineWidth = lw * 0.6; ctx.strokeStyle = GV_INK; ctx.strokeRect(x0, y0, w, h); } };
+  const port = (px, py, rr) => { ctx.beginPath(); ctx.arc(px, py, rr, 0, TAU); ctx.fillStyle = SH_GLASS; ctx.fill(); ctx.lineWidth = Math.max(lw * 0.6, rr * 0.25); ctx.strokeStyle = shTone(-0.35); ctx.stroke(); };
+  if (view === 'plan') {
+    const e = (L.roof && L.roof.e) || 0, ch = L.ch || 0, R = (q) => [[-X + q, -Z + q + ch], [-X + q + ch, -Z + q], [X - q - ch, -Z + q], [X - q, -Z + q + ch], [X - q, Z - q - ch], [X - q - ch, Z - q], [-X + q + ch, Z - q], [-X + q, Z - q - ch]];
+    gvPoly(ctx, R(e)); ctx.fillStyle = shTone(-0.28); ctx.fill();
+    gvPoly(ctx, R(e + 0.15)); ctx.fillStyle = SH_DECK; ctx.fill();
+    ctx.lineWidth = Math.max(lw * 0.6, 0.04); ctx.strokeStyle = shTone(-0.4); gvPoly(ctx, R(e + 0.15)); ctx.stroke(); // (the roof's rail)
+    for (const q of L.notches) if (!q.cover) rect(q.x0, q.z0, q.x1 - q.x0, q.z1 - q.z0, shTone(-0.45));
+    return;
+  }
+  // the decks' mouldings and the roof's edge
+  const ax = (a) => (view === 'side' ? x + a : a);
+  if (view === 'side') {
+    for (const yd of L.decks) rect(x - X, y + yd - 0.04, 2 * X, 0.08, shTone(-0.12));
+    if (th) rect(x - X, y + Y - th, 2 * X, th, shTone(-0.32));
+    for (const q of L.notches) if (q.z1 >= Z - 1e-6) rect(x + q.x0, y + q.y0, q.x1 - q.x0, Y - th - q.y0, shTone(-0.4)); // (a corner notch on this side: a dark alcove)
+    if (L.band) { ctx.fillStyle = '#1a2229'; ctx.fillRect(x + X - 6, y + L.band.y0, 4.8, L.band.y1 - L.band.y0); }
+    if (L.bay) { // the boat bay: its dark recess and the boat in it, the hull in its lower half to the face
+      const B = L.bay;
+      rect(x + B.x0, y - Y, B.x1 - B.x0, B.y1 + Y, shTone(-0.42));
+      ctx.fillStyle = '#e9e6dc'; ctx.beginPath(); ctx.moveTo(x - 2.8, y - Y + 0.25); ctx.lineTo(x + 1.7, y - Y + 0.05); ctx.lineTo(x + 2.8, y - Y + 0.6); ctx.lineTo(x + 2.8, y - Y + 0.8); ctx.lineTo(x - 2.8, y - Y + 0.8); ctx.closePath(); ctx.fill();
+      rect(x - 2.8, y - Y + 0.8, 5.6, 0.4, '#d9682e');
+    }
+  } else { if (th) rect(-Z, Y - th, 2 * Z, th, shTone(-0.32)); if (L.band && view === 'fore') rect(-Z + 0.8, L.band.y0, 2 * Z - 1.6, L.band.y1 - L.band.y0, '#1a2229'); } // (the stealth front's flush window band)
+  for (const it of L.items) {
+    if (it.f !== f) continue;
+    const k = it.k;
+    if (k === 'win') { shWindows(ctx, ax(it.a0), ax(it.a1), y + it.b0, y + it.b1, it.panes); ctx.lineWidth = lw * 0.6; ctx.strokeStyle = GV_INK; ctx.strokeRect(ax(it.a0), y + it.b0, it.a1 - it.a0, it.b1 - it.b0); }
+    else if (k === 'port') port(ax(it.a), y + it.b, it.r);
+    else if (k === 'door' || k === 'flushDoor') { rect(ax(it.a) - it.w / 2, y - Y + 0.05, it.w, it.h, shTone(k === 'door' ? -0.2 : -0.08), true); if (k === 'door') rect(ax(it.a) + it.w * 0.28, y - Y + 0.05 + it.h * 0.45, 0.05, 0.12, '#20262b'); }
+    else if (k === 'ladder') { ctx.lineWidth = Math.max(lw, 0.04); ctx.strokeStyle = shTone(-0.3); ctx.beginPath(); for (const s of [-0.225, 0.225]) { ctx.moveTo(ax(it.a) + s, y - Y); ctx.lineTo(ax(it.a) + s, y - Y + it.h); } for (let yy = 0.3; yy < it.h; yy += 0.3) { ctx.moveTo(ax(it.a) - 0.225, y - Y + yy); ctx.lineTo(ax(it.a) + 0.225, y - Y + yy); } ctx.stroke(); }
+    else if (k === 'light') rect(ax(it.a) - 0.1, y + it.b - 0.08, 0.2, 0.16, it.rgb === 'red' ? '#c8322a' : it.rgb === 'green' ? '#2f9e52' : '#f1e3a0');
+    else if (k === 'louvre' || k === 'grille') { rect(ax(it.a) - it.w / 2, y + it.b - it.h / 2, it.w, it.h, shTone(-0.25), true); ctx.lineWidth = lw * 0.5; ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); for (let yy = 0.12; yy < it.h; yy += 0.12) { ctx.moveTo(ax(it.a) - it.w / 2, y + it.b - it.h / 2 + yy); ctx.lineTo(ax(it.a) + it.w / 2, y + it.b - it.h / 2 + yy); } ctx.stroke(); }
+    else if (k === 'rafts') { const rows = it.rows, n = it.n, cw = (it.a1 - it.a0) / n; rect(ax(it.a0), y + it.b0, it.a1 - it.a0, rows * 0.75, shTone(-0.38)); for (let r = 0; r < rows; r++) for (let i = 0; i < n; i++) { const cx = ax(it.a0) + cw * (i + 0.5), cy = y + it.b0 + 0.375 + r * 0.75; rect(cx - cw * 0.42, cy - 0.3, cw * 0.84, 0.6, '#ece9df'); rect(cx - 0.12, cy - 0.3, 0.24, 0.6, '#e0742f'); } }
+    else if (k === 'davit') { ctx.lineWidth = Math.max(lw * 1.2, 0.08); ctx.strokeStyle = shTone(-0.45); ctx.beginPath(); for (const s of [-2.2, 2.2]) { ctx.moveTo(ax(it.a) + s, y + L.bay.y1 - 0.06); ctx.lineTo(ax(it.a) + s, y - Y + 1.25); } ctx.stroke(); }
+    else if (k === 'array') { ctx.beginPath(); for (let i = 0; i < 8; i++) { const a = ((i + 0.5) / 8) * TAU; ctx.lineTo(ax(it.a) + it.r * Math.cos(a), y + it.b + it.r * Math.sin(a)); } ctx.closePath(); ctx.fillStyle = '#5d646b'; ctx.fill(); ctx.lineWidth = lw * 0.6; ctx.strokeStyle = GV_INK; ctx.stroke(); }
+    else if (k === 'roller') { rect(ax(it.a0), y - Y + 0.05, it.a1 - it.a0, it.b1 + Y - 0.05, shTone(-0.15), true); ctx.lineWidth = lw * 0.5; ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); for (let yy = y - Y + 0.35; yy < y + it.b1; yy += 0.3) { ctx.moveTo(ax(it.a0), yy); ctx.lineTo(ax(it.a1), yy); } ctx.stroke(); }
+  }
+}
+// [WP16c] a building's wall inset from its box face f ('fore', 'aft', 'port', 'stbd') at height y (shKitLay's levels)
+function shKitInset(L, f, y) {
+  const V = L.levels, k = { fore: 1, aft: 2, port: 3, stbd: 4 }[f];
+  if (!V) return 0;
+  if (y <= V[0][0]) return V[0][k];
+  for (let i = 1; i < V.length; i++) if (y <= V[i][0]) { const t = (y - V[i - 1][0]) / (V[i][0] - V[i - 1][0] || 1); return V[i - 1][k] + (V[i][k] - V[i - 1][k]) * t; }
+  return V[V.length - 1][k];
+}
 function shKit2(ctx, p, lw) {
   const d = p.def, x = p.x, y = p.y, w = d.w, h = d.h, l = x - w / 2, r = x + w / 2, b = y - h / 2, t = y + h / 2, st = d.style, sk = PartPaint.skin;
   const paint = () => (sk && (sk.camo || sk.paint) ? skinFill(ctx, l, r) : shBase());
@@ -7280,17 +7423,7 @@ function shKit2(ctx, p, lw) {
   const plated = (P, fn) => { gvPoly(ctx, P); ctx.fillStyle = paint(); ctx.fill(); lit(P); ctx.save(); gvPoly(ctx, P); ctx.clip(); fn(); ctx.restore(); ink(); gvPoly(ctx, P); ctx.stroke(); };
   const P = shKitPts(d).map(([u, v]) => [x + u, y + v]);
   switch (st) {
-    case 'bridgeL': plated(P, () => { // two decks: portholes and a door below, the pilot house's raked window band above, a visor and a bridge wing
-      const ym = b + h * 0.48;
-      ctx.fillStyle = shTone(-0.14); ctx.fillRect(l, ym, w, h * 0.03);
-      for (let i = 0; i < Math.floor(w / 1.6); i++) port(l + 1.4 + i * 1.6, b + h * 0.26, Math.min(0.2, h * 0.035));
-      door(l + w * 0.05, w * 0.07, h * 0.3);
-      shWindows(ctx, l + w * 0.12, r - w * 0.14, t - h * 0.3, t - h * 0.1, 6);
-      ctx.fillStyle = SH_GLASS; ctx.beginPath(); ctx.moveTo(r - w * 0.01, y + h * 0.16); ctx.lineTo(r - w * 0.085, t - h * 0.08); ctx.lineTo(r - w * 0.11, t - h * 0.08); ctx.lineTo(r - w * 0.035, y + h * 0.16); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = shTone(-0.32); ctx.fillRect(l, t - h * 0.05, w, h * 0.05);
-      ctx.fillStyle = shTone(-0.08); ctx.fillRect(r - w * 0.3, ym + h * 0.02, w * 0.28, h * 0.035); // a bridge wing's deck
-      rail(ym + h * 0.055, r - w * 0.3, r - w * 0.04);
-    }); return;
+    case 'bridgeL': plated(P, () => shLayArt(ctx, p, lw, 'side', x, y)); return; // [WP16c] (from its layout, as the model)
     case 'console': {
       plated(P, () => { ctx.fillStyle = shTone(-0.25); ctx.fillRect(l + w * 0.1, b + h * 0.1, w * 0.55, h * 0.35); ctx.fillStyle = '#1f2a33'; ctx.fillRect(l + w * 0.25, y + h * 0.02, w * 0.3, h * 0.12); }); // (a locker, the instruments)
       ctx.fillStyle = 'rgba(150,200,230,0.45)'; ctx.beginPath(); ctx.moveTo(x + w * 0.08, y + h * 0.17); ctx.lineTo(x + w * 0.42, y + h * 0.08); ctx.lineTo(x + w * 0.12, t); ctx.lineTo(x - w * 0.12, t); ctx.closePath(); ctx.fill(); // the windscreen
@@ -7299,21 +7432,8 @@ function shKit2(ctx, p, lw) {
       ctx.beginPath(); ctx.arc(x - w * 0.02, y + h * 0.28, w * 0.09, 0, TAU); ctx.lineWidth = Math.max(lw, 0.03); ctx.strokeStyle = '#2b2f34'; ctx.stroke(); // the wheel
       return;
     }
-    case 'house': plated(P, () => { // portholes in rows, doors, a ladder, the roof's edge
-      const rows = Math.max(1, Math.floor(h / 2.4));
-      for (let k = 0; k < rows; k++) for (let i = 0; i < Math.floor(w / 1.8); i++) port(l + 1.2 + i * 1.8, b + h * (0.3 + k * 0.4) + 0.4, Math.min(0.2, h * 0.04));
-      door(l + w * 0.42, Math.min(1, w * 0.07), Math.min(2, h * 0.4)); door(l + w * 0.08, Math.min(1, w * 0.07), Math.min(2, h * 0.4));
-      ctx.fillStyle = shTone(-0.3); ctx.fillRect(l, t - h * 0.05, w, h * 0.05);
-      ctx.lineWidth = Math.max(lw, 0.03); ctx.strokeStyle = shTone(-0.3); ctx.beginPath(); for (const fx of [0.93, 0.955]) { ctx.moveTo(l + w * fx, b); ctx.lineTo(l + w * fx, t); } for (let yy = b + 0.3; yy < t; yy += 0.3) { ctx.moveTo(l + w * 0.93, yy); ctx.lineTo(l + w * 0.955, yy); } ctx.stroke();
-    }); return;
-    case 'shStealth': plated(P, () => { // smooth faceted panels, the bridge's dark glass band in the front facet, flush doors
-      ctx.lineWidth = lw * 0.5; ctx.strokeStyle = 'rgba(0,0,0,0.22)'; ctx.beginPath();
-      for (let fx = 0.12; fx < 0.9; fx += 0.13) { ctx.moveTo(l + w * fx, b); ctx.lineTo(l + w * fx, t); }
-      ctx.moveTo(l, y - h * 0.1); ctx.lineTo(r, y - h * 0.1); ctx.stroke();
-      ctx.fillStyle = '#1a2229'; ctx.beginPath(); ctx.moveTo(r - w * 0.1, y + h * 0.15); ctx.lineTo(r - w * 0.035, y + h * 0.15); ctx.lineTo(r - w * 0.055, y + h * 0.33); ctx.lineTo(r - w * 0.115, y + h * 0.33); ctx.closePath(); ctx.fill();
-      ctx.fillRect(x + w * 0.12, y + h * 0.16, w * 0.2, h * 0.13);
-      ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.strokeRect(l + w * 0.3, b + 0.1, w * 0.035, h * 0.38); ctx.strokeRect(l + w * 0.08, b + 0.1, w * 0.035, h * 0.38);
-    }); return;
+    case 'house': plated(P, () => shLayArt(ctx, p, lw, 'side', x, y)); return; // [WP16c] (from its layout, as the model)
+    case 'shStealth': plated(P, () => shLayArt(ctx, p, lw, 'side', x, y)); return; // [WP16c] (from its layout, as the model)
     case 'funnel': plated(P, () => { // its casing, a louvre, the black top
       ctx.fillStyle = 'rgba(0,0,0,0.12)'; for (let i = 0; i < 4; i++) ctx.fillRect(x - w * 0.2, b + h * (0.2 + i * 0.07), w * 0.35, h * 0.03);
       ctx.fillStyle = '#16191c'; ctx.fillRect(l - w, t - h * 0.14, w * 3, h * 0.14);
@@ -7325,12 +7445,7 @@ function shKit2(ctx, p, lw) {
       for (let i = 0; i < 8; i++) { ctx.fillStyle = i % 2 ? '#d9e6f2' : '#f1d36b'; ctx.fillRect(l + w * (0.05 + i * 0.128), t - h * 0.35, 0.18, h * 0.3); }
       return;
     }
-    case 'hangar': plated(P, () => { // corrugated walls, a door (the roller door is its back end), the deck edge
-      ctx.lineWidth = lw * 0.4; ctx.strokeStyle = 'rgba(0,0,0,0.18)'; ctx.beginPath(); for (let xx = l + 0.5; xx < r; xx += 0.5) { ctx.moveTo(xx, b + 0.3); ctx.lineTo(xx, t - 0.4); } ctx.stroke();
-      ctx.fillStyle = shTone(-0.3); ctx.fillRect(l, t - h * 0.06, w, h * 0.06); ctx.fillRect(l, b, w * 0.04, h);
-      door(l + w * 0.7, Math.min(1, w * 0.08), Math.min(2, h * 0.36));
-      for (let i = 0; i < 3; i++) port(l + w * (0.25 + i * 0.12), b + h * 0.6, Math.min(0.2, h * 0.035));
-    }); return;
+    case 'hangar': plated(P, () => shLayArt(ctx, p, lw, 'side', x, y)); return; // [WP16c] (from its layout, as the model)
     case 'lattice': { // its legs from the side, the bracing between, the platform and its rail
       const L = shLatticeLay(d), xa = (yy) => L.b[0] + ((L.t[0] - L.b[0]) * (yy - L.y0)) / (L.y1 - L.y0);
       ctx.lineWidth = Math.max(lw * 1.4, L.r * 2); ctx.strokeStyle = shTone(-0.15); ctx.beginPath();
@@ -7403,6 +7518,7 @@ function shKit2(ctx, p, lw) {
 // their plan views (from above: x along, z across) and ends (end 1 the front, -1 the back) for a plated part's 3D texture
 function shKit2Plan(ctx, p, lw) {
   const d = p.def, w = d.w, D = d.depth || w, l = -w / 2, r = w / 2, n = -D / 2, f = D / 2, st = d.style;
+  if (SH_LAY_ART.has(st)) { shLayArt(ctx, p, lw, 'plan'); return; } // [WP16c] (from its layout, as the model)
   const roofEdge = () => { ctx.fillStyle = shTone(-0.28); ctx.fillRect(l, n, w, 0.15); ctx.fillRect(l, f - 0.15, w, 0.15); ctx.fillRect(l, n, 0.15, D); ctx.fillRect(r - 0.15, n, 0.15, D); };
   if (st === 'helipad') { // the landing circle, the H, the deck's markings and its edge lights
     ctx.fillStyle = '#3d4247'; ctx.fillRect(l, n, w, D);
@@ -7427,6 +7543,7 @@ function shKit2Plan(ctx, p, lw) {
 function shKit2End(ctx, p, lw, end) {
   const d = p.def, h = d.h, D = d.depth || d.w, n = -D / 2, f = D / 2, b = -h / 2, t = h / 2, st = d.style;
   if (!PartPaint.flat) { const g = ctx.createLinearGradient(0, b, 0, t); g.addColorStop(0, 'rgba(0,0,0,0.18)'); g.addColorStop(1, 'rgba(255,255,255,0.1)'); ctx.fillStyle = g; ctx.fillRect(n, b, D, h); }
+  if (SH_LAY_ART.has(st)) { shLayArt(ctx, p, lw, end > 0 ? 'fore' : 'aft'); return; } // [WP16c] (from its layout, as the model)
   const doorE = (dw, dh) => { ctx.fillStyle = shTone(-0.2); ctx.fillRect(-dw / 2, b + 0.05, dw, dh); ctx.lineWidth = lw; ctx.strokeStyle = GV_INK; ctx.strokeRect(-dw / 2, b + 0.05, dw, dh); };
   if (st === 'hangar' && end < 0) { ctx.fillStyle = shTone(-0.15); ctx.fillRect(n + D * 0.08, b + 0.05, D * 0.84, h * 0.82); ctx.lineWidth = lw * 0.5; ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); for (let yy = b + 0.3; yy < b + h * 0.85; yy += 0.3) { ctx.moveTo(n + D * 0.08, yy); ctx.lineTo(f - D * 0.08, yy); } ctx.stroke(); return; } // (the roller door)
   if (st === 'bridgeL' && end > 0) { shWindows(ctx, n + D * 0.08, f - D * 0.08, b + h * 0.62, t - h * 0.1, 7); for (let i = 0; i < Math.floor(D / 1.6); i++) { ctx.beginPath(); ctx.arc(n + 1.2 + i * 1.6, b + h * 0.26, 0.2, 0, TAU); ctx.fillStyle = SH_GLASS; ctx.fill(); } return; }

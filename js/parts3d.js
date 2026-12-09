@@ -2378,103 +2378,12 @@ const Parts3D = (() => {
     }
     return g;
   }
-  // the slice's ship kit (BUILD.kit by style): the wheelhouse, the propeller and the rudder
-  function shipKit(d) {
-    const w = d.w, h = d.h, D = d.depth || w, st = d.style;
-    if (st === 'bridge') { // its raked outline's prism (its 2D art on every face) and glass over the windows
-      const pts = shBridgePts(d), list = [[plated(d, { pts, zh: D / 2 }), 'plate']], t = h / 2;
-      const zg = D / 2 + 0.006, y0 = t - h * 0.36, y1 = t - h * 0.1, x0 = -w / 2 + w * 0.22, x1 = w / 2 - w * 0.2;
-      const glass = [];
-      for (const s of [-1, 1]) glass.push(geo([x0, y0, s * zg, x1, y0, s * zg, x1, y1, s * zg, x0, y1, s * zg], [0, 0, s, 0, 0, s, 0, 0, s, 0, 0, s], null, s > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]));
-      const [fx0, fy0] = pts[2], [fx1, fy1] = pts[3], L = Math.hypot(fx1 - fx0, fy1 - fy0), nx = (fy1 - fy0) / L, ny = -(fx1 - fx0) / L;
-      const ga = 0.18, gb = 0.88, zf = D / 2 - D * 0.06, ax = fx0 + (fx1 - fx0) * ga + nx * 0.006, ay = fy0 + (fy1 - fy0) * ga + ny * 0.006, bx = fx0 + (fx1 - fx0) * gb + nx * 0.006, by = fy0 + (fy1 - fy0) * gb + ny * 0.006;
-      glass.push(geo([ax, ay, zf, bx, by, zf, bx, by, -zf, ax, ay, -zf], [nx, ny, 0, nx, ny, 0, nx, ny, 0, nx, ny, 0], null, [0, 2, 1, 0, 3, 2]));
-      list.push([merge(glass), 'glass']);
-      return node(list);
-    }
-    if (st === 'screw') { // the boss and cone along x, four bronze blades round it (turning about x: rig.shScrew), the shaft forward
-      const R = h / 2 - 0.01, hb = Math.min(0.2, w * 0.32), bronze = lin('#b08d57'), blades = [];
-      for (let i = 0; i < 4; i++) blades.push(bladeGeo(hb * 0.8, R, Math.min(0.62, R * 0.62), Math.min(0.5, R * 0.48), Math.min(0.05, w * 0.08), 0.75, 0.35, 'xz', bronze, bronze, 0.01).rotateY((i * TAU) / 4));
-      const bl = merge(blades).rotateZ(-Math.PI / 2); // (the blades' axis y turned onto x)
-      const boss = new THREE.LatheGeometry([[0.001, -w * 0.5], [hb * 0.55, -w * 0.38], [hb, -w * 0.18], [hb, w * 0.12], [hb * 0.7, w * 0.2]].map(([r, y]) => v2(r, y)), 20).rotateZ(-Math.PI / 2);
-      const shaft = new THREE.CylinderGeometry(hb * 0.45, hb * 0.45, w * 0.32, 14).rotateZ(Math.PI / 2).translate(w * 0.34, 0, 0);
-      const n0 = boss.attributes.position.count, c = new Float32Array(n0 * 3);
-      for (let i = 0; i < n0; i++) c.set(bronze, i * 3);
-      boss.setAttribute('color', new THREE.BufferAttribute(c, 3));
-      return node([[shaft, 'steel']], [{ role: 'shScrew', pos: [0, 0, 0], pieces: [[merge([bl, boss]), 'vcMetal']], subs: [] }]);
-    }
-    if (st === 'rudder') { // the blade (a symmetric foil, chord along x, the leading edge forward) and its stock, turning about the stock (rig.shRud)
-      const L = shRudderLay(d), c = L.le - L.te, sec = [];
-      for (const [f, t] of FOIL) sec.push([L.le - f * c - L.xs, (t * L.t) / 2 * 0.98]);
-      const blade = prismY(sec, L.bot, L.top), stock = new THREE.CylinderGeometry(L.rs, L.rs, h / 2 - L.top + 0.02, 12).translate(0, (h / 2 + L.top) / 2 - 0.01, 0);
-      return node([], [{ role: 'shRud', pos: [L.xs, 0, 0], pieces: [[blade, 'antifoul'], [stock, 'steelDark']], subs: [] }]);
-    }
-    return shipKit2(d); // [WP5]
-  }
-  // [WP5] the rest of the ships' kit (parts.js SH_KIT2, from the numbers its 2D art is drawn from: shKitPts, shOutboardLay,
-  // shJetLay, shFoilLay, shLatticeLay): plated prisms of their outlines (the 2D art on every face) with glass where it has
-  // windows; built masts, hydrofoils on their struts, an outboard and a waterjet's nozzle that swing with the helm
-  function shipKit2(d) {
-    const w = d.w, h = d.h, D = d.depth || w, st = d.style, t = h / 2;
-    const side = (x0, x1, y0, y1, zg) => { const g = []; for (const s of [-1, 1]) g.push(geo([x0, y0, s * zg, x1, y0, s * zg, x1, y1, s * zg, x0, y1, s * zg], [0, 0, s, 0, 0, s, 0, 0, s, 0, 0, s], null, s > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2])); return g; };
-    const slant = (a, c, f0, f1, zf) => { // glass along an outline edge a -> c (f0..f1 of it), across ±zf
-      const L = Math.hypot(c[0] - a[0], c[1] - a[1]), nx = (c[1] - a[1]) / L, ny = -(c[0] - a[0]) / L;
-      const ax = a[0] + (c[0] - a[0]) * f0 + nx * 0.006, ay = a[1] + (c[1] - a[1]) * f0 + ny * 0.006, bx = a[0] + (c[0] - a[0]) * f1 + nx * 0.006, by = a[1] + (c[1] - a[1]) * f1 + ny * 0.006;
-      return geo([ax, ay, zf, bx, by, zf, bx, by, -zf, ax, ay, -zf], [nx, ny, 0, nx, ny, 0, nx, ny, 0, nx, ny, 0], null, [0, 2, 1, 0, 3, 2]);
-    };
-    if (st === 'bridgeL') { // the raked pilot house's windows down each side and across its front
-      const P = shKitPts(d), zg = D / 2 + 0.006, glass = side(-w / 2 + w * 0.12, w / 2 - w * 0.14, t - h * 0.3, t - h * 0.1, zg);
-      glass.push(slant(P[2], P[3], 0.1, 0.85, D / 2 - D * 0.05));
-      return node([[plated(d, { pts: P, zh: D / 2 }), 'plate'], [merge(glass), 'glass']]);
-    }
-    if (st === 'console') { // its body, the windscreen on its front edge and the wheel
-      const P = shKitPts(d), zf = D / 2 - D * 0.08, a = [w * 0.42, h * 0.08], c = [w * 0.12, t], scr = slant(a, c, 0, 1, zf);
-      const wheel = new THREE.TorusGeometry(w * 0.09, 0.015, 6, 18).rotateY(Math.PI / 2).rotateZ(-0.5).translate(-w * 0.02, h * 0.28, 0);
-      return node([[plated(d, { pts: P, zh: D / 2 }), 'plate'], [scr, 'glass'], [wheel, 'ink']]);
-    }
-    if (st === 'shStealth' || st === 'funnel') return node([[plated(d, { pts: shKitPts(d), zh: D / 2 }), 'plate']]);
-    if (st === 'lattice') { // four legs tapering to the platform, a cross-brace in each bay of each face, the platform and its rail
-      const L = shLatticeLay(d), at = (yy) => { const k = (yy - L.y0) / (L.y1 - L.y0); return [L.b[0] + (L.t[0] - L.b[0]) * k, L.b[1] + (L.t[1] - L.b[1]) * k]; }, g = [];
-      const C = [[1, 1], [1, -1], [-1, -1], [-1, 1]];
-      for (const [sx, sz] of C) g.push(rod([sx * L.b[0], L.y0, sz * L.b[1]], [sx * L.t[0], L.y1, sz * L.t[1]], L.r, 6));
-      for (let i = 0; i < L.bays; i++) {
-        const ya = Math.max(L.y0 + 0.1, L.y0 + ((L.y1 - L.y0) * i) / L.bays), yb = L.y0 + ((L.y1 - L.y0) * (i + 1)) / L.bays, A = at(ya), B = at(yb); // (a brace's foot clear of the mast's own: its end cap stays in the box)
-        for (let k = 0; k < 4; k++) { const [s0x, s0z] = C[k], [s1x, s1z] = C[(k + 1) % 4]; g.push(rod([s0x * A[0], ya, s0z * A[1]], [s1x * B[0], yb, s1z * B[1]], L.r * 0.6, 5), rod([s0x * B[0], yb, s0z * B[1]], [s1x * B[0], yb, s1z * B[1]], L.r * 0.6, 5)); }
-      }
-      const R = L.plat.r, rail = [];
-      for (const [sx, sz] of C) rail.push(rod([sx * R * 0.97, L.plat.y + L.plat.th, sz * R * 0.97], [sx * R * 0.97, L.plat.y + 0.45, sz * R * 0.97], 0.02, 5));
-      for (let k = 0; k < 4; k++) { const [s0x, s0z] = C[k], [s1x, s1z] = C[(k + 1) % 4]; rail.push(rod([s0x * R * 0.97, L.plat.y + 0.45, s0z * R * 0.97], [s1x * R * 0.97, L.plat.y + 0.45, s1z * R * 0.97], 0.02, 5)); }
-      return node([[merge(g), 'shipGrey'], [box(R * 2, L.plat.th, R * 2, 0, L.plat.y + L.plat.th / 2, 0), 'shipGrey'], [merge(rail), 'steelDark']]);
-    }
-    if (st === 'pole') { // a tapering pole, its yard and lights
-      const pole = new THREE.CylinderGeometry(w * 0.12, w * 0.28, h - 0.15, 12).translate(0, -0.075, 0), yard = rod([0, h * 0.18, -D * 0.48], [0, h * 0.18, D * 0.48], 0.035, 6);
-      return node([[merge([pole, yard, new THREE.CylinderGeometry(w * 0.25, w * 0.25, 0.15, 12).translate(0, -t + 0.075, 0)]), 'shipGrey'], [new THREE.SphereGeometry(0.08, 10, 8).translate(0, t - 0.1, 0), 'white']]);
-    }
-    if (st === 'outboard') { // the clamp on the transom; swinging about its stock (rig.shOut): the cowl, the leg, the plate, the gearcase and a three-bladed propeller
-      const L = shOutboardLay(d), C = L.cowl, G = L.leg, Hb = L.hub, cl = L.cl, zc = Math.min(D / 2, 0.28), sw = [];
-      const cowl = new THREE.CapsuleGeometry(Math.min(zc, (C.y1 - C.y0) / 2), Math.max(0.01, C.x1 - C.x0 - 2 * Math.min(zc, (C.y1 - C.y0) / 2)), 6, 14).rotateZ(Math.PI / 2).scale(1, (C.y1 - C.y0) / 2 / Math.min(zc, (C.y1 - C.y0) / 2), 1).translate((C.x0 + C.x1) / 2 - cl, (C.y0 + C.y1) / 2, 0);
-      sw.push([cowl, 'ink'], [box(G.x1 - G.x0, G.y1 - G.y0, 0.1, (G.x0 + G.x1) / 2 - cl, (G.y0 + G.y1) / 2, 0), 'steelDark'], [box(L.plate.x1 - L.plate.x0, 0.04, Math.min(D * 0.8, 0.4), (L.plate.x0 + L.plate.x1) / 2 - cl, L.plate.y + 0.02, 0), 'steelDark'],
-        [new THREE.CapsuleGeometry(Hb.r, (G.x1 - G.x0) * 1.2, 4, 10).rotateZ(Math.PI / 2).translate((G.x0 + G.x1) / 2 - cl, Hb.y, 0), 'steelDark']);
-      const blades = []; for (let i = 0; i < 3; i++) blades.push(box(0.03, Hb.R - Hb.r, 0.12, 0, Hb.r + (Hb.R - Hb.r) / 2, 0).rotateY(0.4).rotateX((i * TAU) / 3));
-      sw.push([merge(blades).translate(Hb.x - cl, Hb.y, 0), 'steel']);
-      return node([[box(w / 2 - cl + 0.04, 0.35, 0.18, (w / 2 + cl - 0.04) / 2, G.y1 - 0.075, 0), 'steelDark']], [{ role: 'shOut', pos: [cl, 0, 0], pieces: sw, subs: [] }]);
-    }
-    if (st === 'waterjet') { // the duct (fixed, in the transom) and the nozzle with its bucket, swinging about xn (rig.shJet)
-      const L = shJetLay(d), U = L.duct, N = L.noz;
-      const duct = new THREE.CylinderGeometry(U.r, U.r, U.x1 - U.x0, 20).rotateZ(Math.PI / 2).translate((U.x0 + U.x1) / 2, 0, 0);
-      const noz = new THREE.CylinderGeometry(N.r1, N.r0, L.xn - N.x0, 20, 1, true).rotateZ(Math.PI / 2).translate((N.x0 - L.xn) / 2, 0, 0);
-      const bucket = new THREE.CylinderGeometry(U.r * 0.95, U.r * 0.95, 0.12, 16, 1, false, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI / 2).translate(N.x0 - L.xn + 0.1, N.r0 * 0.3, 0);
-      return node([[duct, 'steelDark']], [{ role: 'shJet', pos: [L.xn, 0, 0], pieces: [[noz, 'steel'], [bucket, 'steelDark']], subs: [] }]);
-    }
-    if (st === 'foil' || st === 'foilAft') { // struts (a thin foil section, fore and aft) down to the foil, spanning the part's depth; pods at foilAft's feet
-      const L = shFoilLay(d), sec = (c, th) => FOIL.map(([f, k]) => [c / 2 - f * c, k * th / 2 * 0.98]), parts = [];
-      for (const z of L.zs) parts.push([prismY(sec(L.sc, L.st), L.yf, L.top).translate(0, 0, z), 'shipGrey']);
-      const span = prismY(sec(L.c, L.t), -L.span, L.span).rotateX(Math.PI / 2).translate(0, L.yf, 0);
-      parts.push([span, 'antifoul']);
-      if (L.pod) for (const z of L.zs) parts.push([new THREE.CapsuleGeometry(L.pod.r, L.pod.x1 - L.pod.x0 - 2 * L.pod.r, 4, 12).rotateZ(Math.PI / 2).translate((L.pod.x0 + L.pod.x1) / 2, L.yf, z), 'steelDark']);
-      return node(parts);
-    }
-    return node([[plated(d), 'plate']]); // (the deckhouse, the hangar, the helicopter deck and what goes inside: plated boxes painted with their views)
+  // [WP16c] the ships' superstructure, drive and kit (BUILD.kit by style, parts.js SH_KIT, and the ship engines): built to
+  // the contract by the recipes in WP16c's region below (SHK3), from the layouts their 2D art is drawn from (shKitLay,
+  // shRudderLay, shOutboardLay, shJetLay, shFoilLay); a style it doesn't know a plated box
+  function shipKit(d, skin, ctx) {
+    const f = d.ship && hasOwn(SHK3, d.style) ? SHK3[d.style] : null;
+    return f ? f(d, skinFor(skin, d), ctx || {}) : node([[plated(d), 'plate']]);
   }
   // [WP9] the naval weapons' models (parts.js NV_KIT, from the layouts their 2D art is drawn from: nvCiwsLay, nvAsmLay,
   // nvVlsLay, nvTorpLay, nvDecoyLay), in the paint (shipGrey, haze grey unless painted): the close-in gun's mount turning on
@@ -3016,7 +2925,813 @@ const Parts3D = (() => {
   // CTX_USE rows (Object.assign(CTX_USE, { ... })). superDress(vm, parts): called right after shipDress, as it is: roof-edge
   // rails, inclined ladders between levels, roof whips, culled by every other part's box, hung with dressRig on the rigs
   // they belong to. It may be a generator function that yields between steps (the contract's Slicing). a1: a stub.
-  function superDress(vm, parts) { void vm; void parts; }
+  Object.assign(CTX_USE, { bridgeL: ['aegis', 'stealth', 'nb'], house: ['aegis', 'stealth', 'nb', 'bay'], hangar: ['aegis', 'stealth', 'nb'], bridge: ['nb'], lattice: ['aegis'] });
+  // A building's faces (shKitLay's f): outward normal, the wall frame's U (wall(O, n)'s: x along the face seen from
+  // outside) and the projection cutColour cuts that face's openings in. shU: a face coordinate (x on a side, z on an end)
+  // as u along U.
+  const SHF = { fore: [[1, 0, 0], [0, 0, -1], 'end+'], aft: [[-1, 0, 0], [0, 0, 1], 'end-'], port: [[0, 0, -1], [-1, 0, 0], 'side-'], stbd: [[0, 0, 1], [1, 0, 0], 'side+'] };
+  const shU = (f, a) => (f === 'stbd' || f === 'aft' ? a : -a), O3 = [0, 0, 0], N3 = [0, 0, 1];
+  function shWallPt(L, f, a, y) { const i = shKitInset(L, f, y), X = L.w / 2, Z = L.D / 2; return f === 'fore' ? [X - i, y, a] : f === 'aft' ? [-X + i, y, a] : f === 'stbd' ? [a, y, Z - i] : [a, y, -Z + i]; }
+  // the frame of a wall fitting at face coordinate a and height y on face f (as FIT's wall(O, n) with n = +z: x along the
+  // face, y up the wall's own slope (a leaning wall's), z out of it), as a matrix: a fitting built at the origin facing +z
+  // is put on the wall by it (shXf), its opening's outline too (shHole)
+  function shWallM(L, f, a, y) {
+    const V0 = L.levels, n = V0.length;
+    let y0 = V0[n - 2][0], y1 = V0[n - 1][0];
+    for (let i = 1; i < n; i++) if (y < V0[i][0] - 1e-6) { y0 = V0[i - 1][0]; y1 = V0[i][0]; break; }
+    const p0 = shWallPt(L, f, a, y0), p1 = shWallPt(L, f, a, y1), O = shWallPt(L, f, a, y);
+    const V = new THREE.Vector3(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]).normalize(), U = new THREE.Vector3(...SHF[f][1]), W = new THREE.Vector3().crossVectors(U, V);
+    return new THREE.Matrix4().makeBasis(U, V, W).setPosition(O[0], O[1], O[2]);
+  }
+  const shXf = (ps, M) => { for (const p of ps) p[0].applyMatrix4(M); return ps; };
+  function shHole(M, f, pts) { const v = new THREE.Vector3(), side = f === 'port' || f === 'stbd'; return pts.map(([u, w]) => { v.set(u, w, 0).applyMatrix4(M); return side ? [v.x, v.y] : [v.z, v.y]; }); }
+  // a building's plan outline at height y ([[x, z], ...], anticlockwise from its aft port corner): its walls' insets there,
+  // its plan corners chamfered (L.ch), the notches open at that height cut from its corners (o.ny: the height that decides
+  // which are; y by default); o.roof: the roof's own inset instead; o.ex: further in all round (a roof's walkway)
+  function shOutline(L, y, o = {}) {
+    const X = L.w / 2, Z = L.D / 2, ex = o.ex || 0, ny = o.ny != null ? o.ny : y, ch = L.ch || 0;
+    const I = (f) => (o.roof ? L.roof.e : shKitInset(L, f, y)) + ex;
+    const C = [[-X + I('aft'), -Z + I('port')], [X - I('fore'), -Z + I('port')], [X - I('fore'), Z - I('stbd')], [-X + I('aft'), Z - I('stbd')]], out = [];
+    for (let k = 0; k < 4; k++) {
+      const [cx, cz] = C[k], aftC = k === 0 || k === 3, portC = k <= 1;
+      const q = L.notches.find((n) => !(o.roof && n.cover) && ny >= n.y0 - 1e-6 && (aftC ? n.x0 <= -X + 1e-6 : n.x1 >= X - 1e-6) && (portC ? n.z0 <= -Z + 1e-6 : n.z1 >= Z - 1e-6));
+      if (q) { const ix = aftC ? q.x1 + ex : q.x0 - ex, iz = portC ? q.z1 + ex : q.z0 - ex; if (k % 2 === 0) out.push([cx, iz], [ix, iz], [ix, cz]); else out.push([ix, cz], [ix, iz], [cx, iz]); }
+      else if (ch > 0) { const P = C[(k + 3) % 4], N = C[(k + 1) % 4], up = (A) => { const dx = A[0] - cx, dz = A[1] - cz, l = Math.hypot(dx, dz) || 1; return [cx + (dx / l) * ch, cz + (dz / l) * ch]; }; out.push(up(P), up(N)); }
+      else out.push([cx, cz]);
+    }
+    return out;
+  }
+  // a building's walls from ya (outline A) up to yb (outline B, the same corners), each edge cut into panels about
+  // L.panel wide, each of its own tone (wear: touched-up paint), the foot of the lowest darker up to yFoot
+  function shWallsSeg(g, L, A, B, ya, yb, base, yFoot) {
+    const m = A.length, Y0 = -L.h / 2, rows = [ya];
+    if (ya < yFoot - 1e-6 && yb > yFoot + 1e-6) rows.push(yFoot);
+    rows.push(yb);
+    for (let k = 0; k < m; k++) {
+      const a0 = A[k], a1 = A[(k + 1) % m], b0 = B[k], b1 = B[(k + 1) % m], len = Math.hypot(a1[0] - a0[0], a1[1] - a0[1]);
+      if (len < 1e-6) continue;
+      const at = (s, y) => { const t = (y - ya) / (yb - ya), px = a0[0] + (a1[0] - a0[0]) * s, pz = a0[1] + (a1[1] - a0[1]) * s, qx = b0[0] + (b1[0] - b0[0]) * s, qz = b0[1] + (b1[1] - b0[1]) * s; return [px + (qx - px) * t, y, pz + (qz - pz) * t]; };
+      const P00 = at(0, ya), P10 = at(1, ya), P01 = at(0, yb), e1 = [P10[0] - P00[0], 0, P10[2] - P00[2]], e2 = [P01[0] - P00[0], P01[1] - P00[1], P01[2] - P00[2]];
+      let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+      if (n[0] * (a1[1] - a0[1]) - n[2] * (a1[0] - a0[0]) < 0) n = n.map((v) => -v); // (outward: the outline runs anticlockwise)
+      const np = Math.max(1, Math.round(len / L.panel));
+      for (let i = 0; i < np; i++) {
+        const s0 = i / np, s1 = (i + 1) / np, c = at((s0 + s1) / 2, (ya + yb) / 2), tone = wear(base, c[0], c[1], c[2]);
+        for (let j = 0; j + 1 < rows.length; j++) {
+          g.region();
+          const q = [[s0, rows[j]], [s1, rows[j]], [s1, rows[j + 1]], [s0, rows[j + 1]]].map(([s, y]) => g.v(at(s, y), n, SC.foot(tone, y - Y0)));
+          g.tw(q[0], q[1], q[2], n).tw(q[0], q[2], q[3], n);
+        }
+      }
+    }
+  }
+  // a flat outline (any simple one, [[x, z], ...]) at height y facing up (s 1) or down (-1)
+  function shCap(g, pts, y, s, rgb) {
+    const tri = THREE.ShapeUtils.triangulateShape(pts.map(([x, z]) => new THREE.Vector2(x, z)), []);
+    g.region();
+    const ix = pts.map(([x, z]) => g.v([x, y, z], [0, s, 0], rgb));
+    for (const [a, b, c] of tri) g.tw(ix[a], ix[b], ix[c], [0, s, 0]);
+  }
+  // pieces of a geometry cut (its openings, then its colours), split by paint for a camouflage skin
+  function shCutAll(geo, Sk, cls, holes, cuts) {
+    if (!geo) return [];
+    let g2 = geo;
+    for (const f of Object.keys(SHF)) if (holes[f].length) g2 = cutColour(g2, holes[f], null, SHF[f][2]);
+    for (const [f, poly, rgb] of cuts) g2 = cutColour(g2, [poly], rgb, SHF[f][2]);
+    return camoSplit(g2, Sk, cls);
+  }
+  const SH_ARRAY = hexLin('#59616a'), SH_ROLL = hexLin('#7d858c');
+  // a sidelight (fine): its dark housing on the wall and the lens 4 cm proud of it, red to port, green to starboard
+  function shSidelight(colour) {
+    const g = SG(null), c = colour === 'red' ? SC.navRed : colour === 'green' ? SC.navGreen : SC.lamp;
+    g.box(-0.12, 0.12, 0, 0.22, 0, 0.09, SC.steelDark, '-z').box(-0.07, 0.07, 0.04, 0.18, 0.09, 0.13, c, '-z');
+    return g.pieces('fine');
+  }
+  // a compact searchlight (near) for a notch: pedestal, yoke and drum along +x (local), its lens forward
+  function shLamp(at, r) {
+    const g = SG(null), [x, y, z] = at, yc = y + 0.12 + r;
+    g.cyl([x, y, z], [x, y + 0.12, z], 0.05, 0.05, SC.steelDark, { seg: 8, caps: [false, true] }).cyl([x - r * 1.1, yc, z], [x + r * 0.9, yc, z], r, r, SC.white, { seg: 12 }).cyl([x + r * 0.9, yc, z], [x + r * 0.9 + 0.04, yc, z], r * 0.8, r * 0.8, SC.lamp, { seg: 12, caps: [false, true], phase: Math.PI / 12 }); // (the lens's facets between the drum's: never a step under 3 cm beside them)
+    for (const s of [-1, 1]) g.box(x - 0.03, x + 0.03, y + 0.1, yc, z + s * (r + 0.005), z + s * (r + 0.04), SC.steelDark, '-y');
+    return g.pieces('near');
+  }
+  // a life-raft canister in its cradle as FIT.raft draws one, lighter for an alcove of eight (seen from the front: 10 sides,
+  // the cradles' backs and bottoms left out, the straps open bands 3.5 cm proud): mid 92, fine 40
+  function shRaft(at) {
+    const g = SG(null), r = 0.3, L = 0.75, o = { seg: 10, phase: Math.PI / 10 };
+    g.place(at, 0);
+    g.cyl([-L, 0, 0], [-0.12, 0, 0], r, r, SC.white, { ...o, caps: [true, false] }).cyl([-0.12, 0, 0], [0.12, 0, 0], r, r, SC.orange, { ...o, caps: [false, false] }).cyl([0.12, 0, 0], [L, 0, 0], r, r, SC.white, { ...o, caps: [false, true] });
+    for (const x of [-0.45, 0.45]) g.box(x - 0.05, x + 0.05, -r - 0.08, -r * 0.55, -r * 0.75, r * 0.75, SC.steelDark, '-y-z');
+    const out = g.pieces('mid');
+    g.place(at, 0);
+    for (const x of [-0.3, 0.3]) g.cyl([x - 0.025, 0, 0], [x + 0.025, 0, 0], r + 0.035, r + 0.035, SC.steelDark, { ...o, caps: [false, false] });
+    return out.concat(g.pieces('fine'));
+  }
+  // an alcove of life-raft canisters in a wall (in the wall frame: u0..u1 across, 0..rows × 0.75 up, dr deep): its sides,
+  // back, floor, shelves and canisters in their cradles (FIT.raft), n along each row
+  function shRafts(Sk, u0, u1, rows, n, dr) {
+    const g = SG(Sk), paint = SC.paint(Sk), hA = rows * 0.75 + 0.05, side = SC.k(paint, 0.86), out = [];
+    g.quad([u0, 0, -dr], [u1, 0, -dr], [u1, hA, -dr], [u0, hA, -dr], SC.k(paint, 0.8)).quad([u0, 0, 0], [u0, 0, -dr], [u0, hA, -dr], [u0, hA, 0], side).quad([u1, 0, -dr], [u1, 0, 0], [u1, hA, 0], [u1, hA, -dr], side);
+    g.quad([u0, hA, 0], [u0, hA, -dr], [u1, hA, -dr], [u1, hA, 0], SC.k(paint, 0.7)).quad([u0, 0, 0], [u1, 0, 0], [u1, 0, -dr], [u0, 0, -dr], SC.k(paint, 0.9));
+    for (let r = 1; r < rows; r++) g.box(u0, u1, r * 0.75 - 0.04, r * 0.75, -dr, 0, SC.k(paint, 0.9));
+    out.push(...g.pieces('mid'));
+    for (let r = 0; r < rows; r++) for (let i = 0; i < n; i++) out.push(...shRaft([u0 + ((i + 0.5) * (u1 - u0)) / n, r * 0.75 + 0.37, -dr + 0.36]));
+    out.hole = [[u0, 0], [u1, 0], [u1, hA], [u0, hA]];
+    return out;
+  }
+  // The buildings (§3.3): the Wheelhouse, the Bridge, the Deckhouse, the Hangar and the Stealth Superstructure, from
+  // shKitLay's layout: walls in panels (leaning, raked or faceted as it says), openings cut into them, fittings on them
+  // in each wall's own frame, notches, the boat bays, the roof a slab at the box top (its top plain at T2 and with its
+  // walkway at T1)
+  function shBuilding(d, Sk, ctx) {
+    const L = shKitLay(d, ctx), X = d.w / 2, Y = d.h / 2, Z = (d.depth || d.w) / 2, paint = SC.paint(Sk), list = [], g = SG(Sk);
+    const holes = { fore: [], aft: [], port: [], stbd: [] }, cuts = [], th = L.roof ? L.roof.th : 0, yt = Y - th, stealth = d.style === 'shStealth';
+    const ys = [...new Set([...L.levels.map((l) => l[0]), ...L.notches.map((n) => n.y0), yt])].filter((y) => y > -Y - 1e-6 && y < yt + 1e-6).sort((a, b) => a - b);
+    for (let i = 0; i + 1 < ys.length; i++) { const ya = ys[i], yb = ys[i + 1], ny = (ya + yb) / 2; shWallsSeg(g, L, shOutline(L, ya, { ny }), shOutline(L, yb, { ny }), ya, yb, paint, -Y + 0.4); }
+    for (const n of L.notches) { // the notch's floor and, on a wing, its bulwark
+      const A = shOutline(L, n.y0, { ny: n.y0 - 0.01 }), xs = A.map((p) => p[0]), zs = A.map((p) => p[1]);
+      const x0 = Math.max(n.x0, Math.min(...xs)), x1 = Math.min(n.x1, Math.max(...xs)), z0 = Math.max(n.z0, Math.min(...zs)), z1 = Math.min(n.z1, Math.max(...zs));
+      g.quad([x0, n.y0, z0], [x0, n.y0, z1], [x1, n.y0, z1], [x1, n.y0, z0], SC.deck);
+      if (n.bulwark) {
+        const zo = n.z1 >= Z - 1e-6 ? z1 : z0, zi = zo - Math.sign(zo) * 0.08, zA = zo === z1 ? z0 : z1, xo = n.x0 <= -X + 1e-6 ? x0 : x1, xi = xo - Math.sign(xo) * 0.08, yb = n.y0 + n.bulwark;
+        g.box(x0, x1, n.y0, yb, Math.min(zo, zi), Math.max(zo, zi), paint, '-y').box(Math.min(xo, xi), Math.max(xo, xi), n.y0, yb, Math.min(zA, zi), Math.max(zA, zi), paint, '-y');
+      }
+    }
+    const R = th > 0 ? shOutline(L, Y, { roof: true }) : shOutline(L, Y);
+    if (th > 0) { shWallsSeg(g, L, R, R, yt, Y, paint, -1e9); shCap(g, R, yt, -1, SC.k(paint, 0.82)); }
+    // the fittings on the walls
+    for (const it of L.items) {
+      const f = it.f;
+      if (it.k === 'win') {
+        const M = shWallM(L, f, 0, it.b0), vl = (it.b1 - it.b0) / M.elements[5], ua = shU(f, it.a0), ub = shU(f, it.a1), u0 = Math.min(ua, ub), u1 = Math.max(ua, ub);
+        list.push(...shXf(FIT.windowBand([[u0, 0], [u1, vl]], { at: O3, n: N3, panes: it.panes, S: Sk, depth: 0.06 }), M));
+        holes[f].push(shHole(M, f, [[u0, 0], [u1, 0], [u1, vl], [u0, vl]]));
+      } else if (it.k === 'port') {
+        const M = shWallM(L, f, it.a, it.b), ps = FIT.porthole(it.r, { at: O3, n: N3, S: Sk }), pg = SG(Sk), C = [];
+        list.push(...shXf(ps, M)); holes[f].push(shHole(M, f, ps.hole[0].poly));
+        // (the hole closed at T2 too: a dark disc 8 cm in, behind the porthole's own glass)
+        for (let k = 0; k < 12; k++) C.push(pg.v([it.r * Math.cos((k / 12) * TAU), it.r * Math.sin((k / 12) * TAU), -0.08], [0, 0, 1], SC.winBack));
+        for (let k = 1; k + 1 < 12; k++) pg.tw(C[0], C[k], C[k + 1], [0, 0, 1]);
+        list.push(...shXf(pg.pieces('mid'), M));
+      } else if (it.k === 'door') list.push(...shXf(FIT.door(it.w, it.h, { at: O3, n: N3, S: Sk }), shWallM(L, f, it.a, -Y)));
+      else if (it.k === 'louvre') list.push(...shXf(FIT.vent('louvre', { at: O3, n: N3, w: it.w, h: it.h, S: Sk }), shWallM(L, f, it.a, it.b)));
+      else if (it.k === 'ladder') list.push(...shXf(FIT.ladder(it.h, { at: O3, n: N3, S: Sk }), shWallM(L, f, it.a, -Y)));
+      else if (it.k === 'light') list.push(...shXf(shSidelight(it.rgb), shWallM(L, f, it.a, it.b)));
+      else if (it.k === 'rafts') {
+        const M = shWallM(L, f, 0, it.b0), ua = shU(f, it.a0), ub = shU(f, it.a1), ps = shRafts(Sk, Math.min(ua, ub), Math.max(ua, ub), it.rows, it.n, 0.72);
+        list.push(...shXf(ps, M)); holes[f].push(shHole(M, f, ps.hole));
+      } else if (it.k === 'array') { // (a darker octagon in the wall, a frame 4 cm proud round it)
+        const M = shWallM(L, f, it.a, it.b), oct = (r) => Array.from({ length: 8 }, (_, k) => [r * Math.cos(((k + 0.5) * TAU) / 8), r * Math.sin(((k + 0.5) * TAU) / 8)]);
+        cuts.push([f, shHole(M, f, oct(it.r)), SH_ARRAY]);
+        const fr = SG(Sk), A = oct(it.r + 0.02), B = oct(it.r - 0.1), fc = SC.k(paint, 0.92);
+        for (let k = 0; k < 8; k++) {
+          const k1 = (k + 1) % 8, a0 = A[k], a1 = A[k1], b0 = B[k], b1 = B[k1], mx = (a0[0] + a1[0]) / 2, my = (a0[1] + a1[1]) / 2, l = Math.hypot(mx, my);
+          fr.quad([a0[0], a0[1], 0.04], [a1[0], a1[1], 0.04], [b1[0], b1[1], 0.04], [b0[0], b0[1], 0.04], fc);
+          fr.region(); { const q = [fr.v([a0[0], a0[1], 0], [mx / l, my / l, 0], fc), fr.v([a1[0], a1[1], 0], [mx / l, my / l, 0], fc), fr.v([a1[0], a1[1], 0.04], [mx / l, my / l, 0], fc), fr.v([a0[0], a0[1], 0.04], [mx / l, my / l, 0], fc)]; fr.tw(q[0], q[1], q[2], [mx, my, 0]).tw(q[0], q[2], q[3], [mx, my, 0]); }
+          fr.region(); { const q = [fr.v([b0[0], b0[1], 0], [-mx / l, -my / l, 0], fc), fr.v([b1[0], b1[1], 0], [-mx / l, -my / l, 0], fc), fr.v([b1[0], b1[1], 0.04], [-mx / l, -my / l, 0], fc), fr.v([b0[0], b0[1], 0.04], [-mx / l, -my / l, 0], fc)]; fr.tw(q[0], q[1], q[2], [-mx, -my, 0]).tw(q[0], q[2], q[3], [-mx, -my, 0]); }
+        }
+        list.push(...shXf(fr.pieces('near'), M));
+      } else if (it.k === 'roller') { // (the hangar's roller door 10 cm into its aft wall, its slats in bands of tone)
+        const M = shWallM(L, f, 0, -Y), ua = shU(f, it.a0), ub = shU(f, it.a1), u0 = Math.min(ua, ub), u1 = Math.max(ua, ub), hb = it.b1 + Y, rg = SG(Sk), dp = 0.1;
+        for (let v = 0, i = 0; v < hb - 1e-6; v += 0.3, i++) { const v1 = Math.min(hb, v + 0.3), c = SC.k(SH_ROLL, i % 2 ? 0.93 : 1); rg.quad([u0, v, -dp], [u1, v, -dp], [u1, v1, -dp], [u0, v1, -dp], c); }
+        rg.quad([u0, 0, 0], [u0, 0, -dp], [u0, hb, -dp], [u0, hb, 0], SC.k(paint, 0.85)).quad([u1, 0, -dp], [u1, 0, 0], [u1, hb, 0], [u1, hb, -dp], SC.k(paint, 0.85)).quad([u0, hb, 0], [u0, hb, -dp], [u1, hb, -dp], [u1, hb, 0], SC.k(paint, 0.7));
+        list.push(...shXf(rg.pieces('mid'), M)); holes[f].push(shHole(M, f, [[u0, 0], [u1, 0], [u1, hb], [u0, hb]]));
+      } else if (it.k === 'flushDoor') { // (a stealth door: its panel 5 cm in, the recess's sides and its back mid)
+        const M = shWallM(L, f, it.a, -Y), u0 = -it.w / 2, u1 = it.w / 2, v1 = it.h, dp = 0.05, rg = SG(Sk), sc = SC.k(paint, 0.85);
+        rg.quad([u0, 0, 0], [u0, 0, -dp], [u0, v1, -dp], [u0, v1, 0], sc).quad([u1, 0, 0], [u1, v1, 0], [u1, v1, -dp], [u1, 0, -dp], sc);
+        rg.quad([u0, 0, 0], [u1, 0, 0], [u1, 0, -dp], [u0, 0, -dp], SC.k(paint, 0.8)).quad([u0, v1, 0], [u0, v1, -dp], [u1, v1, -dp], [u1, v1, 0], SC.k(paint, 0.7));
+        rg.quad([u0, 0, -dp], [u1, 0, -dp], [u1, v1, -dp], [u0, v1, -dp], SC.k(paint, 0.9));
+        list.push(...shXf(rg.pieces('mid'), M)); holes[f].push(shHole(M, f, [[u0, 0], [u1, 0], [u1, v1], [u0, v1]]));
+      }
+    }
+    if (L.band) for (const f of ['fore', 'stbd', 'port']) { // (the stealth front's flush window band, round the front of each side: its glass in a 5 cm recess)
+      const a0 = f === 'fore' ? -Z + 0.8 : X - 6, a1 = f === 'fore' ? Z - 0.8 : X - 1.2, M = shWallM(L, f, 0, L.band.y0), vl = (L.band.y1 - L.band.y0) / M.elements[5], ua = shU(f, a0), ub = shU(f, a1), u0 = Math.min(ua, ub), u1 = Math.max(ua, ub);
+      list.push(...shXf(FIT.windowBand([[u0, 0], [u1, vl]], { at: [0, 0, 0], n: [0, 0, 1], panes: Math.max(2, Math.round((u1 - u0) / 1.6)), S: Sk, depth: 0.05 }), M));
+      holes[f].push(shHole(M, f, [[u0, 0], [u1, 0], [u1, vl], [u0, vl]]));
+    }
+    for (const n of L.notches) { // what stands in a notch
+      const bw = n.bulwark ? 0.08 : 0, zc = n.z1 >= Z - 1e-6 ? (n.z0 + Math.min(n.z1, Z - L.e) - bw) / 2 : (Math.max(n.z0, -Z + L.e) + bw + n.z1) / 2, aftN = n.x0 <= -X + 1e-6; // (between the wall and the bulwark)
+      if (n.kit.includes('searchlight')) list.push(...shLamp([aftN ? n.x0 + 1.0 : n.x0 + 0.22, n.y0, zc], 0.1));
+      if (n.kit.includes('horn')) { const hg = SG(null), x = n.x0 + 0.08, y = n.y0 + (n.cover ? 0.28 : 0.45) /* (under a roof run on over the notch: below its slab) */; hg.cyl([x, n.y0, zc], [x, y, zc], 0.025, 0.025, SC.steelDark, { seg: 6, caps: [false, false] }).cyl([x - 0.06, y, zc], [x + 0.2, y, zc], 0.03, 0.08, SC.k(paint, 0.95), { seg: 10 }); list.push(...hg.pieces('fine')); }
+      if (n.kit.includes('pelorus')) { const pg = SG(null), x = n.x0 + 1.6; pg.cyl([x, n.y0, zc], [x, n.y0 + 1.0, zc], 0.05, 0.05, SC.steelDark, { seg: 8, caps: [false, false] }).cyl([x, n.y0 + 1.0, zc], [x, n.y0 + 1.1, zc], 0.13, 0.13, SC.bronze, { seg: 12 }); list.push(...pg.pieces('fine')); }
+    }
+    if (L.bay) { // the boat bays: each side's recess, its boat filling the lower half to the face, the davit over it
+      const B = L.bay, hb = B.y1 + Y;
+      for (const f of ['stbd', 'port']) {
+        const M = shWallM(L, f, 0, -Y), s = f === 'stbd' ? 1 : -1, ua = shU(f, B.x0), ub = shU(f, B.x1), u0 = Math.min(ua, ub), u1 = Math.max(ua, ub), rg = SG(Sk), dz = B.dz;
+        rg.quad([u0, 0, -dz], [u1, 0, -dz], [u1, hb, -dz], [u0, hb, -dz], SC.k(paint, 0.78)).quad([u0, 0, 0], [u0, 0, -dz], [u0, hb, -dz], [u0, hb, 0], SC.k(paint, 0.84)).quad([u1, 0, -dz], [u1, 0, 0], [u1, hb, 0], [u1, hb, -dz], SC.k(paint, 0.84)).quad([u0, hb, 0], [u0, hb, -dz], [u1, hb, -dz], [u1, hb, 0], SC.k(paint, 0.66));
+        list.push(...shXf(rg.pieces('mid'), M)); holes[f].push(shHole(M, f, [[u0, 0], [u1, 0], [u1, hb], [u0, hb]]));
+        const zF = s * (Z - L.e - 0.05), zB = s * (Z - L.e - dz + 0.1), bt = SG(null), yb = -Y + 0.05, hull = SC.k(SC.lowVis, 1.1), tube = SC.k(SC.orange, 0.85);
+        bt.slab([[-2.8, yb + 0.18], [-2.75, yb], [1.7, yb], [2.8, yb + 0.55], [2.8, yb + 0.75], [-2.8, yb + 0.75]], Math.min(zF, zB), Math.max(zF, zB), hull);
+        bt.slab([[-2.8, yb + 0.75], [2.8, yb + 0.75], [2.55, yb + 1.2], [-2.8, yb + 1.2]], Math.min(zF, zB), Math.max(zF, zB), tube);
+        const zc = (zF + zB) / 2;
+        bt.box(-0.9, -0.1, yb + 1.2, yb + 1.75, zc - 0.4, zc + 0.4, SC.white, '-y');
+        list.push(...bt.pieces('mid'));
+        const dv = SG(null);
+        for (const x of [-2.2, 2.2]) dv.rod([x, B.y1 - 0.06, zB - s * 0.02], [x, B.y1 - 0.06, zF - s * 0.25], 0.06, SC.steelDark, 6).rod([x, B.y1 - 0.12, zc], [x, yb + 1.24, zc], 0.025, SC.steelDark, 6);
+        list.push(...dv.pieces('fine'));
+      }
+    }
+    const T = g.take();
+    list.push(...shCutAll(T.vc, Sk, 'mid', holes, cuts), ...shCutAll(T.camo, Sk, 'mid', holes, cuts));
+    // the roof's top: plain at T2 (midOnly), its walkway darker inside a margin at T1 (near), the same planes
+    const gt = SG(null);
+    shCap(gt, R, Y, 1, SC.deck);
+    const top = gt.take().vc, inner = th > 0 ? shOutline(L, Y, { roof: true, ex: 0.4 }) : shOutline(L, Y, { ex: 0.4 });
+    let topN = cutColour(top, [inner], SC.nonSkid, 'plan');
+    if (stealth) { // (its roof's flush hatches as tone steps: a recess would sink under whatever stands on the roof)
+      const sq = (x, z, a) => [[x - a, z - a], [x + a, z - a], [x + a, z + a], [x - a, z + a]];
+      topN = cutColour(topN, [sq(-X + 2.2, 0, 0.5), sq(X - 7.5, -Z + 2, 0.4)], SC.k(SC.nonSkid, 0.8), 'plan');
+    }
+    list.push([top, 'shipVC', 'midOnly'], [topN, 'shipVC', 'near']);
+    return node(list);
+  }
+  // The Funnel (§3.3): a casing (aft face 0.2 m in, for its ladder) tapering 6 % to the foot of its black cap, the cap
+  // flaring back out to the box at a top raked 0.44 m down aft, two uptakes standing out of it to the box top with rims and
+  // their dark mouths, louvred intake grilles let into each side, a whistle, the ladder up its aft face
+  function shFunnel(d, Sk) {
+    const X = d.w / 2, Y = d.h / 2, Z = (d.depth || d.w) / 2, paint = SC.paint(Sk), list = [], L = shKitLay(d), F = L.funnel, rc = 0.45, rk = F.rake;
+    const xb0 = -X + 0.2, xb1 = X - 0.02, zb = Z - 0.02, cx = (xb0 + xb1) / 2, xt0 = -X + 0.03, xt1 = X - 0.03, zt = Z - 0.03;
+    const rr = (x0, x1, z, r) => { const out = [], C = [[x1 - r, z - r, 0], [x0 + r, z - r, Math.PI / 2], [x0 + r, -z + r, Math.PI], [x1 - r, -z + r, 1.5 * Math.PI]]; for (const [ax, az, a0] of C) for (let k = 0; k <= 3; k++) { const a = a0 + (k / 3) * (Math.PI / 2); out.push([ax + r * Math.cos(a), az + r * Math.sin(a), Math.cos(a), Math.sin(a)]); } return out; }; // ([x, z, nx, nz]: anticlockwise from the fore starboard corner)
+    const B0 = rr(xb0, xb1, zb, rc), T0 = rr(xt0, xt1, zt, rc), m = B0.length, yTop = (x) => Y - 0.04 - (rk * (xt1 - x)) / (xt1 - xt0);
+    const sAt = (y) => 1 - (F.tp * (y + Y)) / d.h, P = (k, y) => { const s = sAt(y); return [cx + (B0[k][0] - cx) * s, y, B0[k][1] * s]; };
+    // (the cap's foot on a plane raked as its top, at each point's own place on the tapered casing: its facets flat)
+    const yc = B0.map(([x0]) => { let y = yTop(x0) - F.cap; for (let i = 0; i < 6; i++) y = yTop(cx + (x0 - cx) * sAt(y)) - F.cap; return y; });
+    const g = SG(Sk);
+    // the casing, in columns (one per outline point, its normal the outline's): the foot band, then up to the cap
+    for (let k = 0; k < m; k++) {
+      const k1 = (k + 1) % m, rows = [-Y, -Y + 0.4, null];
+      for (let j = 0; j < 2; j++) {
+        g.region();
+        const ya = (kk) => (j ? -Y + 0.4 : -Y), yb = (kk) => (j ? yc[kk] : -Y + 0.4), tone = wear(paint, (B0[k][0] + B0[k1][0]) / 2, 0, (B0[k][1] + B0[k1][1]) / 2);
+        const col = (y) => SC.foot(tone, y + Y), n0 = [B0[k][2], 0.03, B0[k][3]], n1 = [B0[k1][2], 0.03, B0[k1][3]];
+        const q = [g.v(P(k, ya(k)), n0, col(ya(k))), g.v(P(k1, ya(k1)), n1, col(ya(k1))), g.v(P(k1, yb(k1)), n1, col(yb(k1))), g.v(P(k, yb(k)), n0, col(yb(k)))];
+        const w = [(B0[k][2] + B0[k1][2]) / 2, 0, (B0[k][3] + B0[k1][3]) / 2];
+        g.tw(q[0], q[1], q[2], w).tw(q[0], q[2], q[3], w);
+        void rows;
+      }
+    }
+    // the grilles' openings and recesses (in the flat of each side, between its corners)
+    const gx0 = 0.3 - 0.8, gx1 = 0.3 + 0.8, gy0 = -Y + 1.6, gy1 = -Y + 3.0, holes = [], grill = SG(Sk), dark = SC.k(paint, 0.55);
+    for (const s of [1, -1]) {
+      const zw = (y) => s * zb * sAt(y), zbk = zw(gy1) - s * 0.12;
+      const quad = (a, b, c, e, rgb) => grill.quad(a, b, c, e, rgb);
+      if (s > 0) quad([gx0, gy0, zbk], [gx1, gy0, zbk], [gx1, gy1, zbk], [gx0, gy1, zbk], dark);
+      else quad([gx1, gy0, zbk], [gx0, gy0, zbk], [gx0, gy1, zbk], [gx1, gy1, zbk], dark);
+      holes.push([s > 0 ? 'side+' : 'side-', [[gx0, gy0], [gx1, gy0], [gx1, gy1], [gx0, gy1]]]);
+      const sideC = SC.k(paint, 0.8);
+      g.region(); // (the recess's sides, from the wall's face back to it)
+      const R = (x, y, z) => grill.v([x, y, z], [0, 0, s], sideC);
+      grill.region();
+      for (const [a, b, n] of [[[gx0, gy1], [gx1, gy1], [0, -1, 0]], [[gx1, gy0], [gx0, gy0], [0, 1, 0]], [[gx0, gy0], [gx0, gy1], [1, 0, 0]], [[gx1, gy1], [gx1, gy0], [-1, 0, 0]]]) {
+        grill.region();
+        const q = [grill.v([a[0], a[1], zw(a[1])], n, sideC), grill.v([b[0], b[1], zw(b[1])], n, sideC), grill.v([b[0], b[1], zbk], n, sideC), grill.v([a[0], a[1], zbk], n, sideC)];
+        grill.tw(q[0], q[1], q[2], n).tw(q[0], q[2], q[3], n);
+      }
+      void R;
+      for (let y = gy0 + 0.05; y + 0.05 <= gy1 - 0.05 + 1e-6; y += 0.15) grill.box(gx0, gx1, y, y + 0.05, Math.min(zbk, zbk + s * 0.06), Math.max(zbk, zbk + s * 0.06), SC.k(paint, 0.88));
+    }
+    // the cap: from the casing's top outline flaring out to the box, black; its top a plane raked aft
+    // The cap: its top ring, and its foot ring that ring scaled down about one point (so each facet is flat) to sit 3.5 cm
+    // inside the casing's top all round, on the casing's raked top plane; a ledge in that plane between them
+    const gc = SG(null), soot = SC.soot, bk = rk / (xt1 - xt0), ak = Y - 0.04 - bk * xt1, sMin = Math.min(...yc.map(sAt));
+    const nu = Math.min((((xb1 - xb0) / 2) * sMin - 0.035) / ((xt1 - xt0) / 2), (zb * sMin - 0.035) / zt), cxt = (xt0 + xt1) / 2;
+    const a2x = (cx - nu * cxt) / (1 - nu), a2y = ak + bk * a2x - F.cap / (1 - nu);
+    const Q = T0.map(([x, z]) => [a2x + nu * (x - a2x), a2y + nu * (yTop(x) - a2y), nu * z]);
+    gc.region();
+    { const ln = [-bk, 1, 0], lc = SC.k(soot, 0.8); for (let k = 0; k < m; k++) { const k1 = (k + 1) % m, q = [gc.v(P(k, yc[k]), ln, lc), gc.v(P(k1, yc[k1]), ln, lc), gc.v(Q[k1], ln, lc), gc.v(Q[k], ln, lc)]; gc.tw(q[0], q[1], q[2], ln).tw(q[0], q[2], q[3], ln); } }
+    for (let k = 0; k < m; k++) {
+      const k1 = (k + 1) % m;
+      gc.region();
+      const n0 = [T0[k][2], -0.25, T0[k][3]], n1 = [T0[k1][2], -0.25, T0[k1][3]];
+      const q = [gc.v(Q[k], n0, soot), gc.v(Q[k1], n1, soot), gc.v([T0[k1][0], yTop(T0[k1][0]), T0[k1][1]], n1, soot), gc.v([T0[k][0], yTop(T0[k][0]), T0[k][1]], n0, soot)];
+      const w = [(T0[k][2] + T0[k1][2]) / 2, 0, (T0[k][3] + T0[k1][3]) / 2];
+      gc.tw(q[0], q[1], q[2], w).tw(q[0], q[2], q[3], w);
+    }
+    const tn = [-rk / (xt1 - xt0), 1, 0], topC = SC.k(soot, 0.75);
+    gc.region();
+    { const c0 = gc.v([cx, yTop(cx), 0], tn, topC), ring = T0.map(([x, z]) => gc.v([x, yTop(x), z], tn, topC)); for (let k = 0; k < m; k++) gc.tw(c0, ring[k], ring[(k + 1) % m], tn); }
+    // the uptakes: out of the cap's top to the box top, a rim round each and its mouth 4 cm down inside it
+    for (const [ux, , ur] of F.ups) {
+      const x = cx + ux, y0 = yTop(x + ur) - 0.08;
+      gc.cyl([x, y0, 0], [x, Y - 0.12, 0], ur, ur, SC.k(soot, 1.15), { seg: 16, caps: [false, false] });
+      gc.place([x, 0, 0]).lathe([[ur + 0.05, Y - 0.12], [ur + 0.05, Y], [ur, Y], [ur, Y - 0.05], [0.001, Y - 0.05]], (px, py) => (py > Y - 0.01 ? soot : SC.k(soot, 0.35)), { seg: 16, crease: 0.3 }).frame();
+    }
+    // the openings cut from the casing, which is then classed; the rest
+    const T = g.take();
+    for (const geo of [T.vc, T.camo]) { if (!geo) continue; let c = geo; for (const [proj, poly] of holes) c = cutColour(c, [poly], null, proj); list.push(...camoSplit(c, Sk, 'mid')); }
+    list.push(...grill.pieces('mid'), ...gc.pieces('mid'));
+    // the whistle on the cap's top between the uptakes, the ladder up the aft face (fine)
+    const fn = SG(null), wx = cx, wy = yTop(cx);
+    fn.cyl([wx, wy - 0.02, 1.0], [wx, wy + 0.12, 1.0], 0.03, 0.03, SC.steelDark, { seg: 6, caps: [false, true] }).cyl([wx - 0.02, wy + 0.17, 1.0], [wx + 0.22, wy + 0.17, 1.0], 0.04, 0.07, SC.bronze, { seg: 8 });
+    list.push(...fn.pieces('fine'));
+    const za = L.items.find((it) => it.k === 'ladder').a, ytl = yTop(xt0) - F.cap - 0.3, xa1 = cx + (xb0 - cx) * sAt(ytl);
+    list.push(...FIT.ladder(0, { at: [xb0 - 0.15, -Y, za], to: [xa1 - 0.15, ytl, za], n: [-1, 0, 0], S: Sk }));
+    return node(list);
+  }
+  // A mast: the Lattice Mast's truss raked aft (a raked tripod on an area-defence ship), its bays braced, a platform with
+  // its rail and two ESM domes, the yard with its lights, the top block at the box top a radar stands on, sooty above
+  // 1.5 m from its top; the Pole Mast's tapered pole, yard, lights and block, its top black
+  function shMast(d, Sk, ctx) {
+    const X = d.w / 2, Y = d.h / 2, Z = (d.depth || d.w) / 2, L = shKitLay(d, ctx), M = L.mast, paint = SC.paint(Sk), soot = SC.soot, ys = Y - M.soot, list = [];
+    const mid = SG(Sk), near = SG(Sk), fine = SG(null), col = (y) => (y > ys ? soot : paint);
+    if (M.pole) {
+      const B = M.block;
+      mid.lathe([[M.r0, M.y0], [M.r0 + (M.r1 - M.r0) * ((ys - M.y0) / (M.y1 - M.y0)), ys]], paint, { seg: 10, caps: [false, false] }).lathe([[M.r0 + (M.r1 - M.r0) * ((ys - M.y0) / (M.y1 - M.y0)), ys], [M.r1, M.y1]], soot, { seg: 10, caps: [false, false] });
+      mid.box(-B.hx, B.hx, B.y0, B.y1, -B.hz, B.hz, soot);
+      mid.cyl([0, M.yard.y, -M.yard.half], [0, M.yard.y, M.yard.half], 0.03, 0.03, paint, { seg: 6 });
+      near.cyl([0, -Y, 0], [0, -Y + 0.08, 0], M.r0 + 0.06, M.r0 + 0.06, SC.k(paint, 0.9), { seg: 12 });
+      for (const s of [-1, 1]) fine.box(-0.04, 0.04, M.yard.y - 0.16, M.yard.y - 0.03, s * (M.yard.half - 0.1), s * (M.yard.half - 0.02), s > 0 ? SC.navGreen : SC.navRed);
+      fine.box(M.r1 + 0.0, M.r1 + 0.12, B.y0 - 0.3, B.y0 - 0.12, -0.05, 0.05, SC.lamp, '-x'); // (the masthead light on its front)
+    } else {
+      const top = (k) => k, yt = M.y1, legs = [];
+      if (M.tripod) legs.push([[X - 0.2, -Y, 0], [0.35 - M.rake, yt, 0]], [[-X + 0.2, -Y, Z - 0.2], [-0.4 - M.rake, yt, 0.4]], [[-X + 0.2, -Y, -Z + 0.2], [-0.4 - M.rake, yt, -0.4]]);
+      else for (const [sx, sz] of [[1, 1], [1, -1], [-1, -1], [-1, 1]]) legs.push([[sx * M.foot[0], -Y, sz * M.foot[1]], [sx * M.top[0] - M.rake, yt, sz * M.top[1]]]);
+      const at = (l, y) => { const [a, b] = legs[l], t = (y - a[1]) / (b[1] - a[1]); return [a[0] + (b[0] - a[0]) * t, y, a[2] + (b[2] - a[2]) * t]; };
+      for (let l = 0; l < legs.length; l++) mid.rod(legs[l][0], at(l, ys), M.r, paint, 6).rod(at(l, ys), legs[l][1], M.r, soot, 6);
+      const nb = 5, n = legs.length;
+      for (let i = 1; i <= nb; i++) {
+        const ya = -Y + ((yt + Y) * (i - 1)) / nb + (i === 1 ? 0.12 : 0), yb = -Y + ((yt + Y) * i) / nb - (i === nb ? 0.12 : 0);
+        for (let l = 0; l < n; l++) {
+          const l1 = (l + 1) % n;
+          // (each face's hexagons turned its own way: two braces meeting at a leg never share a plane)
+          if (i < nb) mid.cyl(at(l, yb), at(l1, yb), M.r * 0.55, M.r * 0.55, col(yb), { seg: 6, smooth: false, phase: Math.PI / 18 + (l * Math.PI) / (6 * n) });
+          near.cyl(at(l, ya), at(l1, yb), M.r * 0.5, M.r * 0.5, col((ya + yb) / 2), { seg: 6, smooth: false, phase: Math.PI / 12 + (l * Math.PI) / (6 * n) });
+        }
+      }
+      const cxAt = (y) => legs.reduce((s, _, l) => s + at(l, y)[0], 0) / legs.length, P = M.plat[0], ox = cxAt(P.y), pr = Math.min(P.r, X - 0.02 - Math.abs(ox)), pz = Math.min(pr, Z - 0.42);
+      mid.box(ox - pr, ox + pr, P.y - 0.08, P.y, -pz, pz, SC.k(paint, 0.92));
+      for (const dm of M.domes) { const z = Math.sign(dm.z) * (pz + 0.2), r = Math.min(dm.r, 0.2); mid.box(ox - 0.15, ox + 0.15, P.y - 0.08, P.y, Math.min(Math.sign(dm.z) * pz, z + 0.08 * Math.sign(dm.z)), Math.max(Math.sign(dm.z) * pz, z + 0.08 * Math.sign(dm.z)), SC.k(paint, 0.92), dm.z > 0 ? '-z' : '+z'); mid.cyl([ox, P.y, z], [ox, P.y + 0.1, z], 0.05, 0.05, SC.steelDark, { seg: 6, caps: [false, false] }).place([ox, 0, z]).lathe([[r, P.y + 0.1], [r, P.y + 0.1 + r * 0.6], [r * 0.7, P.y + 0.1 + r * 1.3], [0.001, P.y + 0.1 + r * 1.55]].map(([q, y]) => [q, y]), SC.white, { seg: 12 }).frame(); }
+      mid.frame();
+      fine.frame();
+      const ri = 0.07, rp = [[ox - pr + ri, P.y, -pz + ri], [ox + pr - ri, P.y, -pz + ri], [ox + pr - ri, P.y, pz - ri], [ox - pr + ri, P.y, pz - ri], [ox - pr + ri, P.y, -pz + ri + 0.9]]; // (open at the aft port corner: the way up)
+      list.push(...FIT.railRun(rp, { h: 0.9, n: 2, step: 1.0, S: Sk }));
+      const Yd = M.yard, yx = cxAt(Yd.y);
+      mid.cyl([yx, Yd.y, -Yd.half], [yx, Yd.y, Yd.half], 0.05, 0.05, paint, { seg: 6 });
+      for (const s of [-1, 1]) fine.box(yx - 0.06, yx + 0.06, Yd.y - 0.22, Yd.y - 0.05, s * (Yd.half - 0.14), s * (Yd.half - 0.02), s > 0 ? SC.navGreen : SC.navRed, '+y');
+      fine.box(yx + 0.4, yx + 0.43, Yd.y - 0.9, Yd.y - 0.05, Yd.half - 0.5, Yd.half - 0.3, SC.navRed); // (a pennant hung from the yard's starboard arm)
+      const B = M.block;
+      mid.box(-B.hx, B.hx, B.y0, B.y1, -B.hz, B.hz, soot);
+      void top;
+    }
+    list.push(...mid.pieces('mid'), ...near.pieces('near'), ...fine.pieces('fine'));
+    return node(list);
+  }
+  // The Helicopter Deck: its slab to the box top (plain at T2; marked at T1: the deck-edge line, the line-up line, the
+  // landing circle, tie-down spots), the haul-down groove let into it, the beams under it, edge lights and the safety nets
+  // dropping from its edges
+  function shHelipad(d, Sk) {
+    const X = d.w / 2, Y = d.h / 2, Z = (d.depth || d.w) / 2, L = shKitLay(d), P = L.pad, hw = P.hw, paint = SC.paint(Sk), list = [], yt = Y - 0.12, G = P.groove;
+    const g = SG(Sk);
+    g.box(-X, X, yt, Y, -hw, hw, paint, '+y');
+    for (const x of [-X + 0.6, -X + 4.4, -0.2, X - 4.4, X - 0.6]) g.box(x - 0.12, x + 0.12, -Y, yt, -hw + 0.3, hw - 0.3, SC.k(paint, 0.85), '+y');
+    for (const s of [-1, 1]) g.box(-X + 0.3, X - 0.3, -Y + 0.06, yt, s * (hw - 0.6) - 0.1, s * (hw - 0.6) + 0.1, SC.k(paint, 0.8), '+y+x-x');
+    // (the groove's sides and bottom, 6 cm down)
+    const Q = (p, n, rgb) => { g.region(); const q = p.map((v) => g.v(v, n, rgb)); g.tw(q[0], q[1], q[2], n).tw(q[0], q[2], q[3], n); }, yg = Y - G.d, gw = G.w / 2;
+    Q([[G.x0, yg, -gw], [G.x1, yg, -gw], [G.x1, yg, gw], [G.x0, yg, gw]], [0, 1, 0], SC.k(SC.steelDark, 0.9));
+    Q([[G.x0, yg, gw], [G.x1, yg, gw], [G.x1, Y, gw], [G.x0, Y, gw]], [0, 0, -1], SC.steelDark); Q([[G.x0, yg, -gw], [G.x1, yg, -gw], [G.x1, Y, -gw], [G.x0, Y, -gw]], [0, 0, 1], SC.steelDark);
+    Q([[G.x0, yg, -gw], [G.x0, yg, gw], [G.x0, Y, gw], [G.x0, Y, -gw]], [1, 0, 0], SC.steelDark); Q([[G.x1, yg, -gw], [G.x1, yg, gw], [G.x1, Y, gw], [G.x1, Y, -gw]], [-1, 0, 0], SC.steelDark);
+    list.push(...g.pieces('mid'));
+    const gt = SG(null), slot = [[G.x0, -G.w / 2], [G.x1, -G.w / 2], [G.x1, G.w / 2], [G.x0, G.w / 2]];
+    gt.quad([-X, Y, -hw], [-X, Y, hw], [X, Y, hw], [X, Y, -hw], SC.nonSkid);
+    const plain = gt.take().vc, top = cutColour(plain, [slot], null, 'plan');
+    const rect = (x0, x1, z0, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], disc = (r, n = 28) => Array.from({ length: n }, (_, k) => [P.circle.x + r * Math.cos((k / n) * TAU), r * Math.sin((k / n) * TAU)]);
+    const E = P.edge, R = P.circle.r, t = P.circle.t;
+    // (cut in the order that leaves the fewest triangles: the edge line, the circle, the line-up line, the tie-down spots,
+    // the groove's slot last, as the plain top has it)
+    let marked = cutColour(plain, [rect(-X + E.inset, X - E.inset, -hw + E.inset, hw - E.inset)], SC.white, 'plan');
+    marked = cutColour(marked, [rect(-X + E.inset + E.t, X - E.inset - E.t, -hw + E.inset + E.t, hw - E.inset - E.t)], SC.nonSkid, 'plan');
+    marked = cutColour(marked, [disc(R + t / 2)], SC.yellow, 'plan');
+    marked = cutColour(marked, [disc(R - t / 2)], SC.nonSkid, 'plan');
+    marked = cutColour(marked, [rect(-X + E.inset + E.t + 0.6, X - E.inset - E.t - 0.6, -P.lineUp.t / 2, P.lineUp.t / 2)], SC.white, 'plan');
+    const spots = [];
+    for (const [x, z] of [[-R * 0.55, -R * 0.55], [R * 0.55, -R * 0.55], [-R * 0.55, R * 0.55], [R * 0.55, R * 0.55], [0, -R * 0.75], [0, R * 0.75]]) spots.push(rect(x - 0.15, x + 0.15, z - 0.15, z + 0.15));
+    marked = cutColour(marked, spots, SC.k(SC.nonSkid, 0.7), 'plan');
+    marked = cutColour(marked, [slot], null, 'plan');
+    list.push([top, 'shipVC', 'midOnly'], [marked, 'shipVC', 'near']);
+    // edge lights on the deck's sides, the nets: a frame along the outer edge, struts out to it, strands between (fine)
+    const fn = SG(null);
+    for (let i = 0; i < P.lights; i++) { const x = -X + 0.5 + ((2 * X - 1) * i) / (P.lights - 1); for (const s of [-1, 1]) fn.box(x - 0.08, x + 0.08, yt, Y, s * hw, s * (hw + 0.06), i % 2 ? SC.navGreen : SC.lamp, s > 0 ? '-z' : '+z'); }
+    const zo = Z - 0.04, yo = Y - 0.06 - P.net.drop;
+    for (const s of [-1, 1]) {
+      fn.cyl([-X + 0.1, yo, s * zo], [X - 0.1, yo, s * zo], 0.03, 0.03, SC.steelDark, { seg: 6 });
+      for (let x = -X + 0.3; x <= X - 0.3 + 1e-6; x += (2 * X - 0.6) / 8) fn.rod([x, Y - 0.08, s * (hw + 0.07)], [x, yo, s * zo], 0.03, SC.steelDark, 5);
+      for (let x = -X + 0.4; x < X - 0.2; x += 0.5) fn.rod([x, Y - 0.1, s * (hw + 0.08)], [x, yo + 0.04, s * (zo - 0.05)], 0.02, SC.k(SC.steelDark, 1.3), 4);
+    }
+    list.push(...fn.pieces('fine'));
+    return node(list);
+  }
+  // The Helm Console: its body, a raked windscreen and side screens (glass, framed), the dash, the wheel, the binnacle, a
+  // grab rail, the leaning post and its bolster aft, and the pintle post up to a plate at the box top a gun stands on
+  function shConsole(d, Sk) {
+    const X = d.w / 2, Y = d.h / 2, Z = (d.depth || d.w) / 2, L = shKitLay(d), C = L.con, paint = SC.paint(Sk), list = [], g = SG(Sk), [bx0, bx1, by0, by1] = C.body, zb = Z - 0.02;
+    g.box(bx0, bx1, by0, by1, -zb, zb, paint, '-y');
+    g.box(-X + 0.02, -X + 0.22, by1, Y - 0.1, -zb, zb, SC.k(SC.rubber, 1.4)); // (the bolster)
+    g.box(-0.1, 0.1, Y - 0.04, Y, -0.3, 0.3, SC.steelDark).cyl([0, by1, 0], [0, Y - 0.04, 0], C.post.r, C.post.r, SC.steelDark, { seg: 8, caps: [false, false] }); // (the pintle post and its plate)
+    list.push(...g.pieces('mid'));
+    // the screens: a raked front from the dash's front edge, side screens back from it (glass, both faces)
+    const S0 = C.screen, xs0 = S0.x, xs1 = S0.x - S0.rake, ya = S0.y0, yb = S0.y1, za = Z - 0.08, xs = -X + 0.22, gl = SG(null); // (8 cm in: its frame's flats 3.5 cm inside the body's sides)
+    const glass = (a, b, c, e) => { gl.quad(a, b, c, e, SC.white); gl.quad(e, c, b, a, SC.white); };
+    glass([xs0, ya, za], [xs0, ya, -za], [xs1, yb, -za], [xs1, yb, za]);
+    for (const s of [-1, 1]) glass([xs, ya, s * za], [xs0, ya, s * za], [xs1, yb, s * za], [xs, yb, s * za]);
+    list.push(...gl.pieces('mid', null, 'glass'));
+    const fr = SG(null), fc = SC.k(SC.white, 0.85);
+    // (the top frame across, turned so its flats are never in the side frames' planes, its ends past the side screens; the
+    // side frames open-ended, their ends inside it, the body and the bolster)
+    fr.cyl([xs1, yb, -za - 0.03], [xs1, yb, za + 0.03], 0.025, 0.025, fc, { seg: 6, smooth: false, phase: Math.PI / 6 });
+    for (const s of [-1, 1]) fr.cyl([xs0, ya, s * za], [xs1, yb, s * za], 0.025, 0.025, fc, { seg: 6, smooth: false, caps: [false, false], phase: Math.PI / 12 }).cyl([xs1, yb, s * za], [xs, yb, s * za], 0.025, 0.025, fc, { seg: 6, smooth: false, caps: [false, false] });
+    fr.rod([xs1 - 0.12, yb - 0.1, -0.3], [xs1 - 0.12, yb - 0.1, 0.3], 0.02, SC.steelDark, 6); // (the grab rail inside the screen)
+    list.push(...fr.pieces('fine'));
+    const nr = SG(null), wx = bx1 - 0.3, wy = by1 + 0.18;
+    nr.cyl([wx + 0.06, by1, 0.15], [wx - 0.02, wy, 0.15], 0.025, 0.025, SC.steelDark, { seg: 6, caps: [false, false] });
+    for (let k = 0; k < 10; k++) { const a0 = (k / 10) * TAU, a1 = ((k + 1) / 10) * TAU, p = (a) => [wx - 0.02 - 0.05 * Math.sin(a) * 0.3, wy + 0.16 * Math.sin(a), 0.15 + 0.16 * Math.cos(a)]; nr.rod(p(a0), p(a1), 0.02, SC.rubber, 5); }
+    nr.cyl([bx1 - 0.15, by1, -0.2], [bx1 - 0.15, by1 + 0.1, -0.2], 0.08, 0.08, SC.steelDark, { seg: 10, caps: [false, false] }).lathe([[0.08, by1 + 0.1], [0.07, by1 + 0.16], [0.001, by1 + 0.19]], SC.k(SC.white, 0.9), { seg: 10 });
+    list.push(...nr.pieces('near'));
+    return node(list);
+  }
+  // The drive: a propeller (3, 4 or 5 skewed bronze blades round a fat hub, turning about x: rig.shScrew) with its shaft
+  // and rope guard; a rudder (its blade tapering to the foot in antifouling, its palm, an anode, the stock: rig.shRud); an
+  // outboard (cowl, leg, plate, gearcase, propeller and bracket, all swinging: rig.shOut); a waterjet (duct, flange and
+  // intake grille fixed; nozzle, bucket and its arms swinging: rig.shJet); hydrofoils (struts, the foil and its flap,
+  // pods and fairings, by height grey, boot-top and antifouling)
+  // The corners of a closed 2D section kept where it turns by deg° or more (the smallest turn dropped first, again and
+  // again): a foil's facets near its trailing edge, nearly flat, stood as steps under 3 cm between neighbours
+  function shThin(pts, deg) {
+    const keep = pts.map((_, i) => i), lim = (deg * Math.PI) / 180;
+    const turn = (j) => { const n = keep.length, a = pts[keep[(j + n - 1) % n]], b = pts[keep[j]], c = pts[keep[(j + 1) % n]]; return Math.abs(Math.atan2((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]), (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]))); };
+    while (keep.length > 4) { let w = -1, wt = lim; for (let j = 0; j < keep.length; j++) { const t = turn(j); if (t < wt) { wt = t; w = j; } } if (w < 0) break; keep.splice(w, 1); }
+    return keep;
+  }
+  // a screw's blade: a lens section at the root and the tip, untwisted, its thickness scaled with its chord, so every
+  // facet is a flat trapezoid and each turns from its neighbour by 15° or more (bladeGeo's ellipse and its 1 cm tip band
+  // stood steps under 3 cm on the blade's flat faces)
+  const SH_LENS = [[0, 0], [0.22, 0.75], [0.62, 0.75], [1, 0], [0.62, -0.75], [0.22, -0.75]];
+  function shBlade(r0, r1, c0, c1, th, p, col) {
+    const co = Math.cos(p), si = Math.sin(p), A = [0, -si, co], B = [0, co, si], pos = [];
+    const ring = (r, c) => SH_LENS.map(([f, q]) => { const a = (f - 0.3) * c, b = q * th * (c / c0); return [r + A[0] * a + B[0] * b, A[1] * a + B[1] * b, A[2] * a + B[2] * b]; });
+    const R0 = ring(r0, c0), R1 = ring(r1, c1), m = SH_LENS.length, tri = (a, b, c) => pos.push(...a, ...b, ...c);
+    for (let k = 0; k < m; k++) { const k1 = (k + 1) % m; tri(R0[k], R0[k1], R1[k1]); tri(R0[k], R1[k1], R1[k]); }
+    for (let k = 1; k + 1 < m; k++) { tri(R0[0], R0[k + 1], R0[k]); tri(R1[0], R1[k], R1[k + 1]); }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.computeVertexNormals();
+    // (the winding out: the first side face's normal away from the blade's axis line)
+    const P = geo.attributes.position.array, u = [P[3] - P[0], P[4] - P[1], P[5] - P[2]], v = [P[6] - P[0], P[7] - P[1], P[8] - P[2]], n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const mid = [(R0[0][0] + R0[1][0] + R1[1][0]) / 3, (R0[0][1] + R0[1][1] + R1[1][1]) / 3, (R0[0][2] + R0[1][2] + R1[1][2]) / 3], ax = [mid[0], A[1] * 0.2 * c0, A[2] * 0.2 * c0];
+    if (n[0] * (mid[0] - ax[0]) + n[1] * (mid[1] - ax[1]) + n[2] * (mid[2] - ax[2]) < 0) { for (let i = 0; i < P.length; i += 9) for (let q = 0; q < 3; q++) { const t = P[i + 3 + q]; P[i + 3 + q] = P[i + 6 + q]; P[i + 6 + q] = t; } geo.computeVertexNormals(); }
+    void col;
+    return geo;
+  }
+  function shDrive(d, Sk) {
+    const w = d.w, h = d.h, D = d.depth || w, st = d.style, paint = SC.paint(Sk);
+    if (st === 'screw') {
+      const L = shKitLay(d), R = h / 2 - 0.01, hb = Math.min(0.2, w * 0.32), rot = SG(null), fix = SG(null);
+      for (let i = 0; i < L.screw.n; i++) rot.add(shBlade(hb * 0.8, R, Math.min(0.62, R * 0.62) * (4 / L.screw.n) ** 0.5, Math.min(0.5, R * 0.48) * (4 / L.screw.n) ** 0.5, Math.min(0.05, w * 0.08), 0.45, SC.bronze).rotateZ(-L.screw.skew * 0.25).rotateY((i * TAU) / L.screw.n).rotateZ(-Math.PI / 2), SC.bronze);
+      rot.frame([0, 0, 0], [0, 0, 1], [1, 0, 0], [0, 1, 0]).lathe([[0.001, -w * 0.5], [hb * 0.6, -w * 0.42], [hb * 1.05, -w * 0.2], [hb * 1.05, w * 0.12], [hb * 0.8, w * 0.2]], SC.bronze, { seg: 18, crease: 0.5 });
+      fix.cyl([w * 0.2, 0, 0], [w * 0.5, 0, 0], hb * 0.45, hb * 0.45, SC.steelDark, { seg: 12, caps: [false, true] });
+      const fixN = SG(null);
+      fixN.cyl([w * 0.24, 0, 0], [w * 0.36, 0, 0], hb * 0.85, hb * 0.85, SC.k(SC.steelDark, 1.2), { seg: 14 });
+      return node([...fix.pieces('mid'), ...fixN.pieces('near')], [node(rot.pieces('mid'), [], { role: 'shScrew', pos: [0, 0, 0] })]);
+    }
+    if (st === 'rudder') {
+      const L = shRudderLay(d), c = L.le - L.te, g = SG(null), sec = (sc) => FOIL.map(([f, t]) => [L.le - f * c * sc - L.xs, ((t * L.t) / 2) * 0.98 * sc]);
+      const ki = shThin(sec(1), 2.5), A = ki.map((i) => sec(0.82)[i]), B = ki.map((i) => sec(1)[i]), m = A.length;
+      for (let k = 0; k < m; k++) {
+        const k1 = (k + 1) % m, n = [B[k1][1] - B[k][1], 0, -(B[k1][0] - B[k][0])], cx = B.reduce((s, p) => s + p[0], 0) / m;
+        if (n[0] * ((B[k][0] + B[k1][0]) / 2 - cx) + n[2] * ((B[k][1] + B[k1][1]) / 2) < 0) { n[0] = -n[0]; n[2] = -n[2]; }
+        g.region();
+        const q = [g.v([A[k][0], L.bot, A[k][1]], n, SC.red), g.v([A[k1][0], L.bot, A[k1][1]], n, SC.red), g.v([B[k1][0], L.top, B[k1][1]], n, SC.red), g.v([B[k][0], L.top, B[k][1]], n, SC.red)];
+        g.tw(q[0], q[1], q[2], n).tw(q[0], q[2], q[3], n);
+      }
+      g.region(); { const ia = A.map(([x, z]) => g.v([x, L.bot, z], [0, -1, 0], SC.red)); for (let k = 1; k + 1 < m; k++) g.tw(ia[0], ia[k], ia[k + 1], [0, -1, 0]); }
+      g.region(); { const ib = B.map(([x, z]) => g.v([x, L.top, z], [0, 1, 0], SC.k(SC.red, 0.9))); for (let k = 1; k + 1 < m; k++) g.tw(ib[0], ib[k], ib[k + 1], [0, 1, 0]); }
+      g.cyl([0, L.top, 0], [0, h / 2, 0], L.rs, L.rs, SC.steelDark, { seg: 12, caps: [false, true] });
+      const n2 = SG(null), px = Math.min(c * 0.18, 0.5), hp = Math.min(0.12, (h / 2 - L.top) * 0.4);
+      // (the palm: a plate wider than the blade where the box has room; else a round boss, its facets never parallel the blade's)
+      if (D / 2 - 0.005 >= L.t * 0.49 + 0.035) n2.box(-px, px, L.top, L.top + hp, -Math.min(D / 2 - 0.005, L.t * 0.5 + 0.05), Math.min(D / 2 - 0.005, L.t * 0.5 + 0.05), SC.steelDark, '-y');
+      else n2.cyl([0, L.top, 0], [0, L.top + hp, 0], Math.min(D / 2 - 0.005, px), Math.min(D / 2 - 0.005, px), SC.steelDark, { seg: 8, smooth: false, caps: [false, true] });
+      const u = 0.7, ht = shFoilT(u, L.t) * 0.98, ax = L.le - u * c - L.xs, ay = L.bot + (L.top - L.bot) * 0.3;
+      if (ht + 0.04 <= D / 2 - 0.002) for (const s of [-1, 1]) n2.box(ax - 0.12, ax + 0.12, ay - 0.06, ay + 0.06, s > 0 ? ht - 0.01 : -ht - 0.035, s > 0 ? ht + 0.035 : -ht + 0.01, SC.salt); // (zinc anodes)
+      return node([], [node([...g.pieces('mid'), ...n2.pieces('near')], [], { role: 'shRud', pos: [L.xs, 0, 0] })]);
+    }
+    if (st === 'outboard') {
+      const L = shOutboardLay(d), Cw = L.cowl, G = L.leg, Hb = L.hub, cl = L.cl, zc = Math.min(D / 2, 0.28), rc = Math.min(zc, (Cw.y1 - Cw.y0) / 2), sw = SG(null), fix = SG(null), cowlC = SC.k(SC.lowVis, 0.8);
+      sw.add(new THREE.CapsuleGeometry(rc, Math.max(0.01, Cw.x1 - Cw.x0 - 2 * rc), 6, 14).rotateZ(Math.PI / 2).scale(1, (Cw.y1 - Cw.y0) / 2 / rc, 1).translate((Cw.x0 + Cw.x1) / 2 - cl, (Cw.y0 + Cw.y1) / 2, 0), (x, y) => (y > Cw.y0 + (Cw.y1 - Cw.y0) * 0.35 ? cowlC : SC.white));
+      sw.box(G.x0 - cl, G.x1 - cl, G.y0 + 0.04, Cw.y0 + 0.02, -0.05, 0.05, SC.k(SC.lowVis, 0.9));
+      sw.box(L.plate.x0 - cl, L.plate.x1 - cl, L.plate.y, L.plate.y + 0.04, -Math.min(D * 0.4, 0.2), Math.min(D * 0.4, 0.2), SC.k(SC.lowVis, 0.9));
+      sw.add(new THREE.CapsuleGeometry(Hb.r, (G.x1 - G.x0) * 1.2, 4, 10).rotateZ(Math.PI / 2).translate((G.x0 + G.x1) / 2 - cl, Hb.y, 0), SC.k(SC.lowVis, 0.9));
+      for (let i = 0; i < 3; i++) sw.add(new THREE.BoxGeometry(0.03, Hb.R - Hb.r, 0.12).translate(0, Hb.r + (Hb.R - Hb.r) / 2, 0).rotateY(0.4).rotateX((i * TAU) / 3).translate(Hb.x - cl, Hb.y, 0), SC.k(SC.steelDark, 1.3));
+      sw.box(0.0, 0.04, G.y1 - 0.32, G.y1 - 0.02, -0.09, 0.09, SC.steelDark); // (the swivel bracket on its stock)
+      fix.box(cl + 0.04, w / 2, G.y1 - 0.4, G.y1 - 0.06, -0.12, 0.12, SC.steelDark);
+      return node(fix.pieces('mid'), [node(sw.pieces('mid'), [], { role: 'shOut', pos: [cl, 0, 0] })]);
+    }
+    if (st === 'waterjet') {
+      const L = shJetLay(d), U = L.duct, N = L.noz, fix = SG(null), sw = SG(null), dk = SC.steelDark;
+      fix.cyl([U.x0, 0, 0], [U.x1, 0, 0], U.r, U.r, dk, { seg: 20 });
+      const fn = SG(null);
+      for (let k = -2; k <= 2; k++) fn.rod([U.x1 - 0.5, -U.r - 0.03, k * U.r * 0.22], [U.x1 - 0.05, -U.r - 0.03, k * U.r * 0.22], 0.025, SC.k(dk, 1.3), 5); // (the intake grille's bars)
+      sw.cyl([N.x0 - L.xn, 0, 0], [0, 0, 0], N.r0, N.r1, SC.k(dk, 1.2), { seg: 18, caps: [true, false] });
+      sw.cyl([N.x0 - L.xn + 0.04, 0, 0], [N.x0 - L.xn + 0.16, 0, 0], U.r * 0.9, U.r * 0.9, dk, { seg: 16, caps: [true, true] }); // (the reversing bucket)
+      for (const s of [-1, 1]) sw.rod([N.x0 - L.xn + 0.1, 0, s * U.r * 0.88], [-0.05, 0, s * Math.min(U.r * 0.95, D / 2 - 0.04)], 0.035, dk, 6); // (its arms)
+      return node([...fix.pieces('mid'), ...fn.pieces('fine')], [node(sw.pieces('mid'), [], { role: 'shJet', pos: [L.xn, 0, 0] })]);
+    }
+    // the hydrofoils
+    const L = shFoilLay(d), sec = (c, th) => { const P = FOIL.map(([f, k]) => [c / 2 - f * c, ((k * th) / 2) * 0.98]); return shThin(P, 2.5).map((i) => P[i]); }, g = SG(null), yA = L.top - (L.top - L.yf) * 0.3, yB = yA - 0.25;
+    for (const z of L.zs) for (const [y0, y1, rgb] of [[yA, L.top, paint], [yB, yA, SC.boot], [L.yf, yB, SC.red]]) g.add(prismY(sec(L.sc, L.st), y0, y1).translate(0, 0, z), rgb);
+    const cm = L.c * 0.72, cf = L.c * 0.24;
+    g.add(prismY(sec(cm, L.t), -L.span, L.span).rotateX(Math.PI / 2).translate(L.c / 2 - cm / 2, L.yf, 0), SC.red);
+    const n2 = SG(null);
+    n2.add(prismY(sec(cf, L.t * 0.6), -L.span * 0.92, L.span * 0.92).rotateX(Math.PI / 2).translate(-L.c / 2 + cf / 2, L.yf, 0), SC.k(SC.red, 0.85)); // (its flap, a hinge gap ahead of it)
+    if (L.pod) for (const z of L.zs) g.add(new THREE.CapsuleGeometry(L.pod.r, L.pod.x1 - L.pod.x0 - 2 * L.pod.r, 4, 12).rotateZ(Math.PI / 2).translate((L.pod.x0 + L.pod.x1) / 2, L.yf, z), SC.k(SC.red, 0.8));
+    else for (const z of L.zs) n2.add(new THREE.CapsuleGeometry(L.st * 0.9, L.sc * 0.6, 3, 10).rotateZ(Math.PI / 2).translate(0, L.yf + L.t * 0.4, z), SC.k(SC.red, 0.9)); // (the fairings where strut meets foil)
+    return node([...g.pieces('mid'), ...n2.pieces('near')]);
+  }
+  // What goes inside (X-ray, §3.3: tidy, light): engines, a gas turbine, the bulkhead, pump, ballast tank, damage-control
+  // locker and magazine, in light enamel with a little detail each; and the Torpedo Decoy on the stern: its winch, sheave
+  // and the towed body in its cradle
+  function shInner(d, Sk) {
+    const X = d.w / 2, Y = d.h / 2, Z = (d.depth || d.w) / 2, st = d.style, en = SC.enamel, e2 = SC.k(SC.enamel, 0.9), e3 = SC.k(SC.enamel, 1.08), g = SG(null);
+    if (st === 'engine' && d.type === 'turbine') {
+      g.box(-X, X, -Y, -Y + 0.2, -Z + 0.1, Z - 0.1, e2, '');
+      g.frame([0, 0, 0], [0, 0, 1], [1, 0, 0], [0, 1, 0]).lathe([[Y * 0.55, -X + 1.4], [Y * 0.7, -X + 2.2], [Y * 0.72, X - 2.2], [Y * 0.5, X - 0.9]], en, { seg: 18, crease: 0.4 }).frame();
+      g.box(X - 1.4, X, -Y + 0.2, Y, -Z + 0.05, Z - 0.05, e3); // (the intake plenum forward)
+      g.box(-X, -X + 1.4, -Y + 0.2, Y, -Z * 0.7, Z * 0.7, e2); // (the exhaust collector aft, its uptake rising from it)
+    } else if (st === 'engine') {
+      const hb = Y * 2 * 0.55, n = d.w > 2 ? 8 : 4;
+      g.box(-X, X, -Y, -Y + 0.12, -Z, -Z + 0.18, e2).box(-X, X, -Y, -Y + 0.12, Z - 0.18, Z, e2); // (the bearers)
+      g.box(-X + 0.35, X - 0.1, -Y + 0.12, -Y + 0.12 + hb, -Z * 0.62, Z * 0.62, en);
+      for (let i = 0; i < n; i++) { const x0 = -X + 0.4 + ((2 * X - 0.55) * i) / n, x1 = x0 + (2 * X - 0.55) / n - 0.04; g.box(x0, x1, -Y + 0.12 + hb, Y - 0.08, -Z * 0.45, Z * 0.45, e3, '-y'); } // (heads and rocker covers)
+      g.cyl([-X + 0.4, Y - 0.32, Z * 0.72], [X - 0.2, Y - 0.32, Z * 0.72], Z * 0.14, Z * 0.14, e2, { seg: 10 }); // (the exhaust manifold)
+      g.cyl([-X, -Y + 0.12 + hb * 0.5, 0], [-X + 0.35, -Y + 0.12 + hb * 0.5, 0], Z * 0.62, Z * 0.62, e2, { seg: 16 }); // (the flywheel housing aft)
+      g.cyl([X - 0.04 - Z * 0.2, -Y + 0.12 + hb * 0.7, -Z * 0.75], [X - 0.04 - Z * 0.2, Y - 0.12, -Z * 0.75], Z * 0.2, Z * 0.2, e3, { seg: 12 }); // (the turbocharger)
+    } else if (st === 'bulkhead') {
+      g.box(-0.05, 0.05, -Y, Y, -Z, Z, en);
+      for (let z = -Z + 0.35; z < Z - 0.2; z += 0.55) g.box(0.05, Math.min(X, 0.14), -Y, Y, z - 0.04, z + 0.04, e2, '-x');
+    } else if (st === 'pump') {
+      g.box(-X, X, -Y, -Y + 0.08, -Z, Z, e2);
+      g.cyl([-X + 0.05, -Y + 0.45, 0], [0.1, -Y + 0.45, 0], 0.32, 0.32, en, { seg: 16 }); // (the motor)
+      g.cyl([0.2, -Y + 0.45, -Z + 0.1], [0.2, -Y + 0.45, Z - 0.1], 0.38, 0.38, e3, { seg: 16 }).cyl([0.2, -Y + 0.83, 0], [0.2, Y - 0.02, 0], 0.1, 0.1, e2, { seg: 10 }); // (the casing and its outlet)
+    } else if (st === 'ballast') {
+      g.box(-X, X, -Y, Y - 0.15, -Z, Z, en, '-y').cyl([X - 0.7, Y - 0.15, 0], [X - 0.7, Y, 0], 0.3, 0.3, e2, { seg: 14, caps: [false, true] }).cyl([-X + 0.4, Y - 0.15, -Z + 0.5], [-X + 0.4, Y, -Z + 0.5], 0.1, 0.1, e2, { seg: 8, caps: [false, true] });
+    } else if (st === 'locker') {
+      g.box(-X + 0.06, X, -Y, Y, -Z, Z, en, '-y');
+      const n2 = SG(null);
+      for (const s of [-1, 1]) n2.box(-X + 0.03, -X + 0.06, -Y + 0.15, Y - 0.15, s > 0 ? 0.03 : -Z + 0.12, s > 0 ? Z - 0.12 : -0.03, SC.k(SC.enamel, 0.94), '+x').box(-X, -X + 0.03, 0, 0.3, s * 0.12 - 0.03, s * 0.12 + 0.03, SC.k(SC.enamel, 0.86), '+x');
+      return node([...g.pieces('mid'), ...n2.pieces('near')]);
+    } else if (st === 'magazine') {
+      g.box(-X, X, -Y, -Y + 0.1, -Z, Z, e2, '').box(-X, X, Y - 0.1, Y, -Z, Z, e2, '');
+      for (const s of [-1, 1]) g.box(-X, X, -Y + 0.1, Y - 0.1, s > 0 ? Z - 0.08 : -Z, s > 0 ? Z : -Z + 0.08, en, '+y-y');
+      for (const y of [-Y + 0.9, -Y + 1.7]) g.box(-X + 0.1, X - 0.1, y - 0.05, y, -Z + 0.08, Z - 0.08, e2, '');
+      for (const y of [-Y + 0.1, -Y + 0.9, -Y + 1.7]) for (let i = 0; i < 6; i++) { const x = -X + 0.45 + ((2 * X - 0.9) * i) / 5; g.cyl([x, y + 0.17, -Z + 0.3], [x, y + 0.17, Z - 0.3], 0.16, 0.16, SC.salt, { seg: 8 }); }
+    } else if (st === 'tdecoy') {
+      const L = shKitLay(d).tdec, paint = SC.paint(Sk), gp = SG(Sk), dr = L.drum, b = L.body;
+      gp.box(-X, -X + 0.62, -Y, -Y + 0.05, -Z + 0.02, Z - 0.02, paint, '');
+      for (const s of [-1, 1]) gp.box(-X + 0.05, -X + 0.55, -Y + 0.05, Y - 0.04, s > 0 ? Z - 0.06 : -Z + 0.02, s > 0 ? Z - 0.02 : -Z + 0.06, paint, '-y');
+      gp.cyl([dr.x, 0.04, -dr.half + 0.06], [dr.x, 0.04, dr.half - 0.06], dr.r, dr.r, SC.k(paint, 0.85), { seg: 16 });
+      for (const s of [-1, 1]) gp.cyl([dr.x, 0.04, s * (dr.half - 0.06)], [dr.x, 0.04, s * (dr.half - 0.02)], dr.r + 0.04, dr.r + 0.04, SC.k(paint, 0.95), { seg: 16 });
+      gp.box(b.x0, X - 0.08, -Y, -Y + 0.05, -0.2, 0.2, paint, '').box(b.x0 + 0.08, b.x0 + 0.16, -Y + 0.05, -Y + 0.12, -0.16, 0.16, SC.steelDark, '-y').box(X - 0.3, X - 0.22, -Y + 0.05, -Y + 0.12, -0.16, 0.16, SC.steelDark, '-y');
+      const by = -Y + 0.12 + b.r;
+      gp.frame([0, by, 0], [0, 0, 1], [1, 0, 0], [0, 1, 0]).lathe([[0.001, b.x0 + 0.02], [b.r * 0.8, b.x0 + 0.06], [b.r, b.x0 + 0.16], [b.r, X - 0.3], [b.r * 0.6, X - 0.12], [0.001, X - 0.08]].map(([r, x]) => [r, x]), (px, py) => SC.orange, { seg: 14 }).frame();
+      const pcs = gp.pieces('mid');
+      for (const p of pcs) void p;
+      const fn = SG(null);
+      fn.rod([dr.x, 0.04 + dr.r, 0], [X - 0.12, by + 0.02, 0], 0.02, SC.steelDark, 5).cyl([X - 0.12, by + 0.1, -0.06], [X - 0.12, by + 0.1, 0.06], 0.09, 0.09, SC.steelDark, { seg: 10 });
+      void by;
+      return node([...pcs, ...fn.pieces('fine')]);
+    }
+    return node(g.pieces('mid'));
+  }
+  // the recipes by style (shipKit: BUILD.kit's ship branch, and the ship engines' [WP16c] line there)
+  const SHK3 = { bridge: shBuilding, bridgeL: shBuilding, house: shBuilding, hangar: shBuilding, shStealth: shBuilding, funnel: shFunnel, lattice: shMast, pole: shMast, helipad: shHelipad, console: shConsole,
+    screw: shDrive, rudder: shDrive, outboard: shDrive, waterjet: shDrive, foil: shDrive, foilAft: shDrive, engine: shInner, bulkhead: shInner, pump: shInner, ballast: shInner, locker: shInner, magazine: shInner, tdecoy: shInner };
+  // The far silhouettes (T3): a wheelhouse and the bridge their box with the window band dark across it; the funnel
+  // tapering to its black top; the masts a slim frustum, sooty above; the helicopter deck its slab; nothing far for what is
+  // under the water or small at the stern
+  function farBand(d, S, y0, y1) {
+    const g = SG(null), w = d.w / 2, h = d.h / 2, D = (d.depth || d.w) / 2, base = S ? hexLin(S.base) : SC.haze;
+    g.box(-w, w, -h, y0, -D, D, base, '+y').box(-w, w, y0, y1, -D, D, SC.winBack, '-y+y').box(-w, w, y1, h, -D, D, base, '-y');
+    return g.take().vc;
+  }
+  Object.assign(FAR, {
+    bridge: (d, S, c) => { const L = shKitLay(d, c); return farBand(d, S, L.far.band[0], L.far.band[1]); },
+    bridgeL: (d, S, c) => { const L = shKitLay(d, c); return farBand(d, S, L.far.band[0], L.far.band[1]); },
+    funnel: (d, S) => {
+      const g = SG(null), w = d.w / 2, h = d.h / 2, D = (d.depth || d.w) / 2, base = S ? hexLin(S.base) : SC.haze, c = 0.5, oct = (k) => [[-w * k, -D * k + c], [-w * k + c, -D * k], [w * k - c, -D * k], [w * k, -D * k + c], [w * k, D * k - c], [w * k - c, D * k], [-w * k + c, D * k], [-w * k, D * k - c]];
+      const A = oct(1), B = oct(0.94), yc = h - 0.8;
+      for (let k = 0; k < 8; k++) { const k1 = (k + 1) % 8; g.quad([A[k][0], -h, A[k][1]], [A[k1][0], -h, A[k1][1]], [B[k1][0], yc, B[k1][1]], [B[k][0], yc, B[k][1]], base).quad([B[k][0], yc, B[k][1]], [B[k1][0], yc, B[k1][1]], [A[k1][0], h, A[k1][1]], [A[k][0], h, A[k][1]], SC.soot); }
+      g.prism(A, h - 0.001, h, SC.soot, { caps: [false, true] });
+      return g.take().vc;
+    },
+    lattice: (d, S) => { const g = SG(null), h = d.h / 2, base = S ? hexLin(S.base) : SC.haze; g.lathe([[d.w * 0.4, -h], [d.w * 0.2, h - 1.5]], base, { seg: 4 }).lathe([[d.w * 0.2, h - 1.5], [d.w * 0.15, h - 0.45]], SC.soot, { seg: 4, caps: [false, true] }).box(-1.2, 1.2, h - 0.45, h, -0.6, 0.6, SC.soot); return g.take().vc; },
+    pole: (d, S) => { const g = SG(null), h = d.h / 2, base = S ? hexLin(S.base) : SC.haze; g.lathe([[d.w * 0.24, -h], [d.w * 0.15, h - 0.6]], base, { seg: 6 }).lathe([[d.w * 0.15, h - 0.6], [d.w * 0.11, h]], SC.soot, { seg: 6, caps: [false, true] }); return g.take().vc; },
+    helipad: (d, S) => { const g = SG(null), w = d.w / 2, h = d.h / 2, hw = (d.deck ? d.deck.hw : (d.depth || d.w) / 2), base = S ? hexLin(S.base) : SC.haze; g.box(-w, w, h - 0.12, h, -hw, hw, SC.nonSkid, '-y').box(-w + 0.3, w - 0.3, -h, h - 0.12, -hw + 0.3, hw - 0.3, base, '+y'); return g.take().vc; },
+    screw: () => null, rudder: () => null, outboard: () => null, waterjet: () => null, foil: () => null, foilAft: () => null, tdecoy: () => null,
+  });
+  // a roof's rail as FIT.railRun draws it (stanchions 6 cm square 1 m tall every 1.5 m or so along each edge, three
+  // lifelines Ø 4 cm, six-sided), written straight into typed arrays: the library's builder places each stanchion on its
+  // own (most of a millisecond a roof), too slow for a drag in the hangar on a ship of many buildings. Its paint and kind
+  // are the library's (one short run built once a paint)
+  const SH_RAILK = new Map(), SH_CS = Array.from({ length: 7 }, (_, m) => [Math.cos((m * TAU) / 6), Math.sin((m * TAU) / 6), Math.cos(((m + 0.5) * TAU) / 6), Math.sin(((m + 0.5) * TAU) / 6)]);
+  function shRail(pts, Sk, cls = 'fine') {
+    let T = SH_RAILK.get(Sk || null);
+    if (!T) { const pc = FIT.railRun([[0, 0, 0], [1, 0, 0]], { S: Sk }), c = pc[0][0].attributes.color.array; T = { kind: pc[0][1], c: [c[0], c[1], c[2]] }; SH_RAILK.set(Sk || null, T); }
+    const H = 1.0, n = 3, r = 0.02, s = 0.03, st = [];
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i], b = pts[i + 1], L = Math.hypot(b[0] - a[0], b[2] - a[2]), k = Math.max(1, Math.round(L / 1.5)), ux = (b[0] - a[0]) / (L || 1), uz = (b[2] - a[2]) / (L || 1);
+      for (let j = i ? 1 : 0; j <= k; j++) st.push(a[0] + ((b[0] - a[0]) * j) / k, a[1] + ((b[1] - a[1]) * j) / k, a[2] + ((b[2] - a[2]) * j) / k, ux, uz);
+    }
+    const nq = (st.length / 5) * 5 + Math.max(0, pts.length - 1) * n * 6, nv = nq * 4, cm = 1 / CAMO_M;
+    if (!nq) return [];
+    const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), idx = new (nv > 65535 ? Uint32Array : Uint16Array)(nq * 6);
+    let v = 0, ii = 0;
+    // (a quad a b c d, wound so that its normal (nx, ny, nz) faces out)
+    const quad = (ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, nx, ny, nz) => {
+      const ux = bx - ax, uy = by - ay, uz = bz - az, wx = dx - ax, wy = dy - ay, wz = dz - az, flip = (uy * wz - uz * wy) * nx + (uz * wx - ux * wz) * ny + (ux * wy - uy * wx) * nz < 0, i = v;
+      pos[v * 3] = ax; pos[v * 3 + 1] = ay; pos[v * 3 + 2] = az; pos[v * 3 + 3] = bx; pos[v * 3 + 4] = by; pos[v * 3 + 5] = bz;
+      pos[v * 3 + 6] = cx; pos[v * 3 + 7] = cy; pos[v * 3 + 8] = cz; pos[v * 3 + 9] = dx; pos[v * 3 + 10] = dy; pos[v * 3 + 11] = dz;
+      for (let q = 0; q < 4; q++, v++) { nor[v * 3] = nx; nor[v * 3 + 1] = ny; nor[v * 3 + 2] = nz; }
+      if (flip) { idx[ii++] = i; idx[ii++] = i + 2; idx[ii++] = i + 1; idx[ii++] = i; idx[ii++] = i + 3; idx[ii++] = i + 2; } else { idx[ii++] = i; idx[ii++] = i + 1; idx[ii++] = i + 2; idx[ii++] = i; idx[ii++] = i + 2; idx[ii++] = i + 3; }
+    };
+    for (let k = 0; k < st.length; k += 5) {
+      const x = st[k], y = st[k + 1], z = st[k + 2], ux = st[k + 3] * s, uz = st[k + 4] * s, X = (e, t) => x + e * ux - t * uz, Z = (e, t) => z + e * uz + t * ux, yt = y + H;
+      quad(X(1, -1), y, Z(1, -1), X(1, 1), y, Z(1, 1), X(1, 1), yt, Z(1, 1), X(1, -1), yt, Z(1, -1), ux / s, 0, uz / s);
+      quad(X(-1, 1), y, Z(-1, 1), X(-1, -1), y, Z(-1, -1), X(-1, -1), yt, Z(-1, -1), X(-1, 1), yt, Z(-1, 1), -ux / s, 0, -uz / s);
+      quad(X(1, 1), y, Z(1, 1), X(-1, 1), y, Z(-1, 1), X(-1, 1), yt, Z(-1, 1), X(1, 1), yt, Z(1, 1), -uz / s, 0, ux / s);
+      quad(X(-1, -1), y, Z(-1, -1), X(1, -1), y, Z(1, -1), X(1, -1), yt, Z(1, -1), X(-1, -1), yt, Z(-1, -1), uz / s, 0, -ux / s);
+      quad(X(-1, -1), yt, Z(-1, -1), X(1, -1), yt, Z(1, -1), X(1, 1), yt, Z(1, 1), X(-1, 1), yt, Z(-1, 1), 0, 1, 0);
+    }
+    // (a lifeline's facets are exact parallelograms in float32: its ends on a 1/1024 m grid and the facets' offsets on a
+    // 1/4096 m one, so a long thin facet along a chamfer is drawn flat, its two triangles in one plane)
+    const g1 = (u) => Math.round(u * 1024) / 1024, g4 = (u) => Math.round(u * 4096) / 4096;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const A = pts[i].map(g1), B = pts[i + 1].map(g1), dx = B[0] - A[0], dz = B[2] - A[2], l = Math.hypot(dx, dz) || 1, ex = -dz / l, ez = dx / l;
+      for (let k = 1; k <= n; k++) {
+        const yk = g4((H * k) / n - (k === n ? 0.05 : 0)), ya = A[1] + yk, yb = B[1] + yk;
+        for (let m = 0; m < 6; m++) {
+          const [c0, s0, cm, sm] = SH_CS[m], [c1, s1] = SH_CS[m + 1], x0 = g4(r * c0 * ex), y0 = g4(r * s0), z0 = g4(r * c0 * ez), x1 = g4(r * c1 * ex), y1 = g4(r * s1), z1 = g4(r * c1 * ez);
+          quad(A[0] + x0, ya + y0, A[2] + z0, B[0] + x0, yb + y0, B[2] + z0, B[0] + x1, yb + y1, B[2] + z1, A[0] + x1, ya + y1, A[2] + z1, cm * ex, sm, cm * ez);
+        }
+      }
+    }
+    for (let i = 0; i < nv; i++) {
+      col[i * 3] = T.c[0]; col[i * 3 + 1] = T.c[1]; col[i * 3 + 2] = T.c[2];
+      const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2], nx = nor[i * 3], ny = nor[i * 3 + 1], nz = nor[i * 3 + 2], ax = nx < 0 ? -nx : nx, ay = ny < 0 ? -ny : ny, az = nz < 0 ? -nz : nz;
+      if (az >= ax && az >= ay) { uv[i * 2] = x * cm; uv[i * 2 + 1] = y * cm; } else if (ay >= ax) { uv[i * 2] = x * cm; uv[i * 2 + 1] = z * cm; } else { uv[i * 2] = z * cm; uv[i * 2 + 1] = y * cm; }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    if (T.kind === 'shipCamo') g.userData.camo = true;
+    return [[g, T.kind, cls, null]];
+  }
+  // a library fitting built once at the origin (per kind, paint and shape) and copied to where it goes: its positions
+  // moved, its camouflage coordinates worked out again from them (SG's rule: metres along the face's main axis)
+  const SH_AT = new WeakMap(), SH_NOSK = {};
+  function shAt(key, Sk, at, make) {
+    let M = SH_AT.get(Sk || SH_NOSK), T;
+    if (!M) SH_AT.set(Sk || SH_NOSK, (M = new Map()));
+    if (!(T = M.get(key))) M.set(key, (T = make()));
+    const cm = 1 / CAMO_M;
+    return T.map(([g0, kind, cls, fl]) => {
+      const g = g0.clone(), P = g.attributes.position.array, Nn = g.attributes.normal.array, U = g.attributes.uv && g.attributes.uv.array;
+      for (let i = 0; i < P.length; i += 3) {
+        const x = (P[i] += at[0]), y = (P[i + 1] += at[1]), z = (P[i + 2] += at[2]);
+        if (!U) continue;
+        const nx = Nn[i], ny = Nn[i + 1], nz = Nn[i + 2], ax = nx < 0 ? -nx : nx, ay = ny < 0 ? -ny : ny, az = nz < 0 ? -nz : nz, j = (i / 3) * 2;
+        if (az >= ax && az >= ay) { U[j] = x * cm; U[j + 1] = y * cm; } else if (ay >= ax) { U[j] = x * cm; U[j + 1] = z * cm; } else { U[j] = z * cm; U[j + 1] = y * cm; }
+      }
+      g.userData = { ...g0.userData };
+      return [g, kind, cls, fl];
+    });
+  }
+  // a roof whip as FIT.whip draws it (a 5 m six-sided white rod, Ø 5 cm tapering to 3), in eight lengths: one long
+  // sliver of a triangle moved metres out in single precision leans out of its own plane by a millimetre over 5 m
+  // a whip (5 m, Ø 5 cm at its foot to 3 cm): its top ring turned half a side from its foot's, so no two of its triangles
+  // share a plane (a straight rod's long slivers, metres out in single precision, lean out of their own facet's plane by
+  // a millimetre and stood as steps under 3 cm)
+  const shWhip = () => {
+    const g = SG(null), L = 5, m = 6, B = [], T = [], c = SC.white;
+    for (let k = 0; k < m; k++) { const a = (k * TAU) / m, b = a + Math.PI / m, na = [Math.cos(a), 0, Math.sin(a)], nb = [Math.cos(b), 0, Math.sin(b)]; B.push(g.v([0.025 * na[0], 0, 0.025 * na[2]], na, c)); T.push(g.v([0.015 * nb[0], L, 0.015 * nb[2]], nb, c)); }
+    for (let k = 0; k < m; k++) { const k1 = (k + 1) % m, a = ((k + 0.5) * TAU) / m, n = [Math.cos(a), 0, Math.sin(a)]; g.tw(B[k], T[k], B[k1], n).tw(B[k1], T[k], T[k1], n); }
+    const ct = g.v([0, L, 0], [0, 1, 0], c);
+    for (let k = 0; k < m; k++) g.tw(ct, T[(k + 1) % m], T[k], [0, 1, 0]);
+    return g.pieces('fine', { tall: true });
+  };
+  // superDress (§3.3): what a ship's superstructure wears where its parts meet, hung on each building's rig in the
+  // vessel's frame: rails round its roof's edge (a gap at the aft middle: the way up), inclined ladders up from a lower
+  // roof to a higher one butted to it, whips inside its roof's aft corners (the highest's two, the rest one), a hatch and
+  // vents on its roof, every one kept clear of other parts' boxes (0.3 m round them) and of each other; a stealth ship's
+  // clean roofs only whips. Only buildings drawn by shipKit's recipe (the rails follow its roof).
+  // Kept per vessel (SD_KEEP): each part's box and paint as a hash, and each building's pieces. A call works out again
+  // only the buildings within 3 m of a part that moved, came, went or was painted (and any whose own context changed): a
+  // drag in the hangar re-dresses what is round the part dragged, and every other building takes back what it had.
+  const SUPER = new Set(['bridge', 'bridgeL', 'house', 'hangar', 'shStealth']), SD_KEEP = new WeakMap(), SD_TH = new WeakMap(), SD_PAD = 3;
+  const sdTypeHash = (d) => { let a = SD_TH.get(d); if (a == null) { a = 0x811c9dc5 | 0; for (let j = 0; j < d.type.length; j++) a = Math.imul(a ^ d.type.charCodeAt(j), 0x01000193); SD_TH.set(d, a); } return a; };
+  function superDress(vm, parts) {
+    if (DRESS.test) return; // (a test's own hook stands in for the dressing: it alone hangs, as when superDress was a stub)
+    const { round, imul, abs, min, max } = Math; // (once: a global's lookup is dear in the tests' sandbox)
+    const ps = parts.filter((p) => p.def && p.def.ship && !p.def.inner), N = ps.length, bx = ps.map(shipBox);
+    const st = SD_KEEP.get(vm) || { hash: new Map(), box: new Map(), ent: new Map() }, hash = new Map(), boxOf = new Map();
+    // (each part's box (to 0.1 mm), type, paint and turn hashed: those that differ from the last call's, and the boxes
+    // they had, are what moved)
+    const dirty = [];
+    for (let i = 0; i < N; i++) {
+      const q = ps[i], o = bx[i];
+      let a = sdTypeHash(q.def) ^ imul(q.rot | 0, 0x9e3779b1) ^ (q.flip ? 0x55aa : 0), b = a ^ 0x5bd1e995;
+      for (let k = 0; k < 6; k++) { const c = round(o[k] * 1e4) | 0; a = imul(a ^ c, 0x01000193); b = imul(b ^ c, 0x5bd1e995) ^ (b >>> 13); }
+      const sk = q.skin || '';
+      for (let k = 0; k < sk.length; k++) a = imul(a ^ sk.charCodeAt(k), 0x01000193);
+      const h = a + ':' + b;
+      hash.set(q, h); boxOf.set(q, o);
+      if (st.hash.get(q) !== h) { dirty.push(o); const was = st.box.get(q); if (was) dirty.push(was); }
+    }
+    for (const [q, o] of st.box) if (!hash.has(q)) dirty.push(o);
+    const blds = ps.filter((p) => SUPER.has(p.def.style) && !p.def.body3d && !((p.rot | 0) % 4) && vm.items.get(p));
+    let tallest = null;
+    for (const p of blds) if (!tallest || boxOf.get(p)[3] > boxOf.get(tallest)[3]) tallest = p;
+    const near = (B, o, pad, y0, y1) => o[1] > B[0] - pad && o[0] < B[1] + pad && o[5] > B[4] - pad && o[4] < B[5] + pad && o[3] > y0 && o[2] < y1;
+    const ent = new Map(), redo = [];
+    for (const p of blds) {
+      const d = p.def, B = boxOf.get(p), { ctx: c, key: ck } = ctxPick(d, ctxUse(d) ? vm.ctxOf(p) : null), own = hash.get(p) + '|' + ck + '|' + (p === tallest ? 1 : 0), old = st.ent.get(p);
+      if (old && old.own === own && !dirty.some((o) => near(B, o, SD_PAD, B[2] - 0.5, B[3] + 7))) { ent.set(p, old); continue; }
+      const e = { own, c, list: [], lad: [] };
+      ent.set(p, e); redo.push(p);
+    }
+    // the ones worked out again: their neighbours (every part within 3 m), the ladders up from them, the keep boxes
+    const nbOf = new Map();
+    for (const p of redo) { const B = boxOf.get(p), L = []; for (let i = 0; i < N; i++) if (ps[i] !== p && near(B, bx[i], SD_PAD, B[2] - 0.5, B[3] + 7)) L.push(i); nbOf.set(p, L); }
+    const hitIn = (L, x, z, y0, y1, pad) => { for (const i of L) { const o = bx[i]; if (x > o[0] - pad && x < o[1] + pad && z > o[4] - pad && z < o[5] + pad && o[3] > y0 + 1e-3 && o[2] < y1 - 1e-3) return true; } return false; };
+    const inK = (K, x, z, y0, y1) => K.some((o) => x > o[0] && x < o[1] && z > o[4] && z < o[5] && o[3] > y0 && o[2] < y1);
+    const ovK = (K, x0, x1, z0, z1, y0, y1) => K.some((o) => x1 > o[0] && x0 < o[1] && z1 > o[4] && z0 < o[5] && o[3] > y0 && o[2] < y1);
+    // (the ladders: up from each building worked out again to a higher one butted to it, fore or aft, by 0.8-3.6 m; their
+    // keep boxes go to both roofs: a building kept as it was has its own ladders' boxes)
+    for (const p of redo) {
+      if (p.def.style === 'shStealth') continue;
+      const A = boxOf.get(p), e = ent.get(p);
+      for (const i of nbOf.get(p)) {
+        const q = ps[i];
+        if (!ent.has(q)) continue;
+        const B = bx[i], dy = B[3] - A[3];
+        if (!(dy > 0.8 && dy < 3.6) || B[4] > A[5] - 1 || B[5] < A[4] + 1) continue;
+        const fwd = abs(B[0] - A[1]) < 0.35 ? 1 : abs(A[0] - B[1]) < 0.35 ? -1 : 0;
+        if (!fwd) continue;
+        const xf = fwd > 0 ? A[1] : A[0], run = min(2.2, dy * 0.8), z = (max(A[4], B[4]) + min(A[5], B[5])) / 2 - 1.2, x0 = xf - fwd * (run + 0.1), x1 = xf - fwd * 0.05;
+        if (hitIn(nbOf.get(p), x0, z, A[3], A[3] + 1, 0.2)) continue;
+        e.lad.push({ at: [x0, A[3], z, x1, B[3]], K: [min(x0, xf + fwd * 0.6) - 0.3, max(x0, xf + fwd * 0.6) + 0.3, A[3] - 0.1, B[3] + 1.2, z - 0.6, z + 0.6], to: q });
+      }
+    }
+    const Kof = new Map(redo.map((p) => [p, []]));
+    for (const [p, e] of ent) for (const l of e.lad) { if (Kof.has(p)) Kof.get(p).push(l.K); if (Kof.has(l.to)) Kof.get(l.to).push(l.K); }
+    for (const p of redo) {
+      const d = p.def, B = boxOf.get(p), yT = B[3], e = ent.get(p), L = shKitLay(d, e.c), Sk = skinFor(p.skin, d), list = e.list, stealth = d.style === 'shStealth', K = Kof.get(p), nb = nbOf.get(p);
+      const cx = (B[0] + B[1]) / 2, cz = (B[4] + B[5]) / 2, hit = (x, z, y0, y1, pad = 0.3) => hitIn(nb, x, z, y0, y1, pad) || inK(K, x, z, y0, y1);
+      for (const { at: [x0, y0, z, x1, y1] } of e.lad) list.push(...shAt('ladder' + [x1 - x0, y1 - y0].map((v) => round(v * 1e4)).join(), Sk, [x0, y0, z], () => FIT.ladder(0, { at: [0, 0, 0], to: [x1 - x0, y1 - y0, 0], n: [1, 0, 0], w: 0.6, S: Sk })));
+      const R = (L.roof && L.roof.th > 0 ? shOutline(L, d.h / 2, { roof: true }) : shOutline(L, d.h / 2)).map(([x, z]) => [cx + x, cz + z]);
+      // whips inside the roof's aft corners, 1 m in from its edge (tall rods)
+      const ax = min(...R.map((q) => q[0])) + 1, zs = [min(...R.map((q) => q[1])) + 1, max(...R.map((q) => q[1])) - 1];
+      for (const z of zs.slice(0, p === tallest ? 2 : 1)) if (!hit(ax, z, yT, yT + 6)) { list.push(...shAt('whip', null, [ax, yT, z], shWhip)); K.push([ax - 0.25, ax + 0.25, yT - 0.1, yT + 6, z - 0.25, z + 0.25]); }
+      if (stealth) continue;
+      // the rail 0.15 m in from the roof's edge, in runs between whatever stands on or over it, open at the aft middle
+      const Rr = (L.roof && L.roof.th > 0 ? shOutline(L, d.h / 2, { roof: true, ex: 0.15 }) : shOutline(L, d.h / 2, { ex: 0.15 })).map(([x, z]) => [cx + x, cz + z]), pts = [];
+      for (let k = 0; k < Rr.length; k++) {
+        const a = Rr[k], b = Rr[(k + 1) % Rr.length], n = max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.5));
+        for (let i = 0; i < n; i++) { const x = a[0] + ((b[0] - a[0]) * i) / n, z = a[1] + ((b[1] - a[1]) * i) / n; pts.push([x, z, !hit(x, z, yT, yT + 1.0)]); }
+      }
+      // (the way up: the point on the aft edge nearest its middle left open)
+      const xa = min(...Rr.map((q) => q[0]));
+      let gap = -1, gd = Infinity;
+      pts.forEach((q, i) => { const dd = abs(q[0] - xa) < 1e-6 ? abs(q[1] - cz) : Infinity; if (dd < gd) { gd = dd; gap = i; } });
+      if (gap >= 0) pts[gap][2] = false;
+      const start = pts.findIndex((q) => !q[2]), runs = [];
+      for (let i = 1, cur = []; start >= 0 && i <= pts.length; i++) { const q = pts[(start + i) % pts.length]; if (q[2]) cur.push(q); else { if (cur.length >= 2) runs.push(cur); cur = []; } }
+      // (each run by its corners and ends: one lifeline a straight edge, its stanchions every 1.5 m along it)
+      const bends = (r) => r.filter((q, i) => !i || i === r.length - 1 || abs((q[0] - r[i - 1][0]) * (r[i + 1][1] - q[1]) - (q[1] - r[i - 1][1]) * (r[i + 1][0] - q[0])) > 1e-6);
+      for (const r of runs) list.push(...shRail(bends(r).map(([x, z]) => [x, yT, z]), Sk));
+      // a hatch and two vents where the roof is free
+      const hx = (B[1] - B[0]) / 2 - 1.2, hz = (B[5] - B[4]) / 2 - 1.2, spots = [[-0.55, 0.45], [0.2, -0.5], [-0.15, -0.5], [0.5, 0.5], [-0.6, -0.45], [0.05, 0.55]];
+      let placed = 0;
+      for (const [fx, fz] of spots) {
+        if (placed >= 3 || hx < 0.6 || hz < 0.6) break;
+        const x = cx + fx * hx * 2, z = cz + fz * hz * 2, r = placed ? 0.35 : 0.6;
+        if (hit(x, z, yT, yT + 1, 0.3 + r) || abs(x - cx) + r > (B[1] - B[0]) / 2 - 0.6 || abs(z - cz) + r > (B[5] - B[4]) / 2 - 0.6 || ovK(K, x - r, x + r, z - r, z + r, yT, yT + 1)) continue;
+        list.push(...(placed ? shAt('vent', Sk, [x, yT, z], () => FIT.vent('mushroom', { S: Sk })) : shAt('hatch', Sk, [x, yT, z], () => FIT.hatch(0.9, 0.7, { S: Sk }))));
+        K.push([x - r, x + r, yT - 0.1, yT + 1, z - r, z + r]);
+        placed++;
+      }
+    }
+    SD_KEEP.set(vm, { hash, box: boxOf, ent });
+    // (the hangar: a building kept as it was, with the rig it had, takes back the very group it had, dropped a moment ago
+    // by dressSteps, its geometries uploaded again as a fresh one's would be; in flight, its pieces merged afresh)
+    for (const [p, e] of ent) {
+      const rig = vm.items.get(p);
+      if (!e.list.length || rig.dress) continue;
+      if (vm.builder && e.G && e.rig === rig) { rig.dress = e.G; rig.dressMeshes = e.meshes; vm.group.add(e.G); fade(rig); if (rig.xray) shipXray(rig, true); continue; }
+      dressRig(vm, rig, e.list);
+      e.rig = rig; e.G = rig.dress; e.meshes = rig.dressMeshes;
+    }
+  }
 
   // ==== ships: naval weapons (WP16d) ====
   // WP16d's region: its helpers for navalKit and the d.ship branches of BUILD.tankGun, radarAnt, extrude and lathe, the
@@ -3625,6 +4340,7 @@ const Parts3D = (() => {
         return node(list);
       }
       if (SH_KIT.has(st)) return shipKit(d, skin, ctx); // [WP2] (the ships update's wheelhouse, propeller and rudder)
+      if (d.ship && st === 'engine') return shipKit(d, skin, ctx); // [WP16c] (a ship's engines and gas turbine, in light enamel)
       if (NV_KIT.has(st)) return navalKit(d, skin, ctx); // [WP9] (its naval weapons)
       return node([[plated(d), 'plate']]);
     },
