@@ -384,13 +384,13 @@ for (const vp of [[390, 844, true], [1280, 720, false]]) {
     await page.evaluate(async () => { const m = window.__m; const f = () => new Promise((r) => requestAnimationFrame(r)); Render3D.skipDraw = true; const w0 = performance.now(); while (Combat.S.shots.includes(m) && performance.now() - w0 < 900000) await f(); Render3D.skipDraw = false; await window.__simWait(2); });
     const hit = await page.evaluate(() => { const t = window.__tg; return { holes: +t.parts.reduce((s, p) => s + (p.holes ? p.holes.reduce((q, h) => q + h.a, 0) : 0), 0).toFixed(2), fate: t.fate || '', spent: !!window.__m.dead }; });
     ok(`${tag}missiles: the Arley's anti-ship missile at a Cyclon ${set.d} m out (the crosshair on her: the ship it flies at) goes and hits her (${hit.holes} m² of holes${hit.fate ? ', ' + hit.fate : ''})`, set.sel >= 0 && set.fired && set.at && hit.spent && (hit.holes > 0 || !!hit.fate), { set, hit });
-    // an Osca's at her from 6 km, one at a time until her close-in gun has shot one down (at most three)
+    // an Osca's at her from 6 km, one at a time until her close-in gun has shot one down (at most three; the dice seeded)
     const run = page.evaluate(async () => { const v = Flight.active, o = window.__mk('osca', -8300, 0, 0); o.ai = { sea: true }; await window.__simWait(1);
       let best = 0, bk = -2; for (let i = 0; i < 16; i++) { const y = (i / 16) * TAU; o.placeOnSurface(EARTH, siteAngle(EARTH, -8300), 0, 0, y); const f = o.axis(1, 0, 0), dx = v.x - o.x, dy = v.y - o.y, dz = v.z - o.z, l = Math.hypot(dx, dy, dz), k = (f.x * dx + f.y * dy + f.z * dz) / l; if (k > bk) { bk = k; best = y; } }
       o.placeOnSurface(EARTH, siteAngle(EARTH, -8300), 0, 0, best); Ship.launch(o, { e: -8300, z: 0, yaw: best });
       const gun = v.parts.find((p) => p.type === 'ciws'), out = [];
       for (let k = 0; k < 3; k++) {
-        const L = o.parts.find((p) => p.type === 'asm2'); L.ammo = 2; const m = Combat.launchMissile(o, L, v, Flight); let firing = null;
+        const L = o.parts.find((p) => p.type === 'asm2'); L.ammo = 2; Ship.seed(5150 + k); const m = Combat.launchMissile(o, L, v, Flight); let firing = null; // ([WP14] the combat's dice seeded per missile, as ships-combat.test's are: the gun's odds don't hang on the frame rate (ciwsStep at 1/60, 1/20 and 1/10 s: 40, 38 and 42 of 60 in node), so this check runs the same each time)
         const f = () => new Promise((r) => requestAnimationFrame(r)); Render3D.skipDraw = true; const w0 = performance.now();
         while (Combat.S.shots.includes(m) && !m.dead && performance.now() - w0 < 900000) { await f(); if (gun.gunOn && firing == null) { firing = Flight.time; Render3D.skipDraw = false; window.__ciwsAt = firing; break; } }
         if (firing != null) { await window.__simWait(0.4, true); window.__shotNow = true; while (!window.__shotDone && performance.now() - w0 < 900000) await f(); window.__shotDone = false; window.__shotNow = false; Render3D.skipDraw = true; }
