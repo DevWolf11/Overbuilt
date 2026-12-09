@@ -506,7 +506,7 @@ const TEMPLATES = {
     blurb: 'A fast 9 m inflatable on two big outboards: up on the plane in seconds and over 35 knots. A heavy machine gun on the console, and nothing between her crew and the bullets.',
     parts: [['ribHull', 0, 0], ['consoleS', -1.4, 1.353, 0, { att: 0 }], ['outboard', -4.9, -0.2, 0, { z: -0.5, att: 0 }],
       ['outboard', -4.9, -0.2, 0, { z: 0.5, att: 0 }], ['mgHeavy', -1.4, 2.303, 3, { att: 1 }], ['seatGunner', -2.6, -0.028, 0, { att: 0 }]], // (her gunner, behind the console)
-    paint: { ribHull: 'navyDark', consoleS: 'navyDark' },
+    paint: { ribHull: 'navyDark', consoleS: 'navyDark', mgHeavy: 'navyGrey' }, // ([WP16e] her MG naval grey, not tank olive)
   },
   higgens: { // (the LCVP: a plywood-and-steel box with a bow ramp, a small diesel, two MGs at the stern) [WP5]
     name: 'Higgens Landing Craft', kind: 'ship', tier: 1,
