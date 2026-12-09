@@ -528,7 +528,7 @@ const TEMPLATES = {
       ['dieselS', 2, -1.234, 0, { z: 0.46, att: 2 }], ['dieselS', 2, -1.234, 0, { z: -0.46, att: 2 }], ['dieselS', 0.3, -1.37, 0, { att: 2 }],
       ['waterjet', -15.16, -1.35, 0, { att: 0 }], ['rudderM', -15.55, -2.67, 0, { z: -1.4, att: 0 }], ['rudderM', -15.55, -2.67, 0, { z: 1.4, att: 0 }],
       ['mastPole', 8.5, 8, 0, { att: 5 }], ['ballast', -11.53, -1.193, 0, { att: 0 }],
-      ['nRingM', 21.3, 2.65, 0, { att: 4 }], ['nHouse127', 21.3, 4.3, 0, { att: 17 }], ['nGun76', 25.154, 4.3, 3, { att: 18 }],
+      ['nRingM', 18, 2.435, 0, { att: 4 }], ['nHouse127', 18, 4.085, 0, { att: 17 }], ['nGun76', 21.854, 4.085, 3, { att: 18 }], // ([WP16e] aft until the house's fore corners are inside her deck)
       ['asm2', -13, 2.9, 0, { att: 0 }], ['asm2', -6.5, 2.9, 0, { att: 1 }], ['nRadarSea', 8.5, 11.3, 0, { att: 15 }],
       ['nRadarFC', 9.5, 5.6, 0, { att: 5 }], ['decoy', 5.9, 2.5, 0, { z: 3, att: 2 }], ['decoy', 5.9, 2.5, 0, { z: -3, att: 2 }],
       ['seatGunner', 4, -1.442, 0, { att: 2 }]],
