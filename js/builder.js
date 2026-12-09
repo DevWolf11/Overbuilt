@@ -549,7 +549,7 @@ const TEMPLATES = {
       ['nRadarSea', 8.5, 11.3, 0, { att: 14 }], ['nRadarFC', 9.5, 5.6, 0, { att: 5 }], ['decoy', -0.1, 2.5, 0, { z: 3, att: 2 }],
       ['decoy', -0.1, 2.5, 0, { z: -3, att: 2 }], ['seatGunner', -0.25, -1.442, 0, { att: 2 }], ['seatGunner', -1.25, -1.442, 0, { att: 2 }],
       ['seatGunner', 4, -1.017, 0, { z: 1.36, att: 2 }]],
-    paint: { hbSternM: 'navySplinter', hbMidM: 'navySplinter', hbBowM: 'navySplinter', bridgeM: 'navySplinter', mastPole: 'navySplinter' },
+    paint: { hbSternM: 'navySplinter', hbMidM: 'navySplinter', hbBowM: 'navySplinter', bridgeM: 'navySplinter', mastPole: 'navySplinter', ringS: 'navyGrey', ac30: 'navyGrey' }, // ([WP16e] her guns naval grey, not tank olive)
   },
   vizby: { // (a Visby-class corvette: an L hull under a faceted superstructure, a turbine and two diesels on two waterjets, a
     // helicopter deck aft) [WP5] ([WP9] armed: a 57 mm in a gun house on the bow, two twin anti-ship launchers (two, not the
