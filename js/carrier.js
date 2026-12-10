@@ -32,6 +32,13 @@ const CARRIER = {
   // ashore after divert s
   AI: { n: 2, cap: 3000, R: 8000, capV: 210, engage: 15000, bingo: 0.25, hp: 0.5, gap: 6, skill: 0.7, spool: 1.5, hold: 2500, holdR: 5000, strikeR: 60000, eyes: 15000, runs: 4, out: 5000, dive: 3200, strafeAlt: 250, pull: 550, aoa2: 0.22, slow: 120, bank: 1.05,
     pre: 4500, far: 3500, preAlt: 450, final: 2000, glide: 3.5, v: 70, aoa: 6, run: 80, divert: 120 },
+  // [C4] the computer's carriers (an AI ship with a flight deck: the Naval Range's carrier groups, a battle's): her CAP up
+  // from her first look; a strike of AI.n at the nearest enemy ship she knows of (her radars, her aircraft's eyes, her
+  // own lookouts, or the range controller's call) at most every `again` s; she keeps `stand`..`far` m off the enemy she
+  // knows of (opening at Full inside it, closing at Full past it, slow ahead between), and while she launches or takes
+  // aircraft aboard (a run on her deck, or one on her glide or lining up for it) she steams into the wind (the sea's wind:
+  // the way the swell comes from, SHIP.swellDir + 180°) at Full
+  FOE: { stand: 16000, far: 30000, again: 150, ops: 3 },
 };
 
 const Carrier = (() => {
@@ -663,7 +670,7 @@ const Carrier = (() => {
     let best = null;
     for (const C of F.vessels) {
       const cv = cvOf(C);
-      if (!cv || C.dead || C === v || C.body !== v.body) continue;
+      if (!cv || C.dead || C === v || C.body !== v.body || foeCv(C)) continue; // ([C4] never an enemy carrier's deck)
       for (const w of cv.wires) {
         if (!onDeck(C, w)) continue;
         const xs = cvWires(w.def), tx = xs[Math.min(2, xs.length - 1)], o = partPt(w, tx, w.def.h / 2), P = W3(C, o.x, o.y, partZ(w));
@@ -724,6 +731,11 @@ const Carrier = (() => {
   const wingUp = (W) => (W ? W.wing.filter((a) => !a.dead && a.ai && !a.ai.gone) : []);
   const hd3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
   const roomOn = (F) => !!(F && F.mp);
+  // [C4] the computer's carrier on the other side (an AI ship not ours); and what of hers the player is told: only the
+  // player's own carrier's words (an ally's or the enemy's carrier's go unsaid; the enemy's strikes have their own warning)
+  const foeCv = (C) => !!C && !!C.ai && !C.ai.ally;
+  const mine = (C) => !!C && !C.ai;
+  const sayC = (F, C, t, k) => { if (!C || mine(C)) say(F, t, k); };
   // a Hangar Deck's aircraft, once per flight: { kind, name, role, rows } (its pick can't change while she sails)
   function bayKinds(C) {
     const W = wingOf(C), cv = cvOf(C);
@@ -783,6 +795,32 @@ const Carrier = (() => {
     }
     return false;
   }
+  // ---- [C4] the computer's carriers: her orders, from her own think (ship.js, four times a second, a computer's ship with
+  // a flight deck): CAP up from her first look (while she has fighters aboard to send), a strike at the nearest enemy ship
+  // she knows of (strikeTarget: her radars, her lookouts, her aircraft's eyes, the range controller's call) once none of
+  // hers is out and CARRIER.FOE.again s have passed since the last. No orders in a room, going down, or adrift.
+  function aiThink(F, C) {
+    const cv = cvOf(C), a = C && C.ai;
+    if (!cv || !cv.bays.length || !a || a.down || a.role !== 'fight' || roomOn(F) || !shipUp(C, F)) return;
+    const W = wingOf(C), t = F.time || 0, K = CARRIER.FOE;
+    if (!W.cap && !W.capNo) { const b = bayFor(C, 'cap', t); if (b.bay || b.wait) W.cap = true; else W.capNo = true; } // (no fighters aboard: never asked again)
+    if (W.strike || wingUp(W).some((o) => o.ai.role === 'strike') || t - (W.strikeAt ?? -1e9) < K.again) return;
+    const T = strikeTarget(F, C);
+    if (!T) return;
+    const b = bayFor(C, 'strike', t);
+    if (!b.bay) return;
+    W.strike = true; W.left = AIK().n; W.strikeAt = t;
+    const me = F.active && (F.active.carrier || F.active);
+    if (me && (T === me || Ship.foe(C, me))) say(F, `Enemy carrier ${C.name} launching a strike: ${AIK().n} × ${b.k.name}`, 'warn');
+  }
+  // [C4] her deck busy with flying (a run on her catapults or ski jump, or one of hers on the glide or lining up for it):
+  // the computer's carrier steams into the wind for it (ship.js's helm)
+  function flyOps(C) {
+    const W = C && C.cvAI;
+    if (!W) return false;
+    if (W.runs.some((k) => k.state !== 'done')) return true;
+    return wingUp(W).some((o) => o.ai.op === 'final' || o.ai.op === 'deck' || (o.ai.op === 'rtb' && (o.ai.leg === 'pre' || o.ai.leg === 'gate')));
+  }
   // an aircraft of hers sent home (true: it was out; on the catapult still, struck below at once)
   function toHome(F, a) {
     const A = a.ai;
@@ -799,15 +837,17 @@ const Carrier = (() => {
       if (o === C || !o.sh || !o.afloat || o.dead || o.fate || o.remote || !Ship.foe(C, o)) continue;
       const d = hd3(C, o);
       if (d >= bd) continue;
-      if (seen.some((c) => c.ref === o) || (W && wingUp(W).some((a) => a.ai.op !== 'cat' && hd3(a, o) < AIK().eyes))) { bd = d; best = o; }
+      if (seen.some((c) => c.ref === o) || (W && wingUp(W).some((a) => a.ai.op !== 'cat' && hd3(a, o) < AIK().eyes)) || (C.ai && ((C.ai.seen && C.ai.tgt === o) || (W && W.cue === o)))) { bd = d; best = o; } // ([C4] a computer's carrier: also what her lookouts see and the range controller's call)
     }
     return best;
   }
   // the nearest hostile aircraft within AI.engage of her (and in sight of a's radar or eyes: no magic radar)
   function airThreat(F, C, a) {
     let best = null, bd = Infinity;
+    const H = foeCv(C); // ([C4] an enemy carrier's CAP: the player's own aircraft and ours (no bandits on our side), not only the AI's bandits)
     for (const o of F.vessels) {
-      if (o === a || o.dead || !o.ai || o.ai.down || !o.control || o.landed || o.remote || !Combat.isFighter(o) || !Ship.foe(C, o)) continue;
+      if (o === a || o.dead || !o.control || o.landed || o.remote || (o.ai && o.ai.down) || !Ship.foe(C, o)) continue;
+      if (H ? o.kind === 'drone' || !isAirKind(o.kind) || o.isDebris || o.hulk != null || o.afloat || (o.sh && o.sh.cv) || !(o.altitude() > 20) : !o.ai || !Combat.isFighter(o)) continue;
       if (hd3(C, o) > AIK().engage) continue;
       const d = hd3(a, o);
       if (d < bd) { bd = d; best = o; }
@@ -818,7 +858,7 @@ const Carrier = (() => {
   // or the ski jump (launcher: busy for you too), its engines at full power, the shot after AI.spool s. true: launched
   function launchAI(F, C, want) {
     const t = F.time || 0, b = bayFor(C, want, t), W = wingOf(C);
-    if (!b.bay) { if (!W.said[want] || t - W.said[want] > 30) { W.said[want] = t; say(F, `${want === 'cap' ? 'CAP' : 'Strike'}: ${b.why}`); } return false; }
+    if (!b.bay) { if (!W.said[want] || t - W.said[want] > 30) { W.said[want] = t; sayC(F, C, `${want === 'cap' ? 'CAP' : 'Strike'}: ${b.why}`); } return false; }
     const v = build(b.k.rows, b.k.name, 'plane');
     if (!v) return false;
     const L = launcher(F, C, v);
@@ -828,7 +868,7 @@ const Carrier = (() => {
     v.sas = 'off'; v.throttle = 1; v.ctl.v = v.ctl.h = v.ctl.r = 0;
     if (v.hasFlaps) v.flaps = 1;
     const sk = clamp(AIK().skill, 0, 1);
-    v.ai = { wing: true, ally: true, role: want, op: 'cat', t: 0, down: false, skill: sk, fuel0: v.totalFuel() || 0, mAt: -1e9, ph: 'in', relAt: -9, runs: 0, relErr: 0, slot: slotOf(W) };
+    v.ai = { wing: true, ally: !C.ai || !!C.ai.ally, team: C.ai ? C.ai.team : undefined, role: want, op: 'cat', t: 0, down: false, skill: sk, fuel0: v.totalFuel() || 0, mAt: -1e9, ph: 'in', relAt: -9, runs: 0, relErr: 0, slot: slotOf(W) }; // ([C4] her side's: ours (ally) for the player's carrier or an allied one, the enemy's for a hostile one's)
     v.carrier = C; v.bay = b.bay;
     b.bay.acN = ready(b.bay) - 1;
     catStep(runF(F, v), K, 0);
@@ -1020,7 +1060,8 @@ const Carrier = (() => {
       if (W.strike && W.left <= 0 && !up.some((a) => a.ai.role === 'strike')) W.strike = false;
     }
     let any = false;
-    for (const a of F.vessels) if (a.ai && a.ai.wing && !a.dead && !a.remote) { any = true; fly(F, a, dt); }
+    const me = F.active;
+    for (const a of F.vessels) if (a.ai && a.ai.wing && !a.dead && !a.remote) { if (!foeCv(a.carrier) || (me && hd3(a, me) < CARRIER.FOE.far)) any = true; fly(F, a, dt); } // ([C4] an enemy carrier's only within FOE.far of you)
     // (the time warp held at 1× while her aircraft fly: their stick is a frame's, and the launches and the glide are hers)
     if (any && F.warpIdx > 0 && typeof F.setWarp === 'function') { F.setWarp(0); if (t - cvHud.warpAt > 10) { cvHud.warpAt = t; say(F, 'Time warp held at 1× while her aircraft are up'); } }
   }
@@ -1032,7 +1073,7 @@ const Carrier = (() => {
     A.gone = true; a.kin = false; A.rail = null; a.aiFire = false;
     if (!A.down && !a.dead && typeof Combat !== 'undefined') Combat.aiDown(a, F);
     const C = a.carrier;
-    say(F, `${C ? `${C.name}'s ` : ''}${a.name} lost`, 'warn');
+    sayC(F, C, `${C ? `${C.name}'s ` : ''}${a.name} lost`, 'warn'); // ([C4] an enemy's: "Bandit shot down!" is Combat.aiDown's)
     return false;
   }
   function fly(F, a, dt) {
@@ -1050,7 +1091,7 @@ const Carrier = (() => {
     // bingo: fuel, its weapons spent, or shot about
     if (A.op !== 'rtb' && A.op !== 'climb') {
       const fuel = A.fuel0 > 0 ? a.totalFuel() / A.fuel0 : 1, hurt = strength(a) < AIK().hp, out = !armed(a, A.role);
-      if ((fuel < AIK().bingo || hurt || (out && A.role === 'cap')) && toHome(F, a)) say(F, `${a.name}: ${hurt ? 'hit' : fuel < AIK().bingo ? 'bingo fuel' : 'out of ammunition'}, coming home`);
+      if ((fuel < AIK().bingo || hurt || (out && A.role === 'cap')) && toHome(F, a)) sayC(F, C, `${a.name}: ${hurt ? 'hit' : fuel < AIK().bingo ? 'bingo fuel' : 'out of ammunition'}, coming home`);
     }
     if (A.op === 'climb') { // (off the deck: straight ahead and up, gear and flaps in, then to its station)
       a.aiFire = false;
@@ -1070,9 +1111,9 @@ const Carrier = (() => {
     if (A.op === 'strike') {
       if ((A.lookT = (A.lookT || 0) - dt) <= 0) { A.lookT = 2; A.tgt = strikeTarget(F, C); }
       const T = A.tgt;
-      if (!T || T.dead || T.fate) { a.aiFire = false; if (A.runs > 0 || A.relAt > 0) { if (toHome(F, a)) say(F, `${a.name}: target gone, coming home`); return; } orbit(a, F, dt, C, AIK().holdR + 1500 * A.slot, AIK().hold + 400 * A.slot, 190); return; }
-      if (!armed(a, 'strike') && !(a.parts.some((p) => p.def.weapon && p.def.weapon.kind === 'gun' && p.ammo > 0) && A.runs < AIK().runs)) { if (toHome(F, a)) say(F, `${a.name}: strike done, coming home`); return; }
-      if (A.runs >= AIK().runs) { if (toHome(F, a)) say(F, `${a.name}: strike done, coming home`); return; }
+      if (!T || T.dead || T.fate) { a.aiFire = false; if (A.runs > 0 || A.relAt > 0) { if (toHome(F, a)) sayC(F, C, `${a.name}: target gone, coming home`); return; } orbit(a, F, dt, C, AIK().holdR + 1500 * A.slot, AIK().hold + 400 * A.slot, 190); return; }
+      if (!armed(a, 'strike') && !(a.parts.some((p) => p.def.weapon && p.def.weapon.kind === 'gun' && p.ammo > 0) && A.runs < AIK().runs)) { if (toHome(F, a)) sayC(F, C, `${a.name}: strike done, coming home`); return; }
+      if (A.runs >= AIK().runs) { if (toHome(F, a)) sayC(F, C, `${a.name}: strike done, coming home`); return; }
       if (hd3(a, T) > 16000) { a.aiFire = false; steer(a, F, dt, T, 1500, 220); return; }
       if (a.parts.some((p) => p.def.weapon && p.def.weapon.kind === 'bomb' && p.ammo > 0 && !p.broken)) { Ship.flyStriker(a, F, dt); guard(a); } // (bombs: the Naval Range's strikers' attack)
       else strafe(a, F, dt, T);
@@ -1091,7 +1132,7 @@ const Carrier = (() => {
       a.ai.op = 'orphan'; a.ai.orphAt = t; a.ai.at = { x: a.x, y: a.y, z: a.z }; a.aiFire = false; n++;
     }
     if (W) W.runs.length = 0;
-    if (n) say(F, `${n} of ${C ? `the ${C.name}'s` : 'her'} aircraft have nowhere to land: diverting ashore`, 'warn');
+    if (n) { if (foeCv(C)) say(F, `The enemy ${C.name}'s ${n} aircraft have nowhere to land: they turn for home`); else sayC(F, C, `${n} of ${C ? `the ${C.name}'s` : 'her'} aircraft have nowhere to land: diverting ashore`, 'warn'); }
   }
   // ---- home (plan §3.6 recovery): to the point AI.pre m astern of her third wire at AI.preAlt, then the gate AI.final m
   // astern on the glide; there, with the glide clear, on rails. Her lane's frame (part space): T (the third wire's spot
@@ -1108,7 +1149,7 @@ const Carrier = (() => {
     const A = a.ai, K = AIK(), Lf = laneFrame(C), tg = Math.tan((K.glide * Math.PI) / 180);
     a.aiFire = false;
     if (!Lf) { // (no wires left to take it: it ditches alongside her, the pilot picked up)
-      if (hd3(a, C) < 1500) { A.landed = true; a.kin = false; a.dead = true; if (typeof FX !== 'undefined' && FX.splash) FX.splash(a.body, { x: a.x, y: a.y, z: a.z }, upOf(a, v3()), 8); say(F, `${a.name}: no wires working on the ${C.name}: ditched alongside her, the pilot picked up`, 'warn'); return; }
+      if (hd3(a, C) < 1500) { A.landed = true; a.kin = false; a.dead = true; if (typeof FX !== 'undefined' && FX.splash) FX.splash(a.body, { x: a.x, y: a.y, z: a.z }, upOf(a, v3()), 8); sayC(F, C, `${a.name}: no wires working on the ${C.name}: ditched alongside her, the pilot picked up`, 'warn'); return; }
       steer(a, F, dt, C, 400, 180); return;
     }
     const D = W3(C, Lf.T.x, Lf.T.y, Lf.T.z, v3()), deck = Math.hypot(D.x, D.y, D.z) - a.body.radius; // (her deck's height over the sea at her wires)
@@ -1163,7 +1204,7 @@ const Carrier = (() => {
     if (A.op === 'final') {
       R.u += (K.v - R.u) * Math.min(1, h / 3);
       R.s -= R.u * h;
-      if (R.s <= 0) { R.s = 0; A.op = 'deck'; R.wireN = 3; R.u0 = R.u; if (a === F.active || hd3(a, F.active || a) < 3000) { cvHud.msg = `${a.name}: WIRE 3`; cvHud.msgAt = F.time || 0; cvHud.v = F.active; } }
+      if (R.s <= 0) { R.s = 0; A.op = 'deck'; R.wireN = 3; R.u0 = R.u; if (mine(C) && (a === F.active || hd3(a, F.active || a) < 3000)) { cvHud.msg = `${a.name}: WIRE 3`; cvHud.msgAt = F.time || 0; cvHud.v = F.active; } }
       const k = R.s / R.s0;
       _rp.x = T.x - ln.x * R.s + R.off.x * k; _rp.y = T.y - ln.y * R.s + R.s * tg + R.hS + R.off.y * k; _rp.z = T.z - ln.z * R.s + R.off.z * k;
       vz = -R.u * tg;
@@ -1200,7 +1241,7 @@ const Carrier = (() => {
     if (W) { W.wing = W.wing.filter((o) => o !== a); W.runs = W.runs.filter((k) => k.v !== a); }
     if (C) stow(F, a, turn, true);
     else a.dead = true;
-    if (turn && C) say(F, `${a.name} recovered aboard the ${C.name}: ready again in ${(a.bay && a.bay.def.airGroup.turn) || CARRIER.TURN} s`);
+    if (turn && C) sayC(F, C, `${a.name} recovered aboard the ${C.name}: ready again in ${(a.bay && a.bay.def.airGroup.turn) || CARRIER.TURN} s`);
   }
   // the AIR line (the helm panel; the touch pad's badge): her aircraft ready of those aboard, CAP and strike up, a busy
   // catapult's reset
@@ -1273,6 +1314,7 @@ const Carrier = (() => {
     owns, key, launch, take, back, stow, park, unpark, leave, takeBack, catStep, fired, step, lost, lastFlight, endLastFlight, forSave, frame, alarm, alertText, // deck ops [C2]
     left, aboard, aidOf, drawAid, trackAt, standH, ready, // (the HUD's and the tests')
     order, airText, strikeTarget, airThreat, wingOf, bayFor, // ai [C3]
+    aiThink, flyOps, // [C4] (the computer's carriers: ship.js's think and helm)
     helm, padOpen, // hud [C3]
     get hud() { return cvHud; },
   };

@@ -48,7 +48,7 @@
 | Own plane in MP | **Yes**, as a second craft (`c`), exactly like a bay drone. One at a time. It books no death, kill or ticket. Sandbox rooms and naval battles | The protocol already exists (mp.js:1250-1294). |
 | AI planes in MP | **No.** CAP and STRIKE are hidden or refused ("No AI aircraft in a room") | CLAUDE.md invariant: AI is off in any room. Same `mpLive()` test as ship.js:6543. |
 | Where AI planes work | **Sandbox** (solo: CAP meets Settings → Targets Hostile bandits, strike meets any hostile ship), **Naval Range** (CAP meets the strike waves, strike sinks wave ships and Practice targets), **Naval Practice** (if the player brings a carrier) | These already have hostile air and sea. |
-| Enemy AI carriers | **Not in this update** (ROADMAP entry) | Keeps it small. The Naval Range's Hostile waves already send strike aircraft. |
+| Enemy AI carriers | ~~Not in this update~~ **Built in C4** (the stage list moved them in): a carrier group on the Naval Range from wave 4, and any computer's carrier flies her wing on her own side (HANDBOOK ch. 12 §9) | The Naval Range's Hostile waves already send strike aircraft; C3's per-carrier wing code ran a hostile carrier with a side flag. |
 | AI helicopters | No (no helicopter AI exists). The player can fly a helicopter from the wing | |
 | Ski-jump | Yes, one of the two stock carriers uses it | Gives the two carriers different launch styles (and different air wings). |
 | Tailhook | **Optional plane part**. Without one, the old static-carrier rule applies (throttle back) | "Control first": no old plane is locked out. It gives the stock navy planes a reason to differ. |

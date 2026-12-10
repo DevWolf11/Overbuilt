@@ -2722,12 +2722,18 @@ const Builder = {
   // The Radar row (any kind with a radar part or radar missiles aboard): the best radar's kind, reach and cover, amber
   // when nothing aboard guides the radar missiles; and the Fit a radar button while that holds.
   renderRadar(R, ps) {
-    const row = $('#s-radar-row'), fix = $('#s-fix'), on = !!R && (R.missiles || ps.some((p) => p.def.radarSet));
+    const row = $('#s-radar-row'), fix = $('#s-fix'), on = !!R && (R.missiles || !!R.sea || ps.some((p) => p.def.radarSet));
     if (row.hidden !== !on) row.hidden = !on;
     const need = !!this.ctrl && !!R && R.missiles && !R.guiding;
     if (fix.hidden !== !need) fix.hidden = !need;
     if (!on) return;
-    const b = R.best, dd = $('#s-radar');
+    const b = R.best, dd = $('#s-radar'), N = R.sea;
+    if (N && !b && !R.missiles) { // ([C4] a ship's own radars: air and surface search, fire control; amber when her SAM cells have no fire-control radar)
+      const km = (m) => `${+(m / 1000).toFixed(1)} km`, bits = [N.air ? `air ${km(N.air)}` : '', N.surf ? `surface ${km(N.surf)}` : '', N.fc ? `fire control${N.fc > 1 ? ' ×' + N.fc : ''}` : ''].filter(Boolean);
+      dd.textContent = bits.length ? bits.join(' · ') : 'none';
+      dd.className = N.cells && !N.fc ? 'warnv' : '';
+      return;
+    }
     dd.textContent = b ? `${b.kind} ${b.range / 1000} km ${b.cone >= 180 ? 'all round' : '±' + b.cone + '°'}${R.tail ? ' · tail' : ''}` : R.tail ? 'tail only' : 'none';
     dd.className = R.missiles && !R.guiding ? 'warnv' : '';
   },

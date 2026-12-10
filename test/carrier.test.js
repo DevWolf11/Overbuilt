@@ -11,12 +11,15 @@
 // 4. her air wing (C3): CAP off her catapults (their resets hers and yours alike) taking on a bandit, strikes from both
 //    carriers sinking or stopping a boat, recall down the glide on rails onto her wires and below, a loss and its relief,
 //    her side's safety, a room's refusal and a save with them up.
-// (The carriers' own weapons and the computer's carriers come with C4, multiplayer with C5.)
+// 5. her own weapons and the computer's carriers (C4): the builder's Radar row for a ship, a computer's carrier with her
+//    air wing on the enemy's side (CAP, a strike on our ship, into the wind to fly, standing off), a room's quiet, and
+//    the Naval Range's carrier group with wave 4: called our place, sunk, her aircraft gone.
+// (Multiplayer comes with C5.)
 //   node test/carrier.test.js
 const G = require('./lib/game.js');
 const ctx = G.load({ earth: false });
 const R = (c) => G.run(ctx, c);
-const t = G.checks('carriers: catalogue, hull and builder (C1), deck operations (C2), her air wing (C3)');
+const t = G.checks('carriers: catalogue, hull and builder (C1), deck operations (C2), her air wing (C3), her weapons and the computer\'s carriers (C4)');
 const D = 180 / Math.PI;
 
 // ================================================================ 1. the catalogue
@@ -290,6 +293,54 @@ const sv = RB(`(() => { Math.random = mulberry32(8); const [F, C] = cvWorld(); C
   const save = JSON.parse(JSON.stringify(Flight.serialize.call(F))); const rows = save.vessels.flatMap((o) => o.parts || []).filter((q) => q && q.type === 'hangarDeck');
   return { n, up, back: rows.reduce((s, q) => s + (q.acN ?? 6), 0), vessels: save.vessels.length }; })()`);
 t(`a save with her CAP up puts both back in their hangars (${sv.back} aboard in the save; her alone saved)`, sv.up === 2 && sv.back === sv.n + 2 && sv.vessels === 1, sv);
+
+// ================================================================ 5. her own weapons and the computer's carriers (C4)
+// Her weapons are the naval ones every ship has (close-in guns, SAM cells, anti-ship missiles, the naval radars): the
+// builder's Radar row now shows a ship's own radars (it read "Radar: none" in amber with a Fit a radar button on every
+// ship with SAM cells). A computer's carrier (Ship.aiSpawn of a carrier, role 'fight') runs her air wing on the
+// enemy's side: CAP from her first look, a strike at the nearest of our ships she knows of, into the wind at Full while
+// she launches or recovers, CARRIER.FOE.stand..far off; her aircraft bandits to us and friends to her. On the Naval
+// Range a carrier group comes with wave 4 (the waves before it as they were), the controller calling our place to her;
+// sunk, her aircraft divert and are gone.
+const rs = R(`['nimits', 'kusnetsoff', 'arley', 'cyclon', 'fs35'].map((k) => { const s = radarSummary(partsFromDesign(templateRows(TEMPLATES[k]))); return [k, s.missiles, s.guiding, s.best && s.best.kind, s.sea ? [s.sea.air, s.sea.surf, s.sea.fc, s.sea.cells].join('/') : null]; })`);
+t('the builder\'s Radar row for a ship: her own air and surface search and fire control (the Nimits 18/14 km, one FC, two cell blocks), never a plane\'s "missiles with no radar" (no Fit a radar); a gunboat with no radar none; a jet as before',
+  JSON.stringify(rs) === JSON.stringify([['nimits', false, false, null, '18000/14000/1/2'], ['kusnetsoff', false, false, null, '18000/14000/1/2'], ['arley', false, false, null, '18000/14000/1/2'], ['cyclon', false, false, null, null], ['fs35', true, true, 'AESA', null]]), rs);
+RB(`var foeWorld = (key, d, kn) => { Math.random = mulberry32(21); Ship.aiSeed(21); const F = world(), P = F.start('arley', 6000); go(F, 2); if (kn) steam(P, kn); // (east of the islands: open sea)
+    const E = Ship.aiSpawn(F, key || 'kusnetsoff', { e: 6000 + d, z: 0, yaw: Math.PI }, { role: 'fight', skill: 0.6 }); return [F, P, E]; };
+  var wingOf3 = (E) => (E.cvAI ? E.cvAI.wing.filter((a) => !a.dead && !a.ai.gone) : []);
+  var windDeg = () => ((SHIP.swellDir + 180) % 360 + 360) % 360;`);
+const fw = RB(`(() => { const [F, P, E] = foeWorld('kusnetsoff', 7000); for (const p of P.parts) if (p.def.weapon) p.ammo = 0; P.parts.forEach((p) => { p.hp = 1e9; });
+  let asm = 0, ops = [], states = new Set();
+  go(F, 70, (F, f) => { for (const m of Combat.S.shots) if (m.owner === E && m.k === 'missile' && m.asm && !m._c4) { m._c4 = 1; asm++; } states.add(E.ai.state);
+    if (f % 30 === 0 && E.ai.state === 'flyops' && E.sh.hold != null) ops.push(Math.round(((E.sh.hold * 180 / Math.PI) % 360 + 360) % 360)); });
+  const W = wingOf3(E);
+  return { air: JSON.stringify(E.airChoice), ciws: E.sh.ciwsOn, asm, states: [...states], ops: [...new Set(ops)], wind: windDeg(), cap: !!(E.cvAI && E.cvAI.cap), wing: W.map((a) => a.name + ':' + a.ai.role),
+    side: W.length ? { ally: W.some((a) => a.ai.ally), fighter: W.every((a) => Combat.isFighter(a)), ourFoe: W.every((a) => Ship.foe(P, a)), hers: W.some((a) => Ship.foe(E, a) || Ship.foe(a, E)), byMe: W.some((a) => Combat.byMe(a, F)) } : null, log: F.log.slice(-6) }; })()`);
+t(`a computer's Kusnetsoff 7 km off: her template's air wing (${fw.air}), her close-in guns on, her anti-ship missiles at our ship (${fw.asm} in 70 s), her CAP up (${fw.wing.join(', ')})`,
+  fw.air === '[{"key":"sugoi33"}]' && fw.ciws && fw.asm >= 1 && fw.cap && fw.wing.length >= 1 && fw.wing.every((w) => /^Sugoi-33:/.test(w)), fw);
+t(`...her aircraft the enemy's: bandits to us (Combat.isFighter, our foes), never her foes nor ours by credit (Combat.byMe); she launched into the wind (her helm ${fw.ops.join(', ')}° while flying, the wind from ${fw.wind}°) and stood off (${fw.states.join(', ')})`,
+  !!fw.side && !fw.side.ally && fw.side.fighter && fw.side.ourFoe && !fw.side.hers && !fw.side.byMe && fw.ops.length >= 1 && fw.ops.every((h) => Math.abs(((h - fw.wind + 540) % 360) - 180) <= 1) && fw.states.includes('flyops') && fw.states.includes('open'), fw);
+const sk = RB(`(() => { const [F, P, E] = foeWorld('kusnetsoff', 18000, 15); let first = null, said = null;
+  go(F, 300, (F) => { if (said == null && F.log.some((m) => /Enemy carrier Admiral Kusnetsoff launching a strike/.test(m))) said = F.time; if (first == null && P.lastHitBy && P.lastHitBy.ai && P.lastHitBy.ai.wing) first = F.time; if (first != null && F.time - first > 60) return false; });
+  return { said, first, by: P.lastHitBy && P.lastHitBy.name, fate: P.fate || null, holes: +P.parts.reduce((s, p) => s + (p.holes ? p.holes.reduce((q, h) => q + h.a, 0) : 0), 0).toFixed(1), d: Math.round(Math.hypot(E.x - P.x, E.y - P.y, E.z - P.z)), st: E.ai.state }; })()`);
+t(`...18 km off, she sends a strike at our Arley ("launching a strike" at ${sk.said != null ? sk.said.toFixed(0) : '-'} s): Sugoi-33 bombs on her at ${sk.first != null ? sk.first.toFixed(0) : '-'} s (${sk.fate || sk.holes + ' m² of holes'}), the carrier keeping ${sk.d} m off`,
+  sk.said != null && sk.first != null && sk.by === 'Sugoi-33' && (sk.fate || sk.holes > 0) && sk.d > 12000, sk);
+const rm = RB(`(() => { const [F, P, E] = foeWorld('kusnetsoff', 9000); F.mp = { room: true }; go(F, 20); F.mp = null; return { cap: !!(E.cvAI && E.cvAI.cap), up: wingOf3(E).length }; })()`);
+t('...in a room a computer\'s carrier orders nothing (none would be there: the AI is off in rooms)', !rm.cap && rm.up === 0, rm);
+const nr = RB(`(() => { Math.random = mulberry32(31); Ship.aiSeed(31); SET.targets = 'hostile'; const F = world(); F.navalRange = true; const P = F.start('arley', 6000); P.parts.forEach((p) => { p.hp = 1e9; }); for (const p of P.parts) if (p.def.weapon) p.ammo = 0;
+  go(F, 2); const pre = [];
+  for (let w = 1; w <= 3; w++) { let g = 0; while (!(Ship.naval && Ship.naval.wave >= w && Ship.naval.left.length) && g++ < 90) go(F, 1); pre.push(!!Ship.naval.cv); for (const v of Ship.naval.left.slice()) { v.lastHitBy = P; Ship.doom(v, F, 'sunk', P); } go(F, 2); }
+  let g = 0; while (!Ship.naval.cv && g++ < 90) go(F, 1);
+  const C = Ship.naval.cv, wave = Ship.naval.wave; if (!C) { SET.targets = 'off'; return { pre, wave, C: null, log: F.log.slice(-5) }; }
+  const esc = Ship.aiShips.filter((v) => v.ai.lead === C).map((v) => v.ai.key), d0 = Math.round(Math.hypot(C.x - P.x, C.y - P.y, C.z - P.z));
+  let strike = null; go(F, 60, (F) => { if (strike == null && C.cvAI && C.cvAI.wing.some((a) => a.ai.role === 'strike')) strike = F.time; });
+  const cue = !!(C.cvAI && C.cvAI.cue === P), up = wingOf3(C).length, d0r = CARRIER.AI.divert; CARRIER.AI.divert = 5;
+  C.lastHitBy = P; Ship.doom(C, F, 'sunk', P); go(F, 12); CARRIER.AI.divert = d0r;
+  const left = F.vessels.filter((a) => a.ai && a.ai.wing && !a.dead).length, kos = Ship.naval.kos; SET.targets = 'off'; go(F, 1.5);
+  return { pre, wave, C: C.ai.key, esc, d0, strike: strike != null, cue, up, left, kos, said: F.log.some((m) => /enemy carrier group/.test(m)), turned: F.log.some((m) => /nowhere to land: they turn for home/.test(m)), gone: !Ship.naval && !F.vessels.some((a) => a.ai && a.ai.wing && !a.dead) }; })()`);
+t(`the Naval Range (Hostile): no carrier with waves 1-3 (${nr.pre.join(', ')}); with wave ${nr.wave} a ${nr.C} and her escort (${(nr.esc || []).join(', ')}) ${nr.d0} m off, told; the controller calls our place to her (${nr.cue}) and her strike is up within 60 s (${nr.up} of hers up)`,
+  nr.pre.every((x) => x === false) && nr.wave === 4 && nr.C === 'kusnetsoff' && nr.esc.join() === 'arley' && nr.d0 > 14000 && nr.said && nr.cue && nr.strike, nr);
+t(`...sunk: counted (${nr.kos} sunk in all), her aircraft turn for home and are gone (${nr.left} left); targets off: the range and all of it gone`, nr.kos === 7 && nr.turned && nr.left === 0 && nr.gone, nr);
 
 // the gates: an old ship's flight never opens Combat.S.cv nor calls into carrier.js, and the same flight in a game
 // without carrier.js ends exactly where it does

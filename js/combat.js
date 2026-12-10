@@ -1522,7 +1522,7 @@ const Combat = (() => {
       }
       // enemy fighters in hostile mode: two at a time
       if (hostile() && !F.destroyed) {
-        const alive = F.vessels.filter((o) => isFighter(o) && !o.ai.strike && !o.ai.down && o.control && !o.dead); // ([WP10] the Naval Range's strike aircraft aren't this range's: its own two still come)
+        const alive = F.vessels.filter((o) => isFighter(o) && !o.ai.strike && !o.ai.wing && !o.ai.down && o.control && !o.dead); // ([WP10] the Naval Range's strike aircraft aren't this range's: its own two still come; [C4] nor an enemy carrier's aircraft)
         S.fighterT -= dt;
         if (alive.length < 2 && S.fighterT <= 0 && (v.kind === 'tank' ? flying : !v.landed && !(v.kind === 'drone' && v.carrier))) { // (a tank's own bay drone is the tank's: no jets for it, review P5-MODES-2)
           const b = spawnFighter(F); S.fighterT = 45;

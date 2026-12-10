@@ -181,7 +181,12 @@ const SHIP = {
     // controller calls her place to it every `call` s until it sees her. A Practice ship comes back only where nothing
     // lies within `clear` m. The time warp is held at 1× while a Hostile wave's ship is within warpR m of her or sees her
     // within its weapons' reach, or a strike aircraft is within strikeR m
-    spawn: [6500, 10500], margin: 1200, near: 1.25, detour: 1.8, call: 30, clear: 200, warpR: 4000, strikeR: 12000 },
+    spawn: [6500, 10500], margin: 1200, near: 1.25, detour: 1.8, call: 30, clear: 200, warpR: 4000, strikeR: 12000,
+    // [C4] an enemy carrier group with wave `from` (beside its ships, never one of them: the waves come on as before), and
+    // with every `every`th wave after once she is gone; the groups in turn (`groups`: the carrier, then her escorts in
+    // column astern), `d` m out (the first of these with open water and a way to her), the range's controller calling her
+    // place to the carrier every `call` s (her strikes' target: CARRIER.FOE)
+    cv: { from: 4, every: 3, groups: [['kusnetsoff', 'arley'], ['nimits', 'arley', 'olivar']], d: [24000, 20000, 16000] } },
   STRIKE: { alt: 300, low: 60, lowR: 3000, rel: 800, every: 180, max: 2, v: 210, err: [55, 30] }, // strike aircraft: run in at alt m, low for the last lowR m, release at rel m; one every `every` s, at most max; [WP10] its run at v m/s (the bombs' fall from low at v carries them about rel m); [WP10 review] one bomb a pass, let go off by about err m along its run (worst..best: the wave's skill)
   // [WP10 review] the sea round the Naval Range for the computer's ships' ways: depths on a `cell` m lattice over (e, z)
   // from (e0, z0), w × h cells, `slice` looked up a frame; a cell deeper than `deep` m is open water (dearer beside the shallows)
@@ -5727,6 +5732,7 @@ const Ship = (() => {
       torp: null, retreat: false, smokeAt: -9, avoid: null, want: null, telAt: -9, loop: o.loop || null, wp: 0, wave: o.wave || 0, slot: o.slot || 0, lead: o.lead || null, course: o.course || null,
       path: null, pathAt: -99, pi: 0, wayTo: null, away: null, awayAt: -99, stuckT: 0, backUntil: -9, burstAt: -99 }; // ([WP10 review] her way by sea, a retreat's open water, aground or pinned, her automatic guns' bursts)
     if (v.ai.loop) { const L = v.ai.loop; v.ai.wp = Number.isFinite(L.wp) ? L.wp : 0; }
+    if (v.sh.cv && typeof Carrier !== 'undefined') v.airChoice = Carrier.cleanAir(T.t.air, v.parts); // [C4] (a computer's carrier: her template's air wing)
     ciwsOn(v, v.ai.role === 'fight'); // ([WP10 review] a Practice target's close-in gun stays off: they never fire)
     if (T.top == null) T.top = topOf(v, _ot).h; // (her masthead over the water: how far off a wave comes, beyond the horizon)
     F.vessels.push(v);
@@ -5883,6 +5889,7 @@ const Ship = (() => {
     helm(v, F, now);
     if (a.down) return; // [WP10b] (a battle's ship given up adrift: her helm put her out of action)
     weapons(v, F, now);
+    if (S.cv && typeof Carrier !== 'undefined') Carrier.aiThink(F, v); // [C4] (a computer's carrier: her air wing's orders)
   }
   // round her loop's waypoints (16 to a lap) at its speed, the next one when within a quarter of the loop's radius
   const LOOPN = 16;
@@ -6365,6 +6372,7 @@ const Ship = (() => {
       hdg = a.away ? seaWay(v, a.away, now) : from ? wrapAngle(bearingTo(v, S, from) + Math.PI) : psi; tel = 4; a.state = 'retreat';
       if (now - a.smokeAt >= 1 && Combat.S.smoke.length < 60) { a.smokeAt = now; smokeAstern(v); }
     } else if (a.nb && battleHelm(v, F, now, psi, T, BH)) { hdg = BH.hdg; tel = BH.tel; // [WP10b] (the Naval Practice battle's orders: a zone held, the column, the side's goal)
+    } else if (S.cv && typeof Carrier !== 'undefined' && cvHelm(v, F, now, T, BH)) { hdg = BH.hdg; tel = BH.tel; // [C4] (a computer's carrier: into the wind for flying, else standing off)
     } else if (T && a.seen) { // (her range: between gunK × her reach, closing at Full (Flank while far off), opening at Full, broadside at Half)
       const P = T.def ? Combat.targetCentre(T) : T, b = bearingTo(v, S, P), d = a.D, R = a.reach;
       if (d > AIC.gunK[1] * R) { hdg = seaWay(v, P, now); tel = d > 1.5 * AIC.gunK[1] * R ? 4 : 3; a.state = 'close'; }
@@ -6402,6 +6410,22 @@ const Ship = (() => {
     // waterjets not at all: an allied Vizby in column, her engines stopped as she closed on her lead, coasted at 7 m/s
     // onto your ship's quarter with her helm hard over and her heading still swinging the other way)
     order(v, hdg, tel, F);
+  }
+  // [C4] a computer's carrier (not in a battle: its orders rule there): into the wind at CARRIER.FOE.ops while she launches
+  // or takes aircraft aboard (Carrier.flyOps); else CARRIER.FOE.stand..far m off the enemy she knows of (the ship she sees,
+  // the range controller's call, where she saw one last within two minutes): opening at Full inside it, closing at Full
+  // past it, Slow ahead into the wind between, as with nothing known. The wind: where the swell comes from
+  const windHdg = () => wrapAngle((SHIP.swellDir + 180) * DEG);
+  function cvHelm(v, F, now, T, o) {
+    const a = v.ai, S = v.sh, K = CARRIER.FOE, wind = windHdg();
+    if (Carrier.flyOps(v)) { o.hdg = wind; o.tel = K.ops; a.state = 'flyops'; return true; }
+    const W = v.cvAI, cue = W && W.cue && !W.cue.dead && !W.cue.fate ? W.cue : null;
+    const P = T && a.seen ? (T.def ? Combat.targetCentre(T) : T) : cue || (a.tLast && now - a.tSeen < 120 ? a.tLast : null);
+    const d = P ? hdist(P, v) : Infinity;
+    if (P && d < K.stand) { along(v, S, bearingTo(v, S, P) + Math.PI, 3000, _ap); o.hdg = seaWay(v, _ap, now); o.tel = 3; a.state = 'open'; }
+    else if (P && d > K.far) { o.hdg = seaWay(v, P, now); o.tel = 3; a.state = 'close'; }
+    else { o.hdg = wind; o.tel = 1; a.state = 'station'; }
+    return true;
   }
   // [WP10b] open water (her draft and 3 m more under her) 300 and 600 m along heading h, in her battle's area
   const OW = v3(), _ow = { e: 0, z: 0 };
@@ -6685,6 +6709,7 @@ const Ship = (() => {
     if (a.nb) { if (a.nb === AIS.B) battleDown(v, F, by); return; } // [WP10b] (a Naval Practice battle's ship: its tickets, the credit, the feed, back later)
     if (!R || !R.mine.has(v)) return;
     if (me) { R.kos++; const A = F.active; if (A) R.best = Math.max(R.best, hdist(A, v)); }
+    if (v === R.cv) say(F, `The enemy carrier ${v.name} is going down: another group comes with a later wave`, 'kill'); // [C4]
     if (R.mode === 'practice') R.dead.push({ key: a.key, role: a.role, loop: a.loop, at: now + RANGE.back });
     else if (R.left.includes(v)) {
       R.left = R.left.filter((o) => o !== v);
@@ -6731,6 +6756,8 @@ const Ship = (() => {
       }
       if (R.mode === 'hostile' && !F.destroyed) {
         if (!R.left.length && now >= R.waveAt) nextWave(F, R);
+        if (R.cv && (R.cv.dead || R.cv.fate || (R.cv.ai && R.cv.ai.down))) { R.cvNext = R.wave + RANGE.cv.every; R.cv = null; } // [C4] (her group gone with her: the next with a later wave)
+        if (!R.cv && R.wave >= R.cvNext && typeof Carrier !== 'undefined') { R.cvNext = cvGroup(F, R) ? Infinity : R.wave + 1; } // (none could come: with the next wave)
         // ([WP10 review] the range's controller calls her place to the wave until one of its ships sees her)
         if (R.left.length && now >= R.callAt) {
           R.callAt = now + RANGE.call;
@@ -6740,6 +6767,7 @@ const Ship = (() => {
             if (c2) for (const o of R.left) if (o.ai && o.ai.course) { o.ai.course = c2; o.ai.wp = 0; }
           }
         }
+        if (R.cv && now >= (R.cvCall ?? 0)) { R.cvCall = now + RANGE.call; const me = F.active && (F.active.carrier || F.active); Carrier.wingOf(R.cv).cue = me && !me.fate && !me.dead ? me : null; } // [C4] (the controller calls her place to the carrier too: her strikes' target)
         R.strikers = R.strikers.filter((o) => !o.dead && o.ai && !o.ai.down && o.control);
         if (R.wave >= 2 && now >= R.strikeAt) {
           R.strikeAt = now + STR.every;
@@ -6799,7 +6827,7 @@ const Ship = (() => {
     if (mpLive() || !F || !F.vessels) return false;
     const N = NR(), now = clockOf(F);
     AIS.rnd = typeof mulberry32 === 'function' ? mulberry32(5150 + ((now * 10) | 0)) : Math.random;
-    const R = (AIS.R = { mode, me: F.active.carrier || F.active, kos: 0, best: 0, wave: 0, waveAt: now + RANGE.first, strikeAt: Infinity, callAt: Infinity, left: [], dead: [], strikers: [], mine: new Set() });
+    const R = (AIS.R = { mode, me: F.active.carrier || F.active, kos: 0, best: 0, wave: 0, waveAt: now + RANGE.first, strikeAt: Infinity, callAt: Infinity, left: [], dead: [], strikers: [], mine: new Set(), cv: null, cvNext: RANGE.cv.from, cvN: 0 }); // ([C4] cv: the enemy carrier out, cvNext: the wave her group comes with)
     AIS.last = null; // ([WP10 review] the last range's tally, kept for the end screen once it is reset: Ship.tally)
     if (mode === 'practice') {
       const h = hulk(F, R);
@@ -6879,12 +6907,39 @@ const Ship = (() => {
     const Lp = R.left[0] ? ezOf(R.left[0], { e: 0, z: 0 }) : { e: e0, z: z0 };
     say(F, `Wave ${n}: ${R.left.length} ship${R.left.length === 1 ? '' : 's'} from the ${compass(P, Lp)}, ${fmt.dist(Math.hypot(Lp.e - P.e, Lp.z - P.z))} off`, 'warn');
   }
+  // [C4] an enemy carrier group (RANGE.cv's next, in turn): out of sight RANGE.cv.d m off where the sea allows (waveSpot,
+  // as a wave's), the carrier first and her escorts in column astern, the wave's skill; hers, not the wave's (R.cv, and
+  // R.mine for the tally): the waves come on without waiting for her
+  function cvGroup(F, R) {
+    const N = NR(), C = RANGE.cv, keys = C.groups[R.cvN++ % C.groups.length], me = F.active && (F.active.carrier || F.active);
+    const P = me ? ezOf(me, { e: N.e, z: 0 }) : { e: N.e, z: 0 }, s = Math.min(0.9, 0.1 + 0.1 * R.wave);
+    let sp = null;
+    for (const d of C.d) if ((sp = waveSpot(P, d))) break;
+    let e0, z0, ue, uz;
+    if (sp) { e0 = sp.e; z0 = sp.z; const w = sp.way[0], l = Math.hypot(w.e - e0, w.z - z0) || 1; ue = (w.e - e0) / l; uz = (w.z - z0) / l; }
+    else { e0 = P.e + C.d[C.d.length - 1]; z0 = P.z; ue = -1; uz = 0; }
+    const yaw = Math.atan2(-uz, ue);
+    let lead = null;
+    keys.forEach((key, i) => {
+      const v = aiSpawn(F, key, { e: e0 - ue * i * AIC.column * 1.5, z: z0 - uz * i * AIC.column * 1.5, yaw }, { role: 'fight', skill: s, wave: R.wave, slot: i, lead });
+      if (!v) return;
+      R.mine.add(v);
+      if (!i) R.cv = v;
+      lead = v;
+    });
+    if (!R.cv) return null;
+    R.cvCall = 0;
+    const L = ezOf(R.cv, { e: 0, z: 0 });
+    say(F, `An enemy carrier group from the ${compass(P, L)}, ${fmt.dist(Math.hypot(L.e - P.e, L.z - P.z))} off: the ${R.cv.name} and ${keys.length - 1} escort${keys.length === 2 ? '' : 's'}. Her aircraft will come for you`, 'warn');
+    return R.cv;
+  }
   // everything the range put out, gone (its ships, wrecks and all, and its strike aircraft); the bar hidden
   function aiReset(F) {
     if (AIS.B) battleReset(F); // [WP10b] (a Naval Practice battle's ships, wrecks and bar too)
     const R = AIS.R;
     for (const v of AIS.ships) if (!R || R.mine.has(v)) v.dead = true;
     if (R) { for (const v of R.mine) if (!(F && v === F.active)) v.dead = true; for (const v of R.strikers) v.dead = true; }
+    if (F && F.vessels) for (const o of F.vessels) if (o.ai && o.ai.wing && o.carrier && o.carrier.ai && o.carrier.dead) { o.dead = true; o.kin = false; } // [C4] (a computer's carrier's aircraft go with her)
     for (const v of AIS.strikers) v.dead = true;
     if (R) AIS.last = { me: R.me, kos: R.kos, best: R.best };
     AIS.ships = AIS.ships.filter((v) => !v.dead); AIS.strikers = []; AIS.R = null; AIS.chkT = 0;
@@ -7234,7 +7289,8 @@ const Ship = (() => {
     if (typeof App !== 'undefined' && App.afterEarth && Terrain.earthMap && Terrain.earthMap.state === 'loading') { App.afterEarth(() => practice(opts)); return true; }
     const arena = typeof GroundMode !== 'undefined' && GroundMode.pickNaval ? GroundMode.pickNaval(mapReady()) : null;
     if (!arena) { if (ui) UI.toast('Naval practice needs the real map of the Earth (the Shetland Sound is on it): it hasn’t loaded on this device', 'warn'); return false; }
-    const cash = [45000, 75000, 120000].includes(+opts.money) ? +opts.money : 45000;
+    const tiers = typeof NAVAL_STOCK !== 'undefined' ? Object.keys(NAVAL_STOCK).filter((k) => k !== 'fallback').map(Number) : [45000, 75000, 120000]; // ([C4] NAVAL_STOCK's tiers: a new one (the carriers' Fleet, C5) is data alone)
+    const cash = tiers.includes(+opts.money) ? +opts.money : 45000;
     const mine = opts.design || (typeof Builder !== 'undefined' && Builder.serialize ? Builder.serialize() : null), D = navalDesign(cash, mine);
     aiReset(F); // (a range or a battle before it: gone)
     if (typeof App !== 'undefined' && App.showScene) { if (App.scene === 'flight' && F.running && !F.mp) F.stop(); if (typeof store !== 'undefined') store.set('rss.flight', null); App.showScene('flight'); }

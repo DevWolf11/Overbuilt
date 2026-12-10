@@ -2223,17 +2223,30 @@ function insideHostOf(s, parts) {
 // longest reach), whether a tail set, a radar missile for air targets (not an aimed launcher's), an active one and a
 // radar that guides them are aboard.
 const radarWorks = (p) => !p.broken && !(p.hp != null && p.hp <= 0); // (null hp: a part at full health; null <= 0 is true)
+// [C4] A ship's own radars (the naval search and fire-control sets, never a radarSet) go in `sea` ({ air, surf: the best
+// air and surface search reach, fc: working fire-control radars, cells: vertical launch cells aboard}), only when she has
+// one or cells; her cells (w.vls) ride a fire-control radar's lock and are never a plane's radar missiles (no Fit a
+// radar for a ship: it had read "Radar: none" in amber, with the button, on every ship with SAM cells).
 function radarSummary(parts) {
-  let best = null, tail = false, missiles = false, arh = false, guiding = false;
+  let best = null, tail = false, missiles = false, arh = false, guiding = false, sea = null;
   for (const p of parts) {
     const d = p.def, R = d.radarSet, w = d.weapon;
-    if (w && w.radar && w.seek === 'air' && !d.aim) { missiles = true; if (w.active) arh = true; }
+    if (w && w.radar && w.seek === 'air' && !d.aim && !w.vls) { missiles = true; if (w.active) arh = true; }
+    if (d.ship && ((w && w.vls) || ((d.searchRadar || d.trackRadar) && radarWorks(p)))) {
+      sea = sea || { air: 0, surf: 0, fc: 0, cells: 0 };
+      if (w && w.vls) sea.cells++;
+      else if (d.trackRadar) sea.fc++;
+      else if (d.searchRadar.air) sea.air = Math.max(sea.air, d.searchRadar.range);
+      else sea.surf = Math.max(sea.surf, d.searchRadar.range);
+    }
     if (!R || !radarWorks(p)) continue;
     if (R.warn) { tail = true; continue; }
     if (R.guide >= 1) guiding = true;
     if (!best || R.range > best.range) best = { name: d.name, kind: R.kind, range: R.range, cone: R.cone };
   }
-  return { best, tail, missiles, arh, guiding };
+  const out = { best, tail, missiles, arh, guiding };
+  if (sea) out.sea = sea;
+  return out;
 }
 // A radar part's lines on its part card (empty ones left out).
 function radarSpecs(R) {
