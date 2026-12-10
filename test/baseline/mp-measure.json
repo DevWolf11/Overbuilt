@@ -400,5 +400,29 @@
   "length": 18,
   "height": 5.605,
   "mass": 12040
+ },
+ "nimits": {
+  "span": 74.30000000000001,
+  "length": 52.384,
+  "height": 302.37,
+  "mass": 98847960
+ },
+ "kusnetsoff": {
+  "span": 74.30000000000001,
+  "length": 52.384,
+  "height": 262.37,
+  "mass": 84118960
+ },
+ "sugoi33": {
+  "span": 14.7,
+  "length": 21.9,
+  "height": 6.07,
+  "mass": 23306
+ },
+ "fs35c": {
+  "span": 10.7,
+  "length": 15.7,
+  "height": 4.32,
+  "mass": 21058.8
  }
 }

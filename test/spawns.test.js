@@ -157,7 +157,15 @@ t(`the air starts (${flying.length}: planes over the Faroes and Highland Ridge, 
       let lo = Infinity;
       for (let u = -hl; u <= hl; u += 4) for (let v = -hw; v <= hw; v += 2) lo = Math.min(lo, -T.heightAt(E, A(P.e + u * c - v * sn), P.z + u * sn + v * c));
       if (!(lo > d.draft + 2)) bad.push(`${s.id}#${n} ${k}: ${lo.toFixed(1)} m of water, draws ${d.draft.toFixed(1)}`);
-      for (const C of Object.values(E.carriers)) if (Math.hypot(P.e - C.e, P.z - C.z) < C.hl + d.L / 2 + 40) near.push(`${s.id}#${n} by ${C.name}`);
+      // (a ship longer than the old carriers' decks, the carriers update's Nimits and Kusnetsoff, 300 m off one abeam: her own
+      // box, length by beam along her yaw, kept 40 m off the old carrier's box, where a circle round her would reach past it)
+      const clash = (C) => { if (!(d.L > 2 * C.hl)) return Math.hypot(P.e - C.e, P.z - C.z) < C.hl + d.L / 2 + 40;
+        const cc = Math.cos(C.yaw), cs = -Math.sin(C.yaw);
+        for (let u = -d.L / 2; u <= d.L / 2; u += 5) for (const v of [-d.B / 2, 0, d.B / 2]) {
+          const dx = P.e + u * c - v * sn - C.e, dz = P.z + u * sn + v * c - C.z;
+          if (Math.abs(dx * cc + dz * cs) < C.hl + 40 && Math.abs(-dx * cs + dz * cc) < C.hw + 40) return true; }
+        return false; };
+      for (const C of Object.values(E.carriers)) if (clash(C)) near.push(`${s.id}#${n} by ${C.name}`);
     }
     if (!s.site) for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) if (Math.hypot(ps[i].e - ps[j].e, ps[i].z - ps[j].z) < 119) near.push(`${s.id} ${i}-${j} close`);
   }
@@ -194,7 +202,8 @@ t(`the air starts (${flying.length}: planes over the Faroes and Highland Ridge, 
   // (review play-1) the two starts out of each other's sight at every money tier: each stock ship afloat at the West start,
   // her top over the water (where Ship.spots and the sea radars look from and at), on a rough sea's highest crest; the
   // tallest two see each other over the horizon √(2R·h₁) + √(2R·h₂) apart, which must fall short of the starts' 9.4 km
-  const tops = JSON.parse(R(`JSON.stringify(Object.keys(TEMPLATES).filter((k) => TEMPLATES[k].kind === 'ship').map((key) => {
+  // (the carriers, $260-285k, fit no naval battle's money today, $120k at most: the carriers update's Fleet tier is their own)
+  const tops = JSON.parse(R(`JSON.stringify(Object.keys(TEMPLATES).filter((k) => TEMPLATES[k].kind === 'ship' && Math.max(...Object.keys(NAVAL_STOCK).map(Number).filter(Number.isFinite)) >= TEMPLATES[k].parts.reduce((a, r) => a + PARTS[r[0]].cost, 0)).map((key) => {
     const P = GroundMode.placement('sound', 0, 0, 'ship'), ps = partsFromDesign(templateRows(TEMPLATES[key])), v = new Vessel(ps, buildAdjacency(ps), EARTH); v.kind = 'ship'; v.rebuildGroups();
     v.placeOnSurface(EARTH, siteAngle(EARTH, P.e), VEHICLE_KINDS.ship.launchRot, P.z, P.yaw); Ship.launch(v, P);
     const c = v.com, w = v.toWorld(c.x, v.bounds.maxY, c.z || 0);

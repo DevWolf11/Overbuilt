@@ -140,7 +140,7 @@ const FS16 = rows('fs16'), BARE = without(FS16, (d) => d.rwr), FALCON = rows('fa
   const bad = mil.filter((k) => lvl(k) !== (k in want ? want[k] : 2));
   t('every military template carries its RWR (warbirds none; basic to the 3rd generation, the display after)', !bad.length, bad.map((k) => k + ':' + lvl(k)));
   const jets = mil.filter((k) => ctx.TEMPLATES[k].parts.some((r) => /^(ru|us4|us5)/.test(r[0])));
-  t('the look-alike jets still fit a $120k battle (the MyG-21 a $45k one, the FS-16 a $75k one)', jets.length === 10 && jets.every((k) => cost(k) <= 120000) && cost('myg21') <= 45000 && cost('fs16') <= 75000,
+  t('the look-alike jets still fit a $120k battle (the MyG-21 a $45k one, the FS-16 a $75k one)', jets.length === 12 && jets.every((k) => cost(k) <= 120000) && cost('myg21') <= 45000 && cost('fs16') <= 75000,
     jets.map((k) => k + ' ' + cost(k)).join(', '));
 }
 // 9. in a room: heat seekers heard too, nothing fired by itself, a missile turning on us heard from then, radar locks

@@ -56,7 +56,7 @@ await page.locator('#kind-select [data-kind="ship"]').tap();
 await frames(page, 2);
 r = await ev(() => ({ kind: Builder.kind, parts: Builder.parts.length, tab: Builder.category, name: Builder.name, tabs: [...document.querySelectorAll('#palette-tabs .tab')].map((t) => t.textContent), sym: Builder.symmetry, symKey: Builder.symKey('ship') }));
 ok('Ship from the Hopper: a new, empty Ship design on the Ship hulls tab, symmetry on (its own setting)', r.kind === 'ship' && r.parts === 0 && r.tab === 'shHull' && r.name === 'Ship' && r.sym && r.symKey === 'rss.symmetryShip', JSON.stringify(r));
-ok('the five Ship tabs, then More', ['Ship hulls', 'Superstructure', 'Propulsion', 'Naval weapons', 'Ship kit'].every((t, i) => r.tabs[i] === t) && /More/.test(r.tabs[5] || ''), r.tabs.join('|'));
+ok('the six Ship tabs (the carriers\' Flight deck the sixth), then More', ['Ship hulls', 'Superstructure', 'Propulsion', 'Naval weapons', 'Ship kit', 'Flight deck'].every((t, i) => r.tabs[i] === t) && /More/.test(r.tabs[6] || ''), r.tabs.join('|'));
 r = await stats(page);
 ok('an empty ship: no hull, no bridge, ship rows (no thrust, T/W, Δv or stages), can\'t launch', /No hull: she can't float/.test(r.warn) && /Add a bridge/.test(r.warn) && !/stage 1/.test(r.warn) && !r.launch
   && r.rows.join() === '#s-disp-row,#s-draught-row,#s-stab-row,#s-top-row', JSON.stringify(r));
@@ -323,7 +323,7 @@ for (const [W, H, touch] of [[390, 844, true], [1280, 720, false]]) {
     const cards = list ? [...list.querySelectorAll('.template')].map((b) => b.querySelector('.template-blurb').textContent) : [];
     return { hs, i, cards };
   });
-  ok(`${tag}: the hangar while building a ship: Ships is the first stock group, each card saying her class ("Patrol boat · …")`, r.hs.filter((h) => !/Your designs/.test(h))[0] === 'Ships' && r.cards.length >= 1 && r.cards.every((c) => /^(Boat|Patrol boat|Escort|Destroyer|Flying boat) · /.test(c)), JSON.stringify(r));
+  ok(`${tag}: the hangar while building a ship: Ships is the first stock group, each card saying her class ("Patrol boat · …")`, r.hs.filter((h) => !/Your designs/.test(h))[0] === 'Ships' && r.cards.length >= 1 && r.cards.every((c) => /^(Boat|Patrol boat|Escort|Destroyer|Carrier|Flying boat) · /.test(c)), JSON.stringify(r));
   await frames(pg, 2);
   await pg.screenshot({ path: SHOTS + `ship-wp7-${tag}-hangar.png` });
   await pg.evaluate(() => UI.closeModal());

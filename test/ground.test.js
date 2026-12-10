@@ -182,14 +182,14 @@ t('spawning and ghosting every old template: no calls', calls(mp) === '{}', call
 t('isGround: cars and armour, nothing else', R(`isGround('car') && isGround('tank') && !isGround('plane') && !isGround('heli') && !isGround('rocket') && !isGround(undefined)`));
 t('the Armour kind: launches from the runway at rot 0 with its seven tabs', R(`(() => { const K = VEHICLE_KINDS.tank; return K.name === 'Armour' && K.site === 'runway' && K.launchRot === 0
   && K.cats.join() === 'hulls,turrets,drive,guns,launchers,crew,kit' && K.cats.every((c) => PART_CATEGORIES.some((q) => q.id === c)); })()`));
-t('31 part categories, the seven new ones after Ground (then the big update\'s four drone tabs, the ships update\'s five, and the big update\'s Radar last)', R(`PART_CATEGORIES.length === 31 && PART_CATEGORIES.map((c) => c.id).slice(13, 21).join() === 'ground,hulls,turrets,drive,guns,launchers,crew,kit'
-  && PART_CATEGORIES.map((c) => c.id).slice(21, 25).join() === 'drFrame,drPower,drLink,drPay' && PART_CATEGORIES.map((c) => c.id).slice(25, 30).join() === 'shHull,shSuper,shDrive,shArms,shKit'
+t('32 part categories, the seven new ones after Ground (then the big update\'s four drone tabs, the ships update\'s five and the carriers\' Flight deck, and the big update\'s Radar last)', R(`PART_CATEGORIES.length === 32 && PART_CATEGORIES.map((c) => c.id).slice(13, 21).join() === 'ground,hulls,turrets,drive,guns,launchers,crew,kit'
+  && PART_CATEGORIES.map((c) => c.id).slice(21, 25).join() === 'drFrame,drPower,drLink,drPay' && PART_CATEGORIES.map((c) => c.id).slice(25, 31).join() === 'shHull,shSuper,shDrive,shArms,shKit,shAir'
   && PART_CATEGORIES[PART_CATEGORIES.length - 1].id === 'radar'`));
 t('the Drone kind: launches from the helipad at rot 0 with its four tabs', R(`(() => { const K = VEHICLE_KINDS.drone; return K.name === 'Drone' && K.site === 'helipad' && K.launchRot === 0
   && K.cats.join() === 'drFrame,drPower,drLink,drPay' && K.cats.every((c) => PART_CATEGORIES.some((q) => q.id === c)) && !isGround('drone') && isAirKind('drone'); })()`));
 t('PILOT.tank and a car-like drive frame', R(`!!PILOT.tank && PILOT.tank.F.x === 1 && PILOT.tank.U.y === 1`));
-t('the Ship kind (the ships update): launches from the bay at rot 0 with its five tabs, a sea kind (not ground, not air), a tank\'s pilot frame', R(`(() => { const K = VEHICLE_KINDS.ship;
-  return K.name === 'Ship' && K.site === 'bay' && !!EARTH.sites.bay && K.launchRot === 0 && K.cats.join() === 'shHull,shSuper,shDrive,shArms,shKit' && K.cats.every((c) => PART_CATEGORIES.some((q) => q.id === c))
+t('the Ship kind (the ships update): launches from the bay at rot 0 with its six tabs (the carriers\' Flight deck the sixth), a sea kind (not ground, not air), a tank\'s pilot frame', R(`(() => { const K = VEHICLE_KINDS.ship;
+  return K.name === 'Ship' && K.site === 'bay' && !!EARTH.sites.bay && K.launchRot === 0 && K.cats.join() === 'shHull,shSuper,shDrive,shArms,shKit,shAir' && K.cats.every((c) => PART_CATEGORIES.some((q) => q.id === c))
     && isSea('ship') && !isSea('tank') && !isSea('plane') && !isSea(undefined) && !isGround('ship') && !isAirKind('ship') && SEA_KINDS.size === 1
     && PILOT.ship.F.x === 1 && PILOT.ship.U.y === 1; })()`));
 

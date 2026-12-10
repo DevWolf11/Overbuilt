@@ -15,7 +15,7 @@ const show = (l) => (l.length ? l.slice(0, 6).join(', ') + (l.length > 6 ? ` (+$
 
 // ---------------------------------------------------------------- the parts
 const GV = Object.keys(PARTS).filter((k) => PARTS[k].gv && !PARTS[k].ship); // (the ground update's own: the ships update's are gv too, checked at the end)
-const SHIPP = Object.keys(PARTS).filter((k) => PARTS[k].ship);
+const SHIPP = Object.keys(PARTS).filter((k) => PARTS[k].ship && PARTS[k].family !== 'Carriers'); // (the ships update's 59: the carriers' 14 are carrier.test's)
 const CATS = R('VEHICLE_KINDS.tank.cats'); // the Armour kind's seven tabs
 const FAMILIES = ['WWII', 'Cold War', 'Modern', 'AA', 'Drones']; // (Drones: the big update's drone bays and counter-drone kit)
 const PLACES = ['hull', 'roof', 'ring', 'side', 'inside', 'front', 'top', 'flank', 'face', 'skirt'];
@@ -25,7 +25,7 @@ const ROLES = ['driver', 'gunner', 'commander', 'loader', 'radio'];
 // real vehicles and weapons appear in code comments only: never in what a player reads
 const REAL = /\b(tiger|panther|sherman|abrams|leopard|gepard|shilka|tunguska|pantsir|hellcat|puma|bradley|marder|javelin|stinger|grad|osa|kornet|konkurs|malyutka|patriot|stug|bofors|oerlikon|flak|kwk|t-?34|t-?72|t-?80|m1a1|m4|m18|bmp|brdm|bm-?21|zsu|9k\d+|strela|igla|tow|hellfire|maverick|katyusha|chieftain|centurion|challenger)\b/i;
 
-t('81 ground parts (71, and the big update\'s 3 drone bays and 7 counter-drone parts; PARTS 257 -> 328, 337 with its nine radar parts, 382 with its 35 drone parts and those 10, 389 with the ships update\'s first seven, 426 with its catalogue\'s 37: WP5, 441 with its 15 naval weapons: WP9)', GV.length === 81 && Object.keys(PARTS).length === 441, `${GV.length} of ${Object.keys(PARTS).length}`);
+t('81 ground parts (71, and the big update\'s 3 drone bays and 7 counter-drone parts; PARTS 257 -> 328, 337 with its nine radar parts, 382 with its 35 drone parts and those 10, 389 with the ships update\'s first seven, 426 with its catalogue\'s 37: WP5, 441 with its 15 naval weapons: WP9; 456 with the carriers\' 15: C1)', GV.length === 81 && Object.keys(PARTS).length === 456, `${GV.length} of ${Object.keys(PARTS).length}`);
 t('each is in one of the seven ground tabs, and every tab has parts', CATS.length === 7 && CATS.every((c) => R('PART_CATEGORIES').some((q) => q.id === c) && GV.some((k) => PARTS[k].cat === c))
   && !bad(GV, (k) => CATS.includes(PARTS[k].cat)).length, show(bad(GV, (k) => CATS.includes(PARTS[k].cat))));
 t('each has a family, a place and a known shape', !bad(GV, (k) => FAMILIES.includes(PARTS[k].family) && PLACES.includes(PARTS[k].place) && SHAPES.includes(PARTS[k].shape)).length,
@@ -34,7 +34,7 @@ t('tier 0-4, a price, a mass, hit points, a size and a description', !bad(GV, (k
   return Number.isInteger(d.tier) && d.tier >= 0 && d.tier <= 4 && d.cost > 0 && d.mass > 0 && d.hp > 0 && d.w > 0 && d.h > 0 && d.depth > 0 && typeof d.desc === 'string' && d.desc.length > 20; }).length);
 t('no ground part uses the fields old code reads (twinZ, mount, crew, smoke, armor, radar) or retires', !bad(GV, (k) => !['twinZ', 'mount', 'crew', 'smoke', 'armor', 'radar', 'retired', 'wheel', 'pod'].some((f) => f in PARTS[k])).length,
   show(bad(GV, (k) => !['twinZ', 'mount', 'crew', 'smoke', 'armor', 'radar', 'retired', 'wheel', 'pod'].some((f) => f in PARTS[k]))));
-t('no old part gained a ground field (radar sets may be inner and have hit points)', !Object.keys(PARTS).filter((k) => !PARTS[k].gv).some((k) => ['gv', 'family', 'place', 'outline', 'armour', 'mods', 'module', 'hp', 'aim', 'track', 'awheel', 'engine', 'ring', 'seat', 'rack', 'inner']
+t('no old part gained a ground field (radar sets may be inner and have hit points; the carriers\' Tailhook, a new plane part, has a family)', !Object.keys(PARTS).filter((k) => !PARTS[k].gv && k !== 'tailhook').some((k) => ['gv', 'family', 'place', 'outline', 'armour', 'mods', 'module', 'hp', 'aim', 'track', 'awheel', 'engine', 'ring', 'seat', 'rack', 'inner']
   .some((f) => f in PARTS[k] && !((f === 'inner' || f === 'hp') && PARTS[k].radarSet))));
 t('names and descriptions use no real designation', !bad(GV, (k) => !REAL.test(PARTS[k].name) && !REAL.test(PARTS[k].desc)).length, show(bad(GV, (k) => !REAL.test(PARTS[k].name) && !REAL.test(PARTS[k].desc))));
 t('module, control and inner as the catalogue has them', !bad(GV, (k) => { const d = PARTS[k];
@@ -357,8 +357,8 @@ t('what each part does, as data: engines (kW, fuel, spool), screws (diameter, ef
     && ['consoleS', 'bridgeL', 'stealthHouse'].every((k) => P[k].control === 1 && P[k].mods.some((m) => m.role === 'driver')) && P.bridgeL.mods.filter((m) => m.role === 'gunner').length === 3
     && P.lcHull.shull.ends.fore === 'ramp' && P.lcHull.shull.cw === 2.5 && P.ribHull.shull.tubes && P.pontoon.shull.step != null && P.stepHull.shull.step != null
     && ['hbMidM', 'hbMidL', 'hbMidX'].every((k) => P[k].shull.bk) && !P.hbMidS.shull.bk && P.hbMidX.armour.belt && P.ribHull.armour.mat === 'grp'; })()`));
-t('...inside parts are inner and flush (in a hull, low down), the waterjet flush in its transom; every one of the 59 is drawn by the ships\' art (shull, or a kit style of its own; WP9\'s naval weapons the ground update\'s ring, house, gun and radar recipes or a naval kit style)', R(`['dieselS', 'turbine', 'bulkhead', 'pump', 'ballast', 'dcLocker', 'magazine'].every((k) => PARTS[k].inner && PARTS[k].flush && PARTS[k].place === 'inside') && PARTS.waterjet.flush
-  && Object.keys(PARTS).filter((k) => PARTS[k].ship).every((k) => PARTS[k].shape === 'shull' || SH_KIT.has(PARTS[k].style) || NV_KIT.has(PARTS[k].style) || PARTS[k].style === 'engine' || (PARTS[k].cat === 'shArms' && ['tring', 'tturret', 'tgun', 'tradar'].includes(PARTS[k].shape)))`));
+t('...inside parts are inner and flush (in a hull, low down), the waterjet flush in its transom; every one of the 59 (and the carriers\' 14) is drawn by the ships\' art (shull, or a kit style of its own, the carriers\' flight deck CV_KIT\'s; WP9\'s naval weapons the ground update\'s ring, house, gun and radar recipes or a naval kit style)', R(`['dieselS', 'turbine', 'bulkhead', 'pump', 'ballast', 'dcLocker', 'magazine'].every((k) => PARTS[k].inner && PARTS[k].flush && PARTS[k].place === 'inside') && PARTS.waterjet.flush
+  && Object.keys(PARTS).filter((k) => PARTS[k].ship).every((k) => PARTS[k].shape === 'shull' || SH_KIT.has(PARTS[k].style) || CV_KIT.has(PARTS[k].style) || NV_KIT.has(PARTS[k].style) || PARTS[k].style === 'engine' || (PARTS[k].cat === 'shArms' && ['tring', 'tturret', 'tgun', 'tradar'].includes(PARTS[k].shape)))`));
 // [WP9] the naval weapons as data (spec §6.4): the guns on the ground update's pattern (naval: their ready rounds and the
 // magazines), the close-in gun's mount, the launchers' and the tubes' (missiles and cells are magazines: module 'ammo'),
 // the radars (lowAir, never the Drone Radar's low), the decoy launcher on a side

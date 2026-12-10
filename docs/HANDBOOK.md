@@ -129,10 +129,10 @@ Units are metres, tonnes, kN, seconds and kelvin (parts.js:3). `fuel`/`mass` in 
 - Draw code must cope with stand-in parts that lack runtime fields: `renderPartIcon` (:2735) and Parts3D `dummy` (parts3d.js:89).
 
 **Depth helpers (:887-913)**
-- `PART_Z_MAX`=20.
+- `PART_Z_MAX`=20; a ship part's is `SHIP_Z_MAX`=40 (`zMax(d)`, the carriers update: a carrier's sponsons and lifts hang out to 38 m).
 - `partDefaultZ` = 0 if zLocked, else `twinZ || 0`.
 - `twinMinZ` = half the depth + 0.05 (any closer and the two halves would overlap).
-- `cleanZ(z,d)` (:892) returns 0 when zLocked, the default when z is non-finite, `clamp(|z|, twinMinZ, 20)` for pairs, else `clamp(z, ±20)`.
+- `cleanZ(z,d)` (:892) returns 0 when zLocked, the default when z is non-finite, `clamp(|z|, twinMinZ, zMax)` for pairs, else `clamp(z, ±zMax)` (20, or 40 for a ship part).
 - `partZ(p)` is the signed centre for a single part, or the spread (≥0) for a pair. `partZc` is where the mass sits across (0 for pairs). `partZs` lists each copy's z (`[-z, z]` for pairs). `partBoxes` gives `[l,r,b,t,near,far]` per copy.
 - `partDepth` (:872) uses `def.depth`, else `wing.span`, else 0.15 for fin/vtail/tailrotor, 0.4 for wheels, else `w`.
 

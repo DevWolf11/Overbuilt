@@ -72,7 +72,7 @@ Ship.seed(4242); Armour.seed(77); Ship.setSea('calm');`);
     }
     return out; })()`);
   t(`hullRay meets all ${o.hulls} hulls where their own triangles are (${o.hit} of ${o.rays} seeded rays hit: entry within 2 cm of a brute-force test, ${o.worst.toFixed(4)} m at worst, no ray missed); every face coded deck, side, bottom or open`,
-    o.hulls === 16 && o.bad === 0 && o.miss === 0 && o.hit > 2500 && o.closed && o.codes[-6] && o.codes[-7] && o.codes[-8] && o.codes[-9], o);
+    o.hulls === 19 && o.bad === 0 && o.miss === 0 && o.hit > 2500 && o.closed && o.codes[-6] && o.codes[-7] && o.codes[-8] && o.codes[-9], o);
 }
 // 2. Face codes and plates: a level shot at a destroyer midsection's side meets a side (−7), dropped on it the deck
 // (−6), from under it the bottom (−8), along it into its joint end the open end (−9); the deck's plate 10 mm, the side

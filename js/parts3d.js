@@ -2063,7 +2063,7 @@ const Parts3D = (() => {
   }
   function hullLoftCtx(d, S, TR, near, stealth) {
     const H = shullOf(d), R = H.rings, nr = R.length, D = shHullDress(d), bt = shullBand(d), lo = H.wl - bt / 2, hi = H.wl + bt / 2, camo = !!(S && S.camo);
-    const pos = TR.pos, nt = TR.code.length, xs = TR.xs, C = D.cut, cls = d.shull.cls;
+    const pos = TR.pos, nt = TR.code.length, xs = TR.xs, C = D.cut, cls = d.shull.cls === 'C' ? 'X' : d.shull.cls; // ([C1] a carrier's hull dressed as a destroyer's, bigger)
     const paint = SC.paint(S), SP = !camo && S && S.band ? shStripe(d) : null, bandC = SP ? S.band.map((c) => hexLin(c)) : null;
     // a landing craft's ramp read on her fore end plate (its frame, its panels between four stiffeners), and a flying boat's step (its face
     // between the two rings that make it, and the side over it to the boot-top, dark as the 2D art's)
@@ -3424,7 +3424,7 @@ const Parts3D = (() => {
   // and the towed body in its cradle
   function shInner(d, Sk) {
     const X = d.w / 2, Y = d.h / 2, Z = (d.depth || d.w) / 2, st = d.style, en = SC.enamel, e2 = SC.k(SC.enamel, 0.9), e3 = SC.k(SC.enamel, 1.08), g = SG(null);
-    if (st === 'engine' && d.type === 'turbine') {
+    if (st === 'engine' && (d.type === 'turbine' || d.type === 'steamPlant')) { // (a carrier's steam plant: turbines too) [C1]
       g.box(-X, X, -Y, -Y + 0.2, -Z + 0.1, Z - 0.1, e2, '');
       g.frame([0, 0, 0], [0, 0, 1], [1, 0, 0], [0, 1, 0]).lathe([[Y * 0.55, -X + 1.4], [Y * 0.7, -X + 2.2], [Y * 0.72, X - 2.2], [Y * 0.5, X - 0.9]], en, { seg: 18, crease: 0.4 }).frame();
       g.box(X - 1.4, X, -Y + 0.2, Y, -Z + 0.05, Z - 0.05, e3); // (the intake plenum forward)
@@ -3474,9 +3474,54 @@ const Parts3D = (() => {
     }
     return node(g.pieces('mid'));
   }
+  // [C1] a carrier's flight deck (parts.js CV_KIT, from the numbers its 2D art is drawn from: cvRampPts, cvWires), in
+  // vertex colours (no texture, no new program): slabs and sponsons a plated edge under a non-skid top with their white
+  // lines, a lift its yellow edge, a catapult's dark slot and shuttle, the wires on their posts, the ski jump in slices
+  // under its curved top, the Hangar Deck (inside her) a dim box
+  function cvDeck(d, S) {
+    const g = SG(S), X = d.w / 2, Y = d.h / 2 - 0.03, Z = (d.depth || d.w) / 2, paint = SC.paint(S), top = Math.min(0.25, d.h * 0.3), lift = d.style === 'acLift';
+    g.box(-X, X, -d.h / 2, Y - top, -Z, Z, paint, '+y').box(-X, X, Y - top, Y, -Z, Z, SC.nonSkid, '-y');
+    const ln = (x0, x1, z0, z1, c) => g.box(x0, x1, Y, Y + 0.03, z0, z1, c, '-y'); // (the lines 3 cm proud, the slab's top 3 cm under its box)
+    if (lift) { ln(-X, X, -Z, -Z + 0.4, SC.yellow); ln(-X, X, Z - 0.4, Z, SC.yellow); ln(-X, -X + 0.4, -Z + 0.4, Z - 0.4, SC.yellow); ln(X - 0.4, X, -Z + 0.4, Z - 0.4, SC.yellow); }
+    else {
+      if (Z * 2 >= 30) for (let u = -X + 2; u < X - 3; u += 8) ln(u, u + 3, -0.25, 0.25, SC.white);
+      ln(-X, X, -Z + 0.4, -Z + 0.7, SC.white); ln(-X, X, Z - 0.7, Z - 0.4, SC.white);
+    }
+    return node(g.pieces('mid'));
+  }
+  function cvCat(d) {
+    const g = SG(null), X = d.w / 2, Y = d.h / 2, Z = (d.depth || d.w) / 2;
+    g.box(-X, X, -Y, Y - 0.03, -Z, Z, SC.steelDark, '-y').box(-X + 3.5, X, Y - 0.03, Y, -0.1, 0.1, SC.soot, '-y'); // (the slot and, lowered flush, the blast deflector)
+    g.box(-X + 2, -X + 3.2, Y - 0.03, Y, -0.6, 0.6, SC.yellow, '-y');
+    return node(g.pieces('mid'));
+  }
+  function cvWire(d) {
+    const g = SG(null), Y = d.h / 2, Z = (d.depth || d.w) / 2;
+    for (const u of cvWires(d)) {
+      g.rod([u, Y - 0.05, -Z + 0.6], [u, Y - 0.05, Z - 0.6], 0.05, SC.steelDark, 6);
+      for (const s of [-1, 1]) g.box(u - 0.15, u + 0.15, -Y, Y - 0.14, s * (Z - 0.6) - 0.15, s * (Z - 0.6) + 0.15, SC.white, '-y'); // (its posts, under the wire with a gap)
+    }
+    return node(g.pieces('mid'));
+  }
+  function cvRamp(d, S) {
+    const g = SG(S), Y = d.h / 2, Z = (d.depth || d.w) / 2, paint = SC.paint(S), P = cvRampPts(d);
+    for (let k = 0; k + 1 < P.length; k++) {
+      const [x0, y0] = P[k], [x1, y1] = P[k + 1];
+      g.slab([[x0, -Y], [x1, -Y], [x1, y1 - 0.2], [x0, y0 - 0.2]], -Z, Z, paint);
+      for (const [z0, z1, c] of [[-Z, -0.2, SC.nonSkid], [-0.2, 0.2, SC.yellow], [0.2, Z, SC.nonSkid]]) g.quad([x0, y0, z0], [x0, y0, z1], [x1, y1, z1], [x1, y1, z0], c); // (the running surface, its yellow centre line)
+      g.quad([x0, y0 - 0.2, -Z], [x1, y1 - 0.2, -Z], [x1, y1, -Z], [x0, y0, -Z], paint).quad([x0, y0 - 0.2, Z], [x0, y0, Z], [x1, y1, Z], [x1, y1 - 0.2, Z], paint);
+    }
+    return node(g.pieces('mid'));
+  }
+  function cvHangar(d) {
+    const g = SG(null), X = d.w / 2, Y = d.h / 2, Z = (d.depth || d.w) / 2;
+    g.box(-X, X, -Y, -Y + 0.3, -Z, Z, SC.k(SC.enamel, 0.6)).box(-X, X, Y - 0.4, Y, -Z, Z, SC.k(SC.enamel, 0.7));
+    return node(g.pieces('mid'));
+  }
   // the recipes by style (shipKit: BUILD.kit's ship branch, and the ship engines' [WP16c] line there)
   const SHK3 = { bridge: shBuilding, bridgeL: shBuilding, house: shBuilding, hangar: shBuilding, shStealth: shBuilding, funnel: shFunnel, lattice: shMast, pole: shMast, helipad: shHelipad, console: shConsole,
-    screw: shDrive, rudder: shDrive, outboard: shDrive, waterjet: shDrive, foil: shDrive, foilAft: shDrive, engine: shInner, bulkhead: shInner, pump: shInner, ballast: shInner, locker: shInner, magazine: shInner, tdecoy: shInner };
+    screw: shDrive, rudder: shDrive, outboard: shDrive, waterjet: shDrive, foil: shDrive, foilAft: shDrive, engine: shInner, bulkhead: shInner, pump: shInner, ballast: shInner, locker: shInner, magazine: shInner, tdecoy: shInner,
+    fdeck: cvDeck, acLift: cvDeck, catapult: cvCat, arrest: cvWire, skiJump: cvRamp, hangarDeck: cvHangar }; // [C1]
   // The far silhouettes (T3): a wheelhouse and the bridge their box with the window band dark across it; the funnel
   // tapering to its black top; the masts a slim frustum, sooty above; the helicopter deck its slab; nothing far for what is
   // under the water or small at the stern
@@ -3499,6 +3544,7 @@ const Parts3D = (() => {
     pole: (d, S) => { const g = SG(null), h = d.h / 2, base = S ? hexLin(S.base) : SC.haze; g.lathe([[d.w * 0.24, -h], [d.w * 0.15, h - 0.6]], base, { seg: 6 }).lathe([[d.w * 0.15, h - 0.6], [d.w * 0.11, h]], SC.soot, { seg: 6, caps: [false, true] }); return g.take().vc; },
     helipad: (d, S) => { const g = SG(null), w = d.w / 2, h = d.h / 2, hw = (d.deck ? d.deck.hw : (d.depth || d.w) / 2), base = S ? hexLin(S.base) : SC.haze; g.box(-w, w, h - 0.12, h, -hw, hw, SC.nonSkid, '-y').box(-w + 0.3, w - 0.3, -h, h - 0.12, -hw + 0.3, hw - 0.3, base, '+y'); return g.take().vc; },
     screw: () => null, rudder: () => null, outboard: () => null, waterjet: () => null, foil: () => null, foilAft: () => null, tdecoy: () => null,
+    fdeck: () => ({ top: { h: 0.25, rgb: SC.nonSkid } }), acLift: () => ({ top: { h: 0.25, rgb: SC.nonSkid } }), skiJump: () => ({ top: { h: 0.4, rgb: SC.nonSkid } }), catapult: () => null, arrest: () => null, // [C1]
   });
   // a roof's rail as FIT.railRun draws it (stanchions 6 cm square 1 m tall every 1.5 m or so along each edge, three
   // lifelines Ø 4 cm, six-sided), written straight into typed arrays: the library's builder places each stanchion on its
@@ -4724,7 +4770,7 @@ const Parts3D = (() => {
         list.push([merge(dark), 'steelDark']);
         return node(list);
       }
-      if (SH_KIT.has(st)) return shipKit(d, skin, ctx); // [WP2] (the ships update's wheelhouse, propeller and rudder)
+      if (SH_KIT.has(st) || CV_KIT.has(st)) return shipKit(d, skin, ctx); // [WP2] (the ships update's wheelhouse, propeller and rudder; [C1] a carrier's flight deck)
       if (d.ship && st === 'engine') return shipKit(d, skin, ctx); // [WP16c] (a ship's engines and gas turbine, in light enamel)
       if (NV_KIT.has(st)) return navalKit(d, skin, ctx); // [WP9] (its naval weapons)
       return node([[plated(d), 'plate']]);

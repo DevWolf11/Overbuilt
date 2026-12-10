@@ -263,6 +263,7 @@ const Ship = (() => {
   // and the helm's state, the frame and the water under her, and the last step's per-ring results.
   function groups(v) {
     const was = v.sh, hulls = [], rings = [], comps = [], thrust = [], foils = [], rudders = [], engines = [], decks = [];
+    let cv = false;
     for (const p of v.parts) {
       const d = p.def;
       if (d.shull) hulls.push(p);
@@ -271,6 +272,7 @@ const Ship = (() => {
       if (d.steer || (d.jet && d.jet.steer)) rudders.push(p); // (an outboard turns whole, a waterjet's nozzle turns)
       if (d.engine) engines.push(p);
       if (d.deck) decks.push(p);
+      if (!cv && (d.catapult || d.arrest || d.skiJump || d.airGroup || d.acLift || (d.deck && d.deck.fly))) cv = true; // [C1] (a carrier's flight deck: carrier.js groups it)
     }
     let big = null; // (the longest hull part: its axes are the hull's)
     for (const p of hulls) {
@@ -371,6 +373,7 @@ const Ship = (() => {
       if (X < bb.x0) bb.x0 = X; if (X > bb.x1) bb.x1 = X; if (Y < bb.y0) bb.y0 = Y; if (Y > bb.y1) bb.y1 = Y; if (Z < bb.z0) bb.z0 = Z; if (Z > bb.z1) bb.z1 = Z;
     }
     if (v.afloat === undefined) { v.afloat = false; v.moored = false; v.heel = 0; v.trim = 0; v.draft = 0; }
+    if (cv && typeof Carrier !== 'undefined') Carrier.groups(v); // [C1] (v.sh.cv: her flight deck; an old ship has none and never calls)
     return v.sh;
   }
 
@@ -1859,7 +1862,7 @@ const Ship = (() => {
   }
   // the hull segments' ends: which meet another of their class section to section (as Ship.groups joins them, within 2
   // cm in x, y and z: segments that meet touch, so they are adjacent too), each end's kind, fore and aft in part space
-  const CLS = ['S', 'M', 'L', 'X'];
+  const CLS = ['S', 'M', 'L', 'X', 'C']; // ([C1] a carrier's after a destroyer's)
   function hullEnds(parts) {
     const E = [];
     for (const p of parts) {
@@ -1924,6 +1927,14 @@ const Ship = (() => {
     const w = d.weapon || {}, f = d.foil;
     if (d.shull) { const en = d.shull.ends || {}; return en.aft === 'joint' || en.fore === 'joint' ? 'segment' : 'onePiece'; }
     if (isRing(d)) return 'gunRing';
+    // [C1] a carrier's: the island, the Hangar Deck, the catapult, the wires, the ski jump, a lift, a slab of flight deck
+    if (d.island) return 'island';
+    if (d.airGroup) return 'hangarDeck';
+    if (d.catapult) return 'catapult';
+    if (d.arrest) return 'wires';
+    if (d.skiJump || (d.deck && d.deck.ramp)) return 'skiJump';
+    if (d.acLift) return 'lift';
+    if (d.deck && d.deck.fly) return 'flyDeck';
     if (d.deck) return 'pad';
     if (w.vls) return 'vls';
     if (d.ciws) return 'ciws';
@@ -2069,9 +2080,73 @@ const Ship = (() => {
     }
     if (def.place === 'front' || def.place === 'top' || def.place === 'flank') return null; // (a gun house aboard: tankSpot)
 
-    const onHull = ['deck', 'super', 'mast', 'inside', 'stern', 'bow', 'edge', 'keel'].includes(def.place) || role === 'gunRing' || role === 'torpDecoy';
+    const onHull = ['deck', 'super', 'mast', 'inside', 'stern', 'bow', 'edge', 'keel', 'fdeck'].includes(def.place) || role === 'gunRing' || role === 'torpDecoy';
     if (!onHull) return null;
     if (!hulls.length) return first;
+
+    // ---- [C1] a carrier's flight deck (CARRIERS.md §2.2): its slabs end to end along her top from the stern (on the deck's
+    // highest point under each), sponsons hung over her side level with them (port first), the catapults at the bow on the
+    // slabs (on the centre line, a second 12 m to starboard), the wires aft on the port lane, the ski jump at the bow end of
+    // the deck, lifts at the deck's edge (starboard first), the island at the starboard edge a little aft of amidships (on
+    // the slabs), a Hangar Deck high inside her (just under her deck), amidships
+    if (['flyDeck', 'catapult', 'wires', 'skiJump', 'lift', 'island', 'hangarDeck'].includes(role)) {
+      const hb = hulls.reduce((m, p) => Math.max(m, Math.abs(partZ(p)) + shullOf(p.def).rings.reduce((s, r) => Math.max(s, r.bd), 0)), 0);
+      const slabs = parts.filter((p) => p.def.deck && p.def.deck.fly && !p.def.deck.ramp);
+      const slabAt = (s, z) => { // the highest slab over (s, z)
+        let best = null;
+        for (const p of slabs) if (Math.abs(s - p.x) <= p.def.w / 2 + 1e-6 && Math.abs(z - partZ(p)) <= partDepth(p) / 2 + 1e-6 && (!best || partRect(p).t > partRect(best).t)) best = p;
+        return best;
+      };
+      const onSlabs = (x, z) => { // on the slabs all along it at z: its bottom on the highest of them
+        let top = -Infinity, host = null;
+        for (const s of samples(x - w / 2, x + w / 2)) { const q = slabAt(s, z); if (!q) return null; top = Math.max(top, partRect(q).t); if (!host || Math.abs(q.x - x) < Math.abs(host.x - x)) host = q; }
+        return pose(x, top + h / 2, z, host);
+      };
+      const edgePose = (x, z) => { // over her side, its inboard edge on her straight side, level with the slabs (else on her deck's level)
+        let bot = -Infinity, host = null;
+        for (const s of samples(x - w / 2, x + w / 2)) {
+          const d = deckAt(s);
+          if (!Number.isFinite(d) || beamAt(s) < hb - 0.5) return null;
+          const q = slabAt(s, Math.sign(z) * (hb - 0.5));
+          bot = Math.max(bot, q ? partRect(q).b : d);
+          if (q && (!host || Math.abs(q.x - x) < Math.abs(host.x - x))) host = q;
+        }
+        return pose(x, bot + h / 2, z, host || over(x)[0]);
+      };
+      if (role === 'flyDeck') {
+        const xs = up(X0 + w / 2, X1 - w / 2);
+        if (dep >= hb) return scan(xs, [0], deckPose) || room; // (a slab across her: from the stern forward)
+        const zs = pairs(-(hb + dep / 2)); // (a sponson: along her port side from aft, then her starboard)
+        return scan(xs, [zs[0]], edgePose) || (zs.length > 1 ? scan(xs, zs.slice(1), edgePose) : null) || room;
+      }
+      if (role === 'catapult' || role === 'wires' || role === 'island') {
+        if (!slabs.length) return { why: `Lay the Flight Deck first (Flight deck): the ${def.name} goes on it.` };
+        if (role === 'catapult') return scan(down(X1 - w / 2, X0 + w / 2), at.sym ? [12] : [0, 12], onSlabs) || room;
+        if (role === 'wires') { // (aft, on the angled lane: its port edge on the port sponson's, else on the centre line)
+          const port = slabs.filter((p) => partZ(p) + partDepth(p) / 2 < -hb + 1), z = port.length ? Math.min(...port.map((p) => partZ(p) - partDepth(p) / 2)) + dep / 2 : 0;
+          return scan(up(X0 + w / 2, X1 - w / 2), [z], onSlabs) || room;
+        }
+        return scan(near(mid - 0.1 * L, X0 + w / 2, X1 - w / 2), [Math.max(0, hb - dep / 2)], onSlabs) || room;
+      }
+      if (role === 'skiJump') { // (just ahead of the slabs, its foot on their front edge, if it fits on her; else the foremost clear deck)
+        const f = slabs.length ? Math.max(...slabs.map((p) => p.x + p.def.w / 2)) : null;
+        return (f != null && f + w <= X1 + 1e-6 && scan([f + w / 2], [0], deckPose)) || scan(down(X1 - w / 2, X0 + w / 2), [0], deckPose) || room;
+      }
+      if (role === 'lift') return scan(near(xt, X0 + w / 2, X1 - w / 2), pairs(hb + dep / 2), edgePose) || room;
+      // the Hangar Deck: its top just under her deck (0.5 m), its box inside the hull all along it
+      const m = BD.inM;
+      return scan(near(mid, X0 + w / 2 + m, X1 - w / 2 - m), [0], (x) => {
+        let y1 = Infinity;
+        const ss = samples(x - w / 2, x + w / 2);
+        for (const s of ss) { const d = deckAt(s); if (!Number.isFinite(d)) return null; y1 = Math.min(y1, d - 0.5); }
+        const y0 = y1 - h;
+        for (const s of ss) {
+          const G = over(s)[0], S = G.def.shull, P = shullPoly(shullSec(S.st, s - G.x), S.wl);
+          if (!(halfAt(P, y0 - G.y) >= dep / 2 + m - 1e-9) || !(halfAt(P, y1 - G.y) >= dep / 2 + m - 1e-9)) return null;
+        }
+        return pose(x, (y0 + y1) / 2, 0, over(x)[0]);
+      }) || room;
+    }
 
     // ---- the deck
     // a gun ring: the foremost clear spot on the centre line ahead of the superstructure, then the aftmost behind it
@@ -2347,13 +2422,23 @@ const Ship = (() => {
     // ---- red
     if (has((d) => d.weapon && d.weapon.kind === 'torp') && !has((d) => d.hull) && !has((d) => d.wing)) warn.push('Torpedo tubes need water under them: put them on a ship (or a plane, to drop them).');
     if (has((d) => d.weapon && d.weapon.vls) && !has((d) => d.trackRadar)) warn.push('The vertical launcher\'s missiles need a Fire-Control Radar aboard.');
-    for (const pad of all((d) => d.deck)) {
+    for (const pad of all((d) => d.deck && !d.deck.fly)) { // ([C1] a flight deck has catapults, wires and an island on it)
       const R = partRect(pad), hz = partZ(pad), hd = partDepth(pad) / 2;
       const on = ps.some((q) => q !== pad && pad.att !== q.id && !q.def.shull && (() => {
         const Q = partRect(q), qd = partDepth(q) / 2;
         return spanOverlap(Q.l, Q.r, R.l, R.r) > 0.02 && Q.t > R.t + 0.02 && Q.b < R.t + 4 && partZs(q).some((z) => spanOverlap(z - qd, z + qd, hz - hd, hz + hd) > 0.02);
       })());
       if (on) { warn.push('Something stands on the helicopter deck: a helicopter can\'t land there. Clear it.'); break; }
+    }
+    // [C1] a carrier's (any design with a Hangar Deck, catapult or wires aboard)
+    const hangars = all((d) => d.airGroup), cats = all((d) => d.catapult), fly = all((d) => d.deck && d.deck.fly && !d.deck.ramp);
+    if (hangars.length || cats.length || has((d) => d.arrest || d.skiJump)) {
+      if (hangars.length && !cats.length && !has((d) => d.skiJump)) warn.push('No catapult or ski jump: only helicopters can take off from her.');
+      if (hangars.length && !has((d) => d.arrest)) warn.push('No arresting wires: planes can\'t land back.');
+      const island = all((d) => d.island);
+      if (island.some((q) => cats.some((c) => { const I = partRect(q), C = partRect(c); return spanOverlap(I.l, I.r, C.l, C.r) > 0.02 && Math.abs(partZ(q) - partZ(c)) < partDepth(q) / 2 + 6; }))) warn.push('The island stands in the catapult\'s lane: move it to the deck\'s edge.');
+      if (hangars.some((g) => !fly.some((f) => { const G = partRect(g), F = partRect(f); return spanOverlap(G.l, G.r, F.l, F.r) > 0.02 && F.b >= G.t - 0.05; }))) warn.push('A Hangar Deck with no flight deck over it: lay Flight Deck slabs on her above it.');
+      if (hangars.length && has((d) => d.dock)) warn.push('Drone bays and a Hangar Deck: U launches aircraft; drones from the AIR pad.');
     }
     const foils = all((d) => d.foil && d.foil.kind === 'foil');
     if (foils.length) {
@@ -2442,6 +2527,12 @@ const Ship = (() => {
       else out.push(R.sea || R.low ? `sees ships ${kmTxt(R.range)} (the horizon permitting)` : `sees aircraft ${kmTxt(R.range)}`);
       return out;
     }
+    if (d.airGroup) { const A = d.airGroup; out.push(`${A.n} aircraft`, `up to ${A.span} m across, ${A.len} m long, ${tTxt(A.kg / 1000)} t`, `each ready again in ${A.turn} s`); return out; } // [C1]
+    if (d.catapult) { out.push(`throws a plane at ${d.catapult.v} m/s over her speed`, `${d.catapult.len} m of track`, `one launch every ${d.catapult.cycle} s`); return out; }
+    if (d.arrest) { out.push(`${d.arrest.n} wires`, `stops a plane in about ${d.arrest.run} m`); return out; }
+    if (d.skiJump) { out.push(`a ${d.skiJump.ang}° ramp`, `a ${d.skiJump.run} m run under the plane's own power`); return out; }
+    if (d.acLift) { out.push('brings aircraft up from the hangar', 'planes stand on it'); return out; }
+    if (d.deck && d.deck.fly) { out.push('planes land and roll on it', `${d.w} × ${d.depth || d.w} m`); return out; }
     if (d.deck) { out.push('a helicopter lands and is lashed', `${d.w} × ${d.depth || d.w} m`); return out; }
     if (d.hangar) { out.push('repairs and rearms a helicopter on the deck'); return out; }
     if (d.funnel) { out.push('her smoke', 'broken: the engines lose 15%'); return out; }
@@ -2477,6 +2568,12 @@ const Ship = (() => {
     if (d.decoy && d.decoy.torp) return `${d.decoy.ammo} decoys`;
     if (w.kind === 'tgun') return `${Math.round(60 / w.reload)}/min`;
     if (d.searchRadar || d.trackRadar) return `${kmTxt((d.searchRadar || d.trackRadar).range)}`;
+    if (d.airGroup) return `${d.airGroup.n} aircraft`; // [C1]
+    if (d.catapult) return `+${d.catapult.v} m/s`;
+    if (d.arrest) return `${d.arrest.n} wires`;
+    if (d.skiJump) return `${d.skiJump.ang}° ramp`;
+    if (d.acLift) return 'lift';
+    if (d.deck && d.deck.fly) return 'flight deck';
     if (d.deck) return 'helicopters';
     if (d.hangar) return 'repairs';
     if (d.funnel) return 'smoke';

@@ -112,7 +112,7 @@ const recipeOf = (d) => (d.body3d ? d.body3d : d.shape === 'sep' && d.side ? 'bo
   let simBad = [];
   for (const k in PARTS) {
     const d = PARTS[k];
-    if (!d.ship) continue;
+    if (!d.ship || d.family === 'Carriers') continue; // (the carriers' parts came after 727e2d2: their hulls' and models' numbers are pinned in ship-models.json's looks and carrier.test.js)
     const st = d.style, row = {};
     if (st === 'nvAsm') { const L = ctx.nvAsmLay(d), n = (d.weapon && d.weapon.ammo) || 0; row.mouths = []; for (let i = 0; i < n; i++) row.mouths.push(nums(L.mouth(i))); }
     if (st === 'nvVls') row.cells = nums(ctx.nvVlsLay(d).cells);
@@ -128,7 +128,7 @@ const recipeOf = (d) => (d.body3d ? d.body3d : d.shape === 'sep' && d.side ? 'bo
   const errs = [];
   for (const k in PARTS) {
     const d = PARTS[k];
-    if (d.ship) continue;
+    if (d.ship || d.family === 'Carriers') continue; // (the carriers' Tailhook too)
     const r = recipeOf(d), row = {};
     for (const flip of d.gv ? [false] : [false, true]) for (const sk of r === 'wing' || r === 'biplane' ? [null, 'navyGrey', 'woodland'] : [null]) {
       let h;
@@ -424,7 +424,23 @@ const CAPS_D = { // [WP16d] naval weapons and sensors
   nRadarSea: { midOnly: 0, mid: 400, near: 400, fine: 0 },
   decoy: { midOnly: 0, mid: 300, near: 300, fine: 0 },
 };
-const CAPS = { ...CAPS_B, ...CAPS_C, ...CAPS_D };
+const CAPS_CV = { // [C1] the carriers' parts (their own block, not the Arley's: none of them is aboard her)
+  hbBowC: { midOnly: 1500, mid: 0, near: 5980, fine: 0 },
+  hbMidC: { midOnly: 1240, mid: 0, near: 4880, fine: 0 },
+  hbSternC: { midOnly: 1290, mid: 0, near: 5100, fine: 0 },
+  flightDeck: { midOnly: 0, mid: 90, near: 0, fine: 0 },
+  deckSponson: { midOnly: 0, mid: 40, near: 0, fine: 0 },
+  catapult: { midOnly: 0, mid: 30, near: 0, fine: 0 },
+  arrestGear: { midOnly: 0, mid: 160, near: 0, fine: 0 },
+  skiJump: { midOnly: 0, mid: 270, near: 0, fine: 0 },
+  acLift: { midOnly: 0, mid: 60, near: 0, fine: 0 },
+  hangarDeck: { midOnly: 0, mid: 30, near: 0, fine: 0 },
+  carrierIsland: { midOnly: 10, mid: 1840, near: 890, fine: 850 },
+  steamPlant: { midOnly: 0, mid: 180, near: 0, fine: 0 },
+  screwXL: { midOnly: 0, mid: 290, near: 60, fine: 0 },
+  rudderXL: { midOnly: 0, mid: 90, near: 50, fine: 0 },
+};
+const CAPS = { ...CAPS_B, ...CAPS_C, ...CAPS_D, ...CAPS_CV };
 // WP16 §6.3: the Arley's triangles at each tier (T2 [midOnly | mid], T1 [mid | near], T0 [mid | near | fine]), her parts as
 // she flies (inner parts aren't built in flight), and each package's share of them (its block: her parts in it and its
 // dressing)
@@ -1136,7 +1152,7 @@ const counts = {};
     counts[k] = cnt;
   }
   const nShip = Object.values(PARTS).filter((d) => d.ship).length;
-  t(`4 every ship part's model in every paint and context variant (${nModels} of ${nShip} parts, ${nChecked} distinct shapes) has its runs in order (over an index where it is classed)`, !runBad.length && nShip === 59, runBad.slice(0, 6).join('; '));
+  t(`4 every ship part's model in every paint and context variant (${nModels} of ${nShip} parts, ${nChecked} distinct shapes) has its runs in order (over an index where it is classed)`, !runBad.length && nShip === 73, runBad.slice(0, 6).join('; '));
   t('4 every ship part\'s model lies inside its box (the Gun House in its outline prism, the ring in its lathe outline), at rest, in every paint and context variant', !inBox.length, inBox.slice(0, 8).join('; '));
   t('4 ... its tall rods thin (≤ 6 cm across, ≤ 6 m long; a head ≤ 0.4 m), never more than 6.4 m past its box', !tallBad.length, tallBad.slice(0, 6).join('; '));
   t('4 every role of §3.3\'s limits at its pivot in every context variant (ramp, screws, rudders, outboard, waterjet, the guns\' trunnions and muzzles at +h/2, radars, the close-in gun, the lids over their cells and mouths)', !roleBad.length, roleBad.slice(0, 6).join('; '));

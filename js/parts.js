@@ -37,6 +37,8 @@ const PART_CATEGORIES = [
   { id: 'shDrive', name: 'Propulsion' },
   { id: 'shArms', name: 'Naval weapons' },
   { id: 'shKit', name: 'Ship kit' },
+  // the carriers update's Flight deck tab (after the ships update's, before Radar)
+  { id: 'shAir', name: 'Flight deck' },
   // the big update's radar parts (planes and helicopters; last, so the ground and drone tabs keep their places)
   { id: 'radar', name: 'Radar' },
 ];
@@ -53,7 +55,7 @@ const VEHICLE_KINDS = {
   // (the big update: drones, built from their own small parts and flown by their own laws, drone.js)
   drone: { id: 'drone', name: 'Drone', site: 'helipad', launchRot: 0, cats: ['drFrame', 'drPower', 'drLink', 'drPay'] },
   // (the ships update: ships, built bow-right from hull segments, as Armour is: +x the bow, +y up, +z starboard; ship.js)
-  ship: { id: 'ship', name: 'Ship', site: 'bay', launchRot: 0, cats: ['shHull', 'shSuper', 'shDrive', 'shArms', 'shKit'] },
+  ship: { id: 'ship', name: 'Ship', site: 'bay', launchRot: 0, cats: ['shHull', 'shSuper', 'shDrive', 'shArms', 'shKit', 'shAir'] },
 };
 // The kinds that drive on the ground (tracks, armour and aimed guns work on any of them; behaviour comes from parts).
 const GROUND_KINDS = new Set(['car', 'tank']);
@@ -1629,6 +1631,74 @@ const PARTS = {
     tier: 2, cost: 1500, desc: '400 shells deep in the hull, feeding every naval gun aboard. Keep it low and well inside: if a fire reaches it, she goes up.' },
   torpDecoy: { gv: true, ship: true, family: 'Naval', place: 'stern', cat: 'shKit', name: 'Torpedo Decoy', w: 1.5, h: 0.6, depth: 0.6, mass: 0.4, shape: 'tkit', style: 'tdecoy', decoy: { torp: true, ammo: 4, life: 60, p: 0.6 }, hp: 150,
     tier: 2, cost: 1000, desc: 'Four noisemakers streamed astern on a cable: with a torpedo in the water, the countermeasure key lets one go, and a homing torpedo near it chases it more often than not.' },
+  // ---- the carriers update (docs/ships/CARRIERS.md): a carrier's hull (the C class), her flight deck (the Flight deck
+  // tab: decks, catapults, wires, the ski jump, lifts and the Hangar Deck, which carries her air wing), her island and her
+  // machinery; and the Tailhook, a plane's (not gv). New fields: deck.fly (a deck planes land and roll on: the flight
+  // deck's slabs, sponsons, lifts and the ski jump), deck.ramp ({ ang: °, len: m } the ski jump's curve over its last len
+  // m), catapult ({ len: m of track, v: m/s it throws a plane over the deck's speed, cycle: s between launches }), arrest
+  // ({ n wires, run: m a caught plane runs out, amax: g at most, ang: ° the landing lane's angle off her centre line (−:
+  // toward port), catch: m/s closing over the deck it takes to catch }), skiJump ({ ang, run: m of deck behind it a plane
+  // runs, cycle }), acLift (a deck-edge lift), airGroup ({ n aircraft, span, len: m, kg the most each may weigh, kinds,
+  // turn: s to repair, refuel and rearm one, stock: the template it carries unless told }), island (a carrier's island:
+  // her bridge, to starboard), hook ({ k }: a plane's tailhook). Real ships in comments only (after the Nimitz and Kuznetsov).
+  // [C1] (the C class: a 300 m supercarrier's segments, the joint section deck +14, keel −14, 40 m across at the waterline
+  // with a flat bottom, the waterline −3 (an 11 m draught); the bow's centre 1 m higher than a midsection's: bottoms level.
+  // Their masses take in her fuel, stores, crew and fitting-out: the Nimits floats at her marks)
+  hbBowC: { gv: true, ship: true, family: 'Carriers', place: 'keel', cat: 'shHull', name: 'Carrier Bow', w: 60, h: 28, depth: 40, mass: 13000, shape: 'shull', hull: true,
+    shull: { cls: 'C', wl: -3, st: [[-30, 14, -14, 20, 19.8, 4], [-12, 14, -14, 20, 19.4, 3.4], [4, 14, -13.5, 18.6, 15.2, 2.4], [16, 14, -10.5, 14, 8.2, 1.8], [24, 14, -6.5, 9, 3.6, 1.4], [30, 14, 0, 3.2, 0.05, 1]],
+      ends: { aft: 'joint', fore: 'closed' }, k: 0.22, pump: 0.3, bk: 0.03 },
+    armour: { mm: 20, plate: 20, deck: 20, mat: 'steel' }, hp: 90000, breakSpeed: 8,
+    tier: 4, cost: 20000, desc: 'The front of an aircraft carrier: 60 m of flared bow that keeps her flight deck dry, 40 m across. Put it on the front of a Carrier Midsection.' },
+  hbMidC: { gv: true, ship: true, family: 'Carriers', place: 'keel', cat: 'shHull', name: 'Carrier Midsection', w: 40, h: 28, depth: 40, mass: 10600, shape: 'shull', hull: true,
+    shull: { cls: 'C', wl: -3, st: [[-20, 14, -14, 20, 19.8, 4], [20, 14, -14, 20, 19.8, 4]], ends: { aft: 'joint', fore: 'joint' }, k: 0.22, pump: 0.3, bk: 0.03 },
+    armour: { mm: 20, min: 20, max: 150, plate: 20, deck: 20, mat: 'steel', belt: { y: [-6, 1] } }, hp: 80000, breakSpeed: 8,
+    tier: 4, cost: 12000, desc: 'A 40 m length of carrier hull, 40 m across and 28 deep: her machinery, hangars, fuel and a watertight compartment of its own. Its side can carry an armour belt.' },
+  hbSternC: { gv: true, ship: true, family: 'Carriers', place: 'keel', cat: 'shHull', name: 'Carrier Stern', w: 40, h: 28, depth: 40, mass: 7600, shape: 'shull', hull: true,
+    shull: { cls: 'C', wl: -3, st: [[-20, 14, -7.5, 19, 15.5, 6], [-6, 14, -13, 19.8, 19.2, 4.6], [20, 14, -14, 20, 19.8, 4]], ends: { aft: 'closed', fore: 'joint' }, k: 0.22, pump: 0.3, bk: 0.03 },
+    armour: { mm: 20, plate: 20, deck: 20, mat: 'steel' }, hp: 70000, breakSpeed: 8,
+    tier: 4, cost: 15000, desc: 'The back of an aircraft carrier: a wide transom over a flat run for three or four big propellers and two rudders.' },
+  // ==== shAir ====
+  flightDeck: { gv: true, ship: true, family: 'Carriers', place: 'fdeck', cat: 'shAir', name: 'Flight Deck', w: 40, h: 1.2, depth: 40, mass: 700, shape: 'tkit', style: 'fdeck', hp: 20000,
+    deck: { hl: 20, hw: 20, fly: true }, armour: { mm: 25, mat: 'steel' },
+    tier: 4, cost: 3000, desc: 'A 40 by 40 m slab of armoured flight deck, its non-skid, lines and lights: lay them end to end along her top. Planes land and roll on it while she steams.' },
+  deckSponson: { gv: true, ship: true, family: 'Carriers', place: 'fdeck', cat: 'shAir', name: 'Deck Sponson', w: 40, h: 1.2, depth: 16, mass: 300, shape: 'tkit', style: 'fdeck', hp: 9000,
+    deck: { hl: 20, hw: 8, fly: true }, armour: { mm: 15, mat: 'steel' },
+    tier: 4, cost: 1500, desc: 'A 16 m wide strip of flight deck that hangs out over her side: the angled landing lane to port, or room for parked aircraft to starboard.' },
+  catapult: { gv: true, ship: true, family: 'Carriers', place: 'fdeck', cat: 'shAir', name: 'Steam Catapult', w: 90, h: 0.2, depth: 1.5, mass: 200, shape: 'tkit', style: 'catapult', hp: 3000,
+    catapult: { len: 85, v: 72, cycle: 30 },
+    tier: 4, cost: 5000, desc: 'An 85 m steam catapult flush in the flight deck, its blast deflector at the back: it throws a plane off her bow at 72 m/s more than her own speed. One launch every 30 s.' },
+  arrestGear: { gv: true, ship: true, family: 'Carriers', place: 'fdeck', cat: 'shAir', name: 'Arresting Wires', w: 40, h: 0.2, depth: 30, mass: 150, shape: 'tkit', style: 'arrest', hp: 2500,
+    arrest: { n: 4, run: 95, amax: 3.8, ang: -9, catch: 12 },
+    tier: 4, cost: 4000, desc: 'Four wires across the angled landing lane, aft: a plane landing on with its gear down is caught and stopped in about 90 m. With a Tailhook it is caught at full throttle too.' },
+  skiJump: { gv: true, ship: true, family: 'Carriers', place: 'fdeck', cat: 'shAir', name: 'Ski Jump', w: 36, h: 6, depth: 30, mass: 900, shape: 'tkit', style: 'skiJump', hp: 12000,
+    deck: { hl: 18, hw: 15, fly: true, ramp: { ang: 15, len: 36 } }, skiJump: { ang: 15, run: 180, cycle: 40 },
+    tier: 4, cost: 5000, desc: 'A ramp curving up 15° at her bow: a plane with enough thrust runs 180 m up it under its own power and is thrown into a climb. No catapult needed, but a heavy plane needs full afterburner.' },
+  acLift: { gv: true, ship: true, family: 'Carriers', place: 'fdeck', cat: 'shAir', name: 'Aircraft Lift', w: 20, h: 1.2, depth: 16, mass: 150, shape: 'tkit', style: 'acLift', hp: 5000,
+    deck: { hl: 10, hw: 8, fly: true }, acLift: true,
+    tier: 4, cost: 2500, desc: 'A lift at the deck\'s edge that brings aircraft up from her hangar and takes them down again. Planes can stand on it too.' },
+  hangarDeck: { gv: true, ship: true, family: 'Carriers', place: 'inside', cat: 'shAir', name: 'Hangar Deck', w: 40, h: 8, depth: 30, mass: 1500, shape: 'tkit', style: 'hangarDeck', inner: true, flush: true, module: 'fuel', hp: 15000,
+    airGroup: { n: 6, span: 20, len: 22, kg: 36000, kinds: ['plane', 'heli'], turn: 45, stock: 'fs35c' },
+    tier: 4, cost: 6000, desc: 'A hangar inside her hull for six aircraft (planes or helicopters up to 20 m across, 22 m long and 36 t), with their fuel and weapons: each is repaired, refuelled and rearmed in 45 s. Pick what it carries in the builder.' },
+  carrierIsland: { gv: true, ship: true, family: 'Carriers', place: 'super', cat: 'shSuper', name: 'Carrier Island', w: 30, h: 20, depth: 12, mass: 900, control: 1, island: true, shape: 'tkit', style: 'bridgeL', hp: 20000,
+    armour: { mm: 10, mat: 'steel' },
+    mods: [{ k: 'crew', role: 'driver', at: [0.3, 0.3, -0.1], r: 0.45, hp: 100 }, { k: 'crew', role: 'commander', at: [0.3, 0.3, 0.1], r: 0.45, hp: 100 },
+      { k: 'crew', role: 'gunner', at: [0, 0, -0.2], r: 0.45, hp: 100 }, { k: 'crew', role: 'radio', at: [0, 0, 0.2], r: 0.45, hp: 100 },
+      { k: 'crew', role: 'gunner', at: [-0.2, -0.2, -0.2], r: 0.45, hp: 100 }, { k: 'crew', role: 'gunner', at: [-0.2, -0.2, 0.2], r: 0.45, hp: 100 },
+      { k: 'crew', role: 'gunner', at: [-0.3, 0.1, -0.2], r: 0.45, hp: 100 }, { k: 'crew', role: 'gunner', at: [-0.3, 0.1, 0.2], r: 0.45, hp: 100 }],
+    tier: 4, cost: 6000, desc: 'A carrier\'s island, at the starboard edge of her deck: the bridge, flight control over the deck and her funnel, with radar mounts on top. Eight aboard: the helmsman, the captain, the radio and five gunners.' },
+  steamPlant: { gv: true, ship: true, family: 'Carriers', place: 'inside', cat: 'shDrive', name: 'Carrier Steam Plant', w: 14, h: 8, depth: 10, mass: 3000, shape: 'tkit', style: 'engine', inner: true, flush: true, module: 'engine', hp: 8000,
+    engine: { kw: 75000, fuel: 'turbine', spool: 25 },
+    tier: 4, cost: 8000, desc: 'A 75,000 kW plant (boilers or a reactor) and its steam turbines: four of them drive a supercarrier at 30 knots. 25 s to full power. Put it low inside her hull.' },
+  screwXL: { gv: true, ship: true, family: 'Carriers', place: 'stern', cat: 'shDrive', name: 'Carrier Propeller', w: 1.6, h: 6.4, depth: 6.4, mass: 60, shape: 'tkit', style: 'screw', hp: 4000,
+    screw: { D: 6.4, eta: 0.7, astern: 0.9 },
+    tier: 4, cost: 3000, desc: 'A 6.4 m five-bladed propeller for a carrier: hang four of them well under her stern.' },
+  rudderXL: { gv: true, ship: true, family: 'Carriers', place: 'stern', cat: 'shDrive', name: 'Carrier Rudder', w: 6, h: 7, depth: 0.7, mass: 50, shape: 'tkit', style: 'rudder', hp: 5000,
+    foil: { kind: 'rudder', area: 40, ar: 1.6, n: 'z', max: 35, chord: 6, load: 12000 },
+    tier: 4, cost: 2000, desc: 'A huge spade rudder, 35° each way: two of them, each behind a pair of propellers, turn a carrier.' },
+  // the plane's: a hook under its tail (not a ship part: no gv). It lowers with the gear and catches a carrier's wires at
+  // any throttle (carrier.js)
+  tailhook: { family: 'Carriers', cat: 'airGear', name: 'Tailhook', w: 0.3, h: 2.2, depth: 0.3, mass: 0.08, shape: 'hook', hook: { k: 1.3 }, breakSpeed: 9, tier: 2, cost: 800,
+    desc: 'A hook under the tail that comes down with the gear: on a carrier the wires catch it even at full throttle (land on at full power, so a miss is a go-round), it stops the plane in a shorter run, and the gear takes a harder landing on her deck.' },
 };
 for (const k in PARTS) {
   const d = PARTS[k];
@@ -1741,6 +1811,10 @@ function partDepth(p) {
 // Wings span both sides through the centre and rocket legs and fins stand in fours around the stack,
 // so those always sit at z = 0.
 const PART_Z_MAX = 20;
+// [C1] a ship part's depth may go further out: a carrier's sponsons and lifts hang 20-38 m off her centre line (every other
+// part keeps PART_Z_MAX, so an old design loads exactly as before)
+const SHIP_Z_MAX = 40;
+function zMax(d) { return d && d.ship ? SHIP_Z_MAX : PART_Z_MAX; }
 function hasOwn(o, k) { return o != null && Object.prototype.hasOwnProperty.call(o, k); }
 function zLocked(d) { return !!(d.wing || d.leg || d.fin); }
 function partDefaultZ(d) { return zLocked(d) ? 0 : d.twinZ || 0; }
@@ -1748,8 +1822,8 @@ function twinMinZ(d) { return partDepth({ def: d }) / 2 + 0.05; } // closer in, 
 function cleanZ(z, d) {
   if (zLocked(d)) return 0;
   if (!Number.isFinite(z)) return partDefaultZ(d);
-  if (d.twinZ) return clamp(Math.abs(z), twinMinZ(d), PART_Z_MAX);
-  return clamp(z, -PART_Z_MAX, PART_Z_MAX);
+  if (d.twinZ) return clamp(Math.abs(z), twinMinZ(d), zMax(d));
+  return clamp(z, -zMax(d), zMax(d));
 }
 // The part's depth: the centre for one part, how far out each one sits for a twin pair (>= 0).
 function partZ(p) {
@@ -3646,6 +3720,12 @@ function drawPart0(ctx, p, lw) {
       }
       ctx.fillStyle = '#ffb547';
       for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) { ctx.beginPath(); ctx.arc(l + w * (0.3 + j * 0.4), b + h * (0.2 + i * 0.3), w * 0.12, 0, TAU); ctx.fill(); }
+      break;
+    }
+    case 'hook': { // [C1] the Tailhook: its arm along the tail, the hook at its aft end, striped as the real ones are
+      ctx.fillStyle = bodyFlat('#c9ced3'); ctx.fillRect(l + w * 0.2, b + h * 0.12, w * 0.6, h * 0.88); ctx.strokeRect(l + w * 0.2, b + h * 0.12, w * 0.6, h * 0.88);
+      ctx.fillStyle = '#1d2024'; for (let i = 0; i < 4; i++) ctx.fillRect(l + w * 0.2, b + h * (0.2 + i * 0.2), w * 0.6, h * 0.08);
+      ctx.fillStyle = '#3a3f44'; ctx.fillRect(l, b, w, h * 0.12); ctx.strokeRect(l, b, w, h * 0.12); // (the hook point)
       break;
     }
     case 'smokegen': {
@@ -5565,6 +5645,7 @@ function gvKit(ctx, p, lw) {
   ctx.lineWidth = lw * 0.7; ctx.strokeStyle = GV_INK;
   if (d.inner) { ctx.fillStyle = '#2b3035'; ctx.fillRect(l, b, w, h); } // (the compartment round it, so its 3D box is not bare)
   if (DR_KIT.has(st)) { drKit(ctx, p, lw); return; } // (the big update's counter-drone kit and drone bays)
+  if (CV_KIT.has(st)) { cvKit(ctx, p, lw); return; } // [C1] (a carrier's flight deck and Hangar Deck)
   if (SH_KIT.has(st)) { shKit(ctx, p, lw); return; } // [WP2] (the ships update's wheelhouse, propeller and rudder)
   if (NV_KIT.has(st)) { nvKit(ctx, p, lw); return; } // [WP9] (the ships update's naval weapons)
   switch (st) {
@@ -5792,6 +5873,7 @@ function gvPlan(ctx, p, lw) {
     else if (st === 'cell') { ctx.fillStyle = '#4c5a3a'; ctx.fillRect(l, n, w, D); ctx.fillStyle = '#2c3036'; ctx.beginPath(); ctx.arc(r - w * 0.2, 0, Math.min(w, D) * 0.1, 0, TAU); ctx.fill(); }
     else if (st === 'seat' || st === 'troops') { ctx.fillStyle = '#353a33'; ctx.fillRect(l, n, w, D); ctx.fillStyle = '#2b2a26'; const k = st === 'troops' ? 3 : 1; for (let i = 0; i < k; i++) for (const s of k > 1 ? [-1, 1] : [0]) { ctx.beginPath(); ctx.arc(l + (w * (i + 0.5)) / k, s * D * 0.25, Math.min(0.12, w * 0.15), 0, TAU); ctx.fill(); } }
     else if (DR_KIT.has(st)) drKitPlan(ctx, p, lw); // (the big update's counter-drone kit and drone bays)
+    else if (CV_KIT.has(st)) cvKitPlan(ctx, p, lw); // [C1] (a carrier's flight deck)
     else if (SH_KIT.has(st)) shKitPlan(ctx, p, lw); // [WP2] (the ships update's kit)
     else if (NV_KIT.has(st)) nvKitPlan(ctx, p, lw); // [WP9] (its naval weapons)
     else if (st === 'loader') { ctx.fillStyle = '#3b3f38'; ctx.fillRect(l, n, w, D); ctx.beginPath(); ctx.arc(0, 0, Math.min(w, D) * 0.46, 0, TAU); ctx.fillStyle = '#5b4a2a'; ctx.fill(); ctx.fillStyle = '#c9a24a'; for (let i = 0; i < 22; i++) { const a = (i / 22) * TAU; ctx.beginPath(); ctx.arc(Math.cos(a) * w * 0.36, Math.sin(a) * D * 0.36, 0.05, 0, TAU); ctx.fill(); } }
@@ -5831,6 +5913,7 @@ function gvPlan(ctx, p, lw) {
   }
 }
 function gvEnd(ctx, p, lw, end) {
+  if (CV_KIT.has(p.def.style)) { cvKitEnd(ctx, p, lw, end); return; } // [C1] (a carrier's flight deck)
   if (SH_KIT.has(p.def.style)) { shKitEnd(ctx, p, lw, end); return; } // [WP2] (the ships update's kit)
   if (NV_KIT.has(p.def.style)) { nvKitEnd(ctx, p, lw, end); return; } // [WP9] (its naval weapons)
   const d = p.def, w = d.w, h = d.h, D = d.depth || w, n = -D / 2, f = D / 2, b = -h / 2, t = h / 2, ty = d.type;
@@ -6723,7 +6806,7 @@ function shipNumber(parts, salt) {
     if (!d) continue;
     types.push(String(d.type || ''));
     const c = d.shull && d.shull.cls;
-    if (c === 'X' || c === 'L') cls = 2; else if (c === 'M' && cls < 1) cls = 1;
+    if (c === 'X' || c === 'L' || c === 'C') cls = 2; else if (c === 'M' && cls < 1) cls = 1; // ([C1] a carrier's hull: three digits)
   }
   if (!cls) return null;
   types.sort();
@@ -6752,7 +6835,7 @@ function shHalfBeam(d, x, y) {
 // x1 on the starboard side, from x1 to x0 on the port side), h, sw (its strokes), n (digits); null when it has none
 function shNumLay(d) {
   const S = d.shull, E = S.ends || {};
-  if (E.fore !== 'closed' || !(S.cls === 'X' || S.cls === 'L' || S.cls === 'M')) return null;
+  if (E.fore !== 'closed' || !(S.cls === 'X' || S.cls === 'L' || S.cls === 'M' || S.cls === 'C')) return null;
   const H = shullOf(d), R = H.rings, nr = R.length, n = S.cls === 'M' ? 2 : 3, mid = R[nr >> 1], fb = Math.max(0.5, mid.yd - H.wl), bt = shullBand(d);
   let h = Math.max(0.9, 0.3 * fb);
   const swOf = (hh) => Math.min(Math.max(0.3, 0.14 * hh), 0.16 * hh); // (0.3 m strokes where the cell has room: never over 0.16 of the height, so a digit's counter stays open (a quarter of its cell at least))
@@ -6774,8 +6857,8 @@ function shNumLay(d) {
 // (centred, the text fitted in it: shNameFit), its letters' height (0.9 m X, 0.7 L, 0.5 M) and strokes (a sixth of it)
 function shNameLay(d) {
   const S = d.shull, E = S.ends || {};
-  if (E.aft !== 'closed' || !(S.cls === 'X' || S.cls === 'L' || S.cls === 'M')) return null;
-  const H = shullOf(d), r = H.rings[0], h = S.cls === 'X' ? 0.9 : S.cls === 'L' ? 0.7 : 0.5, y1 = r.yd - Math.max(0.3, 0.6 * h), y0 = y1 - h;
+  if (E.aft !== 'closed' || !(S.cls === 'X' || S.cls === 'L' || S.cls === 'M' || S.cls === 'C')) return null;
+  const H = shullOf(d), r = H.rings[0], h = S.cls === 'C' ? 1.6 : S.cls === 'X' ? 0.9 : S.cls === 'L' ? 0.7 : 0.5, y1 = r.yd - Math.max(0.3, 0.6 * h), y0 = y1 - h;
   if (y0 < H.wl + shullBand(d) / 2 + 0.15) return null;
   const zb = Math.min(shHalfBeam(d, r.x, y0), shHalfBeam(d, r.x, y1)) - Math.max(0.4, 0.5 * h);
   if (!(zb > h)) return null;
@@ -6809,7 +6892,7 @@ const SH_DRESS = new Map();
 function shHullDress(d) {
   let D = SH_DRESS.get(d);
   if (D) return D;
-  const H = shullOf(d), R = H.rings, nr = R.length, S = d.shull, E = S.ends || {}, cls = S.cls, X = cls === 'X', L = cls === 'L', M = cls === 'M', small = !(X || L || M);
+  const H = shullOf(d), R = H.rings, nr = R.length, S = d.shull, E = S.ends || {}, cls = S.cls, X = cls === 'X' || cls === 'C', L = cls === 'L', M = cls === 'M', small = !(X || L || M);
   const xs = R.map((r) => r.x), mid = R[nr >> 1], fb = Math.max(0.3, mid.yd - H.wl), k = shullBand(d) / 0.4, bow = E.fore === 'closed', stern = E.aft === 'closed';
   const edge = (x) => {
     if (x <= xs[0]) return [R[0].yd, R[0].bd];
@@ -7127,6 +7210,71 @@ function shullDress2D(ctx, p, lw, D, stealth, ink) {
 // ---- the slice's ship kit (gvKit's tkit styles, dispatched from there: SH_KIT): the wheelhouse (a deckhouse with a raked
 // front, windows round its upper half), the propeller (seen edge on: its hub, shaft and two blades) and the rudder (a
 // spade on its stock, the leading edge forward, under the waterline in antifouling red)
+// ==== [C1] a carrier's flight deck (CV_KIT: the shAir tab's slabs, sponsons, lifts, catapults, wires, ski jump and the
+// Hangar Deck inside her). Side, plan and end views; parts3d's recipes (CVK) build their models from the same numbers
+// (cvRampPts: the ski jump's profile, 2D = 3D) ====
+const CV_KIT = new Set(['fdeck', 'catapult', 'arrest', 'skiJump', 'acLift', 'hangarDeck']);
+const CV_NONSKID = '#4b5054', CV_LINE = '#e8e8e2', CV_YEL = '#d9b82c', CV_DARK = '#25282b';
+// the ski jump's side profile (part frame, aft to fore along its top): its foot the slabs' thickness up (1.2 m: it meets
+// their top), rising as a parabola to its lip at the box's top, its exit angle about def.skiJump.ang. n + 1 points
+function cvRampPts(d, n = 12) {
+  const w = d.w, h = d.h, foot = Math.min(1.2, h * 0.3), out = [];
+  for (let i = 0; i <= n; i++) { const u = i / n; out.push([-w / 2 + w * u, -h / 2 + foot + (h - foot) * u * u]); }
+  return out;
+}
+// the four cables' places along an arresting gear (x), 12 m apart from its aft quarter
+function cvWires(d) { const k = (d.arrest && d.arrest.n) || 4, step = Math.min(12, (d.w * 0.8) / Math.max(1, k - 1)), x0 = -((k - 1) * step) / 2; return Array.from({ length: k }, (_, i) => x0 + i * step); }
+function cvKit(ctx, p, lw) {
+  const d = p.def, x = p.x, y = p.y, w = d.w, h = d.h, l = x - w / 2, r = x + w / 2, b = y - h / 2, t = y + h / 2, st = d.style;
+  ctx.lineWidth = lw * 0.7; ctx.strokeStyle = GV_INK;
+  if (st === 'fdeck' || st === 'acLift') { // (a slab of deck: its plated edge, the non-skid top; a lift's yellow edge)
+    ctx.fillStyle = shBase(); ctx.fillRect(l, b, w, h); ctx.strokeRect(l, b, w, h);
+    ctx.fillStyle = CV_NONSKID; ctx.fillRect(l, t - Math.min(0.25, h * 0.3), w, Math.min(0.25, h * 0.3));
+    if (st === 'acLift') { ctx.fillStyle = CV_YEL; ctx.fillRect(l, b + h * 0.35, w, h * 0.12); ctx.fillStyle = CV_DARK; ctx.fillRect(l + 0.3, b, 0.2, h); ctx.fillRect(r - 0.5, b, 0.2, h); }
+    else { ctx.lineWidth = lw * 0.4; ctx.strokeStyle = 'rgba(10,12,14,0.35)'; ctx.beginPath(); for (let u = l + 4; u < r - 1; u += 4) { ctx.moveTo(u, b); ctx.lineTo(u, t - 0.25); } ctx.stroke(); }
+    return;
+  }
+  if (st === 'catapult') { // (its slot flush in the deck, the shuttle at the aft end and the blast deflector folded behind it)
+    ctx.fillStyle = CV_DARK; ctx.fillRect(l, b, w, h);
+    ctx.fillStyle = CV_YEL; ctx.fillRect(l + 2, t - 0.02, 1.2, 0.35); ctx.strokeRect(l + 2, t - 0.02, 1.2, 0.35);
+    ctx.fillStyle = shTone(-0.2); ctx.fillRect(l - 0.6, b, 0.5, h + 0.15);
+    return;
+  }
+  if (st === 'arrest') { // (the cables across her deck on their bow springs: posts and the wire over them)
+    ctx.fillStyle = CV_DARK; ctx.fillRect(l, b, w, h * 0.4);
+    for (const u of cvWires(d)) { ctx.fillStyle = CV_LINE; ctx.fillRect(x + u - 0.15, b, 0.3, h); ctx.strokeRect(x + u - 0.15, b, 0.3, h); }
+    return;
+  }
+  if (st === 'skiJump') { // (the ramp: plated sides, its non-skid top and the yellow lip)
+    const P = cvRampPts(d).map(([u, v]) => [x + u, y + v]);
+    gvPoly(ctx, [[l, b], [r, b], ...P.slice().reverse()]); ctx.fillStyle = shBase(); ctx.fill(); ctx.stroke();
+    ctx.lineWidth = Math.max(lw * 2, 0.25); ctx.strokeStyle = CV_NONSKID; ctx.beginPath(); P.forEach(([u, v], i) => (i ? ctx.lineTo(u, v) : ctx.moveTo(u, v))); ctx.stroke();
+    ctx.fillStyle = CV_YEL; ctx.fillRect(r - 0.4, t - 0.3, 0.4, 0.3);
+    ctx.lineWidth = lw * 0.4; ctx.strokeStyle = 'rgba(10,12,14,0.35)'; ctx.beginPath(); for (let i = 1; i < 6; i++) { const u = l + (w * i) / 6; ctx.moveTo(u, b); ctx.lineTo(u, P[Math.round((12 * i) / 6)][1] - 0.2); } ctx.stroke();
+    return;
+  }
+  if (st === 'hangarDeck') { // (inside her: the hangar's floor, its overhead and the aircraft parked in it, wings folded)
+    ctx.fillStyle = '#3a3f44'; ctx.fillRect(l, b, w, h); ctx.strokeRect(l, b, w, h);
+    ctx.fillStyle = '#5b6167'; ctx.fillRect(l, b, w, 0.3); ctx.fillRect(l, t - 0.4, w, 0.4);
+    ctx.fillStyle = '#8b939a';
+    for (const u of [-w * 0.3, w * 0.05, w * 0.38]) { const ax = x + u, ay = b + 0.3; ctx.beginPath(); ctx.moveTo(ax - 7, ay + 1.6); ctx.lineTo(ax + 7, ay + 1.4); ctx.lineTo(ax + 7.6, ay + 1.9); ctx.lineTo(ax - 4, ay + 2.4); ctx.lineTo(ax - 6.6, ay + 4.6); ctx.lineTo(ax - 7.4, ay + 4.6); ctx.closePath(); ctx.fill(); }
+  }
+}
+function cvKitPlan(ctx, p, lw) { // (seen from above, part frame: x forward, z across)
+  const d = p.def, w = d.w, D = d.depth || w, l = -w / 2, r = w / 2, n = -D / 2, f = D / 2, st = d.style;
+  ctx.fillStyle = st === 'catapult' || st === 'arrest' ? CV_DARK : st === 'hangarDeck' ? '#3a3f44' : CV_NONSKID; ctx.fillRect(l, n, w, D);
+  if (st === 'fdeck') { ctx.fillStyle = CV_LINE; if (D >= 30) for (let u = l + 2; u < r - 3; u += 8) ctx.fillRect(u, -0.25, 3, 0.5); ctx.fillRect(l, n + 0.4, w, 0.3); ctx.fillRect(l, f - 0.7, w, 0.3); }
+  else if (st === 'acLift') { ctx.fillStyle = CV_YEL; ctx.fillRect(l, n, w, 0.4); ctx.fillRect(l, f - 0.4, w, 0.4); ctx.fillRect(l, n, 0.4, D); ctx.fillRect(r - 0.4, n, 0.4, D); }
+  else if (st === 'catapult') { ctx.fillStyle = '#111315'; ctx.fillRect(l, -0.1, w, 0.2); ctx.fillStyle = CV_YEL; ctx.fillRect(l + 2, -0.6, 1.2, 1.2); }
+  else if (st === 'arrest') { ctx.fillStyle = CV_LINE; for (const u of cvWires(d)) ctx.fillRect(u - 0.06, n, 0.12, D); }
+  else if (st === 'skiJump') { ctx.fillStyle = CV_YEL; ctx.fillRect(l, -0.2, w, 0.4); ctx.fillRect(r - 0.4, n, 0.4, D); }
+}
+function cvKitEnd(ctx, p, lw, end) { // (from ahead or astern: its section)
+  const d = p.def, h = d.h, D = d.depth || d.w, n = -D / 2, b = -h / 2;
+  ctx.fillStyle = d.style === 'catapult' || d.style === 'arrest' ? CV_DARK : d.style === 'hangarDeck' ? '#3a3f44' : shBase(); ctx.fillRect(n, b, D, h);
+  if (d.style !== 'hangarDeck') { ctx.fillStyle = CV_NONSKID; ctx.fillRect(n, h / 2 - Math.min(0.25, h * 0.3), D, Math.min(0.25, h * 0.3)); }
+  void end; void lw;
+}
 // [WP5] the rest of the ships' kit (SH_KIT2: shKit2 and its plan and end views, after shKitEnd) joins them
 const SH_KIT2 = new Set(['bridgeL', 'console', 'house', 'shStealth', 'lattice', 'pole', 'funnel', 'helipad', 'hangar', 'outboard', 'waterjet', 'foil', 'foilAft',
   'bulkhead', 'pump', 'ballast', 'locker', 'magazine', 'tdecoy']);
