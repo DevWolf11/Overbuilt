@@ -125,14 +125,14 @@ if (part(1)) {
   const zone = await page.evaluate(() => { const r = document.querySelector('#joy-zone').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, at: document.elementFromPoint(60, 540).id }; });
   ok('the stick\'s zone takes the bottom-left corner (a thumb\'s reach round the stick), under the other controls', zone.l === 0 && zone.r > 150 && zone.r < 230 && zone.t < 560 && zone.b >= 843 && zone.at === 'joy-zone', zone);
   // the stick: the ring comes to the thumb; held right, the circle turns right at the stick's rate, the plane not flown by hand
-  const r0 = s.right, D0 = s.D;
-  await T.down(1, 60, 540); await T.move(1, 80, 540); await T.move(1, 100, 540); // (40 px: past the edge, full)
+  const r0 = s.right;
+  await T.down(1, 60, 540); await T.move(1, 80, 540); await T.move(1, 100, 540); await frames(page, 2); // (40 px: past the edge, full; touch moves reach the page on its next frame)
   let h = await state(page);
   ok('the ring comes to the thumb (where it landed), the knob out to its edge', Math.hypot(h.joy.x - 60, h.joy.y - 540) < 3 && h.aim.x > 0.99, { joy: h.joy, aim: h.aim });
-  const t0 = h.t;
+  const t0 = h.t, D1 = h.D; // (the rate from here: the circle already moved while the drag reached the page)
   await until(page, t0 + 0.5);
   h = await state(page);
-  const rate = angD(h.D, D0) / (h.t - t0 + 0.0001);
+  const rate = angD(h.D, D1) / (h.t - t0 + 0.0001);
   ok('in Aim the stick moves the circle (right turns it right, at most about 100°/s at full throw), and the plane isn\'t flown by hand',
     h.right > r0 + 0.2 && rate > 40 && rate < 125 && h.ctl.h === 0 && h.ctl.v === 0 && h.flyAim, { right: [r0, h.right], rate, ctl: h.ctl });
   await T.up(1);

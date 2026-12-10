@@ -61,7 +61,7 @@ const state = (page) => page.evaluate(() => {
   return { sas: v.sas, flyAim: Flight.flyAim, off: D ? Math.acos(Math.max(-1, Math.min(1, n.x * D.x + n.y * D.y + n.z * D.z))) * 57.2958 : null,
     right: D ? D.x * F.north.x + D.y * F.north.y + D.z * F.north.z : null, up: D ? D.x * F.up.x + D.y * F.up.y + D.z * F.up.z : null,
     pressed: [...document.querySelectorAll('[data-sas]')].filter((b) => !b.hidden && b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.sas),
-    shown: [...document.querySelectorAll('[data-sas]')].filter((b) => !b.hidden).map((b) => b.dataset.sas), locked: Flight._locked, look: !!Flight.flyLook, firing: Flight.firing };
+    shown: [...document.querySelectorAll('[data-sas]')].filter((b) => !b.hidden).map((b) => b.dataset.sas), locked: Flight._locked, look: !!Flight.flyLook, firing: Flight.firing, D: D && { x: D.x, y: D.y, z: D.z } };
 });
 
 // ---- where everything is (the plane's HUD), and the circle on screen
@@ -117,10 +117,13 @@ function judge(tag, L) {
   s = await state(page);
   ok('the first click captures the mouse, and neither fires nor uses a part', s.locked && !s.firing && (await page.evaluate(() => window.__used)) === 0, s);
   // under the lock: 200 px right, 100 px up, in steps (0.0022 rad a pixel: about 25° right and 13° up)
+  const D0 = s.D;
   for (let i = 0; i < 10; i++) await page.evaluate(() => Flight.canvas.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', bubbles: true, clientX: 640, clientY: 250, movementX: 20, movementY: -10 })));
   await frames(page);
   s = await state(page);
-  ok('the mouse moves the circle: right turns it right, up lifts it', s.right > 0.3 && s.up > 0.12 && s.off > 15, s);
+  // (how far the circle went, about 28°: not how far it is off the nose, which the instructor is already closing, PR #42)
+  const moved = Math.acos(Math.max(-1, Math.min(1, s.D.x * D0.x + s.D.y * D0.y + s.D.z * D0.z))) * 57.2958;
+  ok('the mouse moves the circle: right turns it right, up lifts it', s.right > 0.3 && s.up > 0.12 && moved > 22 && moved < 34, { ...s, moved });
   const t1 = await page.evaluate(() => Flight.time);
   await until(page, t1 + 4);
   const s2 = await state(page);
