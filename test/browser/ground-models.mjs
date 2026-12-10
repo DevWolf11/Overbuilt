@@ -51,9 +51,11 @@ let r = await ev(() => {
     }
   }
   PartPaint.xray = null; PartPaint.armour = false;
-  return { n, bad };
+  const gv = Object.values(PARTS).filter((d) => d.gv);
+  return { n, bad, gv: gv.length, ship: gv.filter((d) => d.ship).length };
 });
-ok('every armour part draws in 2D: as it is, in X-ray, in the armour view, painted', !r.bad.length && r.n === 81 * 4, r.bad.join('; ') || r.n);
+// the ground update's 81 parts and, since the ships update, the 59 ship parts (def.ship: also gv)
+ok('every armour part draws in 2D: as it is, in X-ray, in the armour view, painted', !r.bad.length && r.n === r.gv * 4 && r.gv - r.ship === 81, r.bad.join('; ') || `${r.n} ${r.gv} ${r.ship}`);
 r = await ev((rows) => {
   const ps = partsFromDesign(rows), at = (o) => o.map((p) => p.type).indexOf('engDiesel'), hull = (o) => o.map((p) => p.type).indexOf('hullMedium');
   const a = sideOrder(ps); PartPaint.xray = ps; const b = sideOrder(ps); PartPaint.xray = null;
