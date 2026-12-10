@@ -5,12 +5,15 @@
 //    and that an old ship gets no carrier groups;
 // 2. hydrostatics and trials in a calm sea: both stock carriers float at their marks with GM over 2 m, steam at their
 //    target speeds, turn in under 2 km at speed heeling under 8°, and pitch under 2° in a Rough sea.
-// (Deck operations, the AI and multiplayer come with C2-C5.)
+// 3. deck operations (C2): catapult launches at 0, 15 and 30 kn, the ski jump and its thrust warning, traps in calm and
+//    rough seas at 0-30 kn (hooked at full power), no hook, bolters, her aircraft launched, flown, left circling her,
+//    taken back, lost, struck below and turned round, a save and its load, and the gates (an old ship never opens them).
+// (The AI's air wing, the carriers' own weapons and multiplayer come with C3-C5.)
 //   node test/carrier.test.js
 const G = require('./lib/game.js');
 const ctx = G.load({ earth: false });
 const R = (c) => G.run(ctx, c);
-const t = G.checks('carriers: catalogue, hull and builder (C1)');
+const t = G.checks('carriers: catalogue, hull and builder (C1), deck operations (C2)');
 const D = 180 / Math.PI;
 
 // ================================================================ 1. the catalogue
@@ -95,8 +98,180 @@ for (const key of ['nimits', 'kusnetsoff']) {
       dmax = Math.max(dmax, Math.hypot(v.x - p0[0], v.y - p0[1], v.z - p0[2])); if (t180 == null && Math.abs(turn) >= Math.PI) t180 = __s.time; });
     v.ctl.h = 0; return { turned: Math.abs(turn) * ${D}, dmax, heel: heel * ${D}, kn: v.speed() * 1.9438 }; })()`);
   t(`${key}: hard over from Flank she comes round ${o.turned.toFixed(0)}° in 200 s within ${o.dmax.toFixed(0)} m of where the helm went over (a turning circle under 2 km), heeling at most ${o.heel.toFixed(1)}° (under 8)`, o.turned >= 180 && o.dmax < 2000 && o.heel < 8, o);
+  const bt = L2(`Ship.stats(partsFromDesign(templateRows(TEMPLATES.${key}))).turn`);
+  t(`${key}: the builder's turning circle (${bt.toFixed(0)} m) is within 20% of the trial's (C2: it had shown ~5.8 km for the Nimits)`, Math.abs(bt / o.dmax - 1) < 0.2, [bt, o.dmax]);
   L2(`Ship.setSea('rough'); __v.sh.tel = 2; steps(__v, __s, 20)`);
   const p = L2(`(() => { let m = 0; steps(__v, __s, 60, () => { m = Math.max(m, Math.abs(__v.trim)); }); return { pitch: m * ${D}, afloat: !!__v.afloat }; })()`);
   t(`${key}: in a Rough sea at Half she pitches at most ${p.pitch.toFixed(2)}° (under 2°)`, p.afloat && p.pitch < 2, p);
 }
+
+// ================================================================ 3. deck operations (C2)
+// A flight's stand-in (Object.create(Flight) with its screens stubbed: the real physicsTick, switchTo, catapult and
+// breakParts), a carrier 2.3 km off the bay in a calm sea, stepped as the game steps (two 1/120 s substeps a frame, then
+// Combat.frame). Her plane's launch is the player's U; a trap's approach is put on the glide d m astern of her third wire.
+const B = G.load({ combat: true, ground: true, flight: true }), RB = (c) => G.run(B, c);
+RB(`Math.random = mulberry32(4242);
+  var SET = { targets: 'off', planeStart: 'hold' }, get0 = Settings.get.bind(Settings);
+  Settings.get = (k) => (k in SET ? SET[k] : get0(k));
+  Flight.running = true;
+  var MapView = { focusVessel() {} }; Controls.relayout = () => {}; Controls.keyHints = () => {};
+  var App = { use3D: () => true, showScene() {}, afterEarth(f) { f(); }, scene: 'flight' };
+  var designOf = (key) => ({ name: TEMPLATES[key].name, kind: TEMPLATES[key].kind, parts: templateRows(TEMPLATES[key]), air: TEMPLATES[key].air });
+  var mk = (design, east) => {
+    const ps = partsFromDesign(design.parts), adjAll = buildAdjacency(ps), ctrl = findControlPart(ps), keep = componentOf(ctrl.id, adjAll), parts = ps.filter((p) => keep.has(p.id)), adj = new Map();
+    for (const p of parts) { if (p.att != null && !keep.has(p.att)) p.att = null; adj.set(p.id, new Set([...adjAll.get(p.id)].filter((id) => keep.has(id)))); }
+    const v = new Vessel(parts, adj, EARTH); v.name = design.name; v.kind = design.kind; v.stages = computeStages(parts, adj, ctrl.id); v.rebuildGroups();
+    if (v.sh && v.sh.cv) v.airChoice = Carrier.cleanAir(design.air, v.parts);
+    v.placeOnSurface(EARTH, siteAngle(EARTH, east), 0, 0, Math.PI); Ship.launch(v);
+    return v; };
+  var world = () => { const F = Object.create(Flight);
+    Object.assign(F, { time: 0, target: null, log: [], broken: [], vessels: [], active: null, firing: false, mgFiring: false, groundAim: false, warpIdx: 0, mp: null, scale: 12, catapult: null,
+      running: true, destroyed: false, camAbs: { x: 0, y: 0, z: 0 }, launchCost: 0, flags: {}, stats: { maxAlt: 0, maxSpeed: 0, maxG: 0 }, design: null, deaths: 0, ends: 0, carrierDown: null, crashedAt: null,
+      toast(m) { this.log.push(m); }, award(f) { this.flags[f] = true; }, syncAwake() {}, syncSas() {}, updatePrediction() {}, updateDvEstimate() {}, updateHUD() {}, strip() {}, setSight() {}, unlockPointer() {}, setFpv() {},
+      endAfter() { this.ends++; }, cleanup() { this.vessels = this.vessels.filter((v) => !v.dead && v.parts.length); },
+      breakParts(v, parts, cause) { this.broken.push(cause + ':' + parts.map((p) => p.type).join(',')); return Flight.breakParts.call(this, v, parts, cause); },
+      start(key, east) { const d = designOf(key); this.design = d; const v = mk(d, east == null ? EARTH.sites.bay.east - 2300 : east); this.vessels = [v]; this.active = v; Combat.reset(this); this.running = true; Ship.setSea('calm'); return v; } });
+    const od = F.onDestroyed; F.onDestroyed = function () { this.deaths++; return od.call(this); };
+    return F; };
+  var go = (F, secs, each) => { for (let f = 0, N = Math.round(secs * 60); f < N; f++) { if (each && each(F, f) === false) return f;
+    for (let i = 0; i < 2; i++) Flight.physicsTick.call(F, 1 / 120, F.vessels);
+    Combat.frame(F, 1 / 60); F.cleanup(); } };
+  var steam = (C, kn) => { const S = C.sh, f = C.axis(S.ax.x, S.ax.y, 0), V = kn / 1.9438; C.vx += f.x * V; C.vy += f.y * V; C.vz += f.z * V; S.tel = kn > 25 ? 4 : kn > 12 ? 3 : kn > 0 ? 2 : 0; };
+  var alt = (v) => v.altitude();
+// a plane d m astern of her wires' middle (the lane's third wire), on a glide of g°, closing at c m/s, gear down
+  var approach = (F, C, key, d, g, c, thr, hook) => {
+    const v = Carrier.build(templateRows(TEMPLATES[key]), TEMPLATES[key].name, 'plane'); v.sas = 'hold';
+    if (hook === false) { const h = v.parts.find((p) => p.def.hook); if (h) { v.parts = v.parts.filter((p) => p !== h); v.adj.delete(h.id); for (const s of v.adj.values()) s.delete(h.id); v.rebuildGroups(); } }
+    const w = C.sh.cv.wires[0], xs = cvWires(w.def), tx = w.x + xs[2], top = w.y - w.def.h / 2, gr = g * Math.PI / 180, z = partZ(w);
+    const f = v3(Math.cos(gr), -Math.sin(gr), 0), up = v3(Math.sin(gr), Math.cos(gr), 0), a = 6 * Math.PI / 180;
+    const ff = v3(f.x * Math.cos(a) + up.x * Math.sin(a), f.y * Math.cos(a) + up.y * Math.sin(a), 0), uu = v3(-f.x * Math.sin(a) + up.x * Math.cos(a), -f.y * Math.sin(a) + up.y * Math.cos(a), 0);
+    const P = Ship.worldOf(C, tx - d, top + Carrier.standH(v) + d * Math.tan(gr), z, v3());
+    v.x = P.x; v.y = P.y; v.z = P.z; v.q = qnorm(qmul(C.q, (() => { const Pf = v.pilot, r = v3(0, 0, 1), img = (i) => v3(Pf.F[i] * ff.x + Pf.U[i] * uu.x + Pf.R[i] * r.x, Pf.F[i] * ff.y + Pf.U[i] * uu.y + Pf.R[i] * r.y, Pf.F[i] * ff.z + Pf.U[i] * uu.z + Pf.R[i] * r.z); return qbasis(img('x'), img('y'), img('z')); })()));
+    const pv = C.pointVel(v3(v.x - C.x, v.y - C.y, v.z - C.z)), fw = qrot(C.q, f.x, f.y, 0);
+    v.vx = pv.x + fw.x * c; v.vy = pv.y + fw.y * c; v.vz = pv.z + fw.z * c; v.av = v3(); v.landed = false; v.throttle = thr; v.flaps = v.hasFlaps ? 1 : 0; v._airT = 3; v.carrier = C;
+    F.vessels.push(v); return v; };`);
+const shot = (key, kn, tag) => RB(`(() => { const F = world(), C = F.start('${key}'); go(F, 5); steam(C, ${kn}); go(F, 3);
+  const n0 = Carrier.left(C), ok = Carrier.key(F), v = F.active, K = F.catapult, deck = alt(C);
+  go(F, 1); v.throttle = 1; Flight.launchCatapult.call(F); let off = null, rel = null, minA = 1e9, jump = 0, last = null;
+  go(F, 8, () => { const pv = C.pointVel(v3(v.x - C.x, v.y - C.y, v.z - C.z)), r = Math.hypot(v.vx - pv.x, v.vy - pv.y, v.vz - pv.z);
+    if (off != null && F.time - off < 0.2 && last != null) jump = Math.max(jump, Math.abs(r - last)); last = r;
+    if (K.state === 'done' && off == null) { off = F.time; rel = r; } if (off != null) minA = Math.min(minA, alt(v) - deck); });
+  return { ok, jump: K.jump, held: K.state, rel, stroke: off != null ? off - K.t1 : null, dv: jump, minA, climb: alt(v) - deck, broken: F.broken, kind: v.kind, n0, n1: Carrier.left(C), kn: C.speed() * 1.9438, log: F.log.slice(-3) }; })()`);
+for (const kn of [0, 15, 30]) {
+  const r = shot('nimits', kn);
+  t(`a catapult launch at ${kn} kn: U puts an FS-35C on her bow catapult (one fewer ready), L throws it off at ${r.rel.toFixed(1)} m/s over her deck (72 ±1.5) in ${r.stroke.toFixed(2)} s with no jolt off the end (${r.dv.toFixed(2)} m/s), never under 10 m over her deck (${r.minA.toFixed(1)}) and ${r.climb.toFixed(0)} m up 8 s later (over 50), nothing broken`,
+    r.ok && !r.jump && r.kind === 'plane' && r.n1 === r.n0 - 1 && Math.abs(r.rel - 72) <= 1.5 && r.stroke > 1.5 && r.stroke < 3 && r.dv < 1 && r.minA > -10 && r.climb > 50 && !r.broken.length, r);
+}
+{
+  const r = shot('kusnetsoff', 15);
+  t(`a ski-jump launch at 15 kn: a Sugoi-33 runs up the Kusnetsoff's ramp on its own engines and leaves at ${r.rel.toFixed(1)} m/s over her deck (over 70), never under 10 m over the sea's level below her deck (${r.minA.toFixed(1)}), ${r.climb.toFixed(0)} m up 8 s later (over 100), nothing broken`,
+    r.ok && r.jump && r.rel > 70 && r.minA > -15 && r.climb > 100 && !r.broken.length, r);
+}
+// a plane too weak for the ramp is warned (its thrust under JUMP.warn of its weight)
+const tw = RB(`(() => { const F = world(), C = F.start('kusnetsoff'); go(F, 1); C.airChoice = [{ name: 'Weak', kind: 'plane', parts: templateRows(TEMPLATES.fs35c) }];
+  const v = (() => { Carrier.key(F); return F.active; })(); return { log: F.log.slice(-2), tw: v.parts.reduce((s, p) => s + (p.def.thrust ? p.def.thrust * 1000 : 0), 0) / (v.mass * 9.80665) }; })()`);
+const twWarn = RB(`(() => { const F = world(), C = F.start('kusnetsoff'); go(F, 1); const save = CARRIER.JUMP.warn; CARRIER.JUMP.warn = 99; Carrier.key(F); CARRIER.JUMP.warn = save; return F.log.slice(-2); })()`);
+t('the ski jump warns a plane with too little thrust for its weight (a stock Sugoi-33 isn\'t warned)', !tw.log.some((m) => /may not climb/.test(m)) && twWarn.some((m) => /may not climb off the ramp/.test(m)), [tw, twWarn]);
+
+// the wires: approaches on the glide d m astern of her third wire, hooked at full power (as a real trap) and unhooked
+const trap = (sea, kn, c, g, thr, hook, key = 'fs35c') => RB(`(() => { const F = world(), C = F.start('nimits'); Ship.setSea('${sea}'); go(F, 5); steam(C, ${kn}); go(F, 3);
+  const v = approach(F, C, '${key}', 60, ${g}, ${c}, ${thr}, ${hook}); F.active = v; let T = null, stopAt = null, lashAt = null;
+  go(F, 14, (F) => { if (v.trap && !T) T = v.trap; if (T && T.u === 0 && stopAt == null) { stopAt = F.time; v.throttle = 0; } if (v.lash && lashAt == null) lashAt = F.time; });
+  const L = Ship.localOf(C, v, v3());
+  return { caught: !!T, n: T && T.n, hook: T && T.hook, u0: T && T.u0, stop: T && T.stop, tStop: T && stopAt ? stopAt - T.at : null, lashAfter: lashAt && stopAt ? lashAt - stopAt : null, broken: F.broken, log: F.log.slice(-2), onDeck: Math.abs(L.y - 17.25) < 0.5 && L.x > -150 && L.x < 150, lashed: !!v.lash, dead: !!v.dead }; })()`);
+for (const [sea, kn, c] of [['calm', 0, 60], ['calm', 15, 70], ['calm', 30, 58], ['rough', 30, 58]]) {
+  const r = trap(sea, kn, c, 3.5, 1, true);
+  t(`a trap (${sea}, ${kn} kn, closing at ${c} m/s on a 3.5° glide, hook down, full power): WIRE ${r.n}, stopped ${r.stop != null ? r.stop.toFixed(1) : '-'} m on (within her gear's 95 m run) in ${r.tStop != null ? r.tStop.toFixed(2) : '-'} s, on her deck in her moving frame, lashed ${r.lashAfter != null ? r.lashAfter.toFixed(2) : '-'} s after the throttle came back, nothing broken`,
+    r.caught && r.hook && r.n >= 1 && r.n <= 4 && r.stop > 30 && r.stop <= 95 && r.tStop < 5 && r.lashAfter != null && r.lashAfter < 4 && r.onDeck && r.lashed && !r.broken.length && !r.dead && /WIRE/.test(r.log.join()), r);
+}
+{
+  const a = trap('calm', 15, 70, 3.5, 0.2, false), b = trap('calm', 15, 70, 3.5, 1, false), c = trap('calm', 30, 80, 4.5, 1, true);
+  t('no tailhook: caught only with the throttle back (the old wires\' rule: "no hook: throttle back"); at full power it bolters ("BOLTER: full power, go round") and flies on', a.caught && !a.hook && a.stop <= 100 && !a.broken.length && /no hook/.test(a.log.join())
+    && !b.caught && b.log.some((m) => /BOLTER/.test(m)) && !b.dead && !b.broken.length, [a, b]);
+  t('floating over the wires (closing at 80 m/s at 30 kn: too fast, it never touches before them) is a bolter too, not a crash', !c.caught && c.log.some((m) => /BOLTER/.test(m)) && !c.dead && !c.broken.length, c);
+}
+
+// her aircraft: launch, back to her, struck below and turned round, lost, a save and its load
+const ops = RB(`(() => { const F = world(), C = F.start('nimits'), out = {}; go(F, 3);
+  const n = Carrier.left(C);
+  // U: on the catapult, held; U again: back in the hangar with no turnaround
+  Carrier.key(F); const a = F.active; out.up = [a !== C, a.carrier === C, Carrier.left(C) === n - 1, !!F.catapult && F.catapult.state === 'hold', !!C.parked];
+  Carrier.key(F); out.back = [F.active === C, a.dead === true, Carrier.left(C) === n, !F.vessels.includes(a), !C.parked];
+  // launch one, fly it 6 s, U: she is flown again and it circles her; U: the plane again
+  Carrier.key(F); const b = F.active; go(F, 1); b.throttle = 1; Flight.launchCatapult.call(F); go(F, 6);
+  Carrier.key(F); out.away = [F.active === C, F.vessels.includes(b), !!b._marshal, b.sas === 'heading']; go(F, 20);
+  out.marshal = [b.altHold > 1000, Number.isFinite(b.hdgHold), !b.dead]; Carrier.key(F); out.again = [F.active === b, !b._marshal];
+  // a second U while one is up takes it, never launches a second
+  F.switchTo(C, true, true); const c0 = F.vessels.length; Carrier.key(F); out.one = [F.active === b, F.vessels.length === c0];
+  // lost: back on her at once, no end screen, and gone (one fewer aboard than before it flew: nothing given back)
+  const ab = Carrier.aboard(C); F.onDestroyed.call(F); b.dead = true; F.cleanup();
+  out.lost = [F.active === C, !F.destroyed, F.ends === 0, Carrier.aboard(C) === ab, ab === 2 * 6 - 1, !(C.air && !C.air.dead)];
+  // the next: brought back to her deck by the approach's stand-in, stopped, U: struck below and turned round 45 s
+  const d = approach(F, C, 'fs35c', 60, 3.5, 70, 1, true); C.air = d; d.bay = C.sh.cv.bays[0]; F.active = d; C.sh.cv.bays[0].acN--;
+  go(F, 14, () => { if (d.trap && d.trap.u === 0) d.throttle = 0; });
+  const r0 = Carrier.left(C); Carrier.key(F); const bay = C.sh.cv.bays[0];
+  out.stow = [F.active === C, d.dead === true, Carrier.left(C) === r0, Array.isArray(bay.acT) && bay.acT.length === 1, Math.round(bay.acT[0] - F.time) === 45];
+  go(F, 46); Carrier.frame(F, 0); out.turned = [Carrier.left(C) === r0 + 1, !bay.acT];
+  // a save with a plane up: back in its hangar; what it loads, cleaned (gvLoad: acN 0..n, acT finite, at most the rest)
+  const r1 = bay.acN ?? bay.def.airGroup.n; Carrier.key(F); const up = bay.acN, save = JSON.parse(JSON.stringify(Flight.serialize.call(F)));
+  const row = save.vessels.flatMap((o) => o.parts || []).find((q) => q && q.type === 'hangarDeck' && q.id === bay.id);
+  out.save = [!!row && up === r1 - 1 && (row.acN ?? bay.def.airGroup.n) === r1 && save.vessels.length === 1, JSON.stringify([r1, up, row && row.acN, row && row.acT])];
+  const L = (o) => { const p = Object.assign(makePart('hangarDeck', 0, 0, {}), o); gvLoad(p); return [p.acN, p.acT]; };
+  out.load = [JSON.stringify(L({ acN: 3, acT: [10, 20] })), JSON.stringify(L({ acN: -4 })), JSON.stringify(L({ acN: 99 })), JSON.stringify(L({ acN: 2, acT: [1, 'x', null, 1e999, 5, 6, 7, 8, 9] })), JSON.stringify(L({ acT: [5] }))];
+  return out; })()`);
+t('U on a carrier: her plane on a catapult (one fewer ready, she parks: her heading held); U again: struck below at once, no turnaround', ops.up.every(Boolean) && ops.back.every(Boolean), ops);
+t('...launched and flown, U: back on her while it flies a marshal circle round her (1.5 km up); U: the plane again, its own autopilot back; only ever one up', ops.away.every(Boolean) && ops.marshal.every(Boolean) && ops.again.every(Boolean) && ops.one.every(Boolean), ops);
+t('...lost: back on her at once, no end screen, and gone (one fewer aboard: nothing given back)', ops.lost.every(Boolean), ops.lost);
+t('...trapped and stopped, U: struck below and turned round (ready again 45 s later)', ops.stow.every(Boolean) && ops.turned.every(Boolean), [ops.stow, ops.turned]);
+t('...a save with a plane up puts it back in its hangar; a save\'s counts are cleaned on loading (acN 0..6, acT finite and at most the hangar\'s rest)', ops.save[0] === true
+  && JSON.stringify(ops.load) === JSON.stringify(['[3,[10,20]]', '[0,null]', '[6,null]', '[2,[1,5,6,7]]', '[null,null]']), [ops.save, ops.load]);
+
+// the gates: an old ship's flight never opens Combat.S.cv nor calls into carrier.js, and the same flight in a game
+// without carrier.js ends exactly where it does
+const B2 = G.load({ combat: true, ground: true, flight: true, carrier: false });
+G.run(B2, `Math.random = mulberry32(4242);
+  var SET = { targets: 'off', planeStart: 'hold' }, get0 = Settings.get.bind(Settings);
+  Settings.get = (k) => (k in SET ? SET[k] : get0(k));
+  Flight.running = true;
+  var MapView = { focusVessel() {} }; Controls.relayout = () => {}; Controls.keyHints = () => {};
+  var App = { use3D: () => true, showScene() {}, afterEarth(f) { f(); }, scene: 'flight' };
+  var designOf = (key) => ({ name: TEMPLATES[key].name, kind: TEMPLATES[key].kind, parts: templateRows(TEMPLATES[key]), air: TEMPLATES[key].air });
+  var mk = (design, east) => {
+    const ps = partsFromDesign(design.parts), adjAll = buildAdjacency(ps), ctrl = findControlPart(ps), keep = componentOf(ctrl.id, adjAll), parts = ps.filter((p) => keep.has(p.id)), adj = new Map();
+    for (const p of parts) { if (p.att != null && !keep.has(p.att)) p.att = null; adj.set(p.id, new Set([...adjAll.get(p.id)].filter((id) => keep.has(id)))); }
+    const v = new Vessel(parts, adj, EARTH); v.name = design.name; v.kind = design.kind; v.stages = computeStages(parts, adj, ctrl.id); v.rebuildGroups();
+    if (v.sh && v.sh.cv) v.airChoice = Carrier.cleanAir(design.air, v.parts);
+    v.placeOnSurface(EARTH, siteAngle(EARTH, east), 0, 0, Math.PI); Ship.launch(v);
+    return v; };
+  var world = () => { const F = Object.create(Flight);
+    Object.assign(F, { time: 0, target: null, log: [], broken: [], vessels: [], active: null, firing: false, mgFiring: false, groundAim: false, warpIdx: 0, mp: null, scale: 12, catapult: null,
+      running: true, destroyed: false, camAbs: { x: 0, y: 0, z: 0 }, launchCost: 0, flags: {}, stats: { maxAlt: 0, maxSpeed: 0, maxG: 0 }, design: null, deaths: 0, ends: 0, carrierDown: null, crashedAt: null,
+      toast(m) { this.log.push(m); }, award(f) { this.flags[f] = true; }, syncAwake() {}, syncSas() {}, updatePrediction() {}, updateDvEstimate() {}, updateHUD() {}, strip() {}, setSight() {}, unlockPointer() {}, setFpv() {},
+      endAfter() { this.ends++; }, cleanup() { this.vessels = this.vessels.filter((v) => !v.dead && v.parts.length); },
+      breakParts(v, parts, cause) { this.broken.push(cause + ':' + parts.map((p) => p.type).join(',')); return Flight.breakParts.call(this, v, parts, cause); },
+      start(key, east) { const d = designOf(key); this.design = d; const v = mk(d, east == null ? EARTH.sites.bay.east - 2300 : east); this.vessels = [v]; this.active = v; Combat.reset(this); this.running = true; Ship.setSea('calm'); return v; } });
+    const od = F.onDestroyed; F.onDestroyed = function () { this.deaths++; return od.call(this); };
+    return F; };
+  var go = (F, secs, each) => { for (let f = 0, N = Math.round(secs * 60); f < N; f++) { if (each && each(F, f) === false) return f;
+    for (let i = 0; i < 2; i++) Flight.physicsTick.call(F, 1 / 120, F.vessels);
+    Combat.frame(F, 1 / 60); F.cleanup(); } };
+  var steam = (C, kn) => { const S = C.sh, f = C.axis(S.ax.x, S.ax.y, 0), V = kn / 1.9438; C.vx += f.x * V; C.vy += f.y * V; C.vz += f.z * V; S.tel = kn > 25 ? 4 : kn > 12 ? 3 : kn > 0 ? 2 : 0; };
+  var alt = (v) => v.altitude();
+// a plane d m astern of her wires' middle (the lane's third wire), on a glide of g°, closing at c m/s, gear down
+  var approach = (F, C, key, d, g, c, thr, hook) => {
+    const v = Carrier.build(templateRows(TEMPLATES[key]), TEMPLATES[key].name, 'plane'); v.sas = 'hold';
+    if (hook === false) { const h = v.parts.find((p) => p.def.hook); if (h) { v.parts = v.parts.filter((p) => p !== h); v.adj.delete(h.id); for (const s of v.adj.values()) s.delete(h.id); v.rebuildGroups(); } }
+    const w = C.sh.cv.wires[0], xs = cvWires(w.def), tx = w.x + xs[2], top = w.y - w.def.h / 2, gr = g * Math.PI / 180, z = partZ(w);
+    const f = v3(Math.cos(gr), -Math.sin(gr), 0), up = v3(Math.sin(gr), Math.cos(gr), 0), a = 6 * Math.PI / 180;
+    const ff = v3(f.x * Math.cos(a) + up.x * Math.sin(a), f.y * Math.cos(a) + up.y * Math.sin(a), 0), uu = v3(-f.x * Math.sin(a) + up.x * Math.cos(a), -f.y * Math.sin(a) + up.y * Math.cos(a), 0);
+    const P = Ship.worldOf(C, tx - d, top + Carrier.standH(v) + d * Math.tan(gr), z, v3());
+    v.x = P.x; v.y = P.y; v.z = P.z; v.q = qnorm(qmul(C.q, (() => { const Pf = v.pilot, r = v3(0, 0, 1), img = (i) => v3(Pf.F[i] * ff.x + Pf.U[i] * uu.x + Pf.R[i] * r.x, Pf.F[i] * ff.y + Pf.U[i] * uu.y + Pf.R[i] * r.y, Pf.F[i] * ff.z + Pf.U[i] * uu.z + Pf.R[i] * r.z); return qbasis(img('x'), img('y'), img('z')); })()));
+    const pv = C.pointVel(v3(v.x - C.x, v.y - C.y, v.z - C.z)), fw = qrot(C.q, f.x, f.y, 0);
+    v.vx = pv.x + fw.x * c; v.vy = pv.y + fw.y * c; v.vz = pv.z + fw.z * c; v.av = v3(); v.landed = false; v.throttle = thr; v.flaps = v.hasFlaps ? 1 : 0; v._airT = 3; v.carrier = C;
+    F.vessels.push(v); return v; };`);
+RB(`var CVC = 0; for (const k of Object.keys(Carrier)) if (typeof Carrier[k] === 'function') { const f = Carrier[k]; Carrier[k] = function (...a) { CVC++; return f.apply(this, a); }; }`);
+const gate = (c) => G.run(c, `(() => { Math.random = mulberry32(77); const F = world(), C = F.start('arley'); let cv = 0; if (typeof CVC !== 'undefined') CVC = 0; go(F, 3); steam(C, 20); C.ctl.h = 1; go(F, 20, () => { if (Combat.S.cv) cv++; });
+  return JSON.stringify([cv, typeof CVC === 'undefined' ? 0 : CVC, C.x, C.y, C.z, C.vx, C.vy, C.vz, C.q, C.parts.length]); })()`);
+const g1 = gate(B), g2 = gate(B2);
+t('an old ship (the Arley, 23 s steaming and turning) never opens Combat.S.cv or calls into carrier.js, and ends exactly where she does in a game without carrier.js', JSON.parse(g1)[0] === 0 && JSON.parse(g1)[1] === 0 && g1 === g2, [g1, g2]);
 t.done();

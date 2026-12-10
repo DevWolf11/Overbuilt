@@ -62,7 +62,7 @@ const Combat = (() => {
     p.hp -= amount * (1 - (p.def.armor || 0)); // armour plate turns most of it away
     if (by) { v.lastHitBy = by; v.lastHitAt = sim.time || 0; }
     if (v.gv) v.hurtAt = sim.time || 0; // (repairs wait until 6 s after the last hit)
-    if (v.parked && sim.active && v === sim.active.carrier) Drone.alarm(sim); // (the big update: our tank hit while its drone flies)
+    if (v.parked && sim.active && v === sim.active.carrier) { if (sim.active.kind === 'drone') Drone.alarm(sim); else if (typeof Carrier !== 'undefined') Carrier.alarm(sim); } // (the big update: our tank hit while its drone flies; [C2] our carrier while her plane flies)
     const after = hpFrac(p);
     if (by && cause !== 'fire' && byMe(by, sim) && v !== sim.active && (isAirKind(v.kind) || isGround(v.kind) || isSea(v.kind))) Death.hit(sim); // (our hit: the HUD's tick; a fire we lit burning on is no hit; [WP8] a ship too, S6)
     const own = v === sim.active && !v.ai; // (the player's own losses from this hit: one toast for all of it, death.js)
@@ -1483,6 +1483,9 @@ const Combat = (() => {
     S.sea = F.vessels.some((o) => o.hydro);
     if (S.sea) Ship.frame(F, dt); // (mooring, collisions, flooding, fires, damage control, fate, the AI: ship.js)
     else if (typeof Ship !== 'undefined' && Ship.D.length) Ship.D.length = 0; // [WP6] (no ship afloat: no moving decks)
+    // [C2] (the carriers update: a carrier's flight deck in play, or her plane: shut while no ship is afloat)
+    S.cv = S.sea && typeof Carrier !== 'undefined' && F.vessels.some((o) => (o.sh && o.sh.cv) || (o.carrier && o.carrier.sh && o.carrier.sh.cv));
+    if (S.cv) Carrier.frame(F, dt);
     if (!S.sea && typeof Ship !== 'undefined' && Ship.aiOn) Ship.aiFrame(F, dt); // [WP10] (no ship afloat, the Naval Range's bar, ships or aircraft still out: its checks put them away)
     S.pd = F.vessels.some((o) => !!o.ciws && o.ciws.length > 0 && !o.dead); // ([WP9] a close-in gun aboard anything: ship.js fires it)
     if (S.pd && typeof Ship !== 'undefined') Ship.ciwsStep(F, dt);
@@ -1536,7 +1539,7 @@ const Combat = (() => {
     }
     // the ground update: the Tank Range and the Practice Battle (groundai.js); repairs, fires and crews taking another's
     // seat, and radars, for the player's ground vehicle and the ground AI's
-    if (v.gv || v.kind === 'tank' || S.gai || GroundAI.battle || GroundAI.shown || v.carrier) GroundAI.frame(F, dt); // (shown: its bar still up from a flight before; carrier: a drone flown from a tank's bay)
+    if (v.gv || v.kind === 'tank' || S.gai || GroundAI.battle || GroundAI.shown || (v.carrier && v.kind === 'drone')) GroundAI.frame(F, dt); // (shown: its bar still up from a flight before; carrier: a drone flown from a tank's bay)
     if (v.gv) { Armour.repairStep(v, dt, F); Aim.radarStep(v, F, dt); }
     const C = v.carrier; // (the big update: a tank parked while its drone flies: its crew mends and its radars look on)
     if (C && C.gv && !C.dead && !C.wreck) { Armour.repairStep(C, dt, F); Aim.radarStep(C, F, dt); }
@@ -1605,7 +1608,7 @@ const Combat = (() => {
   function reset(F) {
     S.shots = []; S.flares = []; S.targets = []; S.spawned = false; S.lock = S.cand = null; S.lockT = 0; S.warn = S.warnR = false; S.threats = []; S.rwr = 0; S.fighterT = 20; S.wasFiring = false;
     S.cmAt = -9; S.gunKey = null; S.lockPid = 0; // (the other players' missile copies and flares went with shots and flares)
-    S.smoke = []; S.gai = 0; S.rip = null; S.dr = false; S.sea = false; S.pd = false;
+    S.smoke = []; S.gai = 0; S.rip = null; S.dr = false; S.sea = false; S.pd = false; S.cv = false;
     // a new flight stands the props it knocked over up again (not a respawn in a battle, which keeps the field as it is,
     // nor any flight in a room: there the room's set rules, and a new battle stands them up, mp.js)
     if (typeof Props !== 'undefined' && Props.crushed && !(F && F.spawnOpts && Array.isArray(F.spawnOpts.keep) && F.spawnOpts.keep.length) && !mpOn()) Props.reset();

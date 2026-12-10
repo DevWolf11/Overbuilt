@@ -933,6 +933,12 @@ body:has(#naval-bar.under-warp:not([hidden])) .toasts { top: var(--naval-b, calc
 
 .round.catapult { position: absolute; right: calc(var(--gut-r) + 230px); bottom: calc(76px + var(--safe-b)); width: 92px; height: 92px; font-size: 15px; background: var(--amber); color: #1a1205; border-color: var(--amber); animation: pulse 0.7s ease-in-out infinite alternate; }
 .round.cm { width: 56px; height: 56px; font-size: 13px; color: #ffd08a; border-color: rgba(255, 181, 71, 0.6); }
+/* [C2] a carrier's plane: SHIP (back to her; stopped on her deck, struck below), over the catapult's LAUNCH */
+.round.ship-back { position: absolute; right: calc(var(--gut-r) + 248px); bottom: calc(184px + var(--safe-b)); width: 56px; height: 56px; font-size: 12px; color: #9fe3ff; border-color: rgba(159, 227, 255, 0.6); }
+.round.ship-back[hidden] { display: none; }
+@media (max-height: 500px) { body .round.ship-back { left: calc(var(--gut-l) + 220px); right: auto; bottom: calc(46px + var(--safe-b)); width: 52px; height: 52px; } } /* (a phone on its side: beside BRAKE, under the radar scope, clear of CM and FIRE) */
+body.pc #btn-ship { display: none !important; }
+body.ctl-edit #btn-ship { outline: 1px dashed rgba(255, 181, 71, 0.75); outline-offset: 3px; cursor: move; pointer-events: auto; touch-action: none; }
 
 @media (max-width: 860px) {
   .mp-grid { grid-template-columns: 1fr; }
@@ -950,6 +956,7 @@ body:has(#naval-bar.under-warp:not([hidden])) .toasts { top: var(--naval-b, calc
   .mp-bar.flight { top: calc(54px + var(--safe-t)); width: calc(100% - 210px); left: auto; right: var(--gut-r); transform: none; min-width: 0; }
   .mp-feed { top: calc(150px + var(--safe-t)); }
   .round.catapult { left: var(--gut-l); right: auto; bottom: calc(250px + var(--safe-b)); width: 74px; height: 74px; } /* above the gear and flaps pills, clear of the stick */
+  .round.ship-back { left: calc(var(--gut-l) + 84px); right: auto; bottom: calc(259px + var(--safe-b)); } /* [C2] beside LAUNCH */
   /* the bar takes the top of the screen: the stats, the flight hint and the kill feed move down out of its way */
   body:has(#mp-bar:not([hidden]):not(.flight)) .stats { top: calc(132px + var(--safe-t)); }
   .mp-bar.flight .mp-phase { white-space: nowrap; font-size: 12px; }
@@ -1531,4 +1538,11 @@ body.ship.g-stages .ship-btns { bottom: calc(198px + var(--safe-b)); }
   .ship-btns, body.ship.g-stages .ship-btns { left: calc(var(--gut-l) + 170px); bottom: calc(14px + var(--safe-b)); }
   .ship-btns .g-ship { margin-top: -50px; }
 }
+/* [C2] a carrier's FLY (the drone button on a ship): at the end of the HOLD / DC / CIWS row, its top level with theirs
+   (the row's top less 8 px is the buttons' bottom), clear of the telegraph lever under them */
+body.ship .g-drone { left: calc(var(--gut-l) + 150px); bottom: calc(132px + clamp(96px, calc(14vh / var(--ui-scale)), 130px) + var(--safe-b)); height: 44px; }
+@media (max-width: 760px) { body.ship .g-drone { bottom: calc(142px + clamp(96px, calc(14vh / var(--ui-scale)), 130px) + var(--safe-b)); } }
+body.ship.g-stages .g-drone { bottom: calc(190px + clamp(96px, calc(14vh / var(--ui-scale)), 130px) + var(--safe-b)); }
+@media (max-width: 760px) { body.ship.g-stages .g-drone { bottom: calc(258px + clamp(96px, calc(14vh / var(--ui-scale)), 130px) + var(--safe-b)); } }
+@media (max-height: 500px) { body.ship .g-drone, body.ship.g-stages .g-drone { left: calc(var(--gut-l) + 314px); right: auto; bottom: calc(6px + clamp(96px, calc(14vh / var(--ui-scale)), 130px) + var(--safe-b)); height: 42px; } }
 body.ctl-edit.ship :is(#btn-shold, #btn-sdc, #btn-sciws) { outline: 1px dashed rgba(255, 181, 71, 0.75); outline-offset: 3px; cursor: move; pointer-events: auto; touch-action: none; }

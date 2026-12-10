@@ -127,10 +127,10 @@ const SHIP = {
   CAM: { near: 0.8, sea: 0.3, rim: 0.75, ease: 1.5, fit: 0.85 }, // [WP12] the bridge view's eye at least `near` m over any of her own parts it would be in, and `sea` m over the wave at it; a hole's scorch drawn out to `rim` of its half-size (held to her plating by it); the aim camera eased into the follow camera over `ease` s when she is lost; the follow camera far enough back that her farther end seen broadside lies at most `fit` of the way from the screen's middle to its side (a phone in portrait: her bow and stern on it from any bearing)
   // ---- the builder (§11.3) [WP4]: the still-water float, top speed, tap placement and the warnings
   BUILD: { tol: 2e-4, iters: 8, dA: 0.003, dGM: 0.02, gmLow: 0.3, heel: 2, trim: 1, free: 0.25, capsize: 60,
-           vMax: 40, vStep: 0.25, turn: [4.5, 0.25, 1.2, 10], steerA: 1.5, inM: 0.03, step: 0.25, pair: 0.4, wash: 0.05, dry: 0.5 },
+           vMax: 40, vStep: 0.25, turn: [4.5, 0.25, 1.2, 10], turnC: 3.3, steerA: 1.5, inM: 0.03, step: 0.25, pair: 0.4, wash: 0.05, dry: 0.5 },
   //   (the float found to tol m of CB under CG in at most iters Newton steps, dA rad apart for the slopes; GM from ±dGM rad of
   //   heel; warnings: GM under gmLow m, a list past heel°, a trim past trim°, the deck within free m of the water, capsized past
-  //   capsize°; top speed searched to vMax m/s in vStep steps; turning ≈ turn[0]·L·(turn[1] + turn[2]·A_lat/(A_rudder·turn[3]))
+  //   capsize°; top speed searched to vMax m/s in vStep steps; turning ≈ turn[0]·L·(turn[1] + turn[2]·A_lat/(A_rudder·turn[3])), a carrier hull's turnC·L
   //   with steerA m² of rudder for each steering thruster; tap placement: inM m inside the skin, candidates every step m, a
   //   pair of screws pair × the hull's half-beam apart, a rudder wash m behind its screw; a screw or rudder under dry of its
   //   depth in water is out of it)
@@ -1435,7 +1435,9 @@ const Ship = (() => {
       const S = v.sh;
       if (!S || v.dead || !S.decks.length) continue;
       if (!S.dk) S.dk = S.decks.flatMap((p) => { const o = partPt(p, 0, 0), a = partPt(p, 1, 0), u = partPt(p, 0, 1), d = p.def.deck;
-        return partZs(p).map((z) => ({ v, p, hl: d.hl || p.def.w / 2, hw: d.hw || partDepth(p) / 2, top: p.def.h / 2, x: o.x, y: o.y, z, ex: { x: a.x - o.x, y: a.y - o.y }, ey: { x: u.x - o.x, y: u.y - o.y } })); });
+        return partZs(p).map((z) => { const D = { v, p, hl: d.hl || p.def.w / 2, hw: d.hw || partDepth(p) / 2, top: p.def.h / 2, x: o.x, y: o.y, z, ex: { x: a.x - o.x, y: a.y - o.y }, ey: { x: u.x - o.x, y: u.y - o.y } };
+          if (d.fly) { D.fly = true; D.ramp = d.ramp || null; } // [C2] (a carrier's flight deck: wheels roll on it; a ski jump's ramp rises along it)
+          return D; }); });
       for (const D of S.dk) if (!D.p.broken && v.byId.has(D.p.id)) DECKS.push(D);
     }
   }
@@ -1473,23 +1475,33 @@ const Ship = (() => {
       const s = D.v;
       if (s === v || s.dead || s.body !== v.body || (v.sh && s.remote) || !near(s, v)) continue; // ([WP11] a ship meets another player's ship by her hull only (bump), never riding her decks: a ghost's deck moves as its owner's word says, and a forged one would lift and throw her)
       const up = deckUp(D, _dU);
-      const probe = (k, rad) => {
+      const probe = (k, rad, wheel) => {
         const o = qrot(q, k.x - c.x, k.y - c.y, k.z - cz, v3());
         if (rad) { o.x -= up.x * rad; o.y -= up.y * rad; o.z -= up.z * rad; }
         _dO.x = v.x + o.x; _dO.y = v.y + o.y; _dO.z = v.z + o.z;
         localOf(s, _dO, _dL);
         const ex = _dL.x - D.x, ey = _dL.y - D.y, lx = ex * D.ex.x + ey * D.ex.y, ly = ex * D.ey.x + ey * D.ey.y, lz = _dL.z - D.z;
         if (Math.abs(lx) > D.hl || Math.abs(lz) > D.hw) return;
-        const pen = D.top - ly;
+        const pen = (D.ramp ? rampTop(D, lx) : D.top) - ly;
         if (pen <= 0 || pen > SHIP.DECK_BAND) return;
         // (a wheel on a deck is chocked: it holds as a skid does, 0.9 of grip, so a craft set down on a deck rolling about
-        // the swell stays where it was put)
-        contacts.push({ p: k.p, k, r: o, pen, n: v3(up.x, up.y, up.z), wheel: false, side: false, float: !!k.p.def.float, water: false, deck: D, P: v3(_dO.x, _dO.y, _dO.z) });
+        // the swell stays where it was put; [C2] on a carrier's flight deck (D.fly) it rolls, relative to her, as on a
+        // runway: a plane lands and takes off on it. A ski jump's ramp pushes along its slope's normal)
+        const fly = !!D.fly && !!wheel, n = D.ramp ? rampNormal(D, lx, up) : v3(up.x, up.y, up.z);
+        contacts.push({ p: k.p, k, r: o, pen, n, wheel: fly, side: false, float: !!k.p.def.float, water: false, deck: D, P: v3(_dO.x, _dO.y, _dO.z) });
         v._deckHit = D;
+        if (D.fly) { v._flyDeck = D; if (v._hookN !== v.parts.length) { v._hookN = v.parts.length; const h = v.parts.find((x) => x.def.hook); v._hook = h ? h.def.hook.k : 0; } } // [C2] (carrier.js's trap reads it; vessel.js's crash limit the hook's)
       };
       for (const k of v.hull) probe(k, 0);
-      for (const k of v.wheelPts) if (!(k.retract && v.gearUp)) probe(k, k.r);
+      for (const k of v.wheelPts) if (!(k.retract && v.gearUp)) probe(k, k.r, true);
     }
+  }
+  // [C2] a ski jump's ramp (def.deck.ramp): its top (part-local y) at lx along it, the art's curve (cvRampPts: the foot
+  // level with the slabs, rising as the square of the way along to the box's top), and its surface's normal (world)
+  function rampTop(D, lx) { const d = D.p.def, foot = Math.min(1.2, d.h * 0.3), u = clamp((lx + d.w / 2) / d.w, 0, 1); return -d.h / 2 + foot + (d.h - foot) * u * u; }
+  function rampNormal(D, lx, up) {
+    const d = D.p.def, foot = Math.min(1.2, d.h * 0.3), u = clamp((lx + d.w / 2) / d.w, 0, 1), sl = (2 * (d.h - foot) * u) / d.w, ex = qrot(D.v.q, D.ex.x, D.ex.y, 0, v3());
+    return norm3(v3(up.x - ex.x * sl, up.y - ex.y * sl, up.z - ex.z * sl));
   }
   // a deck contact's velocity made relative to the deck (the solver's: after pointVel)
   function deckRel(k, vp) { deckVel(k.deck, k.P, _dV); vp.x -= _dV.x; vp.y -= _dV.y; vp.z -= _dV.z; return vp; }
@@ -1512,7 +1524,7 @@ const Ship = (() => {
     }
   }
   function tiltOk(D) { const s = D.v, up = deckUp(D, _dU), r = Math.hypot(s.x, s.y, s.z) || 1; return (up.x * s.x + up.y * s.y + up.z * s.z) / r > Math.cos((SHIP.LASH.tilt * Math.PI) / 180); }
-  function lash(v, D) {
+  function lash(v, D) { // ([C2] carrier.js lashes a helicopter it spots on her deck at once)
     const s = D.v;
     v.lash = { s, p: D.p, D, q: qmul(qconj(s.q), v.q), X: localOf(s, v, v3()), thr: v.throttle || 0 };
     v._lashT = 0; v.landed = true;
@@ -1904,6 +1916,7 @@ const Ship = (() => {
     st.top = H.hull && !H.sinks ? topSpeed(M, H, Pr, fA, foilsOf(parts, M, H)) : 0;
     const Ar = rud.reduce((s, p) => s + p.def.foil.area * partZs(p).length, 0) + BD.steerA * steer.length, T = BD.turn;
     st.turn = Ar > 0 && H.Lwl > 0 && !H.sinks ? T[0] * H.Lwl * (T[1] + (T[2] * H.Lwl * H.T) / (Ar * T[3])) : 0;
+    if (st.turn && parts.some((p) => p.def.shull && p.def.shull.cls === 'C')) st.turn = BD.turnC * H.Lwl; // [C2] (a carrier's hull: the fit above is a destroyer's and down; hers in flight is about 3.3 lengths, ~1 km at 30 kn: carrier.test.js's trials)
     return st;
   }
 
@@ -7905,7 +7918,7 @@ const Ship = (() => {
     S,
     // core
     groups, pre, forces, addedMass, floorAt, floorNormal, overWater, launch, seaPlace, drift, stab, impactSea, bump,
-    insideHull, deckContacts, deckRel, deckVel, deckTop, lashStep, unlash, // [WP6]
+    insideHull, deckContacts, deckRel, deckVel, deckTop, lashStep, unlash, lash, rampTop, worldOf, localOf, // [WP6] ([C2] lash, rampTop, worldOf, localOf: carrier.js's)
     setTel, telStep, settle, moor, unmoor, heading,
     // waves
     wave, seaT, setSea, sea, fadeAt, waveUniforms,

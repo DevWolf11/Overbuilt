@@ -159,7 +159,7 @@ const _ia = v3(), _ib = v3(), _ic = v3(); // (applyImpulse's)
 // What a ground-update part (def.gv) keeps in a saved flight, on top of every part's fields; read back sanitised.
 // (rounds: a rack's left, mrounds: a host's built-in stores'; roles: who sits in a host's crew seats now, role: a placed
 // seat's: armour.js's stores and seat swaps)
-const GV_SAVE = ['aimYaw', 'aimEl', 'mm', 'mods', 'broken', 'ko', 'stow', 'shellSel', 'rounds', 'mrounds', 'roles', 'role', 'docked', 'dAmmo']; // (docked: drones left in a bay, the big update; [WP9] dAmmo: a torpedo decoy's noisemakers left)
+const GV_SAVE = ['aimYaw', 'aimEl', 'mm', 'mods', 'broken', 'ko', 'stow', 'shellSel', 'rounds', 'mrounds', 'roles', 'role', 'docked', 'dAmmo', 'acN', 'acT']; // (docked: drones left in a bay, the big update; [WP9] dAmmo: a torpedo decoy's noisemakers left; [C2] acN, acT: a Hangar Deck's aircraft ready, and when each turning round is ready again)
 const GV_ROLES = new Set(['driver', 'gunner', 'commander', 'loader', 'radio', 'dc']); // ([WP8] dc: a ship's damage-control party)
 function gvSave(p, o, sea) {
   if (p.def.gv) for (const k of GV_SAVE) if (p[k] != null) o[k] = p[k];
@@ -210,6 +210,10 @@ function gvLoad(p) {
   set('roles', Array.isArray(p.roles) && d.mods ? d.mods.map((m, i) => (m.k === 'crew' && GV_ROLES.has(p.roles[i]) ? p.roles[i] : null)) : undefined);
   set('role', d.seat && GV_ROLES.has(p.role) ? p.role : undefined);
   set('docked', d.dock && Number.isFinite(p.docked) ? clamp(Math.round(p.docked), 0, d.dock.n) : undefined); // (a bay's drones left; none saved: full)
+  const A = d.airGroup, acN = A && Number.isFinite(p.acN) ? clamp(Math.round(p.acN), 0, A.n) : undefined; // ([C2] a Hangar Deck's aircraft ready; none saved: full)
+  set('acN', acN);
+  set('acT', acN != null && Array.isArray(p.acT) ? p.acT.filter(Number.isFinite).slice(0, A.n - acN) : undefined); // ([C2] the flight's clock when each turning round is ready again)
+  if (Array.isArray(p.acT) && !p.acT.length) delete p.acT;
   const sh = w && w.shells, q = p.shellSel;
   set('shellSel', sh && (typeof q === 'string' ? sh.includes(q) : Number.isInteger(q) && q >= 0 && q < sh.length) ? q : undefined);
 }
@@ -1651,7 +1655,7 @@ class Vessel {
     for (const k of contacts) {
       this.pointVel(k.r, vp);
       if (k.deck) Ship.deckRel(k, vp); // [WP6]
-      const lim = (k.p.def.breakSpeed || DEFAULT_BREAK_SPEED) * (k.water ? 1.8 : k.bed ? SHIP.BED_CRASH : 1), s = -dot3(vp, k.n);
+      const lim = (k.p.def.breakSpeed || DEFAULT_BREAK_SPEED) * (k.water ? 1.8 : k.bed ? SHIP.BED_CRASH : k.deck && k.deck.fly && this._hook && !this.gearUp ? this._hook : 1), s = -dot3(vp, k.n); // ([C2] a carrier's flight deck: a plane with its Tailhook down lands harder, ship.js's _hook)
       if (k.side || s > lim * (hasCombat() ? 1.6 : 1)) { broken.add(k.p); if (hy) this.bedHit(k, s, lim); }
       else if (k.water && !k.float && s > 0 && isAirKind(this.kind) && waterSlam(s, len3(vp))) broken.add(k.p); // (into the sea fast: no skipping on like a stone. Only vessel.js's: gear.js's copy is for ground vehicles)
       else if (hasCombat() && s > lim * 0.75) dents.set(k.p, Math.max(dents.get(k.p) || 0, s / lim));

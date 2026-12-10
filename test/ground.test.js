@@ -14,7 +14,7 @@ const t = G.checks('ground: §contract (Phase 1)');
 const near = (a, b, e = 1e-9) => Math.abs(a - b) <= e;
 
 // ---------------------------------------------------------------- counters on every function of the new systems
-const SYSTEMS = ['Gear', 'Aim', 'Armour', 'GroundMode', 'GroundAI', 'Props', 'Drone', 'Ship']; // (Props: the battlefields' solid scenery, props.js; Drone: the big update's drones, drone.js; Ship: the ships update's, ship.js)
+const SYSTEMS = ['Gear', 'Aim', 'Armour', 'GroundMode', 'GroundAI', 'Props', 'Drone', 'Ship', 'Carrier']; // (Props: the battlefields' solid scenery, props.js; Drone: the big update's drones, drone.js; Ship: the ships update's, ship.js; Carrier: the carriers update's, carrier.js)
 const wrap = (c) => G.run(c, `var CALLS = {}; for (const name of ${JSON.stringify(SYSTEMS)}) {
   if (typeof this[name] === 'undefined') continue;
   const o = this[name];
@@ -29,7 +29,7 @@ R(`var MET = { shot: 0, contacts: 0 }; { const s = Props.shot, pc = Vessel.proto
   Props.shot = function (a, b) { const q = s.call(this, a, b); if (q >= 0) MET.shot++; return q; };
   Vessel.prototype.propContacts = function (B, L, dt) { const n = L.length; pc.call(this, B, L, dt); MET.contacts += L.length - n; }; }`);
 const met = () => R(`JSON.stringify([MET.shot, MET.contacts, Props.crushed])`);
-t('the loader brings Gear, Aim, Armour, GroundMode, GroundAI, Props, Drone and Ship', SYSTEMS.every((n) => !!ctx[n]), SYSTEMS.filter((n) => !ctx[n]).join());
+t('the loader brings Gear, Aim, Armour, GroundMode, GroundAI, Props, Drone, Ship and Carrier', SYSTEMS.every((n) => !!ctx[n]), SYSTEMS.filter((n) => !ctx[n]).join());
 t('...with every map\'s props built (Highland Ridge, the Runway, the island, and the spawn points update\'s ten round the sandbox\'s spawn points)', R(`Props.done() && Props.areas().map((m) => m.id).join() === 'highland,runway,isle,funningur,vidareidi,tvoroyri,northRoe,bixter,lunna,shAir,watten,bettyhill,gbAir'`));
 
 // ---------------------------------------------------------------- old designs: zero calls into the new code
@@ -48,7 +48,7 @@ var oldRun = (v, F, secs, script) => {
   for (let i = 0; i < secs / dt; i++) {
     script(v, i * dt, F, i);
     v.physicsStep(dt, F); Combat.step(dt, F); F.time += dt;
-    if (i % 4 === 0) { Combat.frame(F, dt * 4); if (Combat.S.dr) DRON++; if (Combat.S.sea || Combat.S.pd || Ship.D.length) SEAN++; } // (the big update's drone gate, and the ships update's sea, point-defence and deck gates: shut for every old flight)
+    if (i % 4 === 0) { Combat.frame(F, dt * 4); if (Combat.S.dr) DRON++; if (Combat.S.sea || Combat.S.pd || Ship.D.length || Combat.S.cv) SEAN++; } // (the big update's drone gate, and the ships update's sea, point-defence and deck gates, the carriers' Combat.S.cv: shut for every old flight)
     most = Math.max(most, Combat.S.shots.length);
     if (v.dead || !v.parts.length) break;
   }
@@ -91,7 +91,7 @@ for (const key of OLD) {
   if (a !== b) same.push(key);
   traced++;
 }
-t(`the traces script with weapons (${traced} templates, up to ${R('most')} rounds in flight): no calls into the other seven systems (Drone too: Combat.S.dr never opens; Ship too: Combat.S.sea and S.pd never open, no deck); Props asked (its shots, its contacts, the crush pass), and nothing met`,
+t(`the traces script with weapons (${traced} templates, up to ${R('most')} rounds in flight): no calls into the other eight systems (Drone too: Combat.S.dr never opens; Ship too: Combat.S.sea and S.pd never open, no deck; Carrier too: Combat.S.cv never opens); Props asked (its shots, its contacts, the crush pass), and nothing met`,
   quiet() === '{}' && R('DRON') === 0 && R('SEAN') === 0 && R('most') > 0 && R(`CALLS['Props.shot'] > 1000 && CALLS['Props.solidAt'] > 1000 && CALLS['Props.crushStep'] > 100`) && met() === '[0,0,0]', [quiet(), met(), calls()]);
 t('...and every craft and every round in flight ends exactly where it does in a game with no props at all (aircraft with their pilots knocked out at 10.5 s, cars their drivers)', !same.length && traced > 30 && R('KOS') === RB('KOS') && R('KOS') > 20, [same, R('KOS')]);
 
