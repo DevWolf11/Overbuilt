@@ -383,3 +383,52 @@ The dispatch sites (§3.1), the `catapultStep` first line, the `physicsTick` cal
 - /home/user/Overbuilt/js/combat.js (`byMe`/`isFighter` :38-39, AI guns :723, `flyFighter` :1388, `frame` gates :1475-1542)
 - /home/user/Overbuilt/js/mp.js (extras :1250-1294, :1424, :1444-1460) and /home/user/Overbuilt/js/parts.js (categories :5-41, ship fields :1367-1390, helipad and hangar :1511-1516)
 - New: /home/user/Overbuilt/js/carrier.js and /home/user/Overbuilt/test/carrier.test.js
+
+---
+
+## 6. Change by the owner: AI aircraft work online too
+
+The owner asked: "I want the ai to also work online". This overrides the scope decisions in §1.2 and §3.6 ("AI planes in MP: no") for carrier aircraft only. Every other AI (bandits, range targets, auto-flares, AI ships, the ground AI) stays off in rooms, as CLAUDE.md says.
+
+### 6.1 Who simulates them
+- **The carrier's owner runs its AI aircraft**, on their own machine, with the same carrier.js AI code as solo.
+- Each AI plane is sent to the room as one of the owner's **extra craft**, on the same path as a bay drone and the player's own carrier plane: the spawn, then `s`/`pv`/`parts`/`hp`/`down`/`shot`/`msl`/`cm` messages carrying a craft index.
+- Peers draw them as ghosts. They never simulate them.
+
+### 6.2 Several extras per player
+- The extras protocol (mp.js:1250-1294, 1424, 1444-1460) allows one extra per player today. Generalise `c` to a small craft index: `c: 1` is the player's own extra (drone or carrier plane, unchanged), and `c: 2..5` are AI aircraft.
+- Peers keep a map per player from index to ghost. A one-craft message stays byte for byte (no `c`), and a drone's stays as today.
+- Sanitise on receipt:
+  - at most `CARRIER.MP_AI` (4) AI extras alive per player at once;
+  - only from a player whose main craft has a Hangar Deck;
+  - each spawn passes `mpSpawnRows(parts, CARRIER.MAX_PARTS)` and `Carrier.fits`;
+  - only while the room's `aiAir` setting is on.
+- Anything else is dropped.
+
+### 6.3 Damage, kills and tickets
+- Hits on another player's AI plane go through `MP.sendHit(s)` to its owner, as for any remote craft (`Combat.damage` is a no-op on `v.remote`). The owner applies them and sends `down` when it dies.
+- A kill by an AI plane counts to its owner through `Combat.byMe` (`v.carrier` resolves to the owner's carrier). It books kills and score as the owner's.
+- An AI plane's loss books **no death and no ticket**, as with drones. The `down` message carries the extra index, so nothing counts it as the player's death.
+- Missiles and guns fired by AI planes go out as the owner's `shot`/`msl` with the extra index, so peers see them and are hit by them through the normal paths.
+
+### 6.4 Room setting
+- A host setting **AI aircraft** (`aiAir`), with a lobby toggle in mpui.js.
+  - Sandbox rooms: on by default.
+  - Air, ground and naval battles: off by default, but the host can turn it on in the lobby.
+- Sent with the room's settings. A client never launches AI planes while it is off: the CAP and STRIKE buttons read "AI aircraft are off in this room".
+- When the host turns it off mid-sandbox, each owner recalls their AI aircraft (they are struck below, or removed if they are far away).
+
+### 6.5 Bandwidth and cost
+- AI ghosts send at the same rate as other extras.
+- With 4 AI planes per player that is at most 5 extras per player. Measure the host relay's message rate in a 4-player sandbox, with each player's CAP and strike up (`test/browser/mp-two-tabs.mjs` or a node fake-net test). If it is over budget, halve the AI ghosts' `s` rate (AI planes far from every peer's view send at 1/4 rate).
+
+### 6.6 What else changes
+- `NET_VERSION` → 15, already planned. The comment names the multi-extra index and `aiAir`.
+- The invariant in CLAUDE.md gains one exception: "carrier AI aircraft, run by their owner, when the room's AI aircraft setting is on".
+- Work package **C5** owns this (mp.js, net.js, mpui.js), with C3's AI code made room-safe:
+  - no global AI state;
+  - everything keyed by the carrier;
+  - `Combat.S.cv` opening in a room only for our own carrier or a peer's carrier ghosts.
+- Tests:
+  - mp.test.js: forged AI extras refused (too many, no hangar, `aiAir` off, oversized parts), the byte-for-byte check on one-craft and drone messages, and kills and tickets booked as in §6.3;
+  - browser mp-two-tabs or naval-battle: the second tab sees the first's CAP pair as ghosts and can shoot one down, with the hit applied by its owner.
