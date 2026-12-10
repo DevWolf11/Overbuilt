@@ -1503,6 +1503,8 @@ body.ship .throttle-box :is(#btn-tmax, #btn-tcut) { min-width: 44px; padding-lef
 .sh-hl.lost { justify-content: center; color: #ff5d5d; font: 700 12px var(--display); letter-spacing: 0.1em; }
 /* (a desktop's line under the rudder: her CIWS by itself (green) or holding fire, damage control's priority (amber when set);
    a phone's lit CIWS and DC buttons say the same, so it is a desktop's only) */
+.sh-air { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 600 10px var(--mono); letter-spacing: 0.04em; color: #7dffb0; } /* [C3] a carrier's air wing (phone and desktop) */
+.sh-air[hidden] { display: none; }
 .sh-kit { display: none; }
 body.pc .sh-kit { display: flex; gap: 10px; white-space: nowrap; font: 600 10px var(--mono); letter-spacing: 0.06em; color: var(--muted); }
 .sh-kit .on { color: #7dffb0; }
@@ -1545,4 +1547,21 @@ body.ship .g-drone { left: calc(var(--gut-l) + 150px); bottom: calc(132px + clam
 body.ship.g-stages .g-drone { bottom: calc(190px + clamp(96px, calc(14vh / var(--ui-scale)), 130px) + var(--safe-b)); }
 @media (max-width: 760px) { body.ship.g-stages .g-drone { bottom: calc(258px + clamp(96px, calc(14vh / var(--ui-scale)), 130px) + var(--safe-b)); } }
 @media (max-height: 500px) { body.ship .g-drone, body.ship.g-stages .g-drone { left: calc(var(--gut-l) + 314px); right: auto; bottom: calc(6px + clamp(96px, calc(14vh / var(--ui-scale)), 130px) + var(--safe-b)); height: 42px; } }
+/* [C3] a carrier's AIR button, beside FLY (same height and rows), and its pad of orders over it */
+.g-air { position: absolute; left: calc(var(--gut-l) + 212px); bottom: calc(132px + clamp(96px, calc(14vh / var(--ui-scale)), 130px) + var(--safe-b)); width: 56px; height: 44px; border-radius: 22px; font-size: 11px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; line-height: 1; padding: 0; }
+.g-air[hidden], .air-pad[hidden] { display: none !important; }
+.g-air .sb-sub { font: 600 9px var(--mono); letter-spacing: 0; color: var(--muted); }
+.g-air[aria-pressed="true"] { border-color: #7dffb0; color: #7dffb0; }
+.g-air[aria-expanded="true"] { background: rgba(125, 255, 176, 0.18); }
+.air-pad { position: absolute; left: calc(var(--gut-l) + 150px); bottom: calc(184px + clamp(96px, calc(14vh / var(--ui-scale)), 130px) + var(--safe-b)); display: flex; gap: 6px; padding: 6px; border-radius: 28px; background: rgba(8, 14, 22, 0.72); border: 1px solid rgba(255, 255, 255, 0.14); }
+.air-pad .gbtn { position: relative; width: 60px; height: 44px; border-radius: 22px; font-size: 11px; padding: 0; }
+.air-pad .gbtn[aria-pressed="true"] { background: rgba(125, 255, 176, 0.18); border-color: #7dffb0; color: #7dffb0; }
+.air-pad .gbtn.off { opacity: 0.45; }
+@media (max-width: 760px) { .g-air { bottom: calc(142px + clamp(96px, calc(14vh / var(--ui-scale)), 130px) + var(--safe-b)); } .air-pad { bottom: calc(194px + clamp(96px, calc(14vh / var(--ui-scale)), 130px) + var(--safe-b)); } }
+body.g-stages .g-air { bottom: calc(190px + clamp(96px, calc(14vh / var(--ui-scale)), 130px) + var(--safe-b)); }
+body.g-stages .air-pad { bottom: calc(242px + clamp(96px, calc(14vh / var(--ui-scale)), 130px) + var(--safe-b)); }
+@media (max-width: 760px) { body.g-stages .g-air { bottom: calc(258px + clamp(96px, calc(14vh / var(--ui-scale)), 130px) + var(--safe-b)); } body.g-stages .air-pad { bottom: calc(310px + clamp(96px, calc(14vh / var(--ui-scale)), 130px) + var(--safe-b)); } }
+@media (max-height: 500px) { .g-air, body.g-stages .g-air { left: calc(var(--gut-l) + 376px); bottom: calc(6px + clamp(96px, calc(14vh / var(--ui-scale)), 130px) + var(--safe-b)); height: 42px; } .air-pad, body.g-stages .air-pad { left: calc(var(--gut-l) + 314px); bottom: calc(54px + clamp(96px, calc(14vh / var(--ui-scale)), 130px) + var(--safe-b)); } }
+body.pc #btn-awing, body.pc #air-pad, body:not(.ship) #btn-awing, body:not(.ship) #air-pad { display: none !important; }
+body.ctl-edit.ship :is(#btn-awing, #air-pad) { outline: 1px dashed rgba(255, 181, 71, 0.75); outline-offset: 3px; cursor: move; pointer-events: auto; touch-action: none; }
 body.ctl-edit.ship :is(#btn-shold, #btn-sdc, #btn-sciws) { outline: 1px dashed rgba(255, 181, 71, 0.75); outline-offset: 3px; cursor: move; pointer-events: auto; touch-action: none; }

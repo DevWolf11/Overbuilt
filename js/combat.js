@@ -35,8 +35,8 @@ const Combat = (() => {
   // from it: o.carrier, undefined on every other craft), so a kill finished after the drone that started it died still
   // counts; and the tank that carries the drone flown (its counter-drone kit at work while its drone is up: P4-CTR-4).
   // And the AI fighters (bandits): every AI aircraft that is neither the ground AI's nor a drone.
-  function byMe(o, sim) { const A = sim && sim.active; return !!o && !!A && (o === A || (!!o.carrier && o.carrier === A) || (!!A.carrier && o === A.carrier)); }
-  function isFighter(o) { return !!o.ai && !o.ai.ground && !o.ai.drone && !o.ai.sea; } // ([WP9] never a ship: the computer's ships are ai.sea)
+  function byMe(o, sim) { const A = sim && sim.active; return !!o && !!A && (o === A || (!!o.carrier && o.carrier === A) || (!!A.carrier && o === A.carrier) || (!!o.ai && !!o.ai.wing && !!A.carrier && o.carrier === A.carrier)); } // ([C3] a carrier's AI aircraft: hers, so ours, while we fly her own plane too)
+  function isFighter(o) { return !!o.ai && !o.ai.ground && !o.ai.drone && !o.ai.sea && !o.ai.ally; } // ([C3] never our side's: a carrier's air wing) // ([WP9] never a ship: the computer's ships are ai.sea)
   // which half of an aircraft's plain wing a hit at `at` (body coordinates) lands on: 1 for +z, -1 for -z (else undefined)
   function wingSide(v, p, at) { return isAirKind(v.kind) && p.def.wing && !p.def.wing.control ? Math.sign(v.toLocal(at.x, at.y, at.z).z - partZc(p)) || 1 : undefined; }
 
@@ -417,7 +417,7 @@ const Combat = (() => {
     else { const m = muzzle(p, p.side), ax = partAxis(p); wp = v.toWorld(m.x, m.y, m.z); dir = v.axis(ax.x, ax.y, 0); down = v.kind === 'plane' ? v.axis(1, 0, 0) : { x: 0, y: 0, z: 0 }; }
     const s = { k: 'missile', b: v.body, x: wp.x, y: wp.y, z: wp.z, vx: v.vx + down.x * 4, vy: v.vy + down.y * 4, vz: v.vz + down.z * 4,
       dx: dir.x, dy: dir.y, dz: dir.z, t: 0, life: w.life || 24, burn: w.burn, accel: w.accel, vmax: w.vmax, turn: w.turn, dmg: w.dmg, blast: w.blast,
-      seek: w.seek, heat: !w.radar && w.seek === 'air', glide: !!w.glide, target, owner: v, launcher: v, enemy: !!v.ai, ...airframe(w) };
+      seek: w.seek, heat: !w.radar && w.seek === 'air', glide: !!w.glide, target, owner: v, launcher: v, enemy: !!v.ai && !v.ai.ally, ...airframe(w) }; // ([C3] a carrier's AI aircraft's are ours)
     if (w.asm || w.vls) Ship.armShot(s, v, p, w, sim); // ([WP9] an anti-ship missile out of its canister, a SAM up out of its cell: ship.js)
     else if (A) { // a hot launch (the motor at once, guidance a moment later: no nose-dive off the rail), a shaped charge, its guidance
       s.coast = 0.05; s.gt = 0.2; s.spare = v; s.part = p; s.sim = sim; s.enemy = !!v.ai && !v.ai.ally; s.gvp = true;
@@ -720,7 +720,7 @@ const Combat = (() => {
       if (key !== S.gunKey) { if (S.gunKey) MP.sendGun(S.gunKey, false); if (key) MP.sendGun(key, true); S.gunKey = key; }
       if (v) netGuns(h, F);
     }
-    for (const o of F.vessels) if (o.ai && o.aiFire && !o.dead && o.control) for (const p of o.parts) if (p.def.weapon && p.def.weapon.kind === 'gun') fireGun(o, p, h, true, F);
+    for (const o of F.vessels) if (o.ai && o.aiFire && !o.dead && o.control) for (const p of o.parts) if (p.def.weapon && p.def.weapon.kind === 'gun') fireGun(o, p, h, !o.ai.ally, F); // ([C3] a carrier's AI aircraft's rounds are ours)
     if (v && v.parts.length && !F.destroyed && v.turrets !== 0) {
       let n = 0;
       for (const p of v.parts) if (p.def.weapon && p.def.weapon.kind === 'turret') { n++; turretStep(v, p, h, F); }
@@ -1532,7 +1532,7 @@ const Combat = (() => {
     }
     for (const t of S.targets) if (!t.alive && t.fv) fallTarget(t, dt, F); // (drones shot down fall: the range's and the Tank Range's)
     for (const o of F.vessels) if (o.ai && !o.dead) {
-      if (o.ai.ground || o.ai.drone || o.ai.sea || o.ai.strike) continue; // (the ground AI: groundai.js runs it, and says when it goes; an AI drone is drone.js's, never flyFighter's; [WP9] the computer's ships ship.js's, never flown as bandits nor cleared with them; [WP10] the Naval Range's strike aircraft too: ship.js flies them)
+      if (o.ai.ground || o.ai.drone || o.ai.sea || o.ai.strike || o.ai.wing) continue; // (the ground AI: groundai.js runs it, and says when it goes; an AI drone is drone.js's, never flyFighter's; [WP9] the computer's ships ship.js's, never flown as bandits nor cleared with them; [WP10] the Naval Range's strike aircraft too: ship.js flies them; [C3] a carrier's air wing carrier.js's, never cleared as bandits)
       if (o.control && !o.ai.down) flyFighter(o, F, dt);
       if (!o.control && !o.ai.down) aiDown(o, F);
       if (!hostile() || !near) o.dead = true;

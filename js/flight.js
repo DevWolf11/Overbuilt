@@ -464,6 +464,7 @@ const Flight = {
       return true;
     }
     if (K('sView')) { this.setBridge(!this.bridge); return true; }
+    if (v.sh && v.sh.cv && (K('sCap') || K('sStrike') || K('sRecall')) && typeof Carrier !== 'undefined') { Carrier.order(this, v, K('sCap') ? 'cap' : K('sStrike') ? 'strike' : 'recall'); Sound.click(); this.updateHUD(true); return true; } // [C3] (a carrier's air wing: CAP, a strike, recall; any other ship's 8, 9 and 0 as before)
     if (!sh || this.inert(v)) return false;
     if (K('sHold')) {
       v.sas = v.sas === 'manual' ? 'hold' : 'manual'; sh.hold = null;
@@ -1145,7 +1146,7 @@ const Flight = {
   // aim and fire as a tank's (the Armour keys while she aims). On touch the touch line first and the keys folded away.
   shipHelp() {
     const K = (id) => Keys.kbd(id), P = (a, b) => Keys.pair(a, b), f = (...ids) => Keys.firsts(...ids), T = Controls.touch;
-    const touch = '<div><span class="tap">Touch</span><span>Left thumb: the stick is the rudder (sideways; let go and she holds her heading). The lever over it is the engine telegraph: drag it to a step, Flank at the top, Stop just under the middle, astern below; FLANK and STOP ring them at once; over it HOLD (the heading hold or hand steering), DC (damage control first on anything, flooding or fires) and CIWS (her close-in guns by themselves or holding fire). Right thumb: her guns as a tank\'s: FIRE, drag the view or slide on FIRE to aim, the binoculars for the sight, the shell chips and the weapon chip</span></div>';
+    const touch = '<div><span class="tap">Touch</span><span>Left thumb: the stick is the rudder (sideways; let go and she holds her heading). The lever over it is the engine telegraph: drag it to a step, Flank at the top, Stop just under the middle, astern below; FLANK and STOP ring them at once; over it HOLD (the heading hold or hand steering), DC (damage control first on anything, flooding or fires) and CIWS (her close-in guns by themselves or holding fire); on a carrier FLY (fly one of her aircraft) and AIR (her air wing: CAP, STRIKE, RECALL). Right thumb: her guns as a tank\'s: FIRE, drag the view or slide on FIRE to aim, the binoculars for the sight, the shell chips and the weapon chip</span></div>';
     return `${T ? `<div class="help-grid">${touch}</div><details class="help-keys"><summary>Keys, with a keyboard</summary>` : ''}<div class="help-grid">
       <div>${P('fwd', 'back')}<span>Ring the engine telegraph a step ahead / astern (hold to keep ringing): Full astern, Half, Slow, Stop, Slow ahead, Half, Full, Flank</span></div>
       <div>${P('left', 'right')}<span>Rudder to port / starboard (let go: she holds her new heading; at speed her steering gear puts it over only as far as it can take: 'limit' on the helm)</span></div>
@@ -1159,7 +1160,7 @@ const Flight = {
       <div>${K('sDc')}<span>Damage control first on: anything, flooding, fires</span></div>
       <div>${f('lock', 'spot', 'tacMap')}<span>Radar lock · spot the enemy under the crosshair · tactical map</span></div>
       <div>${K('camera')}<span>Reset the camera (drag to look around); aiming, hold to look round</span></div>
-      ${this.bayLine()}${this.cvLine()}
+      ${this.bayLine()}${this.cvLine()}${this.wingLine()}
       <div>${K('map')}<span>Map view (${K('mapView')}: the globe or the solar system)</span></div>
       ${this.mp ? '' : `<div>${f('warpDown', 'warpUp')}<span>Time warp down / up</span></div>`}
       <div>${f('prevCraft', 'nextCraft')}<span>${this.mp ? 'After you are sunk: watch another player' : 'Switch between your vessels'}</span></div>
@@ -1178,6 +1179,11 @@ const Flight = {
   cvLine() {
     const c = this.running ? this.active : null;
     return !this.running || (c && c.sh && c.sh.cv) ? `<div>${Keys.kbd('drone')}<span>A carrier: fly one of her aircraft off her deck (from a catapult, the ski jump or her helicopter deck) · ${Keys.k('drone')} again: back to her (it flies a holding circle round her)</span></div>` : '';
+  },
+  // [C3] a carrier's air wing (8, 9, 0): in the manual's Ships list always, in flight on a carrier
+  wingLine() {
+    const c = this.running ? this.active : null;
+    return !this.running || (c && c.sh && c.sh.cv) ? `<div>${Keys.firsts('sCap', 'sStrike', 'sRecall')}<span>A carrier's air wing (Sandbox): CAP, two fighters over her that take on enemy aircraft (again: recall them) · a strike, a pair at the nearest enemy ship she can see (again: recall it) · recall everything (they land on her wires and are struck below)${Controls.touch ? ' · on touch, AIR' : ''}</span></div>` : '';
   },
   // (the big update) the U line: in the manual always, in flight for a vehicle with a drone bay aboard
   bayLine() {
@@ -2839,6 +2845,7 @@ const Flight = {
       b.setAttribute('aria-pressed', String(up));
     } else if (this._cvhud === 'ship' && !(v.docks && v.docks.length)) hide(b, true);
     hide(s, !plane);
+    Carrier.helm(this, v.sh && v.sh.cv && !this.destroyed ? v : null); // [C3] (the helm panel's AIR line, the AIR button and its pad: in a room too, greyed)
     this._cvhud = cv ? 'ship' : plane ? 'plane' : null;
   },
   // The RDR pill (touch: a desktop hides it and has I and O) and what the weapon box shows for a radar: its words

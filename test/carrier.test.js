@@ -8,12 +8,15 @@
 // 3. deck operations (C2): catapult launches at 0, 15 and 30 kn, the ski jump and its thrust warning, traps in calm and
 //    rough seas at 0-30 kn (hooked at full power), no hook, bolters, her aircraft launched, flown, left circling her,
 //    taken back, lost, struck below and turned round, a save and its load, and the gates (an old ship never opens them).
-// (The AI's air wing, the carriers' own weapons and multiplayer come with C3-C5.)
+// 4. her air wing (C3): CAP off her catapults (their resets hers and yours alike) taking on a bandit, strikes from both
+//    carriers sinking or stopping a boat, recall down the glide on rails onto her wires and below, a loss and its relief,
+//    her side's safety, a room's refusal and a save with them up.
+// (The carriers' own weapons and the computer's carriers come with C4, multiplayer with C5.)
 //   node test/carrier.test.js
 const G = require('./lib/game.js');
 const ctx = G.load({ earth: false });
 const R = (c) => G.run(ctx, c);
-const t = G.checks('carriers: catalogue, hull and builder (C1), deck operations (C2)');
+const t = G.checks('carriers: catalogue, hull and builder (C1), deck operations (C2), her air wing (C3)');
 const D = 180 / Math.PI;
 
 // ================================================================ 1. the catalogue
@@ -134,7 +137,7 @@ RB(`Math.random = mulberry32(4242);
     const od = F.onDestroyed; F.onDestroyed = function () { this.deaths++; return od.call(this); };
     return F; };
   var go = (F, secs, each) => { for (let f = 0, N = Math.round(secs * 60); f < N; f++) { if (each && each(F, f) === false) return f;
-    for (let i = 0; i < 2; i++) Flight.physicsTick.call(F, 1 / 120, F.vessels);
+    for (let i = 0; i < 2; i++) Flight.physicsTick.call(F, 1 / 120, F.vessels.filter((v) => !v.kin)); // (as the game's frame: a craft on rails, v.kin, is never physics-stepped)
     Combat.frame(F, 1 / 60); F.cleanup(); } };
   var steam = (C, kn) => { const S = C.sh, f = C.axis(S.ax.x, S.ax.y, 0), V = kn / 1.9438; C.vx += f.x * V; C.vy += f.y * V; C.vz += f.z * V; S.tel = kn > 25 ? 4 : kn > 12 ? 3 : kn > 0 ? 2 : 0; };
   var alt = (v) => v.altitude();
@@ -226,6 +229,68 @@ t('...trapped and stopped, U: struck below and turned round (ready again 45 s la
 t('...a save with a plane up puts it back in its hangar; a save\'s counts are cleaned on loading (acN 0..6, acT finite and at most the hangar\'s rest)', ops.save[0] === true
   && JSON.stringify(ops.load) === JSON.stringify(['[3,[10,20]]', '[0,null]', '[6,null]', '[2,[1,5,6,7]]', '[null,null]']), [ops.save, ops.load]);
 
+// ================================================================ 4. her air wing (C3: the AI's aircraft)
+// Her orders (8 CAP, 9 a strike, 0 recall) on a carrier steaming at 20 kn: CAP launches two FS-35Cs off her real
+// catapults (each catapult's reset applies, and one in use is busy for your own plane) to orbit her and take on a
+// bandit; a strike goes for a hostile ship (the Nimits' Strikers, the Kusnetsoff's Sugoi-33s: bombs); recall brings them
+// down the glide on rails onto her wires and below; one shot down is one fewer aboard; they are never her side's target;
+// a room refuses; a save puts them back in their hangars.
+RB(`var cvWorld = (key, kn) => { const F = world(), C = F.start(key || 'nimits'); go(F, 3); steam(C, kn == null ? 20 : kn); go(F, 3); return [F, C]; };
+  var upOf3 = (C) => (C.cvAI ? C.cvAI.wing.filter((a) => !a.dead && !a.ai.gone) : []);`);
+const cyc = RB(`(() => { const [F, C] = cvWorld(); const n0 = Carrier.left(C), ab0 = Carrier.aboard(C), cats = new Set(), resets = [];
+  const ok = Carrier.order(F, C, 'cap'); let cv = 0;
+  go(F, 45, () => { if (Combat.S.cv) cv++; for (const K of (C.cvAI.runs || [])) cats.add(K.p.id); });
+  const up = upOf3(C), now = F.time, ops = up.map((a) => a.ai.op), alt = up.map((a) => Math.round(a.altitude())), left1 = Carrier.left(C), ab1 = Carrier.aboard(C);
+  for (const p of C.sh.cv.cats) if (p.catAt != null) resets.push(+(now - p.catAt).toFixed(1));
+  // the player's own U at once after a second CAP launch: a catapult not just used (each one's 30 s reset)
+  Carrier.order(F, C, 'cap'); Carrier.order(F, C, 'cap'); go(F, 0.5); const used = new Set(C.cvAI.runs.map((K) => K.p.id)); Carrier.key(F); const mine = F.catapult && F.catapult.p;
+  return { ok, cv: cv > 0, n: up.length, kinds: up.map((a) => a.name), ops, alt, cats: cats.size, resets, left: [n0, left1], aboard: [ab0, ab1], ally: up.every((a) => a.ai.ally && a.carrier === C && !Combat.isFighter(a)), mineFree: !!mine && !used.has(mine.id) && !(mine.catAt != null && F.time - mine.catAt < CARRIER.CAT.cycle),
+    log: F.log.slice(-4), broken: F.broken }; })()`);
+t(`CAP (8): two FS-35Cs off two of her catapults (both ${cyc.resets.join(' and ')} s since their shots), climbing out on station (${cyc.alt.join(', ')} m up 45 s later), friends (never Combat.isFighter), two fewer ready; Combat.S.cv open`,
+  cyc.ok && cyc.cv && cyc.n === 2 && cyc.kinds.every((k) => k === 'FS-35C') && cyc.ops.every((o) => o === 'cap') && cyc.alt.every((a) => a > 400) && cyc.cats === 2 && cyc.resets.length === 2 && cyc.left[1] === cyc.left[0] - 2 && cyc.aboard[1] === cyc.aboard[0] - 2 && cyc.ally && !cyc.broken.length, cyc);
+t('...a catapult just used is busy for your own plane: U then takes a free one (each catapult\'s reset applies to hers and yours alike)', cyc.mineFree, cyc);
+const bnd = RB(`(() => { Math.random = mulberry32(9); const [F, C] = cvWorld(); Carrier.order(F, C, 'cap'); go(F, 60);
+  SET.targets = 'hostile'; const b = Combat.spawnFighter(F); let eng = null, downAt = null, mis = 0;
+  go(F, 150, (F) => { const up = upOf3(C); if (eng == null && up.some((a) => a.ai.op === 'engage' && a.ai.tgt === b)) eng = F.time;
+    for (const m of Combat.S.shots) if (m.k === 'missile' && m.owner && m.owner.ai && m.owner.ai.wing && !m._c3) { m._c3 = 1; mis++; }
+    if (downAt == null && (b.dead || (b.ai && b.ai.down) || !b.control)) { downAt = F.time; return false; } });
+  SET.targets = 'off';
+  return { t0: 66, eng, downAt, mis, by: b.lastHitBy ? (b.lastHitBy.ai && b.lastHitBy.ai.wing ? 'wing' : b.lastHitBy === C ? 'carrier' : b.lastHitBy.name) : null, credit: F.log.some((m) => /Bandit shot down/.test(m)), up: upOf3(C).length }; })()`);
+t(`...a bandit 12-16 km out: her CAP turns on it (${bnd.eng != null ? (bnd.eng - bnd.t0).toFixed(1) : '-'} s), fires ${bnd.mis} missile(s) and it is down ${bnd.downAt != null ? (bnd.downAt - bnd.t0).toFixed(0) : '-'} s after it appeared (within 90 s; hit last by ${bnd.by}), "Bandit shot down!" ours (Combat.byMe), the CAP unhurt`,
+  bnd.eng != null && bnd.mis >= 1 && bnd.downAt != null && bnd.downAt - bnd.t0 < 90 && (bnd.by === 'wing' || bnd.by === 'carrier') && bnd.credit && bnd.up === 2, bnd);
+for (const key of ['nimits', 'kusnetsoff']) {
+  const s = RB(`(() => { Math.random = mulberry32(11); const [F, C] = cvWorld('${key}'); const T = Ship.aiSpawn(F, 'osca', { e: 6000, z: 0, yaw: 0 }, { role: 'passive', skill: 0 });
+    go(F, 2); const ok = Carrier.order(F, C, 'strike'); let first = null, home = null;
+    go(F, 480, (F) => { const up = upOf3(C); if (first == null && T.lastHitBy && T.lastHitBy.ai && T.lastHitBy.ai.wing) first = F.time; if (home == null && T.fate && first != null && !up.length) { home = F.time; return false; } });
+    return { ok, name: (C.cvAI.wing[0] || {}).name || F.log.join().match(/× ([^ ]+(?: [^ ]+)?) up/)?.[1], first, fate: T.fate || null, home, lost: F.log.filter((m) => / lost$/.test(m)).length, rec: F.log.filter((m) => /recovered aboard/.test(m)).length, log: F.log.slice(-6) }; })()`);
+  t(`a strike (9) from the ${key === 'nimits' ? 'Nimits (her Strikers' : 'Kusnetsoff (her Sugoi-33s'}, bombs) on a hostile boat 10 km off: first hit ${s.first != null ? s.first.toFixed(0) : '-'} s, she is ${s.fate === 'action' ? 'out of action' : s.fate || 'afloat'}; both home and struck below (${s.home != null ? s.home.toFixed(0) : '-'} s), none lost`,
+    s.ok && s.first != null && (s.fate === 'action' || s.fate === 'sunk') && s.home != null && s.lost === 0 && s.rec === 2, s);
+}
+const rec = RB(`(() => { Math.random = mulberry32(5); const [F, C] = cvWorld(); const ab0 = Carrier.aboard(C), bays = C.sh.cv.bays; Carrier.order(F, C, 'cap'); go(F, 90);
+  const up0 = upOf3(C).length, ok = Carrier.order(F, C, 'recall'), log0 = F.log.slice(-1)[0]; let rails = 0, maxG = 0, lastV = new Map(), all = null, onDeck = 0;
+  go(F, 420, (F) => { const W = C.cvAI; for (const a of W.wing) { if (a.ai.op === 'final' || a.ai.op === 'deck') { rails++; if (!a.kin) onDeck = -1e9; const R = a.ai.rail; if (R && R.u != null) { const p = lastV.get(a); if (p != null) maxG = Math.max(maxG, (p - R.u) * 60 / 9.81); lastV.set(a, R.u); } } }
+    if (all == null && !upOf3(C).length) { all = F.time; return false; } });
+  const acT = bays.flatMap((p) => p.acT || []);
+  return { ok, log0, up0, rails: rails > 0 && onDeck === 0, maxG: +maxG.toFixed(2), all, aboard: [ab0, Carrier.aboard(C)], turning: acT.map((x) => Math.round(x - F.time)), lost: F.log.filter((m) => / lost$/.test(m)).length, rec: F.log.filter((m) => /recovered aboard/.test(m)).length, broken: F.broken }; })()`);
+t(`recall (0): both CAP jets home, one at a time down the glide on rails onto her wires (stopped at ${rec.maxG} g at most, within her gear's ${'3.8'}), struck below (all aboard ${rec.all != null ? rec.all.toFixed(0) : '-'} s), turned round 45 s, nothing lost or broken`,
+  rec.ok && /Recall: 2/.test(rec.log0) && rec.up0 === 2 && rec.rails && rec.maxG <= 3.8 && rec.all != null && rec.aboard[1] === rec.aboard[0] && rec.turning.length >= 1 && rec.turning.every((s) => s > 0 && s <= 45) && rec.lost === 0 && rec.rec === 2 && !rec.broken.length, rec);
+const los = RB(`(() => { Math.random = mulberry32(6); const [F, C] = cvWorld(); const ab0 = Carrier.aboard(C); Carrier.order(F, C, 'cap'); go(F, 60);
+  const a = upOf3(C)[0]; Combat.aiDown(a, F); go(F, 2); const said = F.log.some((m) => /FS-35C lost/.test(m)); go(F, 40); const up = upOf3(C);
+  return { ab0, said, gone: !!a.ai.gone, up: up.length, aboard: Carrier.aboard(C) }; })()`);
+t(`a CAP jet shot down: "FS-35C lost", one fewer for good (${los.aboard} aboard and ${los.up} up of ${los.ab0}), and a relief launched to keep two up`, los.said && los.gone && los.up === 2 && los.aboard + los.up === los.ab0 - 1, los);
+const ally = RB(`(() => { Math.random = mulberry32(7); const [F, C] = cvWorld(); Carrier.order(F, C, 'cap'); go(F, 40); const a = upOf3(C)[0];
+  const E = Ship.aiSpawn(F, 'arley', { e: 2000, z: 0, yaw: 0 }, { role: 'passive', skill: 0 });
+  const fire = (() => { const before = Combat.S.shots.length, sys = Combat.systems(a).find((s) => s.w.kind === 'missile' && s.w.seek === 'air'), p = sys && Combat.nextStore(sys); if (!p) return 'none'; Combat.launchMissile(a, p, null, F); return Combat.S.shots.length > before ? Combat.S.shots[Combat.S.shots.length - 1].enemy : 'none'; })();
+  return { fighter: Combat.isFighter(a), foeHer: Ship.foe(C, a), foeHers: Ship.foe(a, C), enemyFoe: !!E && Ship.foe(E, a), airFoes: Ship.airFoes(C, F, 50000).includes(a), byMe: Combat.byMe(a, F), fire }; })()`);
+t('her aircraft are her side\'s: never a bandit (Combat.isFighter), never her foe (her CIWS and SAMs: Ship.foe, Ship.airFoes) nor she theirs; a hostile ship\'s foe; their kills ours (Combat.byMe); their missiles not an enemy\'s', !ally.fighter && !ally.foeHer && !ally.foeHers && ally.enemyFoe && !ally.airFoes && ally.byMe && ally.fire === false, ally);
+const room = RB(`(() => { const [F, C] = cvWorld(); F.mp = { room: true }; const r = [Carrier.order(F, C, 'cap'), Carrier.order(F, C, 'strike'), Carrier.order(F, C, 'recall')]; const log = F.log.slice(-1)[0]; F.mp = null;
+  return { r, log, cap: !!(C.cvAI && C.cvAI.cap) }; })()`);
+t('in a room the orders refuse ("Her AI aircraft come to rooms later"): nothing launched', room.r.every((x) => x === false) && /rooms later/.test(room.log) && !room.cap, room);
+const sv = RB(`(() => { Math.random = mulberry32(8); const [F, C] = cvWorld(); Carrier.order(F, C, 'cap'); go(F, 40); const n = Carrier.aboard(C), up = upOf3(C).length;
+  const save = JSON.parse(JSON.stringify(Flight.serialize.call(F))); const rows = save.vessels.flatMap((o) => o.parts || []).filter((q) => q && q.type === 'hangarDeck');
+  return { n, up, back: rows.reduce((s, q) => s + (q.acN ?? 6), 0), vessels: save.vessels.length }; })()`);
+t(`a save with her CAP up puts both back in their hangars (${sv.back} aboard in the save; her alone saved)`, sv.up === 2 && sv.back === sv.n + 2 && sv.vessels === 1, sv);
+
 // the gates: an old ship's flight never opens Combat.S.cv nor calls into carrier.js, and the same flight in a game
 // without carrier.js ends exactly where it does
 const B2 = G.load({ combat: true, ground: true, flight: true, carrier: false });
@@ -253,7 +318,7 @@ G.run(B2, `Math.random = mulberry32(4242);
     const od = F.onDestroyed; F.onDestroyed = function () { this.deaths++; return od.call(this); };
     return F; };
   var go = (F, secs, each) => { for (let f = 0, N = Math.round(secs * 60); f < N; f++) { if (each && each(F, f) === false) return f;
-    for (let i = 0; i < 2; i++) Flight.physicsTick.call(F, 1 / 120, F.vessels);
+    for (let i = 0; i < 2; i++) Flight.physicsTick.call(F, 1 / 120, F.vessels.filter((v) => !v.kin)); // (as the game's frame: a craft on rails, v.kin, is never physics-stepped)
     Combat.frame(F, 1 / 60); F.cleanup(); } };
   var steam = (C, kn) => { const S = C.sh, f = C.axis(S.ax.x, S.ax.y, 0), V = kn / 1.9438; C.vx += f.x * V; C.vy += f.y * V; C.vz += f.z * V; S.tel = kn > 25 ? 4 : kn > 12 ? 3 : kn > 0 ? 2 : 0; };
   var alt = (v) => v.altitude();

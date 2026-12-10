@@ -653,6 +653,7 @@ const TEMPLATES = {
       ['ciws', 50, 17.3, 0, { z: 33, att: 36 }], ['vls8', -130, 16.4, 0, { z: 33, att: 35 }], ['vls8', 82, 16.4, 0, { z: -33, att: 23 }],
       ['decoy', 30, 15.7, 0, { z: -35.5, att: 22 }], ['decoy', 45, 15.7, 0, { z: 35.5, att: 36 }], ['torpDecoy', -149, 15.5, 0, { z: 15, att: 11 }]],
     paint: { hbSternC: 'navyGrey', hbMidC: 'navyGrey', hbBowC: 'navyGrey', flightDeck: 'navyGrey', deckSponson: 'navyGrey', carrierIsland: 'navyGrey' },
+    air: [null, { key: 'striker' }], // ([C3] her first hangar its stock FS-35Cs, the second Strikers: her strikes' bombers)
   },
   kusnetsoff: { // (the Kuznetsov: a carrier-cruiser with a ski jump and no catapults; anti-ship missiles and launchers along
     // her port side, one hangar)

@@ -78,6 +78,10 @@ const KEY_ACTIONS = [
   ['sCiws', 'Ships', 'ship', 'Ships: CIWS and point defence fire by themselves (on/off)', ['Digit6']],
   ['sDc', 'Ships', 'ship', 'Ships: damage control first on: anything, flooding, fires', ['Digit7']],
   ['sView', 'Ships', 'ship', 'Ships: bridge view or chase view', ['KeyH']],
+  // [C3] a carrier's air wing (the number row's last three: 5-7 are the helm's, so a carrier's orders sit after them)
+  ['sCap', 'Ships', 'ship', 'Carriers: CAP up (again: recall it)', ['Digit8']],
+  ['sStrike', 'Ships', 'ship', 'Carriers: launch a strike (again: recall it)', ['Digit9']],
+  ['sRecall', 'Ships', 'ship', 'Carriers: recall every aircraft', ['Digit0']],
   ['fire', 'Weapons', 'any', 'Fire (hold)', ['KeyV']],
   ['weapon', 'Weapons', 'any', 'Change weapon (with Shift: back)', ['Tab']],
   ['cm', 'Weapons', 'any', 'Flares, chaff or smoke', ['KeyK']],
@@ -121,7 +125,7 @@ const Keys = (() => {
   }
   // Rows added after keys could be rebound (PR #40): a player may have given their default key to another action before
   // the row existed. A new row's default gives way to the player's own key (below). Add every later row here.
-  const LATE = ['radarNext', 'radarPower', 'drone', 'dView', 'dLevel', 'dAcro', 'dHome', 'dLand', 'dThermal', 'dLock', 'sHold', 'sCiws', 'sDc', 'sView'];
+  const LATE = ['radarNext', 'radarPower', 'drone', 'dView', 'dLevel', 'dAcro', 'dHome', 'dLand', 'dThermal', 'dLock', 'sHold', 'sCiws', 'sDc', 'sView', 'sCap', 'sStrike', 'sRecall'];
   // the player's own keys from rss.keys: only actions that exist, at most two keys each, real key codes (never Esc)
   function clean(raw) {
     const out = {}, own = raw && typeof raw === 'object' ? raw : null;
@@ -227,6 +231,7 @@ const Controls = (() => {
     // [WP12] a ship's own (the ships update: a ship sails with the ground HUD and its ship layer, body.ship; the style
     // sheet shows these only there, so a tank's HUD, its fit and its editor never meet them)
     hold: ['#btn-shold', 'Heading hold', 'ground'], dc: ['#btn-sdc', 'Damage control', 'ground'], ciws: ['#btn-sciws', 'CIWS', 'ground'],
+    airw: ['#btn-awing', 'Air wing', 'ground'], apad: ['#air-pad', 'Air wing orders', 'ground'], // [C3] a carrier's
   };
   const has = (o, k) => o != null && Object.prototype.hasOwnProperty.call(o, k);
   // the panels the controls must stay clear of when the HUD grows (fit)
@@ -509,7 +514,7 @@ const Controls = (() => {
         if (cm) r.push(row(f('cm'), 'Decoys'));
         if (/[cC]/.test(mode)) r.push(row(f('sCiws'), mode.includes('C') ? 'CIWS auto' : 'CIWS hold fire')); // ([WP12] what the key does now, as the hold key's: the helm panel says what is set)
         r.push(row(f('sDc'), 'Damage control'), row(f('sView'), F.bridge ? 'Chase view' : 'Bridge view'));
-        if (cvk === 'cv' && !F.mp) r.push(row(f('drone'), 'Fly her aircraft'));
+        if (cvk === 'cv' && !F.mp) r.push(row(f('drone'), 'Fly her aircraft'), row(f('sCap', 'sStrike', 'sRecall'), 'CAP, strike, recall'));
         if (!F.mp && !F.groundAim) r.push(row(f('warpDown', 'warpUp'), 'Warp'));
       } else if (F.groundAim) { // (aiming a ground vehicle's guns)
         r.push(row(f('fwd', 'back'), 'Drive'), row(f('left', 'right'), 'Turn'), row('<kbd>Mouse</kbd>', 'Aim (click)'), row(`<kbd>LMB</kbd>${f('fire')}`, 'Fire'), row(`<kbd>RMB</kbd>${f('sight')}`, 'Sight'),

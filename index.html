@@ -352,6 +352,13 @@
   <button id="btn-sdc" class="round gbtn g-ship" hidden aria-pressed="false" data-k="sDc" title="Damage control first on: anything, flooding, fires (7)" data-tip="Damage control first on: anything, flooding, fires ({k})" aria-label="Damage control first on: anything, flooding, fires (7)" data-aria="Damage control first on: anything, flooding, fires ({k})">DC<span class="sb-sub">ANY</span></button>
   <button id="btn-sciws" class="round gbtn g-ship" hidden aria-pressed="true" data-k="sCiws" title="CIWS fires by itself (6)" data-tip="CIWS fires by itself ({k})" aria-label="CIWS fires by itself (6)" data-aria="CIWS fires by itself ({k})">CIWS</button>
   </div>
+  <!-- [C3] a carrier's air wing (carrier.js hud shows them): AIR beside FLY opens its pad of orders -->
+  <button id="btn-awing" class="round gbtn g-air" hidden aria-pressed="false" aria-expanded="false" aria-controls="air-pad" title="Her air wing: CAP, strike, recall" aria-label="Her air wing: CAP, strike, recall">AIR<span class="sb-sub"></span></button>
+  <div id="air-pad" class="air-pad" role="group" aria-label="Air wing orders" hidden>
+  <button id="btn-acap" class="round gbtn" aria-pressed="false" data-k="sCap" title="CAP up; again: recall it (8)" data-tip="CAP up; again: recall it ({k})" aria-label="CAP up; again: recall it (8)" data-aria="CAP up; again: recall it ({k})">CAP</button>
+  <button id="btn-astrike" class="round gbtn" aria-pressed="false" data-k="sStrike" title="Launch a strike; again: recall it (9)" data-tip="Launch a strike; again: recall it ({k})" aria-label="Launch a strike; again: recall it (9)" data-aria="Launch a strike; again: recall it ({k})">STRIKE</button>
+  <button id="btn-arecall" class="round gbtn" data-k="sRecall" title="Recall every aircraft (0)" data-tip="Recall every aircraft ({k})" aria-label="Recall every aircraft (0)" data-aria="Recall every aircraft ({k})">RECALL</button>
+  </div>
   <canvas id="gmap" class="gmap" hidden aria-label="Minimap: tap for the tactical map"></canvas>
   <div id="gtac" class="gtac" hidden>
     <canvas id="gtac-canvas" class="gtac-canvas" aria-label="Tactical map"></canvas>
