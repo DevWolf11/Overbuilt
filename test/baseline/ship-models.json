@@ -1,0 +1,415 @@
+{
+ "look:hbBowM": {
+  "-": "4bf98d961026d618",
+  "navyGrey": "7b3b63610b73bba3",
+  "navyDark": "7ba594cb8ebce64d",
+  "navySplinter": "3bf19b7492cab039",
+  "patrolWhite": "c32b8e32a19c14cf"
+ },
+ "look:hbMidM": {
+  "-": "2f51106adbeacdbb",
+  "navyGrey": "c877b74675152141",
+  "navyDark": "e837517c8e8d8d01",
+  "navySplinter": "4de059cb9327e73e",
+  "patrolWhite": "8dea93cb21779582"
+ },
+ "look:hbSternM": {
+  "-": "c63a71d9cc326386",
+  "navyGrey": "ebb5f80db80de320",
+  "navyDark": "d01d4008d0fb2ed9",
+  "navySplinter": "f05218beb94c1a69",
+  "patrolWhite": "4a1b86b0768dee77"
+ },
+ "look:hbBowS": {
+  "-": "902fbd87b4ac62c4",
+  "navyGrey": "e8e70ce38a84c0e4",
+  "navyDark": "4f0451c6977a757a",
+  "navySplinter": "daa7ed18881b391b",
+  "patrolWhite": "219d2adc5608d903"
+ },
+ "look:hbMidS": {
+  "-": "377e4389e420016b",
+  "navyGrey": "98e9598598031d8c",
+  "navyDark": "791672a2aafa29fa",
+  "navySplinter": "184e9c2298fbe942",
+  "patrolWhite": "cbf34bc701c89ac6"
+ },
+ "look:hbSternS": {
+  "-": "13aaf2f43961bb04",
+  "navyGrey": "e4d3da6c4cb5c420",
+  "navyDark": "592927a523c1a87f",
+  "navySplinter": "b1b021e8c7c0ad39",
+  "patrolWhite": "d518f71867b6ce8c"
+ },
+ "look:hbBowL": {
+  "-": "69c37dcb55fc6244",
+  "navyGrey": "c8b94e4fc8050ed4",
+  "navyDark": "5b11571749ec8092",
+  "navySplinter": "9371463e48ee276c",
+  "patrolWhite": "1c97deefcf8c36a3"
+ },
+ "look:hbMidL": {
+  "-": "59bdd58dbca1017b",
+  "navyGrey": "2b0644bc2ecbf4cf",
+  "navyDark": "122327f9bcf6f7b1",
+  "navySplinter": "f8e48094a86264fc",
+  "patrolWhite": "e12eaef2f586cb68"
+ },
+ "look:hbSternL": {
+  "-": "bb5f1ee326357ba3",
+  "navyGrey": "a98420584f8b15f8",
+  "navyDark": "4c23de5e961fb3f2",
+  "navySplinter": "e0bebb55e2a2e068",
+  "patrolWhite": "1429d1bd481d0b5b"
+ },
+ "look:hbBowX": {
+  "-": "9e00cc3ea59eff54",
+  "navyGrey": "b703c8781d874f75",
+  "navyDark": "3e64e2040617cff5",
+  "navySplinter": "8d7a8444988362b5",
+  "patrolWhite": "3c99789db126882d"
+ },
+ "look:hbMidX": {
+  "-": "6126b13a03032336",
+  "navyGrey": "e16e969a19c411d1",
+  "navyDark": "6a323315ee312074",
+  "navySplinter": "b8092641f7121771",
+  "patrolWhite": "68b9ad98e04a8ef7"
+ },
+ "look:hbSternX": {
+  "-": "9f50edcf06a72b82",
+  "navyGrey": "2dcd6285e06d994d",
+  "navyDark": "f2ffc7f64c259682",
+  "navySplinter": "170b0422238fe313",
+  "patrolWhite": "00e7560689cc0a40"
+ },
+ "look:ribHull": {
+  "-": "4938a9fcb00eddbb",
+  "navyGrey": "9509770995bc155e",
+  "navyDark": "9c0bb1e3437e6303",
+  "navySplinter": "c94e4a0edac39bd2",
+  "patrolWhite": "3e9503ceabfbc161"
+ },
+ "look:lcHull": {
+  "-": "9a6da3e33ca38896",
+  "navyGrey": "11d199eefc890b43",
+  "navyDark": "f58be566a93250c2",
+  "navySplinter": "9831c778d92bb2a9",
+  "patrolWhite": "ecf9ddcff36affc5"
+ },
+ "look:pontoon": {
+  "-": "33323708c2e84307",
+  "navyGrey": "f16a72d02c51dda1",
+  "navyDark": "60b7e4796961d30b",
+  "navySplinter": "0161d9a2ab2e3d73",
+  "patrolWhite": "d9ccc7e4b67cb714"
+ },
+ "look:stepHull": {
+  "-": "54684a2c21477e5f",
+  "navyGrey": "4d11a523e047e78f",
+  "navyDark": "da69050c6dcb578e",
+  "navySplinter": "8001f9ea9c744410",
+  "patrolWhite": "b9676664d524eb37"
+ },
+ "look:bridgeM": {
+  "-": "6bb83c6aaa2310f8",
+  "navyGrey": "0d0b58cf9f2d586f",
+  "navyDark": "918285ac04171580",
+  "navySplinter": "b694712737005cd1",
+  "patrolWhite": "a40d09586d87000f"
+ },
+ "look:consoleS": {
+  "-": "fbe430c29fcdc82e",
+  "navyGrey": "4281a82acc7536d9",
+  "navyDark": "33e66506f158133b",
+  "navySplinter": "bfead084da472e36",
+  "patrolWhite": "50c96852537a4ae0"
+ },
+ "look:bridgeL": {
+  "-": "5556d962c3bff7c3",
+  "navyGrey": "eae7e3ebc040d649",
+  "navyDark": "3635752ea3c8c0fb",
+  "navySplinter": "a986b038b241286c",
+  "patrolWhite": "05eb5b48beac4745"
+ },
+ "look:deckhouseL": {
+  "-": "ca71a7da223b54ce",
+  "navyGrey": "05343c246d3376c9",
+  "navyDark": "56c7458d333691d2",
+  "navySplinter": "8e7717b21a1a88ff",
+  "patrolWhite": "a079065813bd6cfa"
+ },
+ "look:stealthHouse": {
+  "-": "d757a349411eb194",
+  "navyGrey": "0a023dbf3491661a",
+  "navyDark": "2679bfa7b769803e",
+  "navySplinter": "8bf9ca30c9fedf58",
+  "patrolWhite": "9a220ac329428239"
+ },
+ "look:mastLattice": {
+  "-": "ca3fbace9698d970",
+  "navyGrey": "43e00d5e94b62955",
+  "navyDark": "734e12e6349c64af",
+  "navySplinter": "a843ea56a200c277",
+  "patrolWhite": "1fd1a7ce229a0cc2"
+ },
+ "look:mastPole": {
+  "-": "a1410d408b10e9d6",
+  "navyGrey": "310a03803a765c34",
+  "navyDark": "bdcb8240604be048",
+  "navySplinter": "fc01b9f6f57dd099",
+  "patrolWhite": "3fa6ff00b0cd79dd"
+ },
+ "look:funnel": {
+  "-": "777c260731b0d702",
+  "navyGrey": "7d6a7022c18c12b1",
+  "navyDark": "8cc0bec85797bf28",
+  "navySplinter": "c048bb170012bbd7",
+  "patrolWhite": "834887281921aa5d"
+ },
+ "look:helipad": {
+  "-": "1a0d0c3ff3582a43",
+  "navyGrey": "fae4fd7f9b683e36",
+  "navyDark": "8c29fd73b2bd8d66",
+  "navySplinter": "b4a14dd339138593",
+  "patrolWhite": "6bca1347d3faa603"
+ },
+ "look:hangar": {
+  "-": "363d9dfa27a372c1",
+  "navyGrey": "321fe9ed2f854f90",
+  "navyDark": "a1ca05fa36c3d510",
+  "navySplinter": "0c59251ea86cc91e",
+  "patrolWhite": "a2be4dc7a65bd2da"
+ },
+ "look:dieselM": {
+  "-": "e02c593c9f12e221",
+  "navyGrey": "e02c593c9f12e221",
+  "navyDark": "e02c593c9f12e221",
+  "navySplinter": "e02c593c9f12e221",
+  "patrolWhite": "e02c593c9f12e221"
+ },
+ "look:screwM": {
+  "-": "1d4de644a8c3f0b7",
+  "navyGrey": "1d4de644a8c3f0b7",
+  "navyDark": "1d4de644a8c3f0b7",
+  "navySplinter": "1d4de644a8c3f0b7",
+  "patrolWhite": "1d4de644a8c3f0b7"
+ },
+ "look:rudderM": {
+  "-": "44a1deb7bf909bbb",
+  "navyGrey": "44a1deb7bf909bbb",
+  "navyDark": "44a1deb7bf909bbb",
+  "navySplinter": "44a1deb7bf909bbb",
+  "patrolWhite": "44a1deb7bf909bbb"
+ },
+ "look:dieselS": {
+  "-": "e5ecdb142ceee3db",
+  "navyGrey": "e5ecdb142ceee3db",
+  "navyDark": "e5ecdb142ceee3db",
+  "navySplinter": "e5ecdb142ceee3db",
+  "patrolWhite": "e5ecdb142ceee3db"
+ },
+ "look:turbine": {
+  "-": "68bb7886d816abd0",
+  "navyGrey": "68bb7886d816abd0",
+  "navyDark": "68bb7886d816abd0",
+  "navySplinter": "68bb7886d816abd0",
+  "patrolWhite": "68bb7886d816abd0"
+ },
+ "look:outboard": {
+  "-": "9746cfa9aa93cbe9",
+  "navyGrey": "9746cfa9aa93cbe9",
+  "navyDark": "9746cfa9aa93cbe9",
+  "navySplinter": "9746cfa9aa93cbe9",
+  "patrolWhite": "9746cfa9aa93cbe9"
+ },
+ "look:screwS": {
+  "-": "eb0ca4cf161af5cd",
+  "navyGrey": "eb0ca4cf161af5cd",
+  "navyDark": "eb0ca4cf161af5cd",
+  "navySplinter": "eb0ca4cf161af5cd",
+  "patrolWhite": "eb0ca4cf161af5cd"
+ },
+ "look:screwL": {
+  "-": "12fe4298376083bb",
+  "navyGrey": "12fe4298376083bb",
+  "navyDark": "12fe4298376083bb",
+  "navySplinter": "12fe4298376083bb",
+  "patrolWhite": "12fe4298376083bb"
+ },
+ "look:waterjet": {
+  "-": "f9536ff8c2f741b4",
+  "navyGrey": "f9536ff8c2f741b4",
+  "navyDark": "f9536ff8c2f741b4",
+  "navySplinter": "f9536ff8c2f741b4",
+  "patrolWhite": "f9536ff8c2f741b4"
+ },
+ "look:rudderL": {
+  "-": "f32f32be21a695eb",
+  "navyGrey": "f32f32be21a695eb",
+  "navyDark": "f32f32be21a695eb",
+  "navySplinter": "f32f32be21a695eb",
+  "patrolWhite": "f32f32be21a695eb"
+ },
+ "look:foilBow": {
+  "-": "6e21d664ff0361d6",
+  "navyGrey": "73067f641ec54495",
+  "navyDark": "1753e8f42ee1778b",
+  "navySplinter": "6066abb43fa4136f",
+  "patrolWhite": "7fd441247234c291"
+ },
+ "look:foilAft": {
+  "-": "14d5a80dd775cfed",
+  "navyGrey": "7548d08dafab3979",
+  "navyDark": "f8105e2d02b5b569",
+  "navySplinter": "3e05692d82c05b45",
+  "patrolWhite": "f40feacd1ae4dc53"
+ },
+ "look:nRingM": {
+  "-": "0c48dc3ce6684f11",
+  "navyGrey": "0c48dc3ce6684f11",
+  "navyDark": "5fc39728c871eace",
+  "navySplinter": "8d31fe73e1e8a9a4",
+  "patrolWhite": "7733a62f064cfedc"
+ },
+ "look:nHouse127": {
+  "-": "21b54b5df99b4f03",
+  "navyGrey": "21b54b5df99b4f03",
+  "navyDark": "202f35893f8290f8",
+  "navySplinter": "9e68dfa3267a7d47",
+  "patrolWhite": "95cac4878126732a"
+ },
+ "look:nGun57": {
+  "-": "fe7472cf24cf4ee6",
+  "navyGrey": "fe7472cf24cf4ee6",
+  "navyDark": "1a2b492fc2539652",
+  "navySplinter": "aa457f497326e246",
+  "patrolWhite": "f38dcc7b863d6e0b"
+ },
+ "look:nGun76": {
+  "-": "11a3d39f0f6682ac",
+  "navyGrey": "11a3d39f0f6682ac",
+  "navyDark": "3effc71b5bfa26f9",
+  "navySplinter": "2f37097f15d72355",
+  "patrolWhite": "367e27bf842d6a42"
+ },
+ "look:nGun127": {
+  "-": "e4f833c92151fd50",
+  "navyGrey": "e4f833c92151fd50",
+  "navyDark": "d0542ae1eb3bc38f",
+  "navySplinter": "faddb9ad3783f0c5",
+  "patrolWhite": "aae6c255788c0464"
+ },
+ "look:nGun152": {
+  "-": "c0f115f071919069",
+  "navyGrey": "c0f115f071919069",
+  "navyDark": "ea5a591012d75d36",
+  "navySplinter": "fc2ce866ef2e14d3",
+  "patrolWhite": "905f4bf0ea9d9025"
+ },
+ "look:ciws": {
+  "-": "9044864ae8c3b752",
+  "navyGrey": "9044864ae8c3b752",
+  "navyDark": "9a4231d6836a702c",
+  "navySplinter": "4f4b174e395341cc",
+  "patrolWhite": "d4a77cae82ec40f6"
+ },
+ "look:asm2": {
+  "-": "1131644d3630b29f",
+  "navyGrey": "1131644d3630b29f",
+  "navyDark": "7a7aba3d58a44763",
+  "navySplinter": "3584ee83aed6abbf",
+  "patrolWhite": "240e6b5d209572de"
+ },
+ "look:asm4": {
+  "-": "788b3544f8cd0814",
+  "navyGrey": "788b3544f8cd0814",
+  "navyDark": "d61574340119f374",
+  "navySplinter": "5df563daf7969e7e",
+  "patrolWhite": "c32e9044589221ec"
+ },
+ "look:vls8": {
+  "-": "9584be1078229ba1",
+  "navyGrey": "9584be1078229ba1",
+  "navyDark": "2cf27fe8e207088f",
+  "navySplinter": "84fc546eeb01eb15",
+  "patrolWhite": "9aacd91c1f34c17d"
+ },
+ "look:torpTube": {
+  "-": "e19be9e01e851c00",
+  "navyGrey": "e19be9e01e851c00",
+  "navyDark": "58e834b0e31948d1",
+  "navySplinter": "19997a8a80aa17a9",
+  "patrolWhite": "4b140b205e2997da"
+ },
+ "look:nRadarAir": {
+  "-": "1a549de1208384a3",
+  "navyGrey": "1a549de1208384a3",
+  "navyDark": "cd5cbdf96bf854a9",
+  "navySplinter": "23c81f988bc9ebc7",
+  "patrolWhite": "8657a1112e9e8a33"
+ },
+ "look:nRadarFC": {
+  "-": "366e3f601cd0ee2d",
+  "navyGrey": "366e3f601cd0ee2d",
+  "navyDark": "89151a30ba7847b8",
+  "navySplinter": "769f9755477c50d8",
+  "patrolWhite": "1536b98033938f97"
+ },
+ "look:nRadarSea": {
+  "-": "8ff1b041628582cc",
+  "navyGrey": "8ff1b041628582cc",
+  "navyDark": "7a945b91894ece88",
+  "navySplinter": "30cf58b0b7212c3e",
+  "patrolWhite": "0811b465b2dae28f"
+ },
+ "look:decoy": {
+  "-": "1f0e811240bf5ce0",
+  "navyGrey": "1f0e811240bf5ce0",
+  "navyDark": "e54df2e6e5a8e175",
+  "navySplinter": "cee0b690415034a6",
+  "patrolWhite": "dad1a1de25b36af1"
+ },
+ "look:bulkhead": {
+  "-": "fcefec2428e6c25f",
+  "navyGrey": "fcefec2428e6c25f",
+  "navyDark": "fcefec2428e6c25f",
+  "navySplinter": "fcefec2428e6c25f",
+  "patrolWhite": "fcefec2428e6c25f"
+ },
+ "look:pump": {
+  "-": "17de079cf54766e3",
+  "navyGrey": "17de079cf54766e3",
+  "navyDark": "17de079cf54766e3",
+  "navySplinter": "17de079cf54766e3",
+  "patrolWhite": "17de079cf54766e3"
+ },
+ "look:ballast": {
+  "-": "519fb5fc53bd301b",
+  "navyGrey": "519fb5fc53bd301b",
+  "navyDark": "519fb5fc53bd301b",
+  "navySplinter": "519fb5fc53bd301b",
+  "patrolWhite": "519fb5fc53bd301b"
+ },
+ "look:dcLocker": {
+  "-": "202a7a7cf8625f22",
+  "navyGrey": "202a7a7cf8625f22",
+  "navyDark": "202a7a7cf8625f22",
+  "navySplinter": "202a7a7cf8625f22",
+  "patrolWhite": "202a7a7cf8625f22"
+ },
+ "look:magazine": {
+  "-": "9a59d8d4809d3290",
+  "navyGrey": "9a59d8d4809d3290",
+  "navyDark": "9a59d8d4809d3290",
+  "navySplinter": "9a59d8d4809d3290",
+  "patrolWhite": "9a59d8d4809d3290"
+ },
+ "look:torpDecoy": {
+  "-": "c62916bf2ecdd94c",
+  "navyGrey": "ec8f1eff9876a36a",
+  "navyDark": "a4a593a743f2bd8c",
+  "navySplinter": "7eb1a5234608c52f",
+  "patrolWhite": "f83268ff1be661b9"
+ }
+}

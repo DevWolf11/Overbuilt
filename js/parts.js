@@ -30,6 +30,13 @@ const PART_CATEGORIES = [
   { id: 'drPower', name: 'Motors & power' },
   { id: 'drLink', name: 'Links & sensors' },
   { id: 'drPay', name: 'Payloads' },
+  // the ships update's five tabs (the Ship kind's; after the drones', so the ground and drone tabs keep their places, and
+  // before Radar, which stays last)
+  { id: 'shHull', name: 'Ship hulls' },
+  { id: 'shSuper', name: 'Superstructure' },
+  { id: 'shDrive', name: 'Propulsion' },
+  { id: 'shArms', name: 'Naval weapons' },
+  { id: 'shKit', name: 'Ship kit' },
   // the big update's radar parts (planes and helicopters; last, so the ground and drone tabs keep their places)
   { id: 'radar', name: 'Radar' },
 ];
@@ -45,6 +52,8 @@ const VEHICLE_KINDS = {
   tank: { id: 'tank', name: 'Armour', site: 'runway', launchRot: 0, cats: ['hulls', 'turrets', 'drive', 'guns', 'launchers', 'crew', 'kit'] },
   // (the big update: drones, built from their own small parts and flown by their own laws, drone.js)
   drone: { id: 'drone', name: 'Drone', site: 'helipad', launchRot: 0, cats: ['drFrame', 'drPower', 'drLink', 'drPay'] },
+  // (the ships update: ships, built bow-right from hull segments, as Armour is: +x the bow, +y up, +z starboard; ship.js)
+  ship: { id: 'ship', name: 'Ship', site: 'bay', launchRot: 0, cats: ['shHull', 'shSuper', 'shDrive', 'shArms', 'shKit'] },
 };
 // The kinds that drive on the ground (tracks, armour and aimed guns work on any of them; behaviour comes from parts).
 const GROUND_KINDS = new Set(['car', 'tank']);
@@ -53,6 +62,10 @@ function isGround(kind) { return GROUND_KINDS.has(kind); }
 // harmless before it exists.
 const AIR_KINDS = new Set(['plane', 'heli', 'drone']);
 function isAirKind(kind) { return AIR_KINDS.has(kind); }
+// The kinds that sail (the ships update): ship.js floats any craft with a hull part (def.hull: v.hydro); this only says
+// what a craft *is* (a surface contact, never an air target; zones at sea; the helm keys and HUD; knots)
+const SEA_KINDS = new Set(['ship']);
+function isSea(kind) { return SEA_KINDS.has(kind); }
 // A vessel's running gear (v.gear) when it has none: every old design.
 const NO_GEAR = Object.freeze([]);
 
@@ -1353,6 +1366,269 @@ const PARTS = {
   cdCage: { gv: true, family: 'Drones', place: 'top', cat: 'kit', name: 'Roof Cage', w: 3.0, h: 0.75, depth: 3.0, mass: 0.35, shape: 'tkit', style: 'cage', body3d: 'cage', flush: true, hp: 300,
     armour: { mm: 2, mat: 'steel' }, slat: 0.5, cage: true,
     tier: 1, cost: 1500, desc: 'A slatted cage over the turret: half the plain shaped charges that hit it are crushed. Tandem charges get through.' },
+
+  // ---- the ships update (ship.js; the Ship kind's five tabs). Built bow-right as Armour is: +x the bow, +y up, +z to
+  // starboard; aimed parts fire along their own +y, so they go on at rot 3. Every ship part is gv: true (turrets, Aim,
+  // armour, crew, modules, repairs and X-ray come with it) and ship: true (the ships update's own; greppable as gv and
+  // drone are). What a ship part may carry, beside the ground update's fields (above):
+  // - hull: true: it floats (any craft with one is v.hydro, ship.js). shull: its shape, stations along its own x (stern ->
+  //   bow), sampled by shullOf (at the end of this file) into the rings that are its 2D outline, its 3D loft, its clash
+  //   shape, where it is hit and what floats: { cls: the joint class ('S', 'M', 'L', 'X'; 'one' for one-piece hulls), wl:
+  //   the design waterline's y, st: [[x, yd (deck), yk (keel), bd (half-breadth at the deck), bw (at the waterline), nb
+  //   (the bilge's exponent: 1 a V, 2 an ellipse, 4-8 a flat bottom)], ...], ends: { aft, fore }: 'joint' (meets the
+  //   next segment: open if nothing does), 'closed' (a transom or a stem) or 'ramp'; plane: a planing bottom; k: the
+  //   form factor on friction; pump: its own bilge pump, m³/s; bk: bilge keels (roll damping) }. armour on a hull: { mm,
+  //   plate (the plain plating, mm), deck (the deck's share), belt: [y0, y1] (a belt band, opt-in), mat: 'steel', 'alu'
+  //   (0.34 of steel's weight per mm) or 'grp' (glass fibre: no armour) }.
+  // - place: where a tap in the tray puts it (Ship.spotOf): keel, deck, super, inside, stern, bow, mast, edge.
+  // - engine: { kw, fuel: 'diesel' | 'petrol' | 'turbine', spool: s from idle to full }: shaft power (a tank's engine and
+  //   a ship's are one pool). screw: { D: m, eta } a propeller, thrust along its own +x. jet: { D, steer: ° } a
+  //   waterjet. steer: ° an outboard turns with the helm. foil: { kind: 'rudder' | 'foil' | 'skeg', area: m², ar, n:
+  //   'z' | 'y' (its lift's normal), max: ° (a rudder's throw), inc: ° (a hydrofoil's incidence), chord: m, load: kN }.
+  // - deck: { hl, hw } a landable deck (helipads); ciws: { range, missiles, air } a close-in gun that fires by itself;
+  //   bulkhead: splits its host hull's compartment; stealth: a share off a radar's reach; pump: m³/s.
+  // family: its tray group (Boats, Escorts, Destroyers, Naval). Real ships appear in comments only.
+  // ==== shHull ====
+  // (the M class: a 32 m patrol boat's segments, after the Cyclone class; the joint section deck +2.0, keel -2.0, beam
+  // 7.0 m, waterline -0.4 in a midsection's frame. The bow's centre sits 0.3 m higher than a midsection's: bottoms level.
+  // [WP1] Their masses take in the fuel, stores and fitting-out (24, 22, 15 t, were 9, 8, 5.5): the Cyclon's slice is 110 t,
+  // as the spec's Cyclon, and makes 33 knots on her two diesels; at 57 t she planed at 49. [WP5] The waterline 15 cm lower
+  // (−0.55, was −0.4; the bow's −0.85): the finished Cyclon, 124 t, floats at it (she rode 0.3 m over the old marks, her
+  // boot-top clear of the water); bilge keels, bk 0.1, so she rolls 8° beam-on in a Moderate sea, not 13°)
+  hbBowM: { gv: true, ship: true, family: 'Boats', place: 'keel', cat: 'shHull', name: 'Patrol Bow', w: 10, h: 4.6, depth: 7.0, mass: 24, shape: 'shull', hull: true,
+    shull: { cls: 'M', wl: -1.0, st: [[-5, 1.7, -2.3, 3.5, 3.45, 1.2], [-2, 1.85, -2.3, 3.3, 3.15, 1.1], [1, 2.0, -2.05, 2.6, 2.2, 1.0], [3.5, 2.15, -1.2, 1.4, 0.8, 1.0], [5, 2.3, 0.2, 0.15, 0.05, 1]],
+      ends: { aft: 'joint', fore: 'closed' }, plane: true, k: 0.15, pump: 0.01, bk: 0.1 },
+    armour: { mm: 6, plate: 6, mat: 'alu' }, hp: 2200, breakSpeed: 6,
+    tier: 1, cost: 2000, desc: 'The front of a patrol boat: a hard chine and a flared bow that throws the spray aside. Put it on the front of a Patrol Midsection.' },
+  hbMidM: { gv: true, ship: true, family: 'Boats', place: 'keel', cat: 'shHull', name: 'Patrol Midsection', w: 8, h: 4.0, depth: 7.0, mass: 22, shape: 'shull', hull: true,
+    shull: { cls: 'M', wl: -0.7, st: [[-4, 2.0, -2.0, 3.5, 3.45, 1.2], [4, 2.0, -2.0, 3.5, 3.45, 1.2]], ends: { aft: 'joint', fore: 'joint' }, plane: true, k: 0.15, pump: 0.01, bk: 0.1 },
+    armour: { mm: 6, plate: 6, mat: 'alu' }, hp: 2000, breakSpeed: 6,
+    tier: 1, cost: 1600, desc: 'An 8 m length of aluminium patrol-boat hull, a watertight compartment of its own. Fast enough to start lifting onto the plane. Add as many as you like between a bow and a stern.' },
+  hbSternM: { gv: true, ship: true, family: 'Boats', place: 'keel', cat: 'shHull', name: 'Patrol Stern', w: 6, h: 4.0, depth: 7.0, mass: 15, shape: 'shull', hull: true,
+    shull: { cls: 'M', wl: -0.7, st: [[-3, 2.0, -1.7, 3.3, 3.2, 1.6], [3, 2.0, -2.0, 3.5, 3.45, 1.2]], ends: { aft: 'closed', fore: 'joint' }, plane: true, k: 0.15, pump: 0.01, bk: 0.1 },
+    armour: { mm: 6, plate: 6, mat: 'alu' }, hp: 1500, breakSpeed: 6,
+    tier: 1, cost: 1200, desc: 'The back of a patrol boat, closed by a flat transom: propellers, waterjets and rudders hang under it.' },
+  // [WP5] (the S class: a boat's segments, 8-20 m; joint section deck +0.9, keel -0.9, beam 3.0 m, waterline -0.3 in a
+  // midsection's frame; the bow's centre 0.15 m higher. Aluminium, a planing bottom, no bilge keels)
+  hbBowS: { gv: true, ship: true, family: 'Boats', place: 'keel', cat: 'shHull', name: 'Small Bow', w: 5, h: 2.1, depth: 3.0, mass: 2.0, shape: 'shull', hull: true,
+    shull: { cls: 'S', wl: -0.45, st: [[-2.5, 0.75, -1.05, 1.5, 1.45, 1.1], [-1, 0.82, -1.05, 1.4, 1.3, 1.0], [0.5, 0.9, -0.9, 1.1, 0.9, 1.0], [1.75, 0.97, -0.5, 0.6, 0.35, 1.0], [2.5, 1.05, 0.1, 0.07, 0.02, 1]],
+      ends: { aft: 'joint', fore: 'closed' }, plane: true, k: 0.12, pump: 0.005 },
+    armour: { mm: 4, plate: 4, mat: 'alu' }, hp: 600, breakSpeed: 5,
+    tier: 1, cost: 600, desc: 'The front of a small boat (3 m across): a sharp V that cuts through a chop. Put it on the front of a Small Midsection.' },
+  hbMidS: { gv: true, ship: true, family: 'Boats', place: 'keel', cat: 'shHull', name: 'Small Midsection', w: 4, h: 1.8, depth: 3.0, mass: 1.8, shape: 'shull', hull: true,
+    shull: { cls: 'S', wl: -0.3, st: [[-2, 0.9, -0.9, 1.5, 1.45, 1.1], [2, 0.9, -0.9, 1.5, 1.45, 1.1]], ends: { aft: 'joint', fore: 'joint' }, plane: true, k: 0.12, pump: 0.005 },
+    armour: { mm: 4, plate: 4, mat: 'alu' }, hp: 550, breakSpeed: 5,
+    tier: 1, cost: 500, desc: 'A 4 m length of small aluminium hull with a planing bottom: launches, workboats and gunboats. A watertight compartment of its own.' },
+  hbSternS: { gv: true, ship: true, family: 'Boats', place: 'keel', cat: 'shHull', name: 'Small Stern', w: 3, h: 1.8, depth: 3.0, mass: 1.4, shape: 'shull', hull: true,
+    shull: { cls: 'S', wl: -0.3, st: [[-1.5, 0.9, -0.75, 1.4, 1.35, 1.5], [1.5, 0.9, -0.9, 1.5, 1.45, 1.1]], ends: { aft: 'closed', fore: 'joint' }, plane: true, k: 0.12, pump: 0.005 },
+    armour: { mm: 4, plate: 4, mat: 'alu' }, hp: 450, breakSpeed: 5,
+    tier: 1, cost: 400, desc: 'The back of a small boat, a flat transom for an outboard, a small propeller or a waterjet.' },
+  // [WP5] (the L class: corvettes, 60-110 m, after a Visby or a big offshore patrol ship; joint section deck +3.0, keel
+  // -3.0, beam 11 m, waterline -1.2; steel, bilge keels. The stern's flat run aft carries waterjets)
+  hbBowL: { gv: true, ship: true, family: 'Escorts', place: 'keel', cat: 'shHull', name: 'Corvette Bow', w: 22, h: 7.2, depth: 11, mass: 130, shape: 'shull', hull: true,
+    shull: { cls: 'L', wl: -1.8, st: [[-11, 2.4, -3.6, 5.5, 5.35, 1.6], [-4, 2.6, -3.6, 5.3, 5.0, 1.5], [3, 2.85, -3.4, 4.3, 3.6, 1.3], [8, 3.2, -2.4, 2.4, 1.4, 1.1], [11, 3.6, -0.6, 0.2, 0.05, 1]],
+      ends: { aft: 'joint', fore: 'closed' }, k: 0.18, pump: 0.03, bk: true },
+    armour: { mm: 8, plate: 8, mat: 'steel' }, hp: 7000, breakSpeed: 7,
+    tier: 2, cost: 4000, desc: 'The front of a corvette (11 m across, 22 m long): a fine entry and a high flared stem for the open sea. Put it on the front of a Corvette Midsection.' },
+  hbMidL: { gv: true, ship: true, family: 'Escorts', place: 'keel', cat: 'shHull', name: 'Corvette Midsection', w: 16, h: 6, depth: 11, mass: 115, shape: 'shull', hull: true,
+    shull: { cls: 'L', wl: -1.2, st: [[-8, 3, -3, 5.5, 5.35, 1.6], [8, 3, -3, 5.5, 5.35, 1.6]], ends: { aft: 'joint', fore: 'joint' }, k: 0.18, pump: 0.03, bk: true },
+    armour: { mm: 8, plate: 8, mat: 'steel' }, hp: 6000, breakSpeed: 7,
+    tier: 2, cost: 3000, desc: 'A 16 m length of steel corvette hull with bilge keels to damp her roll: engine rooms, mess decks, magazines. A watertight compartment of its own.' },
+  hbSternL: { gv: true, ship: true, family: 'Escorts', place: 'keel', cat: 'shHull', name: 'Corvette Stern', w: 18, h: 6, depth: 11, mass: 115, shape: 'shull', hull: true,
+    shull: { cls: 'L', wl: -1.2, st: [[-9, 3, -2.2, 5.2, 5.0, 3.0], [-3, 3, -2.8, 5.45, 5.3, 1.8], [9, 3, -3, 5.5, 5.35, 1.6]], ends: { aft: 'closed', fore: 'joint' }, k: 0.18, pump: 0.03, bk: true },
+    armour: { mm: 8, plate: 8, mat: 'steel' }, hp: 5500, breakSpeed: 7,
+    tier: 2, cost: 3500, desc: 'The back of a corvette, its bottom running flat to a wide transom: room for big propellers, or waterjets right at the keel.' },
+  // [WP5] (the X class: frigates and destroyers, 100-200 m, after an Arleigh Burke's lines; joint section deck +5.5, keel
+  // -5.5, beam 16 m, waterline -0.5 (a 5 m draught); steel 12 mm, the deck 10; bilge keels; a midsection may take a belt.
+  // The bow's flare is the spec's less 0.3-1.1 m at the waterline: a flare over a round bilge is a hollow section)
+  hbBowX: { gv: true, ship: true, family: 'Destroyers', place: 'keel', cat: 'shHull', name: 'Destroyer Bow', w: 34, h: 13, depth: 16, mass: 1050, shape: 'shull', hull: true,
+    shull: { cls: 'X', wl: -1.0, st: [[-17, 5.0, -6.0, 8.0, 7.8, 2.4], [-6, 5.3, -6.0, 7.7, 7.4, 2.1], [5, 5.8, -5.6, 6.0, 5.4, 1.7], [12, 6.2, -4.0, 3.6, 2.9, 1.4], [17, 6.5, -0.5, 0.3, 0.05, 1]],
+      ends: { aft: 'joint', fore: 'closed' }, k: 0.2, pump: 0.08, bk: 0.05 },
+    armour: { mm: 12, plate: 12, deck: 10, mat: 'steel' }, hp: 22000, breakSpeed: 8,
+    tier: 3, cost: 6000, desc: 'The front of a destroyer (16 m across, 34 m long), its flared bow throwing green seas aside: room for a gun and missile cells on its deck. Put it on the front of a Destroyer Midsection.' },
+  hbMidX: { gv: true, ship: true, family: 'Destroyers', place: 'keel', cat: 'shHull', name: 'Destroyer Midsection', w: 24, h: 11, depth: 16, mass: 1400, shape: 'shull', hull: true,
+    shull: { cls: 'X', wl: -0.5, st: [[-12, 5.5, -5.5, 8.0, 7.8, 2.4], [12, 5.5, -5.5, 8.0, 7.8, 2.4]], ends: { aft: 'joint', fore: 'joint' }, k: 0.2, pump: 0.08, bk: 0.05 },
+    armour: { mm: 12, min: 12, max: 150, plate: 12, deck: 10, mat: 'steel', belt: { y: [-2.0, 2.0] } }, hp: 20000, breakSpeed: 8, // ([WP8] min, max: the belt's dial)
+    tier: 3, cost: 3000, desc: 'A 24 m length of steel destroyer hull: her machinery, magazines and a watertight compartment of its own. Its side can carry an armour belt along the waterline.' },
+  hbSternX: { gv: true, ship: true, family: 'Destroyers', place: 'keel', cat: 'shHull', name: 'Destroyer Stern', w: 26, h: 11, depth: 16, mass: 850, shape: 'shull', hull: true,
+    shull: { cls: 'X', wl: -0.5, st: [[-13, 5.5, -3.0, 7.0, 6.6, 3.2], [-4, 5.5, -4.9, 7.9, 7.6, 2.6], [13, 5.5, -5.5, 8.0, 7.8, 2.4]], ends: { aft: 'closed', fore: 'joint' }, k: 0.2, pump: 0.08, bk: 0.05 },
+    armour: { mm: 12, plate: 12, deck: 10, mat: 'steel' }, hp: 17000, breakSpeed: 8,
+    tier: 3, cost: 4000, desc: 'The back of a destroyer: a broad transom stern over two big propellers and their rudders, and a long flat quarterdeck for a helicopter.' },
+  // [WP5] one-piece hulls (they join nothing): a RIB, a landing craft, a float for seaplanes and a flying boat's hull
+  ribHull: { gv: true, ship: true, family: 'Boats', place: 'keel', cat: 'shHull', name: 'RIB Hull', w: 9, h: 1.6, depth: 3.2, mass: 2.5, shape: 'shull', hull: true,
+    shull: { cls: 'one', wl: -0.3, st: [[-4.5, 0.6, -0.55, 1.6, 1.45, 1.0], [-1, 0.65, -0.62, 1.6, 1.5, 1.0], [2, 0.7, -0.45, 1.35, 1.1, 1.0], [3.8, 0.75, -0.05, 0.75, 0.45, 1.0], [4.5, 0.8, 0.35, 0.15, 0.05, 1]],
+      ends: { aft: 'closed', fore: 'closed' }, plane: true, tubes: true, k: 0.35, pump: 0.005 }, // (k: the tubes' drag on top of the hull's: 0.12 made her 46 knots)
+    armour: { mm: 4, plate: 4, mat: 'grp' }, hp: 500, breakSpeed: 5,
+    tier: 1, cost: 1200, desc: 'A 9 m rigid-hulled inflatable: a deep-V glass-fibre hull ringed by buoyancy tubes. Hang outboards on its transom and it planes at 40 knots. Bullets go straight through it.' },
+  lcHull: { gv: true, ship: true, family: 'Boats', place: 'keel', cat: 'shHull', name: 'Landing Craft Hull', w: 12, h: 2.8, depth: 3.4, mass: 8.5, shape: 'shull', hull: true,
+    shull: { cls: 'one', wl: -0.7, st: [[-6, 1.4, -1.2, 1.7, 1.7, 6], [-5, 1.4, -1.4, 1.7, 1.7, 6], [4.5, 1.4, -1.4, 1.7, 1.7, 6], [6, 1.4, -0.6, 1.7, 1.7, 6]],
+      ends: { aft: 'closed', fore: 'ramp' }, k: 0.3, cw: 2.5, pump: 0.01 },
+    armour: { mm: 6, plate: 6, mat: 'steel' }, hp: 2500, breakSpeed: 6,
+    tier: 1, cost: 2500, desc: 'A 12 m steel box with a ramp for a bow: slow (its blunt front pushes a wall of water), but it runs up a beach and its troops wade ashore. The ramp drops when she grounds.' },
+  pontoon: { gv: true, ship: true, family: 'Boats', place: 'keel', cat: 'shHull', name: 'Float', w: 6, h: 0.9, depth: 0.9, mass: 0.25, shape: 'shull', hull: true,
+    // (the step: the keel jumps 10 cm up just aft of the middle, so the float lifts onto its forebody and the water breaks clean)
+    shull: { cls: 'one', wl: -0.1, st: [[-3, 0.45, 0.15, 0.15, 0.12, 1], [-0.6, 0.45, -0.3, 0.42, 0.4, 1.4], [0, 0.45, -0.32, 0.45, 0.44, 1.4], [0.05, 0.45, -0.42, 0.45, 0.44, 1.4], [2.3, 0.45, -0.3, 0.43, 0.42, 1.4], [3, 0.45, 0.25, 0.1, 0.05, 1]],
+      ends: { aft: 'closed', fore: 'closed' }, plane: true, step: 0.03, k: 0.1 },
+    armour: { mm: 2, plate: 2, mat: 'alu' }, hp: 300, breakSpeed: 4,
+    tier: 1, cost: 400, desc: 'A 6 m aluminium float with a planing step: it holds up 2 tonnes. Put a pair under a plane (symmetry on) and it floats and takes off from the water; one under each wingtip keeps a flying boat level.' },
+  stepHull: { gv: true, ship: true, family: 'Boats', place: 'keel', cat: 'shHull', name: 'Flying-boat Hull', w: 18, h: 3.2, depth: 3.0, mass: 4.5, shape: 'shull', hull: true,
+    // (on a plane it goes on turned along the nose, rot 1: its bow is the plane's nose)
+    shull: { cls: 'one', wl: -0.8, st: [[-9, 1.0, 0.6, 0.3, 0.2, 1], [-5, 1.3, -0.5, 1.1, 0.9, 1.2], [-1.1, 1.5, -1.05, 1.5, 1.45, 1.3], [-0.95, 1.5025, -1.3, 1.5, 1.45, 1.3], [5, 1.6, -1.1, 1.5, 1.45, 1.3], [8, 1.6, -0.4, 0.9, 0.6, 1.2], [9, 1.6, 0.4, 0.2, 0.05, 1]],
+      ends: { aft: 'closed', fore: 'closed' }, plane: true, step: -1.02, k: 0.12, pump: 0.01 },
+    armour: { mm: 3, plate: 3, mat: 'alu' }, hp: 1500, breakSpeed: 5,
+    tier: 1, cost: 3000, desc: 'An 18 m boat hull for a flying boat, stepped under its middle so it skims up onto the plane and breaks free of the water. Turn it along a plane\'s nose and build the plane on top.' },
+  // ==== shSuper ====
+  bridgeM: { gv: true, ship: true, family: 'Naval', place: 'deck', cat: 'shSuper', name: 'Wheelhouse', w: 5, h: 3, depth: 5, mass: 6, control: 1, shape: 'tkit', style: 'bridge', hp: 1200,
+    armour: { mm: 6, mat: 'steel' },
+    mods: [{ k: 'crew', role: 'driver', at: [0.25, 0, -0.2], r: 0.45, hp: 100 }, { k: 'crew', role: 'commander', at: [0.25, 0.1, 0.2], r: 0.45, hp: 100 },
+      { k: 'crew', role: 'gunner', at: [-0.15, 0, -0.2], r: 0.45, hp: 100 }, { k: 'crew', role: 'radio', at: [-0.15, 0, 0.2], r: 0.45, hp: 100 }],
+    tier: 1, cost: 2500, desc: 'A small ship\'s bridge: the helmsman, the captain, a gunner and the radio operator stand behind its windows. Every ship needs one (or a bigger bridge) to be steered.' },
+  // [WP5] the rest of the superstructure (tkit styles drawn by shKit: parts.js's hull art; 3D by parts3d shipKit)
+  consoleS: { gv: true, ship: true, family: 'Boats', place: 'deck', cat: 'shSuper', name: 'Helm Console', w: 1.2, h: 1.4, depth: 1.0, mass: 0.3, control: 1, shape: 'tkit', style: 'console', hp: 200,
+    mods: [{ k: 'crew', role: 'driver', at: [-0.15, 0.25, -0.15], r: 0.3, hp: 100 }, { k: 'crew', role: 'commander', at: [-0.15, 0.25, 0.25], r: 0.3, hp: 100 }],
+    tier: 1, cost: 600, desc: 'A boat\'s helm under a little windscreen: the coxswain and the boat\'s captain stand at it in the open, so any hit nearby reaches them.' },
+  bridgeL: { gv: true, ship: true, family: 'Naval', place: 'super', cat: 'shSuper', name: 'Bridge', w: 10, h: 7, depth: 12, mass: 120, control: 1, shape: 'tkit', style: 'bridgeL', hp: 6000,
+    armour: { mm: 10, mat: 'steel' },
+    mods: [{ k: 'crew', role: 'driver', at: [0.3, 0.25, -0.1], r: 0.45, hp: 100 }, { k: 'crew', role: 'commander', at: [0.3, 0.25, 0.1], r: 0.45, hp: 100 },
+      { k: 'crew', role: 'gunner', at: [0, -0.2, -0.2], r: 0.45, hp: 100 }, { k: 'crew', role: 'radio', at: [0, -0.2, 0.2], r: 0.45, hp: 100 },
+      { k: 'crew', role: 'gunner', at: [-0.2, -0.2, -0.2], r: 0.45, hp: 100 }, { k: 'crew', role: 'gunner', at: [-0.2, -0.2, 0.2], r: 0.45, hp: 100 }],
+    tier: 2, cost: 4000, desc: 'A warship\'s bridge on two decks: the pilot house with its raked windows over the operations room. Six aboard: the helmsman, the captain, the radio and three gunners for her weapons.' },
+  deckhouseL: { gv: true, ship: true, family: 'Naval', place: 'super', cat: 'shSuper', name: 'Deckhouse', w: 14, h: 5, depth: 12, mass: 90, shape: 'tkit', style: 'house', hp: 5000,
+    armour: { mm: 8, mat: 'steel' },
+    tier: 2, cost: 2000, desc: 'A block of superstructure (quarters, stores, workshops): a base for masts, guns and funnels, and steel that keeps hits off the hull.' },
+  stealthHouse: { gv: true, ship: true, family: 'Naval', place: 'super', cat: 'shSuper', name: 'Stealth Superstructure', w: 30, h: 6, depth: 10, mass: 70, control: 1, shape: 'tkit', style: 'shStealth', hp: 6000,
+    armour: { mm: 10, mat: 'composite' }, stealth: 0.4,
+    mods: [{ k: 'crew', role: 'driver', at: [0.38, 0.1, -0.1], r: 0.45, hp: 100 }, { k: 'crew', role: 'commander', at: [0.38, 0.1, 0.1], r: 0.45, hp: 100 },
+      { k: 'crew', role: 'gunner', at: [0.3, -0.2, -0.2], r: 0.45, hp: 100 }, { k: 'crew', role: 'radio', at: [0.3, -0.2, 0.2], r: 0.45, hp: 100 }],
+    tier: 3, cost: 6000, desc: 'A faceted composite superstructure, the bridge in its front: flat slanted walls and nothing sticking out, so radars see her about 40 % nearer than a plain ship. Hide missiles and radars in it.' },
+  mastLattice: { gv: true, ship: true, family: 'Naval', place: 'mast', cat: 'shSuper', name: 'Lattice Mast', w: 3, h: 14, depth: 3, mass: 8, shape: 'tkit', style: 'lattice', hp: 900,
+    tier: 2, cost: 800, desc: 'A 14 m steel lattice mast: radars on top of it see from its height, further over the horizon.' },
+  mastPole: { gv: true, ship: true, family: 'Boats', place: 'mast', cat: 'shSuper', name: 'Pole Mast', w: 0.6, h: 6, depth: 0.6, mass: 0.6, shape: 'tkit', style: 'pole', hp: 200,
+    tier: 1, cost: 200, desc: 'A 6 m pole mast for a boat or a small ship: navigation lights, aerials and a small radar on top.' },
+  funnel: { gv: true, ship: true, family: 'Naval', place: 'super', cat: 'shSuper', name: 'Funnel', w: 5, h: 6, depth: 4, mass: 12, shape: 'tkit', style: 'funnel', funnel: true, hp: 1500,
+    armour: { mm: 6, mat: 'steel' },
+    tier: 2, cost: 600, desc: 'A raked funnel for the engines\' exhausts: smoke when she makes way. Shot through, it smokes black and the engines lose 15 % of their power.' },
+  helipad: { gv: true, ship: true, family: 'Naval', place: 'deck', cat: 'shSuper', name: 'Helicopter Deck', w: 16, h: 0.4, depth: 14, mass: 25, shape: 'tkit', style: 'helipad', hp: 2500,
+    deck: { hl: 7.5, hw: 6.5 },
+    tier: 2, cost: 1500, desc: 'A 16 by 14 m landing deck with its circle and lights: a helicopter can land on it while she is under way and stays put. Keep it clear above.' },
+  hangar: { gv: true, ship: true, family: 'Naval', place: 'super', cat: 'shSuper', name: 'Helicopter Hangar', w: 12, h: 6, depth: 10, mass: 60, shape: 'tkit', style: 'hangar', hangar: true, hp: 3500,
+    armour: { mm: 8, mat: 'steel' },
+    tier: 2, cost: 1500, desc: 'A hangar for one helicopter, its door aft: a helicopter on a deck of hers within 20 m of the door is repaired and rearmed in a minute.' },
+  // ==== shDrive ====
+  dieselM: { gv: true, ship: true, family: 'Naval', place: 'inside', cat: 'shDrive', name: 'Large Marine Diesel', w: 3.5, h: 2.2, depth: 1.8, mass: 7, shape: 'tkit', style: 'engine', inner: true, flush: true, module: 'engine', hp: 600,
+    engine: { kw: 2000, fuel: 'diesel' },
+    tier: 1, cost: 2500, desc: 'A 2,000 kW diesel for patrol boats and landing craft. Put it inside a hull, low down; it turns every propeller and waterjet aboard.' },
+  screwM: { gv: true, ship: true, family: 'Naval', place: 'stern', cat: 'shDrive', name: 'Propeller', w: 0.6, h: 2.2, depth: 2.2, mass: 2.5, shape: 'tkit', style: 'screw', hp: 300,
+    screw: { D: 2.2, eta: 0.62 },
+    tier: 1, cost: 900, desc: 'A 2.2 m propeller on its shaft. Hang it under the stern, well below the waterline: out of the water it pushes nothing.' },
+  rudderM: { gv: true, ship: true, family: 'Naval', place: 'stern', cat: 'shDrive', name: 'Rudder', w: 1.4, h: 1.8, depth: 0.15, mass: 1, shape: 'tkit', style: 'rudder', hp: 300,
+    foil: { kind: 'rudder', area: 0.8, ar: 1.3, n: 'z', max: 35, chord: 1.4, load: 300 }, // (area: the blade's, behind its stock and horn: [WP1] 2.5 turned a 110 t boat in 2.4 lengths at 34 kn and heeled her 30°)
+    tier: 1, cost: 500, desc: 'A rudder for boats and small ships, turning 35° each way. Put it just behind a propeller: the screw\'s wash steers her even at low speed.' },
+  // [WP5] the rest of propulsion. Outboards, waterjets and hydrofoils' ride control are flown by ship.js's core (WP6)
+  dieselS: { gv: true, ship: true, family: 'Boats', place: 'inside', cat: 'shDrive', name: 'Small Marine Diesel', w: 1.6, h: 1.0, depth: 0.9, mass: 1.2, shape: 'tkit', style: 'engine', inner: true, flush: true, module: 'engine', hp: 300,
+    engine: { kw: 300, fuel: 'diesel' },
+    tier: 1, cost: 800, desc: 'A 300 kW diesel for boats and landing craft, or to potter about on when the big engines are off. Put it inside a hull, low down.' },
+  turbine: { gv: true, ship: true, family: 'Naval', place: 'inside', cat: 'shDrive', name: 'Gas Turbine', w: 8, h: 3, depth: 3, mass: 22, shape: 'tkit', style: 'engine', inner: true, flush: true, module: 'engine', hp: 2500,
+    engine: { kw: 20000, fuel: 'turbine', spool: 15 },
+    tier: 3, cost: 4000, desc: 'A 20,000 kW gas turbine and its gearbox: frigates and destroyers make 30 knots on two to four. It takes 15 s to spool up. Put it inside a hull, low down.' },
+  outboard: { gv: true, ship: true, family: 'Boats', place: 'stern', cat: 'shDrive', name: 'Outboard Motor', w: 0.8, h: 1.6, depth: 0.6, mass: 0.35, shape: 'tkit', style: 'outboard', hp: 150,
+    engine: { kw: 165, fuel: 'petrol', spool: 2 }, screw: { D: 0.36, eta: 0.6, y: -0.62 }, steer: 30, // (screw.y: its propeller's height in the part, at the foot of its leg: shOutboardLay's hub)
+    tier: 1, cost: 1200, desc: 'A 165 kW outboard with its own propeller: clamp it on a transom, its leg under the keel. It swings 30° with the helm to steer.' },
+  screwS: { gv: true, ship: true, family: 'Boats', place: 'stern', cat: 'shDrive', name: 'Small Propeller', w: 0.3, h: 0.8, depth: 0.8, mass: 0.2, shape: 'tkit', style: 'screw', hp: 120,
+    screw: { D: 0.8, eta: 0.58 },
+    tier: 1, cost: 300, desc: 'A 0.8 m propeller for boats and landing craft. Hang it under the stern, below the waterline.' },
+  screwL: { gv: true, ship: true, family: 'Naval', place: 'stern', cat: 'shDrive', name: 'Large Propeller', w: 1.2, h: 4.5, depth: 4.5, mass: 18, shape: 'tkit', style: 'screw', hp: 1200,
+    screw: { D: 4.5, eta: 0.68, astern: 0.9 },
+    tier: 2, cost: 2500, desc: 'A 4.5 m controllable-pitch propeller for frigates and destroyers: it pushes nearly as hard astern as ahead. Hang it well under the stern.' },
+  waterjet: { gv: true, ship: true, family: 'Naval', place: 'stern', cat: 'shDrive', name: 'Waterjet', w: 3, h: 1.4, depth: 1.4, mass: 4, shape: 'tkit', style: 'waterjet', flush: true, hp: 600,
+    jet: { D: 1.4, steer: 30, bucket: 0.5 },
+    tier: 2, cost: 2500, desc: 'A waterjet in the transom at the keel: no propeller to foul, a nozzle that swings 30° to steer and a bucket that throws the jet forward to go astern. Best at high speed.' },
+  rudderL: { gv: true, ship: true, family: 'Naval', place: 'stern', cat: 'shDrive', name: 'Large Rudder', w: 4, h: 5, depth: 0.5, mass: 12, shape: 'tkit', style: 'rudder', hp: 1500,
+    foil: { kind: 'rudder', area: 14, ar: 1.5, n: 'z', max: 35, chord: 4, load: 3000 },
+    tier: 2, cost: 1500, desc: 'A big spade rudder for frigates and destroyers, 35° each way. Put it just behind a Large Propeller.' },
+  foilBow: { gv: true, ship: true, family: 'Naval', place: 'bow', cat: 'shDrive', name: 'Bow Hydrofoil', w: 2, h: 3.6, depth: 6, mass: 4, shape: 'tkit', style: 'foil', hp: 500,
+    foil: { kind: 'foil', n: 'y', area: 7, ar: 5, chord: 1.2, inc: 2, y: -1.6, ride: true, max: 8, load: 1500 }, // (max: its strut turns 8° with the helm: she steers by it foilborne, as the real one did)
+    tier: 2, cost: 3000, desc: 'An upside-down T of a foil on a strut under the bow, the strut turning 8° with the helm. With a Main Hydrofoil aft, past about 30 knots they lift the whole hull out of the water and she flies on them, level, over the waves.' },
+  foilAft: { gv: true, ship: true, family: 'Naval', place: 'keel', cat: 'shDrive', name: 'Main Hydrofoil', w: 2.4, h: 3.6, depth: 12, mass: 9, shape: 'tkit', style: 'foilAft', hp: 900,
+    foil: { kind: 'foil', n: 'y', area: 15, ar: 6, chord: 1.6, inc: 2, y: -1.6, ride: true, intake: true, h: 1.6, struts: 2, load: 3500 }, // (struts: its two, the skegs that hold her straight foilborne)
+    tier: 2, cost: 5000, desc: 'A 12 m foil on two struts, aft of her middle: it carries most of her weight foilborne, and its pod feeds her waterjets when the hull is clear of the sea.' },
+  // ==== shArms ====
+  // [WP9] Naval weapons and sensors (ship.js combat). The guns are the ground update's pattern on a bigger scale: a ring on
+  // the deck, a gun house on it (its gunner and loader) and the gun in the house's front, so Aim, the sight, reloads, crews
+  // and repairs work as on a tank; weapon.naval: its ready rounds are refilled from a Shell Magazine aboard (Ship.refill)
+  // and its shells (SHELLS' naval block) fly by the long range tables past 3 km. The close-in gun fires by itself (ciws:
+  // Ship.ciwsStep); anti-ship missiles (asm) sea-skim to a surface contact (Ship.asmStep); the vertical launcher's SAMs
+  // (vls) climb out of the deck and ride a fire-control radar's lock, at aircraft or at missiles (S3); torpedo tubes
+  // (kind 'torp') and decoy launchers fire outboard by the side they stand on (weapon.side: + or - z, never across a
+  // part's own axes); the radars are surface (sea), air (air) and fire-control ones. Launchers and cells are magazines
+  // (module 'ammo': Ship.magazine counts their missiles × MAG.missile rounds). Real ships' names in comments only.
+  nRingM: { gv: true, ship: true, family: 'Naval', look: 'navyGrey', place: 'deck', cat: 'shArms', name: 'Naval Gun Ring', w: 3.4, h: 0.3, depth: 3.4, mass: 3, shape: 'tring', module: 'ring',
+    ring: { rate: 30, cap: 60, stab: 1 }, round: { slope: 0 }, armour: { mm: 20, mat: 'steel', round: { f: 1, s: 1, r: 1, t: 0.5 } }, hp: 1500,
+    tier: 2, cost: 1200, desc: 'A powered ring for a naval gun: it turns 30° a second with up to 60 t on it. Lay it on the centre line of a deck and put a Gun House on it.' },
+  nHouse127: { gv: true, ship: true, family: 'Naval', look: 'navyGrey', place: 'ring', cat: 'shArms', name: 'Gun House', w: 5, h: 3, depth: 4.4, mass: 6, control: 1, shape: 'tturret', style: 'naval',
+    outline: [[-0.5, -0.5], [0.5, -0.5], [0.5, -0.12], [0.18, 0.5], [-0.42, 0.5], [-0.5, 0.3]], // (faceted: a raked front and a chamfered back)
+    armour: { mm: 12, min: 6, max: 40, mat: 'steel' }, hp: 3000, breakSpeed: 15,
+    mods: [{ k: 'crew', role: 'gunner', at: [0.1, -0.15, -0.25], r: 0.4, hp: 100 }, { k: 'crew', role: 'loader', at: [-0.25, -0.2, 0.2], r: 0.4, hp: 100 }],
+    tier: 2, cost: 2500, desc: 'A faceted splinter-proof house for a naval gun, its gunner and loader inside. Sit it on a Naval Gun Ring and put any naval gun in its front.' },
+  nGun57: { gv: true, ship: true, family: 'Naval', look: 'navyGrey', place: 'front', cat: 'shArms', name: '57 mm Naval Gun', w: 0.5, h: 4.6, depth: 0.7, mass: 3, shape: 'tgun', style: 'naval', flush: true, module: 'breech', hp: 600,
+    weapon: { kind: 'tgun', cal: 57, reload: 0.27, ammo: 120, shells: ['he57n', 'hevt57n'], each: 4, naval: true },
+    aim: { el: [-10, 77], elRate: 40, pivot: 0.18, disp: 0.2 },
+    tier: 2, cost: 3500, desc: 'A quick-firing 57 mm gun, 220 rounds a minute while you hold FIRE: explosive shells for boats, and proximity-fused ones that burst beside aircraft and missiles.' },
+  nGun76: { gv: true, ship: true, family: 'Naval', look: 'navyGrey', place: 'front', cat: 'shArms', name: '76 mm Rapid Gun', w: 0.6, h: 5.2, depth: 0.8, mass: 4.5, shape: 'tgun', style: 'naval', flush: true, module: 'breech', hp: 900,
+    weapon: { kind: 'tgun', cal: 76, reload: 0.75, ammo: 80, shells: ['he76n', 'hevt76n'], each: 6, naval: true },
+    aim: { el: [-15, 85], elRate: 35, pivot: 0.18, disp: 0.25 },
+    tier: 2, cost: 4000, desc: 'A 76 mm rapid-fire gun, 80 rounds a minute while you hold FIRE: it reaches about 17 km and its proximity shells bring down aircraft.' },
+  nGun127: { gv: true, ship: true, family: 'Naval', look: 'navyGrey', place: 'front', cat: 'shArms', name: '127 mm Naval Gun', w: 0.8, h: 7.2, depth: 1.0, mass: 18, shape: 'tgun', style: 'naval', flush: true, module: 'breech', hp: 1500,
+    weapon: { kind: 'tgun', cal: 127, reload: 3, ammo: 20, shells: ['he127', 'sap127', 'hevt127'], each: 25, naval: true },
+    aim: { el: [-15, 65], elRate: 20, pivot: 0.18, disp: 0.3 },
+    tier: 3, cost: 5000, desc: 'A destroyer\'s 127 mm gun: 20 rounds a minute out to 24 km (20 km takes a minute), explosive, semi-armour-piercing or proximity-fused. 20 ready rounds; a Shell Magazine aboard refills them.' },
+  nGun152: { gv: true, ship: true, family: 'Naval', look: 'navyGrey', place: 'front', cat: 'shArms', name: '152 mm Naval Gun', w: 1.0, h: 8.5, depth: 1.2, mass: 30, shape: 'tgun', style: 'naval', flush: true, module: 'breech', hp: 2000,
+    weapon: { kind: 'tgun', cal: 152, reload: 6, ammo: 12, shells: ['he152n', 'sap152'], each: 45, naval: true },
+    aim: { el: [-10, 45], elRate: 12, pivot: 0.18, disp: 0.3 },
+    tier: 3, cost: 6000, desc: 'A cruiser\'s 152 mm gun: slow and heavy, its 45 kg shells reach 28 km and its armour-piercing round goes through 130 mm of belt.' },
+  ciws: { gv: true, ship: true, family: 'Naval', look: 'navyGrey', place: 'deck', cat: 'shArms', name: 'Close-In Gun', w: 2.2, h: 4.2, depth: 2.2, mass: 6, shape: 'tkit', style: 'nvCiws', module: 'breech', hp: 800,
+    ciws: { range: 1500, rate: 75, ammo: 1500, reload: 30, yaw: [-150, 150], el: [-25, 85], slew: 115, missiles: true, air: true, drones: true },
+    tier: 3, cost: 5000, desc: 'A six-barrelled 20 mm gun under a radar dome that fires by itself: 4,500 rounds a minute at missiles, aircraft and drones inside 1.5 km. On by default (CIWS key to hold fire).' },
+  asm2: { gv: true, ship: true, family: 'Naval', look: 'navyGrey', place: 'deck', cat: 'shArms', name: 'Twin Anti-ship Missiles', w: 6, h: 1.8, depth: 2.6, mass: 2.6, shape: 'tkit', style: 'nvAsm', module: 'ammo', hp: 600,
+    weapon: { kind: 'missile', asm: true, seek: 'sea', label: 'ASM', ammo: 2, range: 18000, speed: 260, turn: 6, dmg: 3000, blast: 12, he: 120, arm: 1, life: 75, each: 700 },
+    tier: 2, cost: 5000, desc: 'Two anti-ship missiles in canisters angled up over the bow: each skims the waves 8 m up at 260 m/s to a ship 18 km off and goes in through her side. Fire them at the ship under the crosshair, or ahead at the nearest one.' },
+  asm4: { gv: true, ship: true, family: 'Naval', look: 'navyGrey', place: 'deck', cat: 'shArms', name: 'Quad Anti-ship Missiles', w: 6, h: 2.4, depth: 4.6, mass: 5.2, shape: 'tkit', style: 'nvAsm', module: 'ammo', hp: 900,
+    weapon: { kind: 'missile', asm: true, seek: 'sea', label: 'ASM', ammo: 4, range: 18000, speed: 260, turn: 6, dmg: 3000, blast: 12, he: 120, arm: 1, life: 75, each: 700 },
+    tier: 3, cost: 9000, desc: 'Four anti-ship missiles in two pairs of canisters: sea-skimmers that reach 18 km and burst inside a ship\'s hull. Hit by a shell, they can go up.' },
+  vls8: { gv: true, ship: true, family: 'Naval', look: 'navyGrey', place: 'deck', cat: 'shArms', name: 'Vertical Launcher', w: 3.2, h: 2.4, depth: 3.2, mass: 9.2, shape: 'tkit', style: 'nvVls', flush: true, module: 'ammo', hp: 1500,
+    weapon: { kind: 'missile', vls: true, seek: 'air', radar: true, label: 'SAM', ammo: 8, range: 12000, speed: 900, accel: 320, burn: 5, vmax: 950, turn: 30, cone: 0.6, dmg: 900, blast: 8, prox: 8, life: 30, missiles: true, each: 600 },
+    tier: 3, cost: 9000, desc: 'Eight missile cells set into the deck: their SAMs climb straight out, pitch over and ride a Fire-Control Radar\'s lock to aircraft 12 km off, or to an incoming missile. Lock with the radar (L), then fire.' },
+  torpTube: { gv: true, ship: true, family: 'Naval', look: 'navyGrey', place: 'edge', cat: 'shArms', name: 'Torpedo Tubes', w: 3.4, h: 0.8, depth: 1.0, mass: 0.5, shape: 'tkit', style: 'nvTorp', module: 'launcher', hp: 500,
+    weapon: { kind: 'torp', label: 'TORP', ammo: 3, speed: 22, range: 8000, depth: 6, seek: 'active', cone: 30, acquire: 1500, dmg: 4000, blast: 12, side: true, each: 230 },
+    tier: 2, cost: 3000, desc: 'Three homing torpedoes fired out over the side they stand on: they run 6 m down at 43 knots, look for a ship within 1.5 km and burst under her keel. On a plane they drop into the sea; on land they fire nothing.' },
+  nRadarAir: { gv: true, ship: true, family: 'Naval', look: 'navyGrey', place: 'mast', cat: 'shArms', name: 'Air Search Radar', w: 4, h: 1.2, depth: 1.2, mass: 2, shape: 'tradar', style: 'search', module: 'radar', hp: 400,
+    searchRadar: { range: 18000, rpm: 15, air: true },
+    tier: 2, cost: 3000, desc: 'A big turning radar that shows aircraft and missiles over 100 m up out to 18 km. A sea-skimming missile hides under its horizon until it is about 4 km off. Put it high on a mast.' },
+  nRadarFC: { gv: true, ship: true, family: 'Naval', look: 'navyGrey', place: 'mast', cat: 'shArms', name: 'Fire-Control Radar', w: 1.2, h: 1.2, depth: 1.2, mass: 1.2, shape: 'tradar', style: 'track', module: 'radar', hp: 300,
+    trackRadar: { range: 14000, cone: 0.5, missiles: true, sea: true }, aim: { el: [-10, 85], elRate: 60, trav: [-180, 180], travRate: 90, pivot: 0.3 },
+    tier: 2, cost: 3000, desc: 'A dish that locks an aircraft or an incoming missile (L) for the vertical launcher\'s SAMs, and ranges the guns on a ship: in Realistic aim it is the gunner\'s rangefinder.' },
+  nRadarSea: { gv: true, ship: true, family: 'Naval', look: 'navyGrey', place: 'mast', cat: 'shArms', name: 'Surface Search Radar', w: 2.4, h: 0.6, depth: 0.6, mass: 0.8, shape: 'tradar', style: 'search', module: 'radar', hp: 250,
+    searchRadar: { range: 14000, rpm: 24, sea: true, lowAir: true }, // (lowAir: and anything under 100 m within 10 km; never `low`, the Drone Radar's mark)
+    tier: 1, cost: 2000, desc: 'A turning radar that finds ships over the horizon (14 km from a high mast) and anything low: sea-skimming missiles inside 10 km, helicopters. It shows them on the scope.' },
+  decoy: { gv: true, ship: true, family: 'Naval', look: 'navyGrey', place: 'edge', cat: 'shArms', name: 'Decoy Launcher', w: 1.2, h: 1.0, depth: 1.0, mass: 0.6, shape: 'tkit', style: 'nvDecoy', hp: 200,
+    weapon: { kind: 'chaff', ammo: 12, flare: true, side: true, each: 15 },
+    tier: 1, cost: 1500, desc: 'Rockets that burst 300 m out over the side: a chaff cloud for radar missiles and flares for heat seekers. The countermeasure key fires a pair from every launcher.' },
+  // ==== shKit ====
+  // [WP5] (inside a hull: drawn by shKit; what flooding, fires and the damage-control party do with them is WP8's)
+  bulkhead: { gv: true, ship: true, family: 'Naval', place: 'inside', cat: 'shKit', name: 'Watertight Bulkhead', w: 0.3, h: 2, depth: 2, mass: 1.5, shape: 'tkit', style: 'bulkhead', inner: true, flush: true, bulkhead: true, hp: 800,
+    tier: 1, cost: 400, desc: 'A steel wall across the hull: it splits the compartment it stands in, so a hole floods only one side of it.' },
+  pump: { gv: true, ship: true, family: 'Naval', place: 'inside', cat: 'shKit', name: 'Salvage Pump', w: 1.2, h: 1.0, depth: 1.0, mass: 1, shape: 'tkit', style: 'pump', inner: true, flush: true, module: 'engine', pump: 0.15, hp: 300,
+    tier: 1, cost: 800, desc: 'A big pump that throws 150 litres a second overboard from the worst flooded compartment. Shot to pieces, it stops.' },
+  ballast: { gv: true, ship: true, family: 'Naval', place: 'inside', cat: 'shKit', name: 'Fuel and Ballast', w: 3, h: 0.8, depth: 2.5, mass: 10, shape: 'tkit', style: 'ballast', inner: true, flush: true, hp: 2000,
+    tier: 1, cost: 100, desc: '10 tonnes of fuel and water low in the hull: it trims her level, brings her down to her marks and makes her steadier.' },
+  dcLocker: { gv: true, ship: true, family: 'Naval', place: 'inside', cat: 'shKit', name: 'Damage Control Party', w: 2, h: 2, depth: 2, mass: 1.5, shape: 'tkit', style: 'locker', inner: true, flush: true, hp: 300,
+    mods: [{ k: 'crew', role: 'dc', at: [-0.25, 0, -0.25], r: 0.4, hp: 100 }, { k: 'crew', role: 'dc', at: [0.25, 0, -0.25], r: 0.4, hp: 100 },
+      { k: 'crew', role: 'dc', at: [-0.25, 0, 0.25], r: 0.4, hp: 100 }, { k: 'crew', role: 'dc', at: [0.25, 0, 0.25], r: 0.4, hp: 100 }],
+    tier: 1, cost: 1500, desc: 'Four sailors with pumps, plugs and hoses: they patch holes, fight fires and mend what is broken while she fights on.' },
+  magazine: { gv: true, ship: true, family: 'Naval', place: 'inside', cat: 'shKit', name: 'Shell Magazine', w: 4, h: 2.5, depth: 4, mass: 12, shape: 'tkit', style: 'magazine', inner: true, flush: true, module: 'ammo', store: { rounds: 400 }, hp: 1200,
+    tier: 2, cost: 1500, desc: '400 shells deep in the hull, feeding every naval gun aboard. Keep it low and well inside: if a fire reaches it, she goes up.' },
+  torpDecoy: { gv: true, ship: true, family: 'Naval', place: 'stern', cat: 'shKit', name: 'Torpedo Decoy', w: 1.5, h: 0.6, depth: 0.6, mass: 0.4, shape: 'tkit', style: 'tdecoy', decoy: { torp: true, ammo: 4, life: 60, p: 0.6 }, hp: 150,
+    tier: 2, cost: 1000, desc: 'Four noisemakers streamed astern on a cable: with a torpedo in the water, the countermeasure key lets one go, and a homing torpedo near it chases it more often than not.' },
 };
 for (const k in PARTS) {
   const d = PARTS[k];
@@ -1361,7 +1637,8 @@ for (const k in PARTS) {
   if (d.solid) d.cost = d.cost || 2000;
 }
 
-// Tech tiers for career mode.
+// The tech tiers a part's (and a template's) `tier` counts in, basic to advanced: data, as each part's `cost` is (a
+// multiplayer battle's budget prices a design by it); nothing is locked by tier.
 const TIERS = [
   { name: 'Basic rocketry', cost: 0 },
   { name: 'Orbital flight', cost: 20000 },
@@ -1390,7 +1667,9 @@ function massPerMm(def) {
   if (k != null) return k;
   const a = def.armour, w = def.w, h = def.h, d = partDepth({ def });
   let A = 0;
-  if (a.round) { const R = a.round, r = w / 2; A = Math.PI * w * h * ((R.f ?? 1) + 2 * (R.s ?? 1) + (R.r ?? 1)) / 4 + Math.PI * r * r * (R.t ?? 1); }
+  const belt = def.shull && a.belt && (Array.isArray(a.belt) ? a.belt : a.belt.y); // [WP8]
+  if (belt) A = 2 * w * Math.abs(belt[1] - belt[0]); // ([WP8] a ship's armour belt: its band along both sides is what the dial thickens)
+  else if (a.round) { const R = a.round, r = w / 2; A = Math.PI * w * h * ((R.f ?? 1) + 2 * (R.s ?? 1) + (R.r ?? 1)) / 4 + Math.PI * r * r * (R.t ?? 1); }
   else if (a.slab) A = w * d; // (a solid plate, thin in h: one sheet, though each face is hit at its full thickness)
   else {
     const o = def.outline || BOX_OUTLINE, n = o.length, open = a.open || [];
@@ -1548,7 +1827,7 @@ const LATHE_SHAPES = new Set(['pod', 'probe', 'probeL', 'tank', 'fuselage', 'srb
 const PART_RECIPE = { chute: 'chute', fin: 'extrude', vtail: 'vtail', leg: 'leg', rcs: 'rcs', girder: 'girder', chassis: 'chassis', cab: 'cab',
   wing: 'wing', elevator: 'wing', prop: 'prop', rotor: 'rotor', tailrotor: 'tailRotor', wheel: 'wheel', gear: 'gear', airbrake: 'airbrake',
   gun: 'gun', gunpod: 'store', rocketpod: 'store', missile: 'store', bomb: 'store', biplane: 'biplane', rotodome: 'rotodome', skid: 'skid', ecm: 'ecm',
-  turret: 'turret', dronecore: 'drone', ruLoft: 'ruLoft', us4body: 'us4body',
+  turret: 'turret', dronecore: 'drone', ruLoft: 'ruLoft', us4body: 'us4body', shull: 'shipHull', // (shipHull: the ships update's hull loft)
   ttrack: 'trackUnit', twheel: 'awheel', tgun: 'tankGun', tlaunch: 'launcher', tradar: 'radarAnt', tkit: 'kit',
   // (the drones' frames, motors, boxes, legs, guards and missile rails: built from drLayout inside their boxes, and
   // clashing as boxes)
@@ -1693,7 +1972,7 @@ function clashShape(d, flip) {
   let S = CLASH_SHAPES.get(key);
   if (S) return S;
   const r = d.body3d || (d.shape === 'sep' && d.side ? 'box' : PART_RECIPE[d.shape] || (LATHE_SHAPES.has(d.shape) ? 'lathe' : 'extrude'));
-  const keep = CLASH_BOXED.has(d.type), round = r === 'lathe' && !keep, flat = r === 'extrude' && !d.fin && !d.leg && !keep, loft = (r === 'us5' || r === 'ruLoft' || r === 'us4body') && !d.wheel && !isSurface(d) && !keep;
+  const keep = CLASH_BOXED.has(d.type), round = r === 'lathe' && !keep, flat = r === 'extrude' && !d.fin && !d.leg && !keep, loft = (r === 'us5' || r === 'ruLoft' || r === 'us4body' || r === 'shipHull') && !d.wheel && !isSurface(d) && !keep;
   let polys = round || flat || loft ? partOutline(d, flip) : [];
   if (round && PART_PROFILE[d.shape]) { const c = pathRecorder(); partPath(c, outlineDummy(d, flip)); polys = polys.concat(c.polys.filter((q) => q.length >= 6)); }
   if (!polys.length) S = { box: true, round: false, polys: [[-d.w / 2, -d.h / 2, d.w / 2, -d.h / 2, d.w / 2, d.h / 2, -d.w / 2, d.h / 2]], ys: [-d.h / 2, d.h / 2], depth: 0, pad: 0 };
@@ -1899,7 +2178,7 @@ function radarSpecs(R) {
 // inside a body, active missiles that can't go on alone, and two radars looking forward.
 function radarProblems(parts) {
   const out = [], radars = parts.filter((p) => p.def.radarSet), byId = new Map(parts.map((p) => [p.id, p]));
-  const rocks = parts.filter((p) => { const w = p.def.weapon; return w && w.radar && w.seek === 'air' && !p.def.aim; });
+  const rocks = parts.filter((p) => { const w = p.def.weapon; return w && w.radar && w.seek === 'air' && !p.def.aim && !w.vls; }); // ([WP9] a ship's launch cells ride her fire-control radar: Ship.kitWarnings)
   const guides = radars.filter((p) => p.def.radarSet.guide >= 1);
   if (rocks.length && !guides.length) {
     if (!radars.length) out.push('Radar-guided missiles need a radar to lock on: fit one inside the nose.');
@@ -2262,6 +2541,12 @@ const SKINS = {
   ambush: { name: 'Ambush three-tone', base: '#b9a46e', camo: { k: 'blotch', c: ['#5b6a3d', '#7a5136'], seed: 41, n: 52, r: 0.34 }, accent: null, rough: 0.82, metal: 0.05 },
   woodland: { name: 'Woodland three-tone', base: '#55603e', camo: { k: 'blotch', c: ['#614b34', '#24261f'], seed: 53, n: 56, r: 0.32 }, accent: null, rough: 0.82, metal: 0.05 },
   whitewash: { name: 'Winter whitewash', base: '#e2e4df', camo: { k: 'splinter', c: ['#5a623f', '#9a9e92'], seed: 61, n: 26, r: 0.5 }, accent: null, rough: 0.86, metal: 0.03 },
+  // [WP5] the ships update's: haze grey, a dark blue-grey, a splinter scheme in ship-sized patches and a patrol boat's white
+  // with a slanted red band at the bow (band: the stripe's colours, drawn on a hull's closed bow by shullDraw and the loft)
+  navyGrey: { name: 'Haze grey', base: '#8b939a', accent: null, rough: 0.72, metal: 0.15 },
+  navyDark: { name: 'Dark blue-grey', base: '#5d666e', accent: null, rough: 0.75, metal: 0.12 },
+  navySplinter: { name: 'Naval splinter', base: '#9aa3aa', camo: { k: 'splinter', c: ['#6b757e', '#454e57'], seed: 83, n: 10, r: 1.6 }, accent: null, rough: 0.72, metal: 0.12 },
+  patrolWhite: { name: 'Patrol white', base: '#e6e9ea', band: ['#c8322b', '#24477f'], accent: null, rough: 0.6, metal: 0.12 },
 };
 const SKIN_IDS = Object.keys(SKINS);
 // Shapes that are all structure, rubber or cloth: nothing to paint. (A track's fender and road wheels, and an armoured
@@ -2278,10 +2563,12 @@ function skinOf(p) { return p.skin || ownSkin(p.def); }
 // With flat = true, parts are painted without fake cylinder shading (used for 3D textures,
 // where real lighting does the shading). skin: the SKINS entry of the part being drawn, if any
 // (set by drawPart only).
-const PartPaint = { flat: false, skin: null, camoAt: null, xray: null, armour: false }; // camoAt: [x, y], where a part drawn at the origin really is (a 3D texture), so its camouflage lines up with its neighbours'
+const PartPaint = { flat: false, skin: null, camoAt: null, xray: null, armour: false, ship: null }; // camoAt: [x, y], where a part drawn at the origin really is (a 3D texture), so its camouflage lines up with its neighbours'
 // xray: the builder's X-ray (the design's parts, or true): armour drawn as an outline over a faint fill, what is inside
 // (inner parts, built-in crew and stores) on top; armour: its armour view (plate edges coloured by thickness). The
 // builder sets both around its blueprint only (ground update parts: gvDraw at the end of this file).
+// ship [WP16a]: while the builder's blueprint or World's 2D view draws a design with a ship part, its model context
+// (shipPaintOf: the vessel's { stealth, aegis, no, name }, parts, and of(p) for a part's { nb, bay, egg }); null otherwise
 function darkGradient0(ctx, l, r) { // stealth grey
   if (PartPaint.flat) return '#4b5058';
   const g = ctx.createLinearGradient(l, 0, r, 0);
@@ -2637,6 +2924,9 @@ function partPath0(ctx, p) {
       break;
     case 'dframe': case 'dmotor': case 'dbox': case 'dlegs': case 'dguard': case 'dbody': case 'dcharge': case 'dspool': case 'dmissile':
       drPath(ctx, p); // (the big update's drones, at the end of this file)
+      break;
+    case 'shull':
+      shullPath(ctx, p); // (the ships update's hull segments, at the end of this file)
       break;
     default:
       ctx.rect(l, b, w, h);
@@ -3386,6 +3676,9 @@ function drawPart0(ctx, p, lw) {
     case 'dframe': case 'dmotor': case 'dbox': case 'dlegs': case 'dguard': case 'dbody': case 'dcharge': case 'dspool': case 'dmissile':
       drDraw(ctx, p, lw); // (the big update's drones, at the end of this file)
       break;
+    case 'shull':
+      shullDraw(ctx, p, lw); // (the ships update's hull segments, at the end of this file)
+      break;
   }
   // heat glow
   const hot = p.temp ? (p.temp - 900) / (d.maxTemp - 900) : 0;
@@ -3538,7 +3831,9 @@ function renderDesignThumb(d, w, h, dpr, rot = 0) {
   ctx.setTransform(s, 0, 0, -s, c.width / 2 - (s * (x0 + x1)) / 2, c.height / 2 + (s * (y0 + y1)) / 2);
   ctx.rotate(rot);
   const lw = Math.min(0.08, dpr / s);
-  for (const p of sideOrder(ps)) drawPart(ctx, p, lw); // back to front, as in the builder
+  const sh = PartPaint.ship;
+  PartPaint.ship = shipPaintOf(ps, d.name, 0, true); // [WP16a] (a ship's model context and name, for her parts' 2D art, as the builder gives it)
+  try { for (const p of sideOrder(ps)) drawPart(ctx, p, lw); } finally { PartPaint.ship = sh; } // back to front, as in the builder
   return c;
 }
 
@@ -4691,6 +4986,7 @@ function gvHull(ctx, p, lw) {
 // ---- turrets (tturret): plate turrets by style (small, box, wedge, open, aa). The outline runs from the bottom rear
 // along the bottom, up the face (a wedge's in two), back along the roof to the top rear.
 function gvTurret(ctx, p, lw) {
+  if (p.def.ship) { nvHouseDraw(ctx, p, lw); return; } // [WP16d] (the Gun House)
   const d = p.def, x = p.x, y = p.y, w = d.w, h = d.h, l = x - w / 2, r = x + w / 2, b = y - h / 2, t = y + h / 2, P = gvPts(d, x, y), st = d.style, n = P.length;
   const front = (yy) => gvSpan(P, yy)[1], back = (yy) => gvSpan(P, yy)[0], rf = P[n - 2][0], k = Math.min(0.08, h * 0.08);
   gvPoly(ctx, P); ctx.fillStyle = gvFill(ctx, b, t, l, r); ctx.fill();
@@ -4824,6 +5120,7 @@ function gvRingPath(ctx, d, x, y) {
   ctx.moveTo(l, b); ctx.lineTo(r, b); ctx.lineTo(r, t - c); ctx.lineTo(r - c, t); ctx.lineTo(l + c, t); ctx.lineTo(l, t - c); ctx.closePath();
 }
 function gvRing(ctx, p, lw) {
+  if (p.def.ship && !PartPaint.skin && p.def.look && hasOwn(SKINS, p.def.look)) { nvLook(p.def, () => gvRing(ctx, p, lw)); return; } // [WP16d] (in its own look: navy grey)
   const d = p.def, x = p.x, y = p.y, w = d.w, h = d.h, l = x - w / 2, r = x + w / 2, b = y - h / 2, t = y + h / 2;
   ctx.beginPath(); gvRingPath(ctx, d, x, y); ctx.fillStyle = PartPaint.skin ? gvTone(-0.12) : PartPaint.flat ? '#5a614c' : gvFill(ctx, b, t, l, r); ctx.fill();
   ctx.fillStyle = '#25292d'; ctx.fillRect(l, y + h * 0.12, w, h * 0.1); // the race between the fixed and the turning ring
@@ -5010,6 +5307,7 @@ function gvAWheel(ctx, p, lw) {
 // and flash hider), quad (four barrels in a cradle), mg (a coaxial MG's receiver), pintle (a heavy MG on its post, an
 // ammunition can beside it).
 function gunLayout(d) {
+  if (d.ship && d.style === 'naval') return nvGunLay(d); // [WP16d] (a naval gun's barrel, bag and breech)
   let G = GV_LAYOUT.get(d);
   if (G) return G;
   const w = d.w, h = d.h, D = d.depth || w, wp = d.weapon || {}, a = d.aim || {}, st = d.style || '', cal = (wp.cal || 30) / 1000;
@@ -5056,6 +5354,7 @@ function gvBand(ctx, lw, x, y0, y1, r, col) {
   ctx.lineWidth = lw * 0.6; ctx.strokeStyle = GV_INK; ctx.strokeRect(x - r, y0, r * 2, y1 - y0);
 }
 function gvGun(ctx, p, lw) {
+  if (p.def.ship && p.def.style === 'naval') { nvGunDraw(ctx, p, lw); return; } // [WP16d]
   const d = p.def, G = gunLayout(d), x = p.x, y = p.y;
   if (G.post) { // the pintle's post down to the roof, and its foot
     ctx.fillStyle = '#3a3f45'; ctx.fillRect(x, y + G.ty - G.post.r, G.post.x1 - 0.03, G.post.r * 2);
@@ -5200,6 +5499,7 @@ function gvLaunch(ctx, p, lw) {
 // ---- radars (tradar): a search antenna turning on a mast (flight only, so the hangar stays still), or a tracking dish
 // that aims (yaw and pitch at its trunnion) on its pedestal.
 function radarLayout(d) {
+  if (d.ship) return nvRadarLay(d); // [WP16d] (the naval radars' own)
   let R = GV_LAYOUT.get(d);
   if (R) return R;
   const w = d.w, h = d.h, D = d.depth || w, track = d.style === 'track' || !!d.trackRadar;
@@ -5216,6 +5516,7 @@ function gvRadarPath(ctx, d, x, y) {
   ctx.rect(x - R.mast.r, y + R.mast.y0, R.mast.r * 2, R.mast.y1 - R.mast.y0); ctx.rect(x - R.ant.hw, y + R.ant.y - R.ant.hh, R.ant.hw * 2, R.ant.hh * 2);
 }
 function gvRadar(ctx, p, lw) {
+  if (p.def.ship) { nvRadarDraw(ctx, p, lw); return; } // [WP16d]
   const d = p.def, R = radarLayout(d), x = p.x, y = p.y;
   ctx.lineWidth = lw * 0.7; ctx.strokeStyle = GV_INK;
   if (R.track) { // pedestal, the yoke, the dish (its rim towards +y) and the feed on its struts
@@ -5264,6 +5565,8 @@ function gvKit(ctx, p, lw) {
   ctx.lineWidth = lw * 0.7; ctx.strokeStyle = GV_INK;
   if (d.inner) { ctx.fillStyle = '#2b3035'; ctx.fillRect(l, b, w, h); } // (the compartment round it, so its 3D box is not bare)
   if (DR_KIT.has(st)) { drKit(ctx, p, lw); return; } // (the big update's counter-drone kit and drone bays)
+  if (SH_KIT.has(st)) { shKit(ctx, p, lw); return; } // [WP2] (the ships update's wheelhouse, propeller and rudder)
+  if (NV_KIT.has(st)) { nvKit(ctx, p, lw); return; } // [WP9] (the ships update's naval weapons)
   switch (st) {
     case 'engine': {
       const turb = d.engine && d.engine.fuel === 'turbine';
@@ -5489,6 +5792,8 @@ function gvPlan(ctx, p, lw) {
     else if (st === 'cell') { ctx.fillStyle = '#4c5a3a'; ctx.fillRect(l, n, w, D); ctx.fillStyle = '#2c3036'; ctx.beginPath(); ctx.arc(r - w * 0.2, 0, Math.min(w, D) * 0.1, 0, TAU); ctx.fill(); }
     else if (st === 'seat' || st === 'troops') { ctx.fillStyle = '#353a33'; ctx.fillRect(l, n, w, D); ctx.fillStyle = '#2b2a26'; const k = st === 'troops' ? 3 : 1; for (let i = 0; i < k; i++) for (const s of k > 1 ? [-1, 1] : [0]) { ctx.beginPath(); ctx.arc(l + (w * (i + 0.5)) / k, s * D * 0.25, Math.min(0.12, w * 0.15), 0, TAU); ctx.fill(); } }
     else if (DR_KIT.has(st)) drKitPlan(ctx, p, lw); // (the big update's counter-drone kit and drone bays)
+    else if (SH_KIT.has(st)) shKitPlan(ctx, p, lw); // [WP2] (the ships update's kit)
+    else if (NV_KIT.has(st)) nvKitPlan(ctx, p, lw); // [WP9] (its naval weapons)
     else if (st === 'loader') { ctx.fillStyle = '#3b3f38'; ctx.fillRect(l, n, w, D); ctx.beginPath(); ctx.arc(0, 0, Math.min(w, D) * 0.46, 0, TAU); ctx.fillStyle = '#5b4a2a'; ctx.fill(); ctx.fillStyle = '#c9a24a'; for (let i = 0; i < 22; i++) { const a = (i / 22) * TAU; ctx.beginPath(); ctx.arc(Math.cos(a) * w * 0.36, Math.sin(a) * D * 0.36, 0.05, 0, TAU); ctx.fill(); } }
     return;
   }
@@ -5526,6 +5831,8 @@ function gvPlan(ctx, p, lw) {
   }
 }
 function gvEnd(ctx, p, lw, end) {
+  if (SH_KIT.has(p.def.style)) { shKitEnd(ctx, p, lw, end); return; } // [WP2] (the ships update's kit)
+  if (NV_KIT.has(p.def.style)) { nvKitEnd(ctx, p, lw, end); return; } // [WP9] (its naval weapons)
   const d = p.def, w = d.w, h = d.h, D = d.depth || w, n = -D / 2, f = D / 2, b = -h / 2, t = h / 2, ty = d.type;
   ctx.fillStyle = gvFill(ctx, b, t, n, f); ctx.fillRect(n - 0.2, b - 0.2, D + 0.4, h + 0.4);
   gvShade(ctx, n, f, b, t);
@@ -6151,4 +6458,1676 @@ function drKitPlan(ctx, p, lw) {
     ctx.lineWidth = Math.max(lw, 0.025); ctx.strokeStyle = 'rgba(255,214,64,0.8)'; ctx.beginPath(); ctx.arc(0, 0, Math.min(w, D) * 0.32, 0, TAU); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(-0.12, -0.15); ctx.lineTo(-0.12, 0.15); ctx.moveTo(0.12, -0.15); ctx.lineTo(0.12, 0.15); ctx.moveTo(-0.12, 0); ctx.lineTo(0.12, 0); ctx.stroke();
   }
+}
+
+// ===========================================================================
+// ==== ships: hull geometry (the ships update; shullOf, shullPts) ====
+// A hull part's def.shull (its fields: the ships update's comment in PARTS) sampled once per def into rings. The section
+// at a station is a flat deck at yd across ±bd; above the waterline wl the side runs straight from (bw, wl) to (bd, yd)
+// (flare when bd > bw, tumblehome when less); below it the bilge is the superellipse quadrant from (bw, wl) to (0, yk),
+// (z / bw)^nb + ((wl − y) / (wl − yk))^nb = 1 (nb 1: a straight V from the chine, 2 an ellipse, 4-8 a flat bottom with
+// round corners). Where the keel rises above the waterline (a stem's forefoot) the section is the straight-sided part
+// above yk only. Every section is convex. The same rings are the 2D outline (shullPath), the clash shape and the 3D loft
+// (parts3d), where shells meet the hull (armour.js, Ship.hullRay) and what floats (ship.js): 2D = 3D = hit = buoyancy.
+//
+// shullOf(def) -> { rings, nr, K, phys, x0, x1, wl, vol, fill, comp, st }:
+// - rings: one per max(0.5, w/24) m along the part (and one at every station), each { x, P (a Float32Array of K [y, z]
+//   pairs: the keel point, SHULL_NK bilge points, the waterline point and the deck edge up the port side (−z), then the
+//   same down the starboard side; counter-clockwise seen from the bow, so its area as [y, z] pairs is positive), K, A
+//   (its area to the deck), cy (its centroid's y; z is 0), girth (from the keel to one deck edge), yd, yk, bd, bw, nb };
+// - phys: the rings physics uses, clamp(round(w/4), 3, 8) of them evenly from x0 to x1, each with dx (its trapezoid share);
+// - vol: the closed volume to the deck (m³); fill: { y, v }, the volume under each of SHULL_FILL heights from the lowest
+//   keel to the highest deck (flood levels); comp: the one compartment it makes unless bulkheaded, { x0, x1, V }.
+// All in the part's own frame (its box's centre, unturned): ship.js turns them into part space (partPt) in Ship.groups.
+const SHULL_NK = 5, SHULL_K = 2 * (SHULL_NK + 2) + 1, SHULL_FILL = 16;
+const SHULL_CACHE = new Map();
+// a station table's section at x (linear between stations; the end ones past them): [yd, yk, bd, bw, nb]
+function shullSec(st, x) {
+  if (x <= st[0][0]) return st[0].slice(1);
+  for (let i = 1; i < st.length; i++) {
+    const a = st[i - 1], b = st[i];
+    if (x <= b[0]) { const t = b[0] > a[0] ? (x - a[0]) / (b[0] - a[0]) : 0; return [1, 2, 3, 4, 5].map((k) => a[k] + (b[k] - a[k]) * t); }
+  }
+  return st[st.length - 1].slice(1);
+}
+// one ring's polygon (a Float32Array of [y, z] pairs) for the section [yd, yk, bd, bw, nb] with the waterline at wl
+function shullPoly(sec, wl) {
+  const [yd, yk, bd, bw, nb] = sec, n = SHULL_NK, side = [[yk, 0]]; // (one side, keel to deck edge, as [y, half-breadth])
+  if (yk < wl) {
+    const D = wl - yk, e = 2 / Math.max(nb, 0.5);
+    for (let i = 1; i <= n; i++) { const th = (Math.PI / 2) * (1 - i / (n + 1)); side.push([wl - D * Math.pow(Math.sin(th), e), bw * Math.pow(Math.cos(th), e)]); }
+    side.push([wl, bw]);
+  } else { // the forefoot above the waterline: a flat bottom at yk, as wide as the topsides there
+    const b0 = yd > wl ? bw + ((bd - bw) * (yk - wl)) / (yd - wl) : bw;
+    for (let i = 1; i <= n + 1; i++) side.push([yk, (b0 * i) / (n + 1)]);
+  }
+  side.push([yd, bd]);
+  const P = new Float32Array(SHULL_K * 2);
+  P[0] = side[0][0]; P[1] = 0; // the keel
+  for (let i = 1; i < side.length; i++) { P[2 * i] = side[i][0]; P[2 * i + 1] = -side[i][1]; } // up the port side
+  for (let i = 1; i < side.length; i++) { const j = SHULL_K - i; P[2 * j] = side[i][0]; P[2 * j + 1] = side[i][1]; } // down the starboard side
+  return P;
+}
+// a ring's area and its centroid's y, of the part of it at or under y = ylim (Infinity: all of it)
+function shullArea(P, ylim = Infinity) {
+  const n = P.length / 2, pts = [];
+  for (let i = 0; i < n; i++) { // (clipped to y <= ylim: one Sutherland-Hodgman pass)
+    const j = (i + 1) % n, ay = P[2 * i], az = P[2 * i + 1], by = P[2 * j], bz = P[2 * j + 1], ia = ay <= ylim, ib = by <= ylim;
+    if (ia) pts.push(ay, az);
+    if (ia !== ib) pts.push(ylim, az + ((bz - az) * (ylim - ay)) / (by - ay));
+  }
+  let A = 0, cy = 0;
+  for (let i = 0, m = pts.length / 2; i < m; i++) {
+    const j = (i + 1) % m, c = pts[2 * i] * pts[2 * j + 1] - pts[2 * j] * pts[2 * i + 1];
+    A += c / 2; cy += ((pts[2 * i] + pts[2 * j]) * c) / 6;
+  }
+  return { A, cy: A ? cy / A : 0 };
+}
+function shullRing(S, x) {
+  const sec = shullSec(S.st, x), P = shullPoly(sec, S.wl), { A, cy } = shullArea(P);
+  let girth = 0;
+  for (let i = 0; i < SHULL_NK + 2; i++) girth += Math.hypot(P[2 * i + 2] - P[2 * i], P[2 * i + 3] - P[2 * i + 1]);
+  return { x, P, K: SHULL_K, A, cy, girth, yd: sec[0], yk: sec[1], bd: sec[2], bw: sec[3], nb: sec[4] };
+}
+function shullOf(def) {
+  let H = SHULL_CACHE.get(def);
+  if (H) return H;
+  const S = def.shull, st = S.st, x0 = st[0][0], x1 = st[st.length - 1][0], step = Math.max(0.5, def.w / 24), xs = [x0];
+  for (let i = 1; i < st.length; i++) {
+    const a = st[i - 1][0], b = st[i][0], n = Math.max(1, Math.ceil((b - a) / step - 1e-9));
+    for (let k = 1; k <= n; k++) xs.push(a + ((b - a) * k) / n);
+  }
+  // ([WP6] a one-piece hull (a RIB, a float, a flying boat's) is all the hull its craft has: sampled finer, so its waterplane
+  // spans its length and it has a pitch stiffness; segments chain into a ship's many rings)
+  const rings = xs.map((x) => shullRing(S, x)), np = S.cls === 'one' ? clamp(Math.round(def.w / 1.2), 5, 9) : clamp(Math.round(def.w / 4), 3, 8), phys = [];
+  for (let i = 0; i < np; i++) {
+    const r = shullRing(S, x0 + ((x1 - x0) * i) / (np - 1));
+    r.dx = ((x1 - x0) / (np - 1)) * (i === 0 || i === np - 1 ? 0.5 : 1);
+    phys.push(r);
+  }
+  const integ = (f) => { let v = 0; for (let i = 1; i < rings.length; i++) v += ((f(rings[i - 1]) + f(rings[i])) / 2) * (rings[i].x - rings[i - 1].x); return v; };
+  const vol = integ((r) => r.A);
+  let lo = Infinity, hi = -Infinity;
+  for (const r of rings) { lo = Math.min(lo, r.yk); hi = Math.max(hi, r.yd); }
+  const fy = new Float32Array(SHULL_FILL), fv = new Float32Array(SHULL_FILL);
+  for (let i = 0; i < SHULL_FILL; i++) { fy[i] = lo + ((hi - lo) * i) / (SHULL_FILL - 1); fv[i] = i === SHULL_FILL - 1 ? vol : integ((r) => Math.max(0, shullArea(r.P, fy[i]).A)); }
+  H = { rings, nr: rings.length, K: SHULL_K, phys, x0, x1, wl: S.wl, vol, fill: { y: fy, v: fv }, comp: { x0, x1, V: vol }, st };
+  SHULL_CACHE.set(def, H);
+  return H;
+}
+// A hull part's points the ground can touch (Vessel.computeHull's add(p, x, y, z), z about the part's own depth): per
+// physics ring the keel point and both deck edges, and both waterline points on the end rings
+function shullPts(p, add) {
+  const H = shullOf(p.def), n = H.phys.length;
+  for (let i = 0; i < n; i++) {
+    const r = H.phys[i], k = partPt(p, r.x, r.yk), d = partPt(p, r.x, r.yd);
+    add(p, k.x, k.y, 0); add(p, d.x, d.y, -r.bd); add(p, d.x, d.y, r.bd);
+    if (i === 0 || i === n - 1) { const w = partPt(p, r.x, H.wl), b = r.yk < H.wl ? r.bw : r.bd; add(p, w.x, w.y, -b); add(p, w.x, w.y, b); }
+  }
+}
+// [WP8] A hull part's own triangles (pure, once per def): what is hit is what is drawn. Between each pair of neighbouring
+// rings K quads of two triangles round the section (the deck strip between the deck edges among them), and each end
+// closed by a fan round its ring's centroid (a transom, the stem's last section, or a joint's end: the hull a closed
+// solid). parts3d's shipHullGeo builds its loft from these very vertices and triangles, in this order (its normals
+// summed from tri's raw normals, nrm), so the picture is the hit shape exactly; Ship.hullRay meets shells with them.
+// Vertices are made as the loft's: one per ring corner, two where it creases (a chine, a V's keel, the deck edges: a
+// corner turning more than 40°), so a crease's two faces keep their own normals there.
+// shullTris(def) -> { pos (Float64Array of vertices [x, y, z], the part's own frame), tri (Uint32Array, [a, b, c] a
+// triangle, wound with its normal outward), nrm (Float64Array, each triangle's raw normal (b − a) × (c − a): outward,
+// not unit), un (its unit normal), code (Int8Array: −6 the deck, −7 a side (its normal more across than down: the
+// topsides and the upper bilge, a closed end's plate), −8 the bottom, −9 a joint's open end: no plate), slab (Uint32Array:
+// slab i, between rings i and i + 1, holds triangles slab[2i] … slab[2i + 1] − 1), cap ([[first, end] the aft fan, the
+// fore one]), xs (Float64Array: each ring's x, ascending), n (rings) }. Degenerate triangles (a stem's last section shrunk
+// to a point) are left out, as the loft leaves them.
+const SHULL_TRI_CACHE = new Map(), SHULL_CREASE = Math.cos((40 * Math.PI) / 180);
+function shullTris(def) {
+  let T = SHULL_TRI_CACHE.get(def);
+  if (T) return T;
+  const H = shullOf(def), R = H.rings, n = R.length, K = H.K, E = def.shull.ends || {};
+  const pos = [], tri = [], nrm = [], un = [], code = [], slab = [], cap = [];
+  const vtx = (x, y, z) => { pos.push(x, y, z); return pos.length / 3 - 1; };
+  // each ring's vertices: one per corner, two where it creases (ids[i][j] = [the id the edge before it uses, the one after])
+  const ids = R.map((r) => {
+    const P = r.P, out = [];
+    for (let j = 0; j < K; j++) {
+      const a = (j + K - 1) % K, c = (j + 1) % K;
+      const ux = P[2 * j] - P[2 * a], uz = P[2 * j + 1] - P[2 * a + 1], vx = P[2 * c] - P[2 * j], vz = P[2 * c + 1] - P[2 * j + 1];
+      const L = Math.hypot(ux, uz) * Math.hypot(vx, vz), deckEdge = j === K / 2 - 0.5 || j === K / 2 + 0.5; // (corners 7 and 8: the deck's edges)
+      const crease = deckEdge || (L > 1e-12 && (ux * vx + uz * vz) / L < SHULL_CREASE);
+      const id = vtx(r.x, P[2 * j], P[2 * j + 1]);
+      out.push(crease ? [id, vtx(r.x, P[2 * j], P[2 * j + 1])] : [id, id]);
+    }
+    return out;
+  });
+  const D0 = (K - 1) / 2; // (the deck: the edge from corner 7 to 8)
+  const face = (a, b, c, k, out) => { // a triangle facing away from out (a point inside); k: its face code (0: by its normal)
+    const ax = pos[a * 3], ay = pos[a * 3 + 1], az = pos[a * 3 + 2];
+    const ux = pos[b * 3] - ax, uy = pos[b * 3 + 1] - ay, uz = pos[b * 3 + 2] - az, vx = pos[c * 3] - ax, vy = pos[c * 3 + 1] - ay, vz = pos[c * 3 + 2] - az;
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    if (nx * nx + ny * ny + nz * nz < 1e-14) return;
+    const mx = (ax + pos[b * 3] + pos[c * 3]) / 3 - out[0], my = (ay + pos[b * 3 + 1] + pos[c * 3 + 1]) / 3 - out[1], mz = (az + pos[b * 3 + 2] + pos[c * 3 + 2]) / 3 - out[2];
+    if (nx * mx + ny * my + nz * mz < 0) { const t = b; b = c; c = t; nx = -nx; ny = -ny; nz = -nz; }
+    const L = Math.hypot(nx, ny, nz);
+    tri.push(a, b, c); nrm.push(nx, ny, nz); un.push(nx / L, ny / L, nz / L);
+    code.push(k || (Math.abs(nz) >= -ny ? -7 : -8));
+  };
+  for (let i = 0; i + 1 < n; i++) {
+    const A = ids[i], B = ids[i + 1], o = [(R[i].x + R[i + 1].x) / 2, (R[i].cy + R[i + 1].cy) / 2, 0];
+    slab.push(code.length);
+    for (let j = 0; j < K; j++) {
+      const j1 = (j + 1) % K, k = j === D0 ? -6 : 0;
+      face(A[j][1], A[j1][0], B[j1][0], k, o); face(A[j][1], B[j1][0], B[j][1], k, o);
+    }
+    slab.push(code.length);
+  }
+  for (const [i, s, e] of [[0, -1, E.aft], [n - 1, 1, E.fore]]) { // the ends: a fan round the ring's centroid, flat
+    const r = R[i], c = vtx(r.x, r.cy, 0), v = [], k = e === 'joint' ? -9 : -7, c0 = code.length;
+    for (let j = 0; j < K; j++) v.push(vtx(r.x, r.P[2 * j], r.P[2 * j + 1]));
+    for (let j = 0; j < K; j++) face(c, v[j], v[(j + 1) % K], k, [r.x - s, r.cy, 0]);
+    cap.push([c0, code.length]);
+  }
+  T = { pos: Float64Array.from(pos), tri: Uint32Array.from(tri), nrm: Float64Array.from(nrm), un: Float64Array.from(un), code: Int8Array.from(code),
+    slab: Uint32Array.from(slab), cap, xs: Float64Array.from(R.map((r) => r.x)), n };
+  SHULL_TRI_CACHE.set(def, T);
+  return T;
+}
+
+// ==== ships: hull art (shullPath, shullDraw; the slice's ship kit: the wheelhouse, propeller and rudder) [WP2] ====
+// The side outline (also the clash shape: clashShape lofts it across the beam): the keel from stern to bow, up the
+// stem, the deck back aft, down the transom
+function shullPath(ctx, p) {
+  const R = shullOf(p.def).rings, x = p.x, y = p.y;
+  ctx.moveTo(x + R[0].x, y + R[0].yk);
+  for (let i = 1; i < R.length; i++) ctx.lineTo(x + R[i].x, y + R[i].yk);
+  for (let i = R.length - 1; i >= 0; i--) ctx.lineTo(x + R[i].x, y + R[i].yd);
+  ctx.closePath();
+}
+// A ship's colours: haze grey (a part's paint over it), the deck's grey, the boot-top's black and the antifouling's red;
+// the boot-top's height by the hull's joint class (as the 3D loft's bands, parts3d shipHull)
+const SH_HAZE = '#8b9298', SH_DECK = '#5e6266', SH_BOOT = '#1d2024', SH_RED = '#7a2a22', SH_GLASS = '#1b3446';
+const shBase = () => (PartPaint.skin ? PartPaint.skin.base : SH_HAZE);
+const shTone = (k) => shade(shBase(), k);
+function shullBand(d) { const c = d.shull.cls; return c === 'S' ? 0.25 : c === 'M' ? 0.4 : 0.8; }
+// the outline's foremost x at height yy (part frame): the stem above the forefoot, the rising keel below it (null: none)
+function shullStem(R, yy) {
+  const n = R.length, f = R[n - 1];
+  if (yy > f.yd) return null;
+  if (yy >= f.yk) return f.x;
+  for (let i = n - 1; i > 0; i--) { const a = R[i - 1], b = R[i]; if ((a.yk - yy) * (b.yk - yy) <= 0 && a.yk !== b.yk) return a.x + ((b.x - a.x) * (yy - a.yk)) / (b.yk - a.yk); }
+  return null;
+}
+// [WP5] a paint's band on a closed bow (skin.band: its colours; bands [c0, c1, colour index] along f = x − k·y, part frame),
+// a RIB's tubes (points along the gunwale, x, y and z of the tube's centre line, and its radius) and a landing craft's ramp
+// (its hinge at the fore end's foot, its height and half-width): the 2D art's and the 3D loft's
+function shStripe(d) {
+  const E = d.shull.ends || {};
+  if (E.fore !== 'closed') return null;
+  const H = shullOf(d), s = clamp(shullBand(d) / 0.4, 0.5, 2.5), c = H.x1 - Math.min(0.42 * d.w, 7 * s), k = 0.55;
+  return { k, bands: [[c - 0.6 * s, c + 0.6 * s, 0], [c - 1.15 * s, c - 0.8 * s, 1]] };
+}
+function shTubeLay(d) {
+  // (a fat tube on the gunwale, as a RIB's is: its top on the deck line (never over it: the hull's clash outline is the
+  // deck, and builder-shapes 3c holds every model inside it) and most of it outboard of her side (its centre 0.7 r out
+  // past the deck edge), within the part's box (its top under h/2, its side 4 cm within the depth's half: where her beam
+  // fills the box the tube lies inside her side, never within 3 cm of it, so the two never shimmer), eased in where her
+  // sheer or beam reaches the box by a smooth max, so the tube's line has no kink; it lay tangent inside the deck edge,
+  // three quarters inside her hull)
+  const H = shullOf(d), r = Math.min(0.25, d.h * 0.16), pts = [], top = d.h / 2 - r - 0.005, zo = (d.depth || d.h) / 2 - r - 0.04;
+  const smax = (a, b) => (a + b + Math.sqrt((a - b) * (a - b) + 0.01)) / 2; // (within 5 cm of max(a, b))
+  for (const q of H.rings) if (q.x >= H.x0 + r && q.x <= H.x1 - r * 0.8) pts.push([q.x, q.yd - smax(r, q.yd - top), Math.max(0.02, q.bd - smax(-0.7 * r, q.bd - zo))]);
+  return { r, pts };
+}
+function shRampLay(d) { const H = shullOf(d), q = H.rings[H.nr - 1]; return { x: q.x, y: q.yk, h: q.yd - q.yk, z: Math.max(0.1, q.bd - 0.05), t: 0.08 }; }
+// ---- [WP16b] the hulls' dressing and markings: the numbers the 2D art, the 3D near loft (parts3d shipHullGeo's), its
+// label patches (labelPatch) and the dressing hung per vessel (shipDress) all read, so the three agree.
+// SH_FONT: a stencil of straight strokes in a cell 0.6 wide and 1 tall (u right, v up), each stroke a bar of the stroke's
+// width with square ends: the digits, the capitals, '-' and ' ' (a gap). Points by letter (SH_FONT_P), strokes as pairs.
+const SH_FONT_P = { a: [0, 1], b: [0.6, 1], c: [0, 0.5], d: [0.6, 0.5], e: [0, 0], f: [0.6, 0], t: [0.3, 1], m: [0.3, 0.5], o: [0.3, 0], h: [0.42, 1], i: [0.6, 0.78], j: [0.6, 0.22],
+  k: [0.42, 0], s: [0.04, 0.74], u: [0.45, 0.5], r: [0.12, 0.5], v: [0.48, 0.5], w: [0.3, 0.42], q: [0.36, 0.26], l: [0.1, 1], n: [0.5, 1], y: [0.1, 0], z: [0.5, 0], g: [0, 0.3], p: [0.6, 0.5] };
+const SH_FONT = (() => {
+  const G = { 0: 'ab bf fe ea', 1: 'to ts', 2: 'ab bd dc ce ef', 3: 'ab bf fe rd', 4: 'ac cd bf', 5: 'ba ac cd df fe', 6: 'ba ae ef fd dc', 7: 'ab bo', 8: 'ab bf fe ea cd', 9: 'ab bf fe ac cd',
+    A: 'ea ab bf cd', B: 'ea ah hi id dc dj jk ke', C: 'ba ae ef', D: 'ea ah hi ij jk ke', E: 'ba ae ef cu', F: 'ba ae cu', G: 'ba ae ef fd dm', H: 'ae bf cd', I: 'to ln yz', J: 'bf fe eg',
+    K: 'ae rb rf', L: 'ae ef', M: 'ea aw wb bf', N: 'ea af fb', O: 'ab bf fe ea', P: 'ea ab bd dc', Q: 'ab bf fe ea qf', R: 'ea ab bd dc mf', S: 'ba ac cd df fe', T: 'ab to', U: 'ae ef fb',
+    V: 'ao ob', W: 'ae ew wf fb', X: 'af be', Y: 'am bm mo', Z: 'ab be ef', '-': 'rv', ' ': '' };
+  const out = {};
+  for (const ch of Object.keys(G)) out[ch] = G[ch].split(' ').filter(Boolean).map((s) => [...SH_FONT_P[s[0]], ...SH_FONT_P[s[1]]]);
+  return Object.freeze(out);
+})();
+// text as quads in a frame of its own (u along the text, v up; the text from u 0 to w, v 0 to h): each stroke a bar sw
+// wide, kept inside its glyph's cell (0.6 h wide, 0.25 h apart). { quads: [[[u, v] x 4] anticlockwise], w }
+function shTextQuads(text, h, sw) {
+  const cw = 0.6 * h, gap = 0.25 * h, quads = [], s = String(text || '');
+  let u0 = 0;
+  for (let i = 0; i < s.length; i++) {
+    const G = SH_FONT[s[i]] || [];
+    for (const [a0, b0, a1, b1] of G) {
+      const ax = u0 + sw / 2 + (a0 / 0.6) * (cw - sw), ay = sw / 2 + b0 * (h - sw), bx = u0 + sw / 2 + (a1 / 0.6) * (cw - sw), by = sw / 2 + b1 * (h - sw), L = Math.hypot(bx - ax, by - ay);
+      if (!(L > 1e-9)) continue;
+      const dx = (bx - ax) / L, dy = (by - ay) / L, nx = -dy * (sw / 2), ny = dx * (sw / 2), ex = dx * (sw / 2), ey = dy * (sw / 2);
+      quads.push([[ax - ex - nx, ay - ey - ny], [bx + ex - nx, by + ey - ny], [bx + ex + nx, by + ey + ny], [ax - ex + nx, ay - ey + ny]]);
+    }
+    u0 += cw + (i + 1 < s.length ? gap : 0);
+  }
+  return { quads, w: s.length ? u0 : 0 };
+}
+// A ship's hull number (pure: the same in 2D and 3D, for a split's halves and on every peer): a hash of her parts' types
+// (sorted, so the order she was built in doesn't matter) and the salt (the owner's room id, an AI ship's order of first
+// sight; 0 solo). Three digits (100-899) on a ship with an L or X hull, two (10-89) on one with an M hull, none (null) on
+// small craft and one-piece hulls; never 51, 7, 31 or 1 (real ships' numbers better left alone).
+function shipNumber(parts, salt) {
+  if (!Array.isArray(parts)) return null;
+  let cls = 0;
+  const types = [];
+  for (const p of parts) {
+    const d = p && p.def;
+    if (!d) continue;
+    types.push(String(d.type || ''));
+    const c = d.shull && d.shull.cls;
+    if (c === 'X' || c === 'L') cls = 2; else if (c === 'M' && cls < 1) cls = 1;
+  }
+  if (!cls) return null;
+  types.sort();
+  const s = types.join(',') + '|' + String(salt == null ? 0 : salt).slice(0, 64);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+  for (let k = 0; k < 64; k++) {
+    const n = cls === 2 ? 100 + ((h >>> 0) % 800) : 10 + ((h >>> 0) % 80);
+    if (n !== 51 && n !== 31 && n !== 7 && n !== 1) return n;
+    h = Math.imul(h ^ (k + 0x9e37), 0x01000193);
+  }
+  return cls === 2 ? 100 : 10;
+}
+// a hull's half-breadth at x and height y (the section's side, interpolated; 0 outside it)
+function shHalfBeam(d, x, y) {
+  const P = shullRing(d.shull, x).P, K = SHULL_K;
+  let best = 0;
+  for (let j = (K + 1) / 2; j < K; j++) { // (the starboard side: corners 8 .. 14, deck edge down to the keel)
+    const a = j, b = (j + 1) % K, ya = P[2 * a], yb = P[2 * b], za = P[2 * a + 1], zb = P[2 * b + 1];
+    if ((ya - y) * (yb - y) <= 0 && ya !== yb) best = Math.max(best, Math.abs(za + ((zb - za) * (y - ya)) / (yb - ya)));
+  }
+  return best;
+}
+// The number on a bow's sides (text: its digits: 3 on an L or X hull, 2 on an M), where the near loft keeps its label
+// region and where the 2D art and the label patch draw it: { x0, x1, y0, y1 } (the part's frame: the text runs from x0 to
+// x1 on the starboard side, from x1 to x0 on the port side), h, sw (its strokes), n (digits); null when it has none
+function shNumLay(d) {
+  const S = d.shull, E = S.ends || {};
+  if (E.fore !== 'closed' || !(S.cls === 'X' || S.cls === 'L' || S.cls === 'M')) return null;
+  const H = shullOf(d), R = H.rings, nr = R.length, n = S.cls === 'M' ? 2 : 3, mid = R[nr >> 1], fb = Math.max(0.5, mid.yd - H.wl), bt = shullBand(d);
+  let h = Math.max(0.9, 0.3 * fb);
+  const swOf = (hh) => Math.min(Math.max(0.3, 0.14 * hh), 0.16 * hh); // (0.3 m strokes where the cell has room: never over 0.16 of the height, so a digit's counter stays open (a quarter of its cell at least))
+  const sw = swOf(h), k = bt / 0.4, yh = R[nr - 1].yd - 0.75 * k, sx = shullStem(R, yh - 0), SP = shStripe(d);
+  let x1 = (sx != null ? sx : H.x1) - 1.1 * k - 0.6 * k - 0.8;
+  if (SP) x1 = Math.min(x1, SP.bands[1][0] - 0.8 * h * SP.k - 0.6);
+  const w = shTextQuads('8'.repeat(n), h, sw).w, x0 = Math.max(H.x0 + 0.6, x1 - w);
+  if (x1 - x0 < w * 0.98) { const f = (x1 - x0) / w; h *= f; }
+  const ww = shTextQuads('8'.repeat(n), h, swOf(h)).w;
+  let ydm = Infinity;
+  for (const r of R) if (r.x >= x1 - ww - 0.5 && r.x <= x1 + 0.5) ydm = Math.min(ydm, r.yd);
+  const y1 = ydm - Math.max(0.35, 0.15 * fb), y0 = Math.max(H.wl + bt / 2 + 0.25, y1 - h);
+  h = y1 - y0;
+  if (!(h > 0.5)) return null;
+  const sw2 = swOf(h), W = shTextQuads('8'.repeat(n), h, sw2).w;
+  return { x0: x1 - W, x1, y0, y1, h, sw: sw2, n };
+}
+// The name on a closed stern's transom (M, L, X), read from astern along +z: the region it may fill { z0, z1, y0, y1 }
+// (centred, the text fitted in it: shNameFit), its letters' height (0.9 m X, 0.7 L, 0.5 M) and strokes (a sixth of it)
+function shNameLay(d) {
+  const S = d.shull, E = S.ends || {};
+  if (E.aft !== 'closed' || !(S.cls === 'X' || S.cls === 'L' || S.cls === 'M')) return null;
+  const H = shullOf(d), r = H.rings[0], h = S.cls === 'X' ? 0.9 : S.cls === 'L' ? 0.7 : 0.5, y1 = r.yd - Math.max(0.3, 0.6 * h), y0 = y1 - h;
+  if (y0 < H.wl + shullBand(d) / 2 + 0.15) return null;
+  const zb = Math.min(shHalfBeam(d, r.x, y0), shHalfBeam(d, r.x, y1)) - Math.max(0.4, 0.5 * h);
+  if (!(zb > h)) return null;
+  return { z0: -zb, z1: zb, y0, y1, h, sw: Math.max(0.06, h / 6) };
+}
+// the name fitted into its region: { h, sw, u0 (where it starts along +z), y0 } (its height shrunk to fit the width)
+// (and the text it draws: a name whose letters' cost (SH_NAME_COST: the triangles each adds to a transom's label patch,
+// measured on an M stern's, the dearest) is over SH_NAME_Q loses its last word, then letters, so its label patch stays
+// within 0.8 k triangles (the region itself about 45 more); 2D and 3D alike)
+const SH_NAME_Q = 660, SH_NAME_COST = { A: 44, B: 138, C: 23, D: 118, E: 39, F: 39, G: 45, H: 35, I: 43, J: 33, K: 61, L: 19, M: 117, N: 90, O: 37, P: 52, Q: 79, R: 80, S: 49, T: 21, U: 28, V: 61, W: 118, X: 56, Y: 75, Z: 64,
+  0: 37, 1: 41, 2: 57, 3: 45, 4: 40, 5: 49, 6: 39, 7: 44, 8: 49, 9: 47, '-': 25, ' ': 7 };
+function shNameFit(L, text) {
+  const cost = (t) => { let n = 0; for (const c of t) n += SH_NAME_COST[c] || 0; return n; };
+  let t = String(text || '').trim();
+  while (t.length > 1 && cost(t) > SH_NAME_Q) t = t.includes(' ') ? t.slice(0, t.lastIndexOf(' ')).trim() : t.slice(0, -1).trim();
+  let h = L.h, sw = L.sw, w = shTextQuads(t, h, sw).w;
+  const W = L.z1 - L.z0;
+  if (w > W) { const f = W / w; h *= f; sw *= f; w = W; }
+  return { h, sw, u0: (L.z0 + L.z1) / 2 - w / 2, y0: L.y0 + (L.h - h) / 2, text: t };
+}
+// A hull part's dressing, pure and cached per def (the part's own frame): what shipDress hangs (culled there by the other
+// parts' boxes, joined across joints) and the near loft's cuts. cls, fb (freeboard amidships), k (fittings' scale);
+// edge(x) -> [yd, bd] (the deck edge, linear between rings); cut { strake, frame, knuckle (depth under the sheer, or 0),
+// scuppers [x], streak (its length down the side), rust [{ x, y, z, s }] (under the hawse pipes) }; rails
+// [x0, x1, side, h, lifelines, step]; bulwark { x0, x1, h } (a bow's, or null); items [{ k, x, y, z, rot, foot:
+// [x0, x1, z0, z1, y0, y1] }] (k: bitts, chock, cleat, hatch, vent, windlass); anchors [{ x, y, z, side }] (the hawse
+// pipe on the side), chain [[x, y, z] ...] per anchor (to the windlass); bilge { x0, x1, h } (a fin's span, before the
+// ship's middle 40 % is taken) or null; transom { x, staff: [x, y, z], light, flap: { z, y } | null, gate: { z, y0, y1 } |
+// null } or null; num (shNumLay), name (shNameLay)
+const SH_DRESS = new Map();
+function shHullDress(d) {
+  let D = SH_DRESS.get(d);
+  if (D) return D;
+  const H = shullOf(d), R = H.rings, nr = R.length, S = d.shull, E = S.ends || {}, cls = S.cls, X = cls === 'X', L = cls === 'L', M = cls === 'M', small = !(X || L || M);
+  const xs = R.map((r) => r.x), mid = R[nr >> 1], fb = Math.max(0.3, mid.yd - H.wl), k = shullBand(d) / 0.4, bow = E.fore === 'closed', stern = E.aft === 'closed';
+  const edge = (x) => {
+    if (x <= xs[0]) return [R[0].yd, R[0].bd];
+    for (let i = 1; i < nr; i++) if (x <= xs[i]) { const t = (x - xs[i - 1]) / (xs[i] - xs[i - 1] || 1); return [R[i - 1].yd + (R[i].yd - R[i - 1].yd) * t, R[i - 1].bd + (R[i].bd - R[i - 1].bd) * t]; }
+    return [R[nr - 1].yd, R[nr - 1].bd];
+  };
+  let flared = false;
+  for (const r of R) if (r.x > (H.x0 + H.x1) / 2 && r.bd > r.bw * 1.05) flared = true;
+  const cut = { strake: X ? 1.6 : L ? 1.2 : M ? 1.1 : 0, frame: X || L ? 4 : cls === 'one' ? 3 : 2, knuckle: bow && (X || (M && flared)) ? 0.35 * fb : 0, scuppers: [], streak: X ? 1.2 : L ? 0.9 : M ? 0.6 : 0, rust: [] };
+  const num = shNumLay(d); // (no scupper's streak through her number)
+  if (!small) for (let x = H.x0 + cut.frame * 1.5; x < H.x1 - (bow ? 0.3 * d.w : cut.frame); x += cut.frame * 2) if (!num || x < num.x0 - 0.6 || x > num.x1 + 0.6) cut.scuppers.push(x);
+  const items = [], rails = [], anchors = [], chain = [];
+  const rh = X || L ? 1.0 : M ? 0.9 : 0.7, rn = X || L ? 3 : 2, rstep = X || L ? 1.5 : M ? 1.2 : 1.0;
+  // a bow's bulwark (the fore third of the bow on an X, the bow's fore part on an L or M)
+  let bulwark = null;
+  if (bow && !small) { const len = X ? 0.35 * d.w : L ? 0.3 * d.w : 0.3 * d.w; bulwark = { x0: H.x1 - len, x1: H.x1, h: X ? 1.0 : L ? 0.8 : 0.5 }; }
+  const xa = H.x0 + (stern ? 0.25 : 0), xb = bulwark ? bulwark.x0 : H.x1 - (bow ? 0.8 : 0);
+  if (cls !== 'one' && xb - xa > 1) for (const s of [-1, 1]) rails.push([xa, xb, s, rh, rn, rstep]); // (a one-piece hull's craft has none: a RIB's tubes, a landing craft's well walls, a float, a flying boat)
+  // the anchors: in their hawse pipes on a bow's sides (an X's and an L's both, an M's starboard), the chain up through
+  // the deck to the windlass on the centre line
+  let windlass = null;
+  if (bow && !small) {
+    const yh = R[nr - 1].yd - 0.75 * k, sx = shullStem(R, yh);
+    if (sx != null) {
+      const hx = sx - 1.1 * k, sides = M ? [1] : [-1, 1];
+      windlass = { x: hx - 2.6 * k, y: edge(hx - 2.6 * k)[0], z: 0 };
+      for (const s of sides) {
+        const z = shHalfBeam(d, hx, yh);
+        if (!(z > 0.3)) continue;
+        anchors.push({ x: hx, y: yh, z: s * z, side: s });
+        cut.rust.push({ x: hx, y: yh, z: s * z, s, r: 0.3 * k });
+        const [yd0, bd0] = edge(hx - 0.4 * k);
+        chain.push([[hx - 0.4 * k, yd0, s * Math.max(0.2, bd0 - 0.7 * k)], [windlass.x + 0.5 * k, windlass.y, s * 0.35 * k]]);
+      }
+      if (anchors.length) { const kw = Math.min(k, 1.6); items.push({ k: 'windlass', x: windlass.x, y: windlass.y, z: 0, rot: 0, kw, foot: [windlass.x - 0.7 * kw, windlass.x + 0.7 * kw, -0.9 * kw, 0.9 * kw, windlass.y, windlass.y + 0.9 * kw] }); } // (its drum 1.25 m tall at most: an X's at the M's scale × 1.6)
+    }
+  }
+  // bitts every 12 m on an X, 9 on an L, 6 on an M, 0.5 m in from the deck edge, a fairlead at the edge beside each; a
+  // pair at a closed end; cleats every 2 m on small craft and one-piece hulls
+  const put = (kind, x, s, inb, rot, w, dz, hgt) => { const [yd, bd] = edge(x), z = s * Math.max(0.15, bd - inb); items.push({ k: kind, x, y: yd, z, rot, foot: [x - w, x + w, z - dz, z + dz, yd, yd + hgt] }); };
+  if (!small) {
+    const step = X ? 12 : L ? 9 : 6, b0 = H.x0 + (stern ? 1.6 : step / 2), b1 = H.x1 - (bow ? 2.5 * k + 2 : step / 2);
+    const xsB = [];
+    for (let x = b0; x <= b1 + 1e-6; x += step) xsB.push(x);
+    if (bow && b1 - (xsB[xsB.length - 1] || -1e9) > 2) xsB.push(b1);
+    for (const x of xsB) for (const s of [-1, 1]) { put('bitts', x, s, 0.5 + 0.22, 0, 0.55, 0.22, 0.5); put('chock', x + 1.0, s, 0.12, Math.PI / 2, 0.3, 0.1, 0.3); }
+  } else if (!(cls === 'one' && S.step != null && !S.tubes && E.fore !== 'ramp' && d.w > 10)) { // (a flying boat's hull: no cleats along her)
+    for (let x = H.x0 + 0.6; x < H.x1 - 0.6; x += 2) for (const s of [-1, 1]) put('cleat', x, s, 0.12, 0, 0.175, 0.04, 0.11);
+  }
+  // a hatch and two mushroom vents on a bow's foredeck, a hatch amidships on a midsection (off the centre line)
+  if (bow && !small) {
+    const hx = (windlass ? windlass.x : H.x1 - 4) - 2.2 * k, w = X ? 1.5 : L ? 1.2 : 0.9, [yd] = edge(hx);
+    items.push({ k: 'hatch', x: hx, y: yd, z: 0, rot: 0, w, foot: [hx - w / 2 - 0.05, hx + w / 2 + 0.05, -w / 2 - 0.05, w / 2 + 0.05, yd, yd + 0.13] });
+    for (const s of [-1, 1]) { const vx = hx - w / 2 - 0.9, [vy, vb] = edge(vx), vz = s * Math.min(vb - 1.2, 1.4 * k); if (Math.abs(vz) > 0.5) items.push({ k: 'vent', x: vx, y: vy, z: vz, rot: 0, foot: [vx - 0.28, vx + 0.28, vz - 0.28, vz + 0.28, vy, vy + 0.68] }); }
+  }
+  if (!bow && !stern && !small) { const hx = (H.x0 + H.x1) / 2, w = X ? 1.5 : L ? 1.2 : 0.9, [yd, bd] = edge(hx), z = Math.min(bd * 0.55, bd - w); if (z > w / 2) items.push({ k: 'hatch', x: hx, y: yd, z, rot: 0, w, foot: [hx - w / 2 - 0.05, hx + w / 2 + 0.05, z - w / 2 - 0.05, z + w / 2 + 0.05, yd, yd + 0.13] }); }
+  // bilge keels (a midsection's: shipDress keeps the parts of them in the ship's middle 40 %)
+  const bilge = !bow && !stern && !small && !S.tubes ? { x0: H.x0, x1: H.x1, h: X ? 0.4 : L ? 0.3 : 0.2 } : null;
+  // the transom: the ensign staff, the stern light (its corners' bitts and fairleads are the row's first pair, 1.6 m in),
+  // an X's stern flap, an M's stern gate's outline (a tone step in the near loft)
+  let transom = null;
+  if (stern && cls !== 'one') {
+    const r0 = R[0], x = r0.x, [yd, bd] = edge(x + 0.3);
+    transom = { x, staff: [x + 0.25, yd, 0], light: [x + 0.25, yd, Math.min(0.6, bd * 0.3)], flap: null, gate: null };
+    if (X && r0.yk < H.wl) { const zb = shHalfBeam(d, x, r0.yk + 0.15); if (zb > 1) transom.flap = { z: zb * 0.8, y: r0.yk }; }
+    if (M) { const y1 = r0.yd - 1.0, y0 = H.wl + shullBand(d) / 2 + 0.25; if (y1 - y0 > 0.6) transom.gate = { z: Math.min(1.0, shHalfBeam(d, x, y0) - 0.6), y0, y1 }; }
+  }
+  D = { cls, small, fb, k, edge, xs, cut, rails, bulwark, items, anchors, chain, windlass, bilge, transom, num, name: shNameLay(d), flared };
+  SH_DRESS.set(d, D);
+  return D;
+}
+// A ship's other parts' boxes (shipBox: every part with a def that is no hull and not inner) and whether a box [x0, x1,
+// y0, y1, z0, z1] (the vessel's frame) comes within 0.2 m of one: what the dressing is culled by, 2D and 3D alike
+function shDressBoxes(ps) { return ps.filter((p) => p && p.def && !p.def.shull && !p.def.inner).map((p) => ({ p, b: shipBox(p) })); }
+// (a box wholly under the fitting's foot, a launcher flush with the deck under an ensign staff, never culls it: only one
+// that reaches over its foot, 0.2 m round it every other way)
+function shBlocked(others, b) { for (const o of others) { const B = o.b; if (b[0] < B[1] + 0.2 && b[1] > B[0] - 0.2 && b[2] < B[3] - 0.01 && b[3] > B[2] - 0.2 && b[4] < B[5] + 0.2 && b[5] > B[4] - 0.2) return true; } return false; }
+// The rails of a ship's hulls (ps: her parts), in the vessel's frame, as 3D's shipDress hangs them and shullDraw draws
+// them: every unturned hull's runs (shHullDress rails) gathered per side, height and line (the hull's z), joined where
+// one ends where the next begins with their deck edges meeting there (within 5 cm: a catamaran's two hulls, two lines
+// stacked or a line of mixed classes never share a rail), cut where a part stands (0.2 m round its box), stretches under
+// 1.5 m dropped; the stanchions laid evenly along each stretch, each
+// on the segment it stands on, 0.1 m in from the deck edge. stealthOf(p): a stealth ship's hull (no rails). Map part ->
+// [{ st: [[x, y, z, stands]] (stands: false in a fitting's foot), pts: [[x, y, z]] (its lifelines' line: its stanchions
+// and the next one past them), n (lifelines), h (height) }]
+function shRailRuns(ps, stealthOf, boxes) {
+  const hulls = ps.filter((p) => p && p.def && p.def.shull), others = boxes || shDressBoxes(ps), runs = new Map(), out = new Map(), feet = []; // (boxes: shDressBoxes(ps), when the caller has them)
+  for (const p of hulls) {
+    if ((p.rot || 0) & 3) continue;
+    for (const it of shHullDress(p.def).items) { const f = it.foot, z = partZ(p); feet.push([p.x + f[0] - 0.06, p.x + f[1] + 0.06, z + f[2] - 0.06, z + f[3] + 0.06]); } // (no stanchion stands in a fairlead or a cleat)
+    if (stealthOf && stealthOf(p)) continue;
+    const D = shHullDress(p.def);
+    for (const [x0, x1, side, h, n, step] of D.rails) {
+      const k = side + '|' + h + '|' + n + '|' + step + '|' + Math.round(partZ(p) * 20);
+      if (!runs.has(k)) runs.set(k, []);
+      runs.get(k).push({ p, a: p.x + x0, b: p.x + x1, side, h, n, step, D });
+    }
+  }
+  const onFoot = (x, z) => feet.some((f) => x > f[0] && x < f[1] && z > f[2] && z < f[3]);
+  const edgeAt = (r, x) => { const [yd, bd] = r.D.edge(x - r.p.x); return [r.p.y + yd, partZ(r.p) + r.side * bd]; };
+  for (const R of runs.values()) {
+    R.sort((u, v) => u.a - v.a || u.p.y - v.p.y);
+    const spans = [];
+    for (const r of R) { // (onto the span whose last segment ends where it begins, deck edge to deck edge)
+      const e0 = edgeAt(r, r.a), last = spans.find((sp) => { const q = sp.segs[sp.segs.length - 1]; if (Math.abs(sp.b - r.a) > 0.05) return false; const e1 = edgeAt(q, q.b); return Math.abs(e1[0] - e0[0]) <= 0.05 && Math.abs(e1[1] - e0[1]) <= 0.05; });
+      if (last) { last.b = Math.max(last.b, r.b); last.segs.push(r); } else spans.push({ a: r.a, b: r.b, segs: [r] });
+    }
+    for (const sp of spans) {
+      const { side, h, n, step } = sp.segs[0], at = (x) => { const sg = sp.segs.find((q) => x >= q.a - 1e-6 && x <= q.b + 1e-6) || sp.segs[0], [yd, bd] = sg.D.edge(x - sg.p.x); return { y: sg.p.y + yd, z: partZ(sg.p) + side * Math.max(0.1, bd - 0.1), p: sg.p }; };
+      let free = [[sp.a, sp.b]];
+      for (const o of others) {
+        const B = o.b;
+        if (B[1] + 0.2 <= sp.a || B[0] - 0.2 >= sp.b) continue; // (nowhere along it)
+        const y = at(Math.min(Math.max((B[0] + B[1]) / 2, sp.a), sp.b));
+        if (!(B[5] + 0.2 > y.z - 0.05 && B[4] - 0.2 < y.z + 0.05 && B[3] + 0.2 > y.y && B[2] - 0.2 < y.y + h)) continue;
+        const c0 = B[0] - 0.2, c1 = B[1] + 0.2;
+        free = free.flatMap(([u, v]) => (c1 <= u || c0 >= v ? [[u, v]] : [[u, Math.min(v, c0)], [Math.max(u, c1), v]].filter(([a, b]) => b - a > 1e-6)));
+      }
+      for (const [u, v] of free) {
+        if (v - u < 1.5) continue;
+        const k = Math.max(1, Math.round((v - u) / step)), st = [];
+        for (let j = 0; j <= k; j++) { const xv = u + ((v - u) * j) / k; st.push({ x: xv, ...at(xv) }); }
+        // (a part's lifelines run between its own stanchions and on to the joint either side, where the next part's take
+        // over: each piece within its own hull's outline, the line unbroken across the joint)
+        // (at the joint, its own deck edge: the next part's begins there too)
+        for (let j = 0; j <= k; ) {
+          const p0 = st[j].p, run = { st: [], pts: [], n, h }, sg = sp.segs.find((q) => q.p === p0 && st[j].x >= q.a - 1e-6 && st[j].x <= q.b + 1e-6) || { a: -Infinity, b: Infinity };
+          const cross = (a, b, xb) => { if (sg.D) { const [yd, bd] = sg.D.edge(xb - sg.p.x); return [xb, sg.p.y + yd, partZ(sg.p) + side * Math.max(0.1, bd - 0.1)]; } const t = (xb - a.x) / (b.x - a.x || 1); return [xb, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t]; };
+          let j1 = j;
+          while (j1 <= k && st[j1].p === p0) j1++;
+          if (j > 0) run.pts.push(cross(st[j - 1], st[j], Math.min(Math.max(sg.a, st[j - 1].x), st[j].x)));
+          for (let i = j; i < j1; i++) {
+            const q = st[i], xs = sg.p ? Math.min(Math.max(q.x, sg.a + 0.03), sg.b - 0.03) : q.x; // (a stanchion at a joint kept on its own segment)
+            run.pts.push([q.x, q.y, q.z]);
+            if (xs === q.x) run.st.push([q.x, q.y, q.z, !onFoot(q.x, q.z)]);
+            else { const [yd, bd] = sg.D.edge(xs - sg.p.x), zs = partZ(sg.p) + side * Math.max(0.1, bd - 0.1); run.st.push([xs, sg.p.y + yd, zs, !onFoot(xs, zs)]); }
+          }
+          if (j1 <= k) run.pts.push(cross(st[j1 - 1], st[j1], Math.max(Math.min(sg.b, st[j1].x), st[j1 - 1].x)));
+          if (!out.has(p0)) out.set(p0, []);
+          out.get(p0).push(run);
+          j = j1;
+        }
+      }
+    }
+  }
+  return out;
+}
+// The plating in its paint (haze grey unless painted), lighter up to the deck edge; plate seams along the sheer and
+// welded frames every 4 m; the black boot-top band round the design waterline and the antifouling red under it; the
+// deck edge and a rubbing strake under it; on a bow (a closed fore end) the hawse pipe and its anchor, and draft marks
+// up the stem; on a closed stern the transom's edge and its marks. X-ray: the plating faint, the outline and the
+// waterline; the armour view: the outline in the plating's thickness colour.
+function shullDraw(ctx, p, lw) {
+  const H = shullOf(p.def), d = p.def, S = d.shull, E = S.ends || {}, R = H.rings, n = R.length, x = p.x, y = p.y, wl = y + H.wl, bt = shullBand(d);
+  const l = x + H.x0, r = x + H.x1, lo = y - d.h / 2 - 0.1, hi = y + d.h / 2 + 0.1, X = PartPaint.xray, a0 = ctx.globalAlpha, sk = PartPaint.skin;
+  if (X) ctx.globalAlpha = a0 * 0.25;
+  ctx.save();
+  ctx.beginPath(); shullPath(ctx, p); ctx.clip();
+  ctx.fillStyle = sk && (sk.camo || sk.paint) ? skinFill(ctx, l, r) : shBase(); ctx.fillRect(l, lo, r - l, hi - lo);
+  if (!PartPaint.flat) { // (light from above: the topsides brighter toward the deck edge)
+    const g = ctx.createLinearGradient(0, wl, 0, y + d.h / 2);
+    g.addColorStop(0, 'rgba(0,0,0,0.16)'); g.addColorStop(0.7, 'rgba(255,255,255,0.03)'); g.addColorStop(1, 'rgba(255,255,255,0.12)');
+    ctx.fillStyle = g; ctx.fillRect(l, wl, r - l, hi - wl);
+  }
+  const SP = sk && sk.band && !sk.camo ? shStripe(d) : null; // [WP5] (a paint's slanted band on a bow: patrol white's)
+  if (SP) for (const [c0, c1, ci] of SP.bands) { ctx.fillStyle = sk.band[ci]; ctx.beginPath(); ctx.moveTo(x + c0 + SP.k * (lo - y), lo); ctx.lineTo(x + c1 + SP.k * (lo - y), lo); ctx.lineTo(x + c1 + SP.k * (hi - y), hi); ctx.lineTo(x + c0 + SP.k * (hi - y), hi); ctx.closePath(); ctx.fill(); }
+  // the antifouling and the boot-top
+  ctx.fillStyle = SH_RED; ctx.fillRect(l, lo, r - l, wl - bt / 2 - lo);
+  ctx.fillStyle = SH_BOOT; ctx.fillRect(l, wl - bt / 2, r - l, bt);
+  // plate seams: strakes along the sheer (1.1 m apart, down from the deck) and welded frames every 4 m
+  const lw2 = Math.max(lw * 0.45, 0.012), frames = [];
+  for (let fx = Math.ceil((H.x0 + 0.5) / 4) * 4; fx < H.x1 - 0.5; fx += 4) frames.push(x + fx);
+  ctx.lineWidth = lw2; ctx.strokeStyle = 'rgba(10,14,18,0.28)'; ctx.beginPath();
+  for (let k = 1; k < 8; k++) for (let i = 0; i < n; i++) { const yy = y + R[i].yd - k * 1.1; if (i) ctx.lineTo(x + R[i].x, yy); else ctx.moveTo(x + R[i].x, yy); }
+  for (const fx of frames) { ctx.moveTo(fx, lo); ctx.lineTo(fx, hi); }
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.beginPath(); // (each frame's lit lip)
+  for (const fx of frames) { ctx.moveTo(fx + lw2, wl + bt / 2); ctx.lineTo(fx + lw2, hi); }
+  ctx.stroke();
+  // the deck edge (a dark line along the sheer) and a rubbing strake under it
+  const sheer = (off, wd, col) => { ctx.lineWidth = wd; ctx.strokeStyle = col; ctx.beginPath(); for (let i = 0; i < n; i++) { const yy = y + R[i].yd - off; if (i) ctx.lineTo(x + R[i].x, yy); else ctx.moveTo(x + R[i].x, yy); } ctx.stroke(); };
+  const sk0 = Math.min(0.55, 0.12 + bt * 0.6);
+  sheer(sk0 + bt * 0.05, bt * 0.16, 'rgba(10,14,18,0.35)');
+  sheer(sk0, bt * 0.12, shTone(0.18));
+  sheer(0.03, Math.max(0.05, bt * 0.15), 'rgba(12,15,19,0.75)');
+  const k = bt / 0.4; // (fittings to the hull's scale: 1 on the M class)
+  // [WP16b] the hull's dressing (shHullDress, as 3D's): the knuckle line, her number on the bow (PartPaint.ship's, in the
+  // label patch's ink), no anchor on a stealth ship
+  const DR = shHullDress(d), VS = PartPaint.ship, stealth = !!(VS && VS.stealth);
+  if (DR.cut.knuckle && !stealth) { sheer(DR.cut.knuckle, Math.max(lw2 * 1.6, 0.03), 'rgba(255,255,255,0.13)'); sheer(DR.cut.knuckle + 0.04, lw2, 'rgba(10,14,18,0.22)'); }
+  const ink = stealth || p.skin === 'navyDark' ? '#3a3f44' : sk && sk.camo ? '#f0ecee' : sk && sk.band ? '#1e1e20' : '#f0ecee';
+  if (DR.num && VS && VS.no != null && !X) {
+    const N = DR.num, s = String(VS.no).replace(/[^0-9]/g, '');
+    ctx.fillStyle = ink; ctx.beginPath();
+    for (const Q of shTextQuads(s, N.h, N.sw).quads) Q.forEach(([u, v], i) => (i ? ctx.lineTo(x + N.x0 + u, y + N.y0 + v) : ctx.moveTo(x + N.x0 + u, y + N.y0 + v)));
+    ctx.fill('nonzero');
+  }
+  if (E.fore === 'closed' && !stealth) {
+    // the hawse pipe, a little aft of the stem and under the deck edge, and its anchor stowed in it
+    const yh = y + R[n - 1].yd - 0.75 * k, sx = shullStem(R, yh - y);
+    if (sx != null) {
+      const hx = x + sx - 1.1 * k;
+      ctx.beginPath(); ctx.ellipse(hx, yh, 0.26 * k, 0.19 * k, 0.2, 0, TAU); ctx.fillStyle = shTone(-0.25); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(hx, yh, 0.18 * k, 0.13 * k, 0.2, 0, TAU); ctx.fillStyle = '#0d0f12'; ctx.fill();
+      ctx.lineWidth = 0.07 * k; ctx.strokeStyle = '#2b2f34'; ctx.beginPath(); ctx.moveTo(hx, yh - 0.1 * k); ctx.lineTo(hx + 0.05 * k, yh - 0.62 * k); ctx.stroke(); // the anchor's shank
+      ctx.beginPath(); ctx.moveTo(hx - 0.22 * k, yh - 0.5 * k); ctx.quadraticCurveTo(hx + 0.05 * k, yh - 0.82 * k, hx + 0.3 * k, yh - 0.48 * k); ctx.stroke(); // and its flukes
+      ctx.lineWidth = lw2; ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.beginPath(); ctx.ellipse(hx, yh, 0.27 * k, 0.2 * k, 0.2, Math.PI * 0.9, Math.PI * 1.6); ctx.stroke();
+    }
+  }
+  // draft marks: short white bars every half metre up from the keel to a metre over the waterline, by the stem and the
+  // transom (longer ones at whole metres)
+  ctx.fillStyle = 'rgba(236,240,242,0.85)';
+  let ymin = Infinity;
+  for (const q of R) ymin = Math.min(ymin, q.yk);
+  for (let yy = Math.ceil(ymin * 2) / 2; yy <= H.wl + 1.01; yy += 0.5) {
+    const big = Math.abs(yy - Math.round(yy)) < 1e-6, kk = Math.min(k, 1.6), bw = (big ? 0.34 : 0.2) * kk, bh = 0.07 * kk;
+    if (E.fore === 'closed') { const sx = shullStem(R, yy + 0.06); if (sx != null) ctx.fillRect(x + sx - 0.45 * k - bw, y + yy, bw, bh); }
+    if (E.aft === 'closed' && yy > R[0].yk + 0.1) ctx.fillRect(l + 0.25 * k, y + yy, bw, bh);
+  }
+  if (E.aft === 'closed') { ctx.fillStyle = 'rgba(10,14,18,0.3)'; ctx.fillRect(l, lo, 0.12 * k, hi - lo); } // the transom's edge
+  if (E.fore === 'ramp') { // [WP5] the ramp across the fore end: its plate, ribs and the hinge at its foot
+    const RL = shRampLay(d), rx = x + RL.x, ry = y + RL.y;
+    ctx.fillStyle = shTone(-0.12); ctx.fillRect(rx - 0.35, ry, 0.35, RL.h);
+    ctx.fillStyle = 'rgba(10,14,18,0.35)'; for (let i = 1; i < 5; i++) ctx.fillRect(rx - 0.35, ry + (RL.h * i) / 5, 0.35, 0.05);
+    ctx.fillRect(rx - 0.38, ry, 0.05, RL.h);
+    ctx.beginPath(); ctx.arc(rx - 0.15, ry + 0.12, 0.09, 0, TAU); ctx.fillStyle = '#2b2f34'; ctx.fill();
+  }
+  if (S.step != null) { ctx.fillStyle = 'rgba(10,14,18,0.55)'; const sx = x + S.step; ctx.fillRect(sx - 0.03, lo, 0.06, wl - lo + 0.05); } // [WP5] (a planing step's edge)
+  ctx.restore();
+  if (S.tubes && !X) { // [WP5] a RIB's buoyancy tubes along the gunwale (shTubeLay), a lit top and their seams
+    const T = shTubeLay(d), path = () => { ctx.beginPath(); T.pts.forEach(([px, py], i) => (i ? ctx.lineTo(x + px, y + py) : ctx.moveTo(x + px, y + py))); };
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    path(); ctx.lineWidth = T.r * 2; ctx.strokeStyle = '#3b4046'; ctx.stroke();
+    path(); ctx.lineWidth = T.r * 0.5; ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.save(); ctx.translate(0, T.r * 0.45); ctx.stroke(); ctx.restore();
+    ctx.lineCap = 'butt'; ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    for (let i = 1; i < T.pts.length - 1; i += 6) { const [px, py] = T.pts[i]; ctx.fillRect(x + px - 0.02, y + py - T.r, 0.04, T.r * 2); }
+  }
+  ctx.globalAlpha = a0;
+  ctx.beginPath(); shullPath(ctx, p);
+  if (X) {
+    ctx.lineWidth = lw; ctx.strokeStyle = 'rgba(170,205,240,0.9)'; ctx.stroke();
+    ctx.save(); ctx.beginPath(); shullPath(ctx, p); ctx.clip(); ctx.setLineDash([lw * 4, lw * 3]); ctx.beginPath(); ctx.moveTo(l, wl); ctx.lineTo(r, wl); ctx.strokeStyle = 'rgba(80,170,255,0.9)'; ctx.stroke(); ctx.restore();
+    ctx.beginPath(); shullPath(ctx, p);
+  } else { ctx.lineWidth = lw; ctx.strokeStyle = 'rgba(8,11,16,0.9)'; ctx.stroke(); }
+  if (PartPaint.armour && d.armour) { const mm = p.mm != null ? p.mm : d.armour.mm; ctx.lineWidth = lw * 2.5; ctx.strokeStyle = gvMmColour(mm); ctx.stroke(); }
+  if (!X) shullDress2D(ctx, p, lw, DR, stealth, ink);
+}
+// [WP16b] a hull's side-visible dressing in 2D, from the numbers 3D hangs it by (shHullDress, shRailRuns) and culled as
+// there by the design's other parts (PartPaint.ship.parts, when the part is one of them; a part drawn alone, or turned,
+// shows its uncut runs): the rails (stanchions and lifelines along the sheer, both sides), a bow's bulwark, the deck
+// fittings seen from the side (bitts, fairleads, cleats, hatches, vents, the windlass), the transom's ensign staff and
+// stern light, and her name's letters seen edge on along the transom (a stealth ship: her hatches only)
+const SH_RAIL2D = new WeakMap();
+function shullDress2D(ctx, p, lw, D, stealth, ink) {
+  const d = p.def, VS = PartPaint.ship, own = !!(VS && Array.isArray(VS.parts) && VS.parts.includes(p) && !((p.rot || 0) & 3)), x = p.x, y = p.y, z = partZ(p);
+  let RR, others;
+  if (own) {
+    let c = SH_RAIL2D.get(VS);
+    if (!c) { const o = shDressBoxes(VS.parts); SH_RAIL2D.set(VS, (c = { rails: shRailRuns(VS.parts, () => stealth, o), others: o })); }
+    RR = c.rails.get(p) || []; others = c.others;
+  } else {
+    let c = SH_RAIL2D.get(d);
+    if (!c) { const q = { def: d, x: 0, y: 0, rot: 0 }; SH_RAIL2D.set(d, (c = { rails: shRailRuns([q], null).get(q) || [] })); }
+    RR = stealth ? [] : c.rails.map((r) => ({ ...r, st: r.st.map((s) => [s[0] + x, s[1] + y, s[2] + z, s[3]]), pts: r.pts.map((s) => [s[0] + x, s[1] + y, s[2] + z]) })); others = [];
+  }
+  const inBox = (f) => own && shBlocked(others, [x + f[0], x + f[1], y + f[4], y + f[5], z + f[2], z + f[3]]);
+  const steel = '#2b2f34', paint = shTone(-0.08), thin = Math.max(lw * 0.6, 0.035);
+  // the rails: the far side's first (a shade darker), then the near side's
+  for (const far of [true, false]) for (const { st, pts, n, h } of RR) {
+    if (!st.length || (st[0][2] < z) !== far) continue;
+    ctx.fillStyle = far ? shTone(-0.22) : paint;
+    for (const q of st) if (q[3]) ctx.fillRect(q[0] - 0.03, q[1], 0.06, h);
+    ctx.lineWidth = thin; ctx.strokeStyle = far ? shTone(-0.22) : paint; ctx.beginPath();
+    for (let m = 1; m <= n; m++) { const yy = (h * m) / n - (m === n ? 0.05 : 0); pts.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1] + yy) : ctx.moveTo(q[0], q[1] + yy))); }
+    ctx.stroke();
+  }
+  const H = shullOf(d);
+  // a bow's bulwark: a plate along the deck edge from its after end to the stem
+  if (D.bulwark && !stealth) {
+    const B = D.bulwark, R = H.rings.filter((r) => r.x >= B.x0 - 1e-6 && r.bd > 0.2);
+    // (a ring bay at a time, drawn where either side's stands: 3D's culling)
+    const bay = (i) => { const a = R[i], b = R[i + 1], z0 = Math.min(a.bd, b.bd) - 0.08, z1 = Math.max(a.bd, b.bd); return [-1, 1].some((s) => !inBox([a.x, b.x, s > 0 ? z0 : -z1, s > 0 ? z1 : -z0, Math.min(a.yd, b.yd), Math.max(a.yd, b.yd) + B.h])); };
+    ctx.fillStyle = shTone(0.04); ctx.lineWidth = thin; ctx.strokeStyle = 'rgba(10,14,18,0.6)';
+    for (let i = 0; i + 1 < R.length; i++) {
+      if (!bay(i)) continue;
+      const a = R[i], b = R[i + 1];
+      ctx.beginPath(); ctx.moveTo(x + a.x, y + a.yd); ctx.lineTo(x + b.x, y + b.yd); ctx.lineTo(x + b.x, y + b.yd + B.h); ctx.lineTo(x + a.x, y + a.yd + B.h); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x + a.x, y + a.yd + B.h); ctx.lineTo(x + b.x, y + b.yd + B.h); ctx.stroke();
+    }
+  }
+  // the deck's fittings, seen from the side
+  for (const it of D.items) {
+    if (stealth && it.k !== 'hatch') continue;
+    if (inBox(it.foot)) continue;
+    const f = it.foot, X0 = x + f[0], X1 = x + f[1], Y0 = y + f[4], Y1 = y + f[5], w = X1 - X0, hh = Y1 - Y0;
+    ctx.fillStyle = steel;
+    if (it.k === 'bitts') { ctx.fillRect(X0 + 0.1 * w, Y0, 0.8 * w, 0.06); for (const t of [0.25, 0.75]) ctx.fillRect(X0 + t * w - 0.09, Y0, 0.18, hh); }
+    else if (it.k === 'chock') { ctx.fillRect(X0, Y0, w, hh * 0.45); ctx.fillRect(X0, Y0 + hh * 0.75, w, hh * 0.25); }
+    else if (it.k === 'cleat') { ctx.fillRect(X0 + w * 0.3, Y0, w * 0.4, hh * 0.6); ctx.fillRect(X0, Y0 + hh * 0.6, w, hh * 0.4); }
+    else if (it.k === 'hatch') { ctx.fillStyle = shTone(-0.15); ctx.fillRect(X0, Y0, w, hh); }
+    else if (it.k === 'vent') { ctx.fillRect(x + it.x - 0.07, Y0, 0.14, hh * 0.7); ctx.beginPath(); ctx.ellipse(x + it.x, Y0 + hh * 0.72, w / 2, hh * 0.28, 0, 0, Math.PI); ctx.fill(); }
+    else if (it.k === 'windlass') { ctx.fillRect(X0 + 0.15 * w, Y0, 0.7 * w, hh * 0.15); ctx.beginPath(); ctx.arc(x + it.x, Y0 + hh * 0.55, Math.min(w, hh) * 0.32, 0, TAU); ctx.fill(); }
+  }
+  // the transom: the ensign staff and the stern light; her name seen edge on (its height in the label's ink)
+  const T = D.transom;
+  if (T && !stealth) {
+    if (!inBox([T.staff[0] - 0.1, T.staff[0] + 0.1, -0.1, 0.1, T.staff[1], T.staff[1] + 2.4])) { ctx.lineWidth = 0.045; ctx.strokeStyle = '#e8ecee'; ctx.beginPath(); ctx.moveTo(x + T.staff[0], y + T.staff[1]); ctx.lineTo(x + T.staff[0], y + T.staff[1] + 2.4); ctx.stroke(); }
+    if (!inBox([T.light[0] - 0.1, T.light[0] + 0.1, T.light[2] - 0.1, T.light[2] + 0.1, T.light[1], T.light[1] + 0.2])) { ctx.fillStyle = steel; ctx.fillRect(x + T.light[0] - 0.06, y + T.light[1], 0.12, 0.14); ctx.fillStyle = '#fff4d8'; ctx.fillRect(x + T.light[0] - 0.05, y + T.light[1] + 0.14, 0.1, 0.07); }
+  }
+  if (D.name && VS && VS.name && !((p.rot || 0) & 3)) {
+    const s = String(VS.name).toUpperCase().replace(/[^A-Z0-9 -]/g, '');
+    if (s.trim()) { const F = shNameFit(D.name, s); ctx.fillStyle = ink; ctx.fillRect(x + H.x0, y + F.y0, Math.max(0.05, lw), F.h); }
+  }
+}
+// ---- the slice's ship kit (gvKit's tkit styles, dispatched from there: SH_KIT): the wheelhouse (a deckhouse with a raked
+// front, windows round its upper half), the propeller (seen edge on: its hub, shaft and two blades) and the rudder (a
+// spade on its stock, the leading edge forward, under the waterline in antifouling red)
+// [WP5] the rest of the ships' kit (SH_KIT2: shKit2 and its plan and end views, after shKitEnd) joins them
+const SH_KIT2 = new Set(['bridgeL', 'console', 'house', 'shStealth', 'lattice', 'pole', 'funnel', 'helipad', 'hangar', 'outboard', 'waterjet', 'foil', 'foilAft',
+  'bulkhead', 'pump', 'ballast', 'locker', 'magazine', 'tdecoy']);
+const SH_KIT = new Set(['bridge', 'screw', 'rudder', ...SH_KIT2]);
+// the wheelhouse's side outline (part frame, convex, counter-clockwise): the raked windows at the front (+x)
+function shBridgePts(d) {
+  const w = d.w, h = d.h;
+  if (d.style === 'bridgeL') return [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h * 0.12], [w / 2 - w * 0.1, h / 2], [-w / 2, h / 2]]; // [WP5] (the big bridge: its pilot house raked over the operations room)
+  return [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, -h / 2 + h * 0.5], [w / 2 - w * 0.13, h / 2], [-w / 2, h / 2]];
+}
+// the rudder's blade (part frame): its leading edge (forward, +x), trailing edge, the blade's top and bottom; the stock
+// (at xs, radius rs) up from the blade's top; t, its thickness
+function shRudderLay(d) { const w = d.w, h = d.h; return { le: w / 2, te: -w / 2, top: h / 2 - Math.min(0.35, h * 0.2), bot: -h / 2, xs: w / 2 - w * 0.28, rs: Math.min(0.08, w * 0.06), t: d.depth || 0.15 }; }
+// n window panes from x0 to x1, y0 to y1 (frames between them, a glint across)
+function shWindows(ctx, x0, x1, y0, y1, n) {
+  const gw = (x1 - x0) / n, fr = Math.min(0.08, gw * 0.14);
+  for (let i = 0; i < n; i++) {
+    const a = x0 + gw * i + fr / 2, b = a + gw - fr;
+    let g = SH_GLASS;
+    if (!PartPaint.flat) { g = ctx.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, '#132430'); g.addColorStop(0.6, SH_GLASS); g.addColorStop(1, '#5b7f96'); }
+    ctx.fillStyle = g; ctx.fillRect(a, y0, b - a, y1 - y0);
+  }
+  ctx.fillStyle = 'rgba(200,230,255,0.22)';
+  ctx.beginPath(); ctx.moveTo(x0 + (x1 - x0) * 0.2, y1); ctx.lineTo(x0 + (x1 - x0) * 0.32, y1); ctx.lineTo(x0 + (x1 - x0) * 0.24, y0); ctx.lineTo(x0 + (x1 - x0) * 0.12, y0); ctx.closePath(); ctx.fill();
+}
+function shKit(ctx, p, lw) {
+  const d = p.def, x = p.x, y = p.y, w = d.w, h = d.h, l = x - w / 2, r = x + w / 2, b = y - h / 2, t = y + h / 2, st = d.style;
+  ctx.lineWidth = lw * 0.7; ctx.strokeStyle = GV_INK;
+  if (SH_KIT2.has(st)) { shKit2(ctx, p, lw); return; } // [WP5]
+  if (st === 'bridge') {
+    const P = shBridgePts(d).map(([u, v]) => [x + u, y + v]), sk = PartPaint.skin;
+    gvPoly(ctx, P); ctx.fillStyle = sk && (sk.camo || sk.paint) ? skinFill(ctx, l, r) : shBase(); ctx.fill();
+    ctx.save(); ctx.clip();
+    if (!PartPaint.flat) { const g = ctx.createLinearGradient(0, b, 0, t); g.addColorStop(0, 'rgba(0,0,0,0.18)'); g.addColorStop(1, 'rgba(255,255,255,0.1)'); ctx.fillStyle = g; ctx.fillRect(l, b, w, h); }
+    shLayArt(ctx, p, lw, 'side', x, y); // [WP16c] (from its layout, as the model)
+    ctx.restore();
+    ctx.lineWidth = lw * 0.7; ctx.strokeStyle = GV_INK; gvPoly(ctx, P); ctx.stroke();
+    return;
+  }
+  if (st === 'screw') { // seen edge on from the side: the shaft forward (+x), the boss, a blade up and a blade down
+    const R = h / 2, hb = Math.min(0.2, w * 0.32);
+    ctx.fillStyle = '#6b7178'; ctx.fillRect(x + w * 0.05, y - hb * 0.45, w * 0.45, hb * 0.9); ctx.strokeRect(x + w * 0.05, y - hb * 0.45, w * 0.45, hb * 0.9); // the shaft
+    let g = '#b08d57';
+    if (!PartPaint.flat) { g = ctx.createLinearGradient(x - w * 0.3, 0, x + w * 0.3, 0); g.addColorStop(0, '#7c6038'); g.addColorStop(0.5, '#d1ad6c'); g.addColorStop(1, '#8e6e40'); }
+    for (const s of [1, -1]) { // the blades, skewed back, bronze
+      ctx.beginPath(); ctx.moveTo(x + w * 0.16, y + s * hb * 0.6);
+      ctx.bezierCurveTo(x + w * 0.38, y + s * R * 0.45, x + w * 0.1, y + s * R * 0.95, x - w * 0.12, y + s * R * 0.97);
+      ctx.bezierCurveTo(x - w * 0.34, y + s * R * 0.8, x - w * 0.22, y + s * R * 0.3, x - w * 0.14, y + s * hb * 0.6); ctx.closePath();
+      ctx.fillStyle = g; ctx.fill(); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.ellipse(x - w * 0.02, y, w * 0.26, hb, 0, 0, TAU); ctx.fillStyle = '#a38250'; ctx.fill(); ctx.stroke(); // the boss
+    ctx.beginPath(); ctx.moveTo(x - w * 0.27, y - hb * 0.6); ctx.quadraticCurveTo(x - w * 0.5, y, x - w * 0.27, y + hb * 0.6); ctx.closePath(); ctx.fillStyle = '#8e6e40'; ctx.fill(); ctx.stroke(); // its cone
+    return;
+  }
+  if (st === 'rudder') {
+    const L = shRudderLay(d), yt = y + L.top, yb = y + L.bot;
+    ctx.fillStyle = '#5a5f66'; ctx.fillRect(x + L.xs - L.rs, yt - 0.02, L.rs * 2, t - yt + 0.02); ctx.strokeRect(x + L.xs - L.rs, yt - 0.02, L.rs * 2, t - yt + 0.02); // the stock
+    ctx.beginPath(); ctx.moveTo(x + L.le - w * 0.04, yt); ctx.lineTo(x + L.te, yt);
+    ctx.lineTo(x + L.te + w * 0.04, yb + h * 0.04); ctx.quadraticCurveTo(x + L.te + w * 0.06, yb, x + L.te + w * 0.16, yb);
+    ctx.lineTo(x + L.le - w * 0.18, yb); ctx.quadraticCurveTo(x + L.le, yb, x + L.le, yb + h * 0.12); ctx.lineTo(x + L.le, yt - h * 0.06);
+    ctx.quadraticCurveTo(x + L.le, yt, x + L.le - w * 0.04, yt); ctx.closePath();
+    ctx.fillStyle = SH_RED; ctx.fill(); ctx.stroke();
+    ctx.lineWidth = lw * 0.5; ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.moveTo(x + L.xs, yt); ctx.lineTo(x + L.xs, yb + h * 0.05); ctx.stroke(); // the stock inside it
+    ctx.fillStyle = shTone(-0.1); ctx.fillRect(x + L.xs - L.rs * 2, yt - 0.01, L.rs * 4, 0.06); // its collar
+  }
+}
+// the wheelhouse's roof (gvPlan, from above: x along, z across) and its ends (gvEnd: end 1 the front, with the windows
+// across it; -1 the back, a door and portholes); the propeller and rudder are not plated (no other views)
+function shKitPlan(ctx, p, lw) {
+  const d = p.def, w = d.w, D = d.depth || w, l = -w / 2, r = w / 2, n = -D / 2, f = D / 2;
+  ctx.fillStyle = shBase(); ctx.fillRect(l - 0.2, n - 0.2, w + 0.4, D + 0.4);
+  if (SH_KIT2.has(d.style)) { shKit2Plan(ctx, p, lw); return; } // [WP5]
+  if (d.style === 'bridge') shLayArt(ctx, p, lw, 'plan'); // [WP16c] (from its layout, as the model)
+}
+function shKitEnd(ctx, p, lw, end) {
+  const d = p.def, w = d.w, h = d.h, D = d.depth || w, n = -D / 2, f = D / 2, b = -h / 2, t = h / 2;
+  ctx.fillStyle = shBase(); ctx.fillRect(n - 0.2, b - 0.2, D + 0.4, h + 0.4);
+  if (SH_KIT2.has(d.style)) { shKit2End(ctx, p, lw, end); return; } // [WP5]
+  if (d.style !== 'bridge') return;
+  if (!PartPaint.flat) { const g = ctx.createLinearGradient(0, b, 0, t); g.addColorStop(0, 'rgba(0,0,0,0.18)'); g.addColorStop(1, 'rgba(255,255,255,0.1)'); ctx.fillStyle = g; ctx.fillRect(n, b, D, h); }
+  shLayArt(ctx, p, lw, end > 0 ? 'fore' : 'aft'); // [WP16c] (from its layout, as the model)
+}
+
+// ==== ships: the rest of the kit's art [WP5] (SH_KIT2: superstructure, masts, the funnel, the helicopter deck and hangar,
+// outboards, waterjets, hydrofoils and what goes inside a hull) ====
+// Each is a side view in its part's box (x forward, y up), its plan and end views for a plated part's 3D texture after it.
+// The numbers the 3D models are built from (parts3d shipKit) are here too, so the 2D art and the models agree.
+// A plated part's side outline (part frame, convex, counter-clockwise): the 3D prism's (parts3d) and the art's
+function shKitPts(d) {
+  const w = d.w, h = d.h, st = d.style;
+  if (st === 'bridge' || st === 'bridgeL') return shBridgePts(d);
+  if (st === 'console') return [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h * 0.1], [-w * 0.1, h * 0.2], [-w / 2, h * 0.2]]; // (its body: the windscreen above is glass)
+  if (st === 'shStealth') return [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2 - w * 0.12, h / 2], [-w / 2 + w * 0.05, h / 2]]; // (faceted: both ends slanted)
+  if (st === 'funnel') return [[-w * 0.4, -h / 2], [w * 0.5, -h / 2], [w * 0.4, h / 2], [-w * 0.5, h / 2]]; // (raked aft)
+  return [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]];
+}
+// An outboard (part frame): the cowl on top, its clamp at the front (+x, on the transom), the leg down to the gearcase and
+// the propeller behind it at the bottom; it swings about the clamp's vertical axis (x = cl)
+function shOutboardLay(d) {
+  const w = d.w, h = d.h, R = d.screw ? d.screw.D / 2 : 0.18;
+  return { cl: w / 2 - w * 0.12, cowl: { x0: -w / 2 + 0.02, x1: w / 2 - 0.02, y0: h / 2 - h * 0.3, y1: h / 2 }, leg: { x0: -w * 0.08, x1: w * 0.22, y0: -h / 2 + R * 2 * 0.55, y1: h / 2 - h * 0.3 },
+    plate: { x0: -w * 0.28, x1: w * 0.3, y: -h / 2 + R * 2 + 0.1 }, hub: { x: -w * 0.12, y: -h / 2 + R, r: Math.min(0.07, R * 0.35), R }, z: d.depth / 2 };
+}
+// A waterjet (part frame): its duct along x, the intake's lip under the front, the nozzle at the back (it swings about
+// y at xn, p.rud) and the reversing bucket over it
+function shJetLay(d) {
+  const w = d.w, h = d.h, R = Math.min(h, d.depth) / 2;
+  return { R, xn: -w / 2 + w * 0.22, duct: { x0: -w / 2 + w * 0.22, x1: w / 2, r: R * 0.82 }, noz: { x0: -w / 2, r0: R * 0.45, r1: R * 0.62 }, lip: { x0: w * 0.1, x1: w / 2, y: -R } };
+}
+// A hydrofoil (part frame): struts down from the top to the foil, which spans the part's depth at foil.y; foilAft has two
+// struts near its tips and a pod at each foot (the waterjets' intakes)
+function shFoilLay(d) {
+  const w = d.w, h = d.h, D = d.depth, f = d.foil || {}, c = Math.min(f.chord || w * 0.6, w * 0.95), yf = clamp(f.y != null ? f.y : -h / 2 + 0.2, -h / 2 + c * 0.1, h / 2);
+  const two = d.style === 'foilAft', zs = two ? [-(D / 2 - D * 0.18), D / 2 - D * 0.18] : [0];
+  return { c, yf, t: c * 0.12, span: D / 2, sc: Math.min(w * 0.8, c * 0.8), st: Math.max(0.08, c * 0.09), zs, top: h / 2, pod: two ? { r: Math.max(0.05, Math.min(c * 0.18, yf + h / 2 - 0.01)), x0: -w / 2 + 0.05, x1: w / 2 - 0.05 } : null };
+}
+// A lattice mast (part frame): four legs tapering from the base to the top, braced, and a platform at the top
+function shLatticeLay(d) { const w = d.w, h = d.h, D = d.depth; return { b: [w / 2 - 0.1, D / 2 - 0.1], t: [w * 0.18, D * 0.18], y0: -h / 2, y1: h / 2 - 0.5, plat: { y: h / 2 - 0.5, th: 0.12, r: Math.min(w, D) * 0.42 }, bays: Math.max(3, Math.round(h / 2.2)), r: Math.min(0.09, w * 0.03) }; }
+// a foil section's half-thickness at u (0 the leading edge, 1 the trailing), for a thickness t (NACA 00xx)
+function shFoilT(u, t) { return 0.5 * t * 5 * (0.2969 * Math.sqrt(u) - 0.126 * u - 0.3516 * u * u + 0.2843 * u ** 3 - 0.1015 * u ** 4); }
+// [WP16c] Where every fitting of a superstructure part goes, read by its 3D model (parts3d shipKit) and its 2D side, plan
+// and end views alike, so the two agree: the body (levels: [y, fore, aft, port, stbd] insets of its walls from the box's
+// faces, linear between; ch: its plan corners chamfered; the roof: a slab at the box top, th thick, e its eave's inset),
+// and items on its faces (f: 'fore' +x, 'aft' -x, 'port' -z, 'stbd' +z; a: along the face, x on a side, z on an end; b:
+// up, y): windows (a0..a1, b0..b1, panes, visor), portholes (r), doors (w, h from b), louvred vents, raft alcoves (n
+// canisters along it, rows high), ladders (to h), array faces (aegis), sidelights; notches (open boxes cut from the roof's
+// corners: x0..x1, z0..z1 from y0 up), the boat bay (bay), the far silhouette. ctx: the part's context (stealth, aegis, nb,
+// bay; none: a part on its own). Looks only: nothing the simulation reads.
+const SHK_NB = { fore: 1, aft: 2, port: 4, stbd: 8 };
+function shKitLay(d, ctx) {
+  const c = ctx || {}, w = d.w, h = d.h, D = d.depth || w, st = d.style, X = w / 2, Y = h / 2, Z = D / 2, nb = c.nb | 0, free = (f) => !(nb & SHK_NB[f]);
+  const L = { w, h, D, items: [], notches: [], bay: null, decks: [], panel: 2.4 };
+  const both = (it) => { L.items.push({ ...it, f: 'stbd' }, { ...it, f: 'port' }); }; // (a pair on both sides, the same a along x)
+  const add = (...its) => L.items.push(...its);
+  const lean = !!(c.aegis || c.stealth) && st !== 'bridge'; // (§3.3: an area-defence or stealth ship's walls lean in above a plain lower band, the top 0.3 m further in)
+  if (st === 'bridge') { // the Wheelhouse: a reverse-raked front (the window band leaning out at its top), a notch for the searchlight and horn
+    const e = 0.15, th = 0.2, yw = Y - th, ys = 0.05 - Y * 0.1;
+    L.e = e; L.roof = { th, e: 0 }; L.panel = 1.7;
+    L.levels = [[-Y, 0.38, 0.2, e, e], [ys, 0.38, 0.2, e, e], [yw, 0.12, 0.2, e, e]]; // (aft 0.2 in: the ladder up it within the box)
+    L.decks = [ys];
+    add({ k: 'win', f: 'fore', a0: -Z + 0.75, a1: Z - 0.75, b0: ys + 0.12, b1: yw - 0.12, panes: 7, wipers: 3 });
+    both({ k: 'win', a0: X - 2.0, a1: X - 0.6, b0: ys + 0.12, b1: yw - 0.12, panes: 3 });
+    both({ k: 'port', a: -X + 1.6, b: -Y * 0.2, r: 0.2 });
+    if (free('stbd')) add({ k: 'door', f: 'stbd', a: -X + 0.75, w: 0.8, h: 1.9 });
+    if (free('port')) add({ k: 'door', f: 'port', a: -X + 0.75, w: 0.8, h: 1.9 });
+    add({ k: 'port', f: 'aft', a: -Z * 0.5, b: Y * 0.3, r: 0.2 }, { k: 'port', f: 'aft', a: Z * 0.5, b: Y * 0.3, r: 0.2 });
+    if (free('aft')) add({ k: 'ladder', f: 'aft', a: Z - 0.75, h: h - th });
+    add({ k: 'light', f: 'stbd', a: X - 0.35, b: yw - 0.4, rgb: 'green' }, { k: 'light', f: 'port', a: X - 0.35, b: yw - 0.4, rgb: 'red' });
+    L.notches.push({ x0: X - 0.6, x1: X, z0: Z - 0.6, z1: Z, y0: Y - 0.62, cover: true, kit: ['searchlight', 'horn'] }); // (cover: the roof runs on over it, so a part may stand there)
+    L.far = { band: [ys, yw, 'win'] };
+  } else if (st === 'bridgeL') { // the Bridge: the operations deck below, the pilot house above (wings enclosed to the sides), open wing platforms aft
+    const e = 0.2, th = 0.25, yw = Y - th, yd = -Y + 3.2, ln = lean ? 0.25 : 0; // (leaning 0.25 m: the window band's back still within 0.5 m of the box face)
+    L.e = e; L.roof = { th, e: ln ? 0.25 : 0 }; L.ch = ln ? 0.5 : 0; L.decks = [yd];
+    L.levels = ln ? [[-Y, e, e, e, e], [-Y + 2, e, e, e, e], [yw, e + ln, e + ln, e + ln, e + ln]] : [[-Y, e, e, e, e], [yd + 0.9, e, e, e, e], [yw, e + 0.3, e, e, e]];
+    const b0 = ln ? Y - 1.6 : yd + 1.3, b1 = ln ? Y - 0.7 : yw - 0.45;
+    add({ k: 'win', f: 'fore', a0: -Z + (ln ? 1.4 : 0.9), a1: Z - (ln ? 1.4 : 0.9), b0, b1, panes: 10 });
+    both({ k: 'win', a0: X - 4.4, a1: X - 0.8, b0, b1, panes: 4 });
+    for (const a of [-X + 3.0, -X + 4.3, -X + 5.6]) both({ k: 'port', a, b: -Y + 1.6, r: 0.2 });
+    for (const s of ['stbd', 'port']) if (free(s)) { add({ k: 'door', f: s, a: -X + 1.4, w: 0.8, h: 1.9 }); add({ k: 'rafts', f: s, a0: X - 4.0, a1: X - 0.6, b0: -Y + 0.3, n: 2, rows: ln ? 1 : 2 }); }
+    if (free('aft')) { add({ k: 'door', f: 'aft', a: 0, w: 0.9, h: 1.9 }); add({ k: 'ladder', f: 'aft', a: Z - 1.6, h: yd + Y }); }
+    if (!ln) for (const a of [-Z + 2, -Z + 3.5, Z - 3.5, Z - 2]) add({ k: 'port', f: 'fore', a, b: -Y + 1.9, r: 0.2 });
+    if (c.aegis) for (const f of ['fore', 'aft']) for (const s of [-1, 1]) add({ k: 'array', f, a: s * (Z - 2.75), b: -Y + 3.6, r: 1.55 }); // (§3.3: four octagonal array faces, the front and rear corners)
+    add({ k: 'light', f: 'stbd', a: X - 0.5, b: b1 + 0.1, rgb: 'green' }, { k: 'light', f: 'port', a: X - 0.5, b: b1 + 0.1, rgb: 'red' });
+    if (!ln) for (const s of [-1, 1]) L.notches.push({ x0: -X, x1: -X + 2, z0: s > 0 ? Z - 0.6 : -Z, z1: s > 0 ? Z : -Z + 0.6, y0: yd, bulwark: 1.0, cover: true, kit: ['searchlight', 'pelorus'] }); // (cover: the roof runs on over the wing)
+    L.far = { band: [b0, b1, 'win'], step: yd };
+  } else if (st === 'house' || st === 'hangar') { // the Deckhouse (with the boat bays when bay) and the Helicopter Hangar (its roller door aft)
+    const e = 0.2, ef = 0.1, th = 0.25, yw = Y - th, hg = st === 'hangar', ln = lean ? 0.25 : 0, yl = -Y + 2.5; // (the end walls 0.1 m in: each side seen whole to its ends from beside her, with the boat bay's open half; the sides 0.2 m, room for their louvres and ladders)
+    L.e = e; L.roof = { th, e: ln ? 0.25 : 0 }; L.ch = ln ? 0.3 : 0;
+    L.levels = ln ? [[-Y, ef, ef, e, e], [yl, ef, ef, e, e], [yw, ef + ln, ef + ln, e + ln, e + ln]] : [[-Y, ef, ef, e, e], [yw, ef, ef, e, e]];
+    if (hg) {
+      add({ k: 'roller', f: 'aft', a0: -Z + 0.9, a1: Z - 0.9, b1: (ln ? yl : yw) - 0.5 });
+      if (free('fore')) add({ k: 'door', f: 'fore', a: Z - 1.6, w: 0.8, h: 1.9 });
+      let lad = !ln; // (one ladder up to the roof, on the first free side)
+      for (const s of ['stbd', 'port']) {
+        if (free(s)) { add({ k: 'door', f: s, a: -X + 1.6, w: 0.8, h: 1.9 }); add({ k: 'rafts', f: s, a0: X - 4.2, a1: X - 0.8, b0: -Y + 0.3, n: 2, rows: 2 }); if (lad) { add({ k: 'ladder', f: s, a: -X + 0.6, h: yw + Y }); lad = false; } }
+        add({ k: 'louvre', f: s, a: 0.4, b: -Y + 1.2, w: 1.2, h: 0.9 });
+        if (!ln) for (const a of [-X + 3.4, -X + 4.6]) add({ k: 'port', f: s, a, b: Y - 1.6, r: 0.2 });
+      }
+    } else {
+      const bay = !!c.bay;
+      if (bay) L.bay = { x0: -3, x1: 3, y1: -Y + 2.4, dz: 2.15 }; // (2.15 m into a wall 0.2 m in: its back 2.35 m from the box face)
+      for (const s of ['stbd', 'port']) {
+        if (!ln) for (let i = 0; i < 5; i++) { const a = -X + 1.4 + i * 1.6; if (!bay || a < -3.3 || a > 3.3) add({ k: 'port', f: s, a, b: Y - 1.5, r: 0.2 }); }
+        add({ k: 'louvre', f: s, a: bay ? X - 2.2 : -3.6, b: -Y + 1.2, w: 1.0, h: 0.8 }, { k: 'louvre', f: s, a: bay ? -X + 2.6 : -2.4, b: -Y + 1.2, w: 1.0, h: 0.8 });
+        if (free(s)) {
+          add({ k: 'door', f: s, a: bay ? X - 3.8 : -X + 2.2, w: 0.8, h: 1.9 });
+          if (!bay) add({ k: 'rafts', f: s, a0: -1.7, a1: 1.7, b0: -Y + 0.3, n: 2, rows: 2 }); // (§3.2: four canisters a side)
+          if (bay) add({ k: 'davit', f: s, a: 0 });
+        }
+      }
+      let lad = !ln; // (one ladder up to the roof: aft if it can, at that end on the side beside it, the ends' walls standing too near the box for one)
+      for (const f of ['aft', 'fore']) if (free(f)) { // (a door in each free end)
+        const sd = f === 'fore' ? 'stbd' : 'port';
+        add({ k: 'door', f, a: f === 'fore' ? 2.4 : -2.4, w: 0.8, h: 1.9 });
+        if (lad && free(sd)) { add({ k: 'ladder', f: sd, a: f === 'fore' ? X - 0.6 : -X + 0.6, h: yw + Y }); lad = false; }
+      }
+    }
+    L.far = {};
+  } else if (st === 'shStealth') { // the Stealth Superstructure: facets about a knuckle, a raked front with the flush window band
+    const k = 0.45, yk = -Y + h * 0.45, e = 0.05;
+    L.facets = { k, yk, rake: 0.45 }; L.e = e; L.roof = { th: 0, e: 0 };
+    L.levels = [[-Y, e, e, k, k], [yk, e + 0.45 * 0.45, e, e, e], [Y, e + 0.45, k, k, k]]; // (fore raked 0.45 m over its height; aft plain to the knuckle; the sides out to it and in above)
+    L.band = { y0: Y - 1.55, y1: Y - 0.7 }; // (the flush window band across the front facet and round the front of each side)
+    for (const s of ['stbd', 'port']) for (const a of [-X + 3, X - 9]) add({ k: 'flushDoor', f: s, a, w: 0.9, h: 1.9 });
+    add({ k: 'flushDoor', f: 'aft', a: 0, w: 1.0, h: 1.9 });
+    L.panel = 3;
+    L.far = {};
+  } else if (st === 'funnel') { // the Funnel: a casing tapering 6 % to a raked top, two uptakes standing out of it, louvred intakes, the black cap
+    const tp = 0.06, rake = 0.45;
+    L.funnel = { tp, rake, cap: 0.8, ups: [[-w * 0.17, 0, Math.min(0.55, D * 0.15)], [w * 0.17, 0, Math.min(0.48, D * 0.13)]], lip: 0.5 };
+    both({ k: 'grille', a: 0.3, b: -Y + 1.6, w: 1.6, h: 1.4 });
+    add({ k: 'ladder', f: 'aft', a: D * 0.25, h: h - 0.9 });
+    L.far = { top: 0.8 };
+  } else if (st === 'helipad') { // the Helicopter Deck: the slab, its markings (the landing circle, line-up line, edge line), nets and lights
+    const dk = d.deck || { hl: w / 2 - 0.5, hw: Z - 0.5 }, R = Math.min(dk.hl, dk.hw) * 0.62;
+    L.pad = { hw: dk.hw, hl: dk.hl, circle: { x: 0, r: R, t: 0.4 }, lineUp: { t: 0.4 }, edge: { inset: 0.3, t: 0.4 }, groove: { x0: -R * 0.9, x1: R * 0.9, w: 0.35, d: 0.06 }, net: { z0: dk.hw, z1: Z, drop: 0.3 }, lights: Math.max(4, Math.round(w / 2.2)) };
+    L.far = {};
+  } else if (st === 'console') { // the Helm Console: its body, a curved windscreen, the wheel, a binnacle, a leaning post, a pintle post to its top
+    L.con = { body: [-X + 0.02, X - 0.06, -Y, -Y + 0.92], dash: 0.22, screen: { x: X - 0.06, y0: -Y + 0.92, y1: Y - 0.03, rake: 0.18 }, post: { x: 0, r: 0.05 }, lean: -X + 0.18, seat: true };
+    L.far = {};
+  } else if (st === 'lattice') { // the Lattice Mast: a truss raked aft (or, aegis, a raked tripod), platforms, yards, domes, a top block
+    const aeg = !!c.aegis;
+    L.mast = { tripod: aeg, foot: [X - 0.12, Z - 0.12], top: [0.38, 0.38], rake: 0.35, y0: -Y, y1: Y - 0.45, r: 0.07, plat: [{ y: -Y + h * 0.52, r: 1.1 }], yard: { y: -Y + h * 0.7, half: Z - 0.06 }, domes: [{ z: -Z + 0.35, y: -Y + h * 0.52 + 0.4, r: 0.26 }, { z: Z - 0.35, y: -Y + h * 0.52 + 0.4, r: 0.26 }], block: { y0: Y - 0.45, y1: Y, hx: 1.2, hz: 0.6 }, soot: 1.5 };
+    L.far = { top: 1.5 };
+  } else if (st === 'pole') { // the Pole Mast: a tapered pole, a yard with its lights, a top bracket with a gearbox block
+    L.mast = { pole: true, r0: w * 0.24, r1: w * 0.11, y0: -Y, y1: Y - 0.3, yard: { y: -Y + h * 0.62, half: Z - 0.04 }, block: { y0: Y - 0.3, y1: Y, hx: w * 0.42, hz: Z - 0.02 }, soot: 0.6 };
+    L.far = { top: 0.6 };
+  } else if (st === 'tdecoy') { // the Torpedo Decoy: its winch drum on a frame, a sheave over the stern and the towed body in its cradle
+    L.tdec = { frame: [-X, -X + w * 0.48], drum: { x: -X + w * 0.24, r: Math.min(Y * 0.7, 0.2), half: Z - 0.08 }, body: { x0: -X + w * 0.52, x1: X - 0.05, r: Math.min(0.13, Y * 0.42) }, sheave: { x: X - 0.12, r: 0.12 } };
+    L.far = {};
+  } else if (st === 'screw') {
+    L.screw = { n: d.type === 'screwS' ? 3 : d.type === 'screwL' ? 5 : 4, skew: 0.55, rake: 0.08, hub: Math.min(0.22, w * 0.3) * (d.type === 'screwL' ? 1.6 : 1) };
+  }
+  return L;
+}
+// [WP16c] a building's 2D art from its layout (shKitLay, as its 3D model is built): view 'side' (seen from starboard, at the
+// part's place x, y: the starboard face's items, the boat bay, the decks' mouldings, the notches, the roof's edge), 'fore'
+// and 'aft' (gvEnd's frame: z across, y up, about 0: that end's items) and 'plan' (gvPlan's: the roof, its walkway inset,
+// the notches and chamfers, a rail line 0.15 m in). The part's context is the design's (PartPaint.ship), so its doors,
+// rafts and boat bay are where the model has them.
+const SH_LAY_ART = new Set(['bridge', 'bridgeL', 'house', 'hangar', 'shStealth']);
+function shLayArt(ctx, p, lw, view, x = 0, y = 0) {
+  const d = p.def, sp = PartPaint.ship, c = sp ? { stealth: sp.stealth, aegis: sp.aegis, ...(sp.of ? sp.of(p) : {}) } : null;
+  const L = shKitLay(d, c), X = d.w / 2, Y = d.h / 2, Z = L.D / 2, f = view === 'side' ? 'stbd' : view, th = (L.roof && L.roof.th) || 0;
+  const rect = (x0, y0, w, h, fill, ink) => { ctx.fillStyle = fill; ctx.fillRect(x0, y0, w, h); if (ink) { ctx.lineWidth = lw * 0.6; ctx.strokeStyle = GV_INK; ctx.strokeRect(x0, y0, w, h); } };
+  const port = (px, py, rr) => { ctx.beginPath(); ctx.arc(px, py, rr, 0, TAU); ctx.fillStyle = SH_GLASS; ctx.fill(); ctx.lineWidth = Math.max(lw * 0.6, rr * 0.25); ctx.strokeStyle = shTone(-0.35); ctx.stroke(); };
+  if (view === 'plan') {
+    const e = (L.roof && L.roof.e) || 0, ch = L.ch || 0, R = (q) => [[-X + q, -Z + q + ch], [-X + q + ch, -Z + q], [X - q - ch, -Z + q], [X - q, -Z + q + ch], [X - q, Z - q - ch], [X - q - ch, Z - q], [-X + q + ch, Z - q], [-X + q, Z - q - ch]];
+    gvPoly(ctx, R(e)); ctx.fillStyle = shTone(-0.28); ctx.fill();
+    gvPoly(ctx, R(e + 0.15)); ctx.fillStyle = SH_DECK; ctx.fill();
+    ctx.lineWidth = Math.max(lw * 0.6, 0.04); ctx.strokeStyle = shTone(-0.4); gvPoly(ctx, R(e + 0.15)); ctx.stroke(); // (the roof's rail)
+    for (const q of L.notches) if (!q.cover) rect(q.x0, q.z0, q.x1 - q.x0, q.z1 - q.z0, shTone(-0.45));
+    return;
+  }
+  // the decks' mouldings and the roof's edge
+  const ax = (a) => (view === 'side' ? x + a : a);
+  if (view === 'side') {
+    for (const yd of L.decks) rect(x - X, y + yd - 0.04, 2 * X, 0.08, shTone(-0.12));
+    if (th) rect(x - X, y + Y - th, 2 * X, th, shTone(-0.32));
+    for (const q of L.notches) if (q.z1 >= Z - 1e-6) rect(x + q.x0, y + q.y0, q.x1 - q.x0, Y - th - q.y0, shTone(-0.4)); // (a corner notch on this side: a dark alcove)
+    if (L.band) { ctx.fillStyle = '#1a2229'; ctx.fillRect(x + X - 6, y + L.band.y0, 4.8, L.band.y1 - L.band.y0); }
+    if (L.bay) { // the boat bay: its dark recess and the boat in it, the hull in its lower half to the face
+      const B = L.bay;
+      rect(x + B.x0, y - Y, B.x1 - B.x0, B.y1 + Y, shTone(-0.42));
+      ctx.fillStyle = '#e9e6dc'; ctx.beginPath(); ctx.moveTo(x - 2.8, y - Y + 0.25); ctx.lineTo(x + 1.7, y - Y + 0.05); ctx.lineTo(x + 2.8, y - Y + 0.6); ctx.lineTo(x + 2.8, y - Y + 0.8); ctx.lineTo(x - 2.8, y - Y + 0.8); ctx.closePath(); ctx.fill();
+      rect(x - 2.8, y - Y + 0.8, 5.6, 0.4, '#d9682e');
+    }
+  } else { if (th) rect(-Z, Y - th, 2 * Z, th, shTone(-0.32)); if (L.band && view === 'fore') rect(-Z + 0.8, L.band.y0, 2 * Z - 1.6, L.band.y1 - L.band.y0, '#1a2229'); } // (the stealth front's flush window band)
+  for (const it of L.items) {
+    if (it.f !== f) continue;
+    const k = it.k;
+    if (k === 'win') { shWindows(ctx, ax(it.a0), ax(it.a1), y + it.b0, y + it.b1, it.panes); ctx.lineWidth = lw * 0.6; ctx.strokeStyle = GV_INK; ctx.strokeRect(ax(it.a0), y + it.b0, it.a1 - it.a0, it.b1 - it.b0); }
+    else if (k === 'port') port(ax(it.a), y + it.b, it.r);
+    else if (k === 'door' || k === 'flushDoor') { rect(ax(it.a) - it.w / 2, y - Y + 0.05, it.w, it.h, shTone(k === 'door' ? -0.2 : -0.08), true); if (k === 'door') rect(ax(it.a) + it.w * 0.28, y - Y + 0.05 + it.h * 0.45, 0.05, 0.12, '#20262b'); }
+    else if (k === 'ladder') { ctx.lineWidth = Math.max(lw, 0.04); ctx.strokeStyle = shTone(-0.3); ctx.beginPath(); for (const s of [-0.225, 0.225]) { ctx.moveTo(ax(it.a) + s, y - Y); ctx.lineTo(ax(it.a) + s, y - Y + it.h); } for (let yy = 0.3; yy < it.h; yy += 0.3) { ctx.moveTo(ax(it.a) - 0.225, y - Y + yy); ctx.lineTo(ax(it.a) + 0.225, y - Y + yy); } ctx.stroke(); }
+    else if (k === 'light') rect(ax(it.a) - 0.1, y + it.b - 0.08, 0.2, 0.16, it.rgb === 'red' ? '#c8322a' : it.rgb === 'green' ? '#2f9e52' : '#f1e3a0');
+    else if (k === 'louvre' || k === 'grille') { rect(ax(it.a) - it.w / 2, y + it.b - it.h / 2, it.w, it.h, shTone(-0.25), true); ctx.lineWidth = lw * 0.5; ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); for (let yy = 0.12; yy < it.h; yy += 0.12) { ctx.moveTo(ax(it.a) - it.w / 2, y + it.b - it.h / 2 + yy); ctx.lineTo(ax(it.a) + it.w / 2, y + it.b - it.h / 2 + yy); } ctx.stroke(); }
+    else if (k === 'rafts') { const rows = it.rows, n = it.n, cw = (it.a1 - it.a0) / n; rect(ax(it.a0), y + it.b0, it.a1 - it.a0, rows * 0.75, shTone(-0.38)); for (let r = 0; r < rows; r++) for (let i = 0; i < n; i++) { const cx = ax(it.a0) + cw * (i + 0.5), cy = y + it.b0 + 0.375 + r * 0.75; rect(cx - cw * 0.42, cy - 0.3, cw * 0.84, 0.6, '#ece9df'); rect(cx - 0.12, cy - 0.3, 0.24, 0.6, '#e0742f'); } }
+    else if (k === 'davit') { ctx.lineWidth = Math.max(lw * 1.2, 0.08); ctx.strokeStyle = shTone(-0.45); ctx.beginPath(); for (const s of [-2.2, 2.2]) { ctx.moveTo(ax(it.a) + s, y + L.bay.y1 - 0.06); ctx.lineTo(ax(it.a) + s, y - Y + 1.25); } ctx.stroke(); }
+    else if (k === 'array') { ctx.beginPath(); for (let i = 0; i < 8; i++) { const a = ((i + 0.5) / 8) * TAU; ctx.lineTo(ax(it.a) + it.r * Math.cos(a), y + it.b + it.r * Math.sin(a)); } ctx.closePath(); ctx.fillStyle = '#5d646b'; ctx.fill(); ctx.lineWidth = lw * 0.6; ctx.strokeStyle = GV_INK; ctx.stroke(); }
+    else if (k === 'roller') { rect(ax(it.a0), y - Y + 0.05, it.a1 - it.a0, it.b1 + Y - 0.05, shTone(-0.15), true); ctx.lineWidth = lw * 0.5; ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); for (let yy = y - Y + 0.35; yy < y + it.b1; yy += 0.3) { ctx.moveTo(ax(it.a0), yy); ctx.lineTo(ax(it.a1), yy); } ctx.stroke(); }
+  }
+}
+// [WP16c] a building's wall inset from its box face f ('fore', 'aft', 'port', 'stbd') at height y (shKitLay's levels)
+function shKitInset(L, f, y) {
+  const V = L.levels, k = { fore: 1, aft: 2, port: 3, stbd: 4 }[f];
+  if (!V) return 0;
+  if (y <= V[0][0]) return V[0][k];
+  for (let i = 1; i < V.length; i++) if (y <= V[i][0]) { const t = (y - V[i - 1][0]) / (V[i][0] - V[i - 1][0] || 1); return V[i - 1][k] + (V[i][k] - V[i - 1][k]) * t; }
+  return V[V.length - 1][k];
+}
+function shKit2(ctx, p, lw) {
+  const d = p.def, x = p.x, y = p.y, w = d.w, h = d.h, l = x - w / 2, r = x + w / 2, b = y - h / 2, t = y + h / 2, st = d.style, sk = PartPaint.skin;
+  const paint = () => (sk && (sk.camo || sk.paint) ? skinFill(ctx, l, r) : shBase());
+  const lit = (P) => { if (PartPaint.flat) return; ctx.save(); gvPoly(ctx, P); ctx.clip(); const g = ctx.createLinearGradient(0, b, 0, t); g.addColorStop(0, 'rgba(0,0,0,0.18)'); g.addColorStop(1, 'rgba(255,255,255,0.1)'); ctx.fillStyle = g; ctx.fillRect(l, b, w, h); ctx.restore(); };
+  const ink = (a = 0.7) => { ctx.lineWidth = lw * a; ctx.strokeStyle = GV_INK; };
+  const port = (px, py, rr) => { ctx.beginPath(); ctx.arc(px, py, rr, 0, TAU); ctx.fillStyle = SH_GLASS; ctx.fill(); ctx.lineWidth = Math.max(lw * 0.6, rr * 0.25); ctx.strokeStyle = shTone(-0.35); ctx.stroke(); };
+  const door = (dx, dw, dh) => { ctx.fillStyle = shTone(-0.2); ctx.fillRect(dx, b + 0.05, dw, dh); ink(); ctx.strokeRect(dx, b + 0.05, dw, dh); ctx.fillStyle = '#20262b'; ctx.fillRect(dx + dw * 0.78, b + dh * 0.45, Math.min(0.05, dw * 0.1), Math.min(0.12, dh * 0.08)); };
+  const rail = (y0, x0, x1) => { ctx.lineWidth = Math.max(lw * 0.6, 0.025); ctx.strokeStyle = shTone(-0.3); ctx.beginPath(); ctx.moveTo(x0, y0 + 0.9); ctx.lineTo(x1, y0 + 0.9); ctx.moveTo(x0, y0 + 0.45); ctx.lineTo(x1, y0 + 0.45); for (let xx = x0; xx <= x1 + 1e-6; xx += 1.2) { ctx.moveTo(xx, y0); ctx.lineTo(xx, y0 + 0.9); } ctx.stroke(); };
+  const plated = (P, fn) => { gvPoly(ctx, P); ctx.fillStyle = paint(); ctx.fill(); lit(P); ctx.save(); gvPoly(ctx, P); ctx.clip(); fn(); ctx.restore(); ink(); gvPoly(ctx, P); ctx.stroke(); };
+  const P = shKitPts(d).map(([u, v]) => [x + u, y + v]);
+  switch (st) {
+    case 'bridgeL': plated(P, () => shLayArt(ctx, p, lw, 'side', x, y)); return; // [WP16c] (from its layout, as the model)
+    case 'console': {
+      plated(P, () => { ctx.fillStyle = shTone(-0.25); ctx.fillRect(l + w * 0.1, b + h * 0.1, w * 0.55, h * 0.35); ctx.fillStyle = '#1f2a33'; ctx.fillRect(l + w * 0.25, y + h * 0.02, w * 0.3, h * 0.12); }); // (a locker, the instruments)
+      ctx.fillStyle = 'rgba(150,200,230,0.45)'; ctx.beginPath(); ctx.moveTo(x + w * 0.08, y + h * 0.17); ctx.lineTo(x + w * 0.42, y + h * 0.08); ctx.lineTo(x + w * 0.12, t); ctx.lineTo(x - w * 0.12, t); ctx.closePath(); ctx.fill(); // the windscreen
+      ink(); ctx.stroke();
+      ctx.lineWidth = Math.max(lw, 0.035); ctx.strokeStyle = '#c9ced3'; ctx.beginPath(); ctx.moveTo(l + 0.03, y + h * 0.2); ctx.lineTo(l + 0.03, y - h * 0.05); ctx.moveTo(l + 0.03, y + h * 0.2); ctx.lineTo(x - w * 0.15, y + h * 0.2); ctx.stroke(); // a grab rail
+      ctx.beginPath(); ctx.arc(x - w * 0.02, y + h * 0.28, w * 0.09, 0, TAU); ctx.lineWidth = Math.max(lw, 0.03); ctx.strokeStyle = '#2b2f34'; ctx.stroke(); // the wheel
+      return;
+    }
+    case 'house': plated(P, () => shLayArt(ctx, p, lw, 'side', x, y)); return; // [WP16c] (from its layout, as the model)
+    case 'shStealth': plated(P, () => shLayArt(ctx, p, lw, 'side', x, y)); return; // [WP16c] (from its layout, as the model)
+    case 'funnel': plated(P, () => { // its casing, a louvre, the black top
+      ctx.fillStyle = 'rgba(0,0,0,0.12)'; for (let i = 0; i < 4; i++) ctx.fillRect(x - w * 0.2, b + h * (0.2 + i * 0.07), w * 0.35, h * 0.03);
+      ctx.fillStyle = '#16191c'; ctx.fillRect(l - w, t - h * 0.14, w * 3, h * 0.14);
+      ctx.fillStyle = shTone(-0.3); ctx.fillRect(l - w, t - h * 0.17, w * 3, h * 0.03);
+    }); return;
+    case 'helipad': { // the deck's edge: a safety net under it, lights along the rim
+      ctx.fillStyle = shTone(-0.35); ctx.fillRect(l, b, w, h); ink(); ctx.strokeRect(l, b, w, h);
+      ctx.fillStyle = 'rgba(30,34,38,0.6)'; ctx.fillRect(l, b, w, h * 0.35);
+      for (let i = 0; i < 8; i++) { ctx.fillStyle = i % 2 ? '#d9e6f2' : '#f1d36b'; ctx.fillRect(l + w * (0.05 + i * 0.128), t - h * 0.35, 0.18, h * 0.3); }
+      return;
+    }
+    case 'hangar': plated(P, () => shLayArt(ctx, p, lw, 'side', x, y)); return; // [WP16c] (from its layout, as the model)
+    case 'lattice': { // its legs from the side, the bracing between, the platform and its rail
+      const L = shLatticeLay(d), xa = (yy) => L.b[0] + ((L.t[0] - L.b[0]) * (yy - L.y0)) / (L.y1 - L.y0);
+      ctx.lineWidth = Math.max(lw * 1.4, L.r * 2); ctx.strokeStyle = shTone(-0.15); ctx.beginPath();
+      for (const s of [-1, 1]) { ctx.moveTo(x + s * L.b[0], y + L.y0); ctx.lineTo(x + s * L.t[0], y + L.y1); }
+      for (let i = 0; i <= L.bays; i++) { const yy = L.y0 + ((L.y1 - L.y0) * i) / L.bays; ctx.moveTo(x - xa(yy), y + yy); ctx.lineTo(x + xa(yy), y + yy); }
+      ctx.stroke();
+      ctx.lineWidth = Math.max(lw, L.r * 1.2); ctx.beginPath();
+      for (let i = 0; i < L.bays; i++) { const ya = L.y0 + ((L.y1 - L.y0) * i) / L.bays, yb = L.y0 + ((L.y1 - L.y0) * (i + 1)) / L.bays; ctx.moveTo(x - xa(ya), y + ya); ctx.lineTo(x + xa(yb), y + yb); ctx.moveTo(x + xa(ya), y + ya); ctx.lineTo(x - xa(yb), y + yb); }
+      ctx.stroke();
+      ctx.fillStyle = shTone(-0.25); ctx.fillRect(x - L.plat.r, y + L.plat.y, L.plat.r * 2, L.plat.th); ink(); ctx.strokeRect(x - L.plat.r, y + L.plat.y, L.plat.r * 2, L.plat.th);
+      rail(y + L.plat.y + L.plat.th - 0.5, x - L.plat.r, x + L.plat.r);
+      return;
+    }
+    case 'pole': { // a tapering pole, a yard across, its lights
+      ctx.fillStyle = shTone(-0.1); ctx.beginPath(); ctx.moveTo(x - w * 0.28, b); ctx.lineTo(x + w * 0.28, b); ctx.lineTo(x + w * 0.12, t - 0.15); ctx.lineTo(x - w * 0.12, t - 0.15); ctx.closePath(); ctx.fill(); ink(); ctx.stroke();
+      ctx.fillStyle = shTone(-0.3); ctx.fillRect(l, y + h * 0.18, w, 0.08); ctx.fillRect(x - w * 0.25, b, w * 0.5, 0.15);
+      ctx.fillStyle = '#ffefa8'; ctx.beginPath(); ctx.arc(x, t - 0.1, 0.08, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#e04b3a'; ctx.beginPath(); ctx.arc(l + 0.06, y + h * 0.18, 0.05, 0, TAU); ctx.fill(); ctx.fillStyle = '#3fd07a'; ctx.beginPath(); ctx.arc(r - 0.06, y + h * 0.18, 0.05, 0, TAU); ctx.fill();
+      return;
+    }
+    case 'outboard': { // seen from the side: the cowl, the clamp bracket at the front, the leg, the anti-ventilation plate, the propeller
+      const L = shOutboardLay(d), C = L.cowl, G = L.leg, Hb = L.hub;
+      ctx.fillStyle = '#3a3f45'; ctx.fillRect(x + L.cl - 0.04, y + G.y1 - 0.25, w / 2 - (L.cl - 0.04), 0.35); ctx.strokeRect(x + L.cl - 0.04, y + G.y1 - 0.25, w / 2 - (L.cl - 0.04), 0.35); // the clamp
+      ctx.fillStyle = '#2b2f34'; ctx.beginPath(); ctx.moveTo(x + G.x0, y + G.y1); ctx.lineTo(x + G.x1, y + G.y1); ctx.lineTo(x + G.x1 - 0.04, y + G.y0); ctx.lineTo(x + G.x0 + 0.02, y + G.y0); ctx.closePath(); ctx.fill(); ctx.stroke(); // the leg
+      ctx.fillRect(x + L.plate.x0, y + L.plate.y, L.plate.x1 - L.plate.x0, 0.04);
+      ctx.beginPath(); ctx.ellipse(x + (G.x0 + G.x1) / 2, y + Hb.y, (G.x1 - G.x0) * 0.75, Hb.r * 1.3, 0, 0, TAU); ctx.fill(); ctx.stroke(); // the gearcase
+      ctx.fillStyle = '#9aa1a8'; ctx.beginPath(); ctx.moveTo(x + Hb.x, y + Hb.y + Hb.R); ctx.quadraticCurveTo(x + Hb.x - 0.12, y + Hb.y, x + Hb.x, y + Hb.y - Hb.R); ctx.quadraticCurveTo(x + Hb.x + 0.05, y + Hb.y, x + Hb.x, y + Hb.y + Hb.R); ctx.fill(); ctx.stroke(); // the propeller, edge on
+      ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x + C.x0, y + C.y0, C.x1 - C.x0, C.y1 - C.y0, (C.y1 - C.y0) * 0.35); else ctx.rect(x + C.x0, y + C.y0, C.x1 - C.x0, C.y1 - C.y0);
+      ctx.fillStyle = sk ? paint() : '#20242a'; ctx.fill(); ctx.stroke(); // the cowl (black, unless painted)
+      ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(x + C.x0 + 0.05, y + C.y1 - (C.y1 - C.y0) * 0.35, (C.x1 - C.x0) * 0.6, 0.04);
+      ctx.fillStyle = '#d2a134'; ctx.fillRect(x + C.x0 + 0.08, y + C.y0 + (C.y1 - C.y0) * 0.4, (C.x1 - C.x0) * 0.35, 0.05); // its stripe
+      return;
+    }
+    case 'waterjet': { // its duct (the intake under the hull, ahead), the nozzle and the reversing bucket over it
+      const L = shJetLay(d), U = L.duct, N = L.noz;
+      ctx.fillStyle = '#5a6067'; ctx.fillRect(x + U.x0, y - U.r, U.x1 - U.x0, U.r * 2); ink(); ctx.strokeRect(x + U.x0, y - U.r, U.x1 - U.x0, U.r * 2);
+      ctx.fillStyle = '#2b2f34'; ctx.fillRect(x + L.lip.x0, y + L.lip.y, L.lip.x1 - L.lip.x0, 0.12); // the intake's grille
+      ctx.lineWidth = lw * 0.5; ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); for (let xx = x + L.lip.x0; xx < x + L.lip.x1; xx += 0.15) { ctx.moveTo(xx, y + L.lip.y); ctx.lineTo(xx, y + L.lip.y + 0.12); } ctx.stroke();
+      ctx.fillStyle = '#7d848b'; ctx.beginPath(); ctx.moveTo(x + U.x0, y - N.r1); ctx.lineTo(x + N.x0, y - N.r0); ctx.lineTo(x + N.x0, y + N.r0); ctx.lineTo(x + U.x0, y + N.r1); ctx.closePath(); ctx.fill(); ink(); ctx.stroke(); // the nozzle
+      ctx.fillStyle = '#4a5056'; ctx.beginPath(); ctx.moveTo(x + U.x0 + 0.1, y + U.r); ctx.quadraticCurveTo(x + N.x0 + 0.05, y + U.r, x + N.x0 + 0.05, y + N.r0 * 0.2); ctx.lineTo(x + N.x0 + 0.15, y + N.r0 * 0.2); ctx.quadraticCurveTo(x + N.x0 + 0.15, y + U.r * 0.8, x + U.x0 + 0.1, y + U.r * 0.75); ctx.closePath(); ctx.fill(); ctx.stroke(); // the bucket, raised
+      return;
+    }
+    case 'foil': case 'foilAft': { // a strut down to the foil (seen end on: its section, in antifouling); a pod at each foot
+      const L = shFoilLay(d);
+      ctx.fillStyle = '#5a6168'; ctx.beginPath(); ctx.moveTo(x + L.sc / 2, y + L.top); ctx.lineTo(x + L.sc / 2, y + L.yf); ctx.lineTo(x - L.sc / 2, y + L.yf); ctx.lineTo(x - L.sc / 2, y + L.top); ctx.closePath(); ctx.fill(); ink(); ctx.stroke();
+      if (L.pod) { ctx.beginPath(); ctx.ellipse(x, y + L.yf, (L.pod.x1 - L.pod.x0) / 2, L.pod.r, 0, 0, TAU); ctx.fillStyle = '#41474e'; ctx.fill(); ctx.stroke(); }
+      ctx.fillStyle = SH_RED; ctx.beginPath();
+      for (let i = 0; i <= 16; i++) { const u = i / 16; ctx[i ? 'lineTo' : 'moveTo'](x + L.c / 2 - u * L.c, y + L.yf + shFoilT(u, L.t)); }
+      for (let i = 16; i >= 0; i--) { const u = i / 16; ctx.lineTo(x + L.c / 2 - u * L.c, y + L.yf - shFoilT(u, L.t)); }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      return;
+    }
+    case 'tdecoy': { // a reel of cable in a box and the noisemaker on its cradle
+      ctx.fillStyle = '#4a5056'; ctx.fillRect(l, b, w * 0.45, h); ink(); ctx.strokeRect(l, b, w * 0.45, h);
+      ctx.beginPath(); ctx.arc(l + w * 0.22, y, h * 0.36, 0, TAU); ctx.fillStyle = '#2b2f34'; ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(l + w * 0.22, y, h * 0.12, 0, TAU); ctx.fillStyle = '#c9a24a'; ctx.fill();
+      ctx.fillStyle = '#d6dadd'; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x - w * 0.02, y - h * 0.2, w * 0.5, h * 0.4, h * 0.2); else ctx.rect(x - w * 0.02, y - h * 0.2, w * 0.5, h * 0.4); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#e8762b'; ctx.fillRect(x + w * 0.3, y - h * 0.2, w * 0.06, h * 0.4);
+      return;
+    }
+  }
+  // what goes inside a hull, on its dark compartment (gvKit filled it)
+  const box = (x0, y0, ww, hh, c) => { ctx.fillStyle = c; ctx.fillRect(x0, y0, ww, hh); ink(); ctx.strokeRect(x0, y0, ww, hh); };
+  if (st === 'bulkhead') { box(l, b, w, h, '#6d747b'); ctx.fillStyle = 'rgba(0,0,0,0.3)'; for (let i = 1; i < 4; i++) ctx.fillRect(l, b + (h * i) / 4, w, 0.05); return; } // (its stiffeners)
+  if (st === 'pump') { box(l + w * 0.05, b, w * 0.4, h * 0.85, '#3d6e9a'); ctx.beginPath(); ctx.arc(x + w * 0.2, y - h * 0.08, h * 0.36, 0, TAU); ctx.fillStyle = '#5a6168'; ctx.fill(); ctx.stroke(); ctx.fillStyle = '#4a5056'; ctx.fillRect(x + w * 0.15, y + h * 0.2, w * 0.1, h * 0.3); return; } // (its motor and its volute)
+  if (st === 'ballast') { box(l + 0.05, b + 0.05, w - 0.1, h - 0.1, '#5b4a2a'); ctx.fillStyle = 'rgba(0,0,0,0.3)'; for (let i = 1; i < 3; i++) ctx.fillRect(l + (w * i) / 3, b + 0.05, 0.06, h - 0.1); ctx.fillStyle = '#c9a24a'; ctx.fillRect(l + 0.2, t - 0.2, 0.25, 0.1); return; } // (tanks)
+  if (st === 'locker') { box(l + 0.05, b + 0.05, w * 0.4, h * 0.9, '#a3392f'); box(x + 0.05, b + 0.05, w * 0.4, h * 0.9, '#a3392f'); ctx.beginPath(); ctx.arc(x + w * 0.25, y, h * 0.2, 0, TAU); ctx.lineWidth = Math.max(lw, 0.06); ctx.strokeStyle = '#e8c35a'; ctx.stroke(); return; } // (lockers and a hose reel)
+  if (st === 'magazine') { box(l + 0.05, b + 0.05, w - 0.1, h - 0.1, '#3b3f38'); const n = Math.max(4, Math.round(w / 0.35)); for (let k = 0; k < 2; k++) for (let i = 0; i < n; i++) gvShell(ctx, l + 0.2 + ((w - 0.4) * (i + 0.5)) / n, b + 0.15 + k * (h * 0.45), Math.min(0.09, (w - 0.4) / n / 2.6), h * 0.38, k ? '#d8c24a' : '#c4502e'); }
+}
+// their plan views (from above: x along, z across) and ends (end 1 the front, -1 the back) for a plated part's 3D texture
+function shKit2Plan(ctx, p, lw) {
+  const d = p.def, w = d.w, D = d.depth || w, l = -w / 2, r = w / 2, n = -D / 2, f = D / 2, st = d.style;
+  if (SH_LAY_ART.has(st)) { shLayArt(ctx, p, lw, 'plan'); return; } // [WP16c] (from its layout, as the model)
+  const roofEdge = () => { ctx.fillStyle = shTone(-0.28); ctx.fillRect(l, n, w, 0.15); ctx.fillRect(l, f - 0.15, w, 0.15); ctx.fillRect(l, n, 0.15, D); ctx.fillRect(r - 0.15, n, 0.15, D); };
+  if (st === 'helipad') { // the landing circle, the H, the deck's markings and its edge lights
+    ctx.fillStyle = '#3d4247'; ctx.fillRect(l, n, w, D);
+    ctx.lineWidth = Math.min(w, D) * 0.03; ctx.strokeStyle = '#e8e4d0'; ctx.beginPath(); ctx.arc(0, 0, Math.min(w, D) * 0.36, 0, TAU); ctx.stroke();
+    ctx.strokeStyle = '#f2d34b'; ctx.lineWidth = Math.min(w, D) * 0.015; ctx.beginPath(); ctx.moveTo(l + 0.4, 0); ctx.lineTo(r - 0.4, 0); ctx.stroke(); // the centre line
+    ctx.fillStyle = '#e8e4d0'; const s = Math.min(w, D) * 0.16; ctx.fillRect(-s * 0.6, -s, s * 0.25, s * 2); ctx.fillRect(s * 0.35, -s, s * 0.25, s * 2); ctx.fillRect(-s * 0.6, -s * 0.12, s * 1.2, s * 0.24);
+    ctx.strokeStyle = '#e8e4d0'; ctx.lineWidth = Math.min(w, D) * 0.012; ctx.strokeRect(l + 0.25, n + 0.25, w - 0.5, D - 0.5);
+    for (let i = 0; i < 10; i++) for (const zz of [n + 0.12, f - 0.12]) { ctx.fillStyle = i % 2 ? '#d9e6f2' : '#3fd07a'; ctx.beginPath(); ctx.arc(l + (w * (i + 0.5)) / 10, zz, 0.1, 0, TAU); ctx.fill(); }
+    return;
+  }
+  if (st === 'funnel') { const P = shKitPts(d); ctx.fillStyle = '#16191c'; ctx.fillRect(P[3][0], n, P[2][0] - P[3][0], D); ctx.fillStyle = '#2b2f33'; for (const [fx, fz] of [[-0.2, -0.2], [-0.2, 0.2], [0.15, 0]]) { ctx.beginPath(); ctx.arc(fx * w, fz * D, Math.min(w, D) * 0.12, 0, TAU); ctx.fill(); } return; }
+  if (st === 'bridgeL' || st === 'house' || st === 'hangar') {
+    roofEdge();
+    ctx.fillStyle = SH_DECK; ctx.fillRect(l + 0.4, n + 0.4, w - 0.8, D - 0.8);
+    if (st === 'house') for (const [fx, fz] of [[-0.3, -0.25], [0.2, 0.25], [0.1, -0.3]]) { ctx.fillStyle = shTone(-0.2); ctx.fillRect(fx * w - 0.4, fz * D - 0.4, 0.8, 0.8); ctx.strokeStyle = GV_INK; ctx.lineWidth = lw; ctx.strokeRect(fx * w - 0.4, fz * D - 0.4, 0.8, 0.8); } // (vents)
+    if (st === 'bridgeL') { ctx.fillStyle = shTone(-0.35); ctx.beginPath(); ctx.arc(-w * 0.15, 0, 0.4, 0, TAU); ctx.fill(); gvHatch(ctx, lw, -w * 0.32, D * 0.25, 0.35, -0.12); }
+    return;
+  }
+  if (st === 'shStealth') { ctx.lineWidth = lw * 0.5; ctx.strokeStyle = 'rgba(0,0,0,0.2)'; ctx.beginPath(); for (let fx = 0.12; fx < 0.9; fx += 0.13) { ctx.moveTo(l + w * fx, n); ctx.lineTo(l + w * fx, f); } ctx.stroke(); return; }
+  if (st === 'console') { ctx.fillStyle = '#1f2a33'; ctx.fillRect(-w * 0.1, n + D * 0.15, w * 0.5, D * 0.7); }
+}
+function shKit2End(ctx, p, lw, end) {
+  const d = p.def, h = d.h, D = d.depth || d.w, n = -D / 2, f = D / 2, b = -h / 2, t = h / 2, st = d.style;
+  if (!PartPaint.flat) { const g = ctx.createLinearGradient(0, b, 0, t); g.addColorStop(0, 'rgba(0,0,0,0.18)'); g.addColorStop(1, 'rgba(255,255,255,0.1)'); ctx.fillStyle = g; ctx.fillRect(n, b, D, h); }
+  if (SH_LAY_ART.has(st)) { shLayArt(ctx, p, lw, end > 0 ? 'fore' : 'aft'); return; } // [WP16c] (from its layout, as the model)
+  const doorE = (dw, dh) => { ctx.fillStyle = shTone(-0.2); ctx.fillRect(-dw / 2, b + 0.05, dw, dh); ctx.lineWidth = lw; ctx.strokeStyle = GV_INK; ctx.strokeRect(-dw / 2, b + 0.05, dw, dh); };
+  if (st === 'hangar' && end < 0) { ctx.fillStyle = shTone(-0.15); ctx.fillRect(n + D * 0.08, b + 0.05, D * 0.84, h * 0.82); ctx.lineWidth = lw * 0.5; ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); for (let yy = b + 0.3; yy < b + h * 0.85; yy += 0.3) { ctx.moveTo(n + D * 0.08, yy); ctx.lineTo(f - D * 0.08, yy); } ctx.stroke(); return; } // (the roller door)
+  if (st === 'bridgeL' && end > 0) { shWindows(ctx, n + D * 0.08, f - D * 0.08, b + h * 0.62, t - h * 0.1, 7); for (let i = 0; i < Math.floor(D / 1.6); i++) { ctx.beginPath(); ctx.arc(n + 1.2 + i * 1.6, b + h * 0.26, 0.2, 0, TAU); ctx.fillStyle = SH_GLASS; ctx.fill(); } return; }
+  if (st === 'shStealth' && end > 0) { ctx.fillStyle = '#1a2229'; ctx.fillRect(n + D * 0.12, b + h * 0.65, D * 0.76, h * 0.18); return; }
+  if (st === 'house' || st === 'bridgeL' || st === 'hangar') { doorE(Math.min(1, D * 0.1), Math.min(2, h * 0.4)); for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * D * 0.3, b + h * 0.6, 0.2, 0, TAU); ctx.fillStyle = SH_GLASS; ctx.fill(); } return; }
+  if (st === 'funnel') { ctx.fillStyle = '#16191c'; ctx.fillRect(n, t - h * 0.14, D, h * 0.14); return; }
+  if (st === 'console' && end > 0) { ctx.fillStyle = 'rgba(150,200,230,0.45)'; ctx.fillRect(n + D * 0.1, t - h * 0.3, D * 0.8, h * 0.28); }
+}
+
+// ==== ships: the naval weapons' art [WP9] (NV_KIT: the close-in gun, anti-ship canisters, launch cells, torpedo tubes and
+// decoy launchers; the rings, gun houses, guns and radars are the ground update's recipes) ====
+// Each a side view in its part's box (x forward, y up), with its plan and end views for a plated part's texture. The
+// layouts are what the 3D models (parts3d navalKit) and ship.js (where a CIWS round, a missile or a torpedo leaves) use.
+const NV_KIT = new Set(['nvCiws', 'nvAsm', 'nvVls', 'nvTorp', 'nvDecoy']);
+const NV_LAY = new Map();
+// The close-in gun (part frame): its pedestal on the deck; the mount turning on it (about x = 0, at yb) carrying the white
+// radome over the gun; the six barrels out of the mount's front, elevating about their trunnion (gun: x, y), L long
+function nvCiwsLay(d) {
+  let L = NV_LAY.get(d);
+  if (L) return L;
+  const w = d.w, h = d.h, b = -h / 2, yb = b + h * 0.24;
+  L = { yb, base: { r: w * 0.4, y0: b, y1: yb }, mount: { x0: -w * 0.44, x1: w * 0.16, y0: yb, y1: b + h * 0.6, z: w * 0.36 },
+    dome: { x: -w * 0.12, r: w * 0.3, y0: b + h * 0.55, y1: h / 2 - 0.01 }, gun: { x: w * 0.12, y: b + h * 0.42, L: w * 0.36, r: w * 0.075, br: w * 0.02 } };
+  NV_LAY.set(d, L);
+  return L;
+}
+// Anti-ship canisters (part frame): rows stacked across their own up, two columns across z; their axis forward and 15°
+// up, their back-bottom corner at O; their legs. box(r): row r's four corners; mouth(k): the k-th canister's mouth (z too)
+function nvAsmLay(d) {
+  let L = NV_LAY.get(d);
+  if (L) return L;
+  const w = d.w, h = d.h, D = d.depth, rows = (d.weapon && d.weapon.ammo) > 2 ? 2 : 1, a = (15 * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), ch = 0.45, cw = Math.min(0.8, D / 2 - 0.25);
+  const len = 4.6, legs = rows > 1 ? 0.25 : 0.15, ox = -(len * c - ch * rows * s) / 2 - 0.05, oy = -h / 2 + legs;
+  L = { rows, cols: 2, len, ch, cw, c, s, O: [ox + ch * rows * s, oy], zs: [-D / 4, D / 4].map((z) => Math.sign(z) * Math.min(Math.abs(z), D / 2 - cw / 2 - 0.05)), legs };
+  L.box = (r) => { const [X, Y] = L.O, n0 = r * ch, n1 = (r + 1) * ch; return [[X - s * n0, Y + c * n0], [X + c * len - s * n0, Y + s * len + c * n0], [X + c * len - s * n1, Y + s * len + c * n1], [X - s * n1, Y + c * n1]]; };
+  L.mouth = (k) => { const r = k % rows, col = Math.floor(k / rows) % 2, B = L.box(r); return { x: (B[1][0] + B[2][0]) / 2, y: (B[1][1] + B[2][1]) / 2, z: L.zs[col] }; };
+  NV_LAY.set(d, L);
+  return L;
+}
+// Vertical launch cells: nx along x by nz across z, their hatches on top
+function nvVlsLay(d) {
+  let L = NV_LAY.get(d);
+  if (L) return L;
+  const w = d.w, D = d.depth, nx = 4, nz = 2, g = 0.08, cx = (w - g * (nx + 1)) / nx, cz = (D - g * (nz + 1)) / nz, cells = [];
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) cells.push({ x: -w / 2 + g + cx / 2 + i * (cx + g), z: -D / 2 + g + cz / 2 + j * (cz + g) });
+  L = { nx, nz, cx, cz, cells };
+  NV_LAY.set(d, L);
+  return L;
+}
+// Torpedo tubes: three in a triangle (two below side by side across z, one above between them) along x, their muzzles
+// forward, in two end frames on a cradle, its training pedestal on a deck plate. tri: the 3D's and the art's (cs: each
+// tube's centre [y, z]; R: an end ring's radius; cy0..cy1: the cradle; fy: the frames' top; cz: their half width)
+function nvTorpLay(d) {
+  let L = NV_LAY.get(d);
+  if (L) return L;
+  const w = d.w, h = d.h, D = d.depth, r = Math.min(0.14, D / 7), sp = 2 * r + 0.1, y = -h / 2 + 0.28, yu = y + sp * Math.sin(Math.PI / 3), x0 = -w / 2 + 0.05, x1 = w / 2 - 0.05;
+  L = { r, y, x0, x1, zs: [-sp / 2, 0, sp / 2], post: { r: 0.1, y0: -h / 2 + 0.03, y1: y - r - 0.05 }, plate: { y0: -h / 2, y1: -h / 2 + 0.03, hx: w * 0.12, hz: D * 0.4 },
+    tri: { r, R: r + 0.04, cs: [[y, -sp / 2], [y, sp / 2], [yu, 0]], x0, x1, post: 0.1, cy0: y - r - 0.05, cy1: y - 0.06, cz: sp / 2 + r + 0.06, fy: yu, yu } };
+  NV_LAY.set(d, L);
+  return L;
+}
+// A decoy launcher: a base block on a deck plate and six launch tubes (tr) in two rows across z, the front row at 45° and
+// the back row at 60°, firing forward and up (tubes: each one's foot x, y, z, its angle a and length L)
+function nvDecoyLay(d) {
+  let L = NV_LAY.get(d);
+  if (L) return L;
+  const w = d.w, h = d.h, D = d.depth || w, tr = 0.08, y1 = -h / 2 + 0.2, tubes = [];
+  for (const [x, a, len] of [[-w * 0.233, Math.PI / 3, 0.55], [w * 0.067, Math.PI / 4, 0.5]]) for (const z of [-D * 0.28, 0, D * 0.28]) tubes.push({ x, y: y1 - tr, z, a, L: len });
+  L = { base: { y0: -h / 2, y1, hx: w * 0.35 }, tr, tubes, block: { x0: -w * 0.42, x1: w * 0.42, y0: y1, y1: h / 2 - 0.02 } };
+  NV_LAY.set(d, L);
+  return L;
+}
+// the art of NV_KIT (in the part's own look: navy grey, never the armour's olive). With stealth aboard (PartPaint.ship),
+// the canisters, tubes and decoys are under their faceted housings, as in 3D
+function nvKit(ctx, p, lw) { nvLook(p.def, () => nvKit0(ctx, p, lw)); }
+function nvKit0(ctx, p, lw) {
+  const d = p.def, x = p.x, y = p.y, w = d.w, h = d.h, st = d.style, sp = PartPaint.ship, stealth = !!(sp && sp.stealth);
+  ctx.lineWidth = lw * 0.7; ctx.strokeStyle = GV_INK;
+  const housing = (l, r, b, t, k) => { ctx.beginPath(); ctx.moveTo(l, b); ctx.lineTo(r, b); ctx.lineTo(r - k, t); ctx.lineTo(l + k, t); ctx.closePath(); ctx.fillStyle = gvFill(ctx, b, t, l, r); ctx.fill(); ctx.stroke(); };
+  if (st === 'nvCiws') {
+    const L = nvCiwsLay(d), B = L.base, M = L.mount, Dm = L.dome, G = L.gun;
+    ctx.fillStyle = gvTone(-0.18); ctx.fillRect(x - B.r, y + B.y0, B.r * 2, B.y1 - B.y0); ctx.strokeRect(x - B.r, y + B.y0, B.r * 2, B.y1 - B.y0); // the pedestal
+    ctx.fillStyle = gvTone(-0.05); ctx.fillRect(x + M.x0, y + M.y0, M.x1 - M.x0, M.y1 - M.y0); ctx.strokeRect(x + M.x0, y + M.y0, M.x1 - M.x0, M.y1 - M.y0); // the mount
+    ctx.fillStyle = 'rgba(10,12,14,0.35)'; ctx.fillRect(x + M.x0 + 0.08, y + M.y0 + 0.1, (M.x1 - M.x0) * 0.35, (M.y1 - M.y0) * 0.55); // its ammunition drum's side
+    // the radome: a white barrel with a rounded top
+    const dx = x + Dm.x, r = Dm.r, y0 = y + Dm.y0, y1 = y + Dm.y1;
+    ctx.beginPath(); ctx.moveTo(dx - r, y0); ctx.lineTo(dx - r, y1 - r); ctx.arc(dx, y1 - r, r, Math.PI, 0, true); ctx.lineTo(dx + r, y0); ctx.closePath();
+    let g = '#e9ecee';
+    if (!PartPaint.flat) { g = ctx.createLinearGradient(dx - r, 0, dx + r, 0); g.addColorStop(0, '#c7ccd0'); g.addColorStop(0.45, '#f4f6f7'); g.addColorStop(1, '#b9bfc4'); }
+    ctx.fillStyle = g; ctx.fill(); ctx.stroke();
+    ctx.lineWidth = lw * 0.5; ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.moveTo(dx - r, y0 + (y1 - y0) * 0.35); ctx.lineTo(dx + r, y0 + (y1 - y0) * 0.35); ctx.stroke(); // its seam
+    // the barrels (the near one of six), their clamps and muzzle
+    const gx = x + G.x, gy = y + G.y;
+    ctx.fillStyle = GV_GUN; ctx.fillRect(gx, gy - G.r, G.L, G.r * 2); ctx.lineWidth = lw * 0.6; ctx.strokeStyle = GV_INK; ctx.strokeRect(gx, gy - G.r, G.L, G.r * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fillRect(gx, gy + G.r * 0.2, G.L, G.r * 0.4);
+    for (const f of [0.45, 0.86]) { ctx.fillStyle = '#1d2024'; ctx.fillRect(gx + G.L * f - 0.03, gy - G.r * 1.25, 0.06, G.r * 2.5); }
+    return;
+  }
+  if (st === 'nvAsm') {
+    const L = nvAsmLay(d), n = p.ammo == null ? Infinity : p.ammo;
+    if (stealth) { // the deck box, its front through the mouths, a hatch per row (dark once fired)
+      const M0 = L.mouth(0), Mt = L.mouth(L.rows - 1), on = (yy) => M0.x - L.s * ((yy - M0.y) / L.c), yT = Math.min(h / 2 - 0.02, Mt.y + L.c * (L.ch / 2 + 0.12)), xb = -w / 2 + 0.15;
+      ctx.beginPath(); ctx.moveTo(x + xb, y - h / 2); ctx.lineTo(x + on(-h / 2), y - h / 2); ctx.lineTo(x + on(yT), y + yT); ctx.lineTo(x + xb + 0.5, y + yT); ctx.lineTo(x + xb, y + yT - 0.4); ctx.closePath();
+      ctx.fillStyle = gvFill(ctx, y - h / 2, y + yT, x + xb, x + w / 2); ctx.fill(); ctx.stroke();
+      ctx.lineWidth = Math.max(lw * 1.4, 0.05);
+      for (let r = 0; r < L.rows; r++) { const Mo = L.mouth(r), a = L.ch * 0.42; ctx.strokeStyle = r < n ? gvTone(-0.2) : '#121416'; ctx.beginPath(); ctx.moveTo(x + Mo.x + L.s * a, y + Mo.y - L.c * a); ctx.lineTo(x + Mo.x - L.s * a, y + Mo.y + L.c * a); ctx.stroke(); }
+      return;
+    }
+    // the legs to the deck under the canisters, a deck plate
+    ctx.fillStyle = gvTone(-0.25);
+    const B0 = L.box(0);
+    for (const f of [0.16, 0.74]) { const lx = B0[0][0] + (B0[1][0] - B0[0][0]) * f, ly = B0[0][1] + (B0[1][1] - B0[0][1]) * f; ctx.fillRect(x + lx - 0.05, y - h / 2, 0.1, ly + h / 2); ctx.strokeRect(x + lx - 0.05, y - h / 2, 0.1, ly + h / 2); }
+    ctx.fillRect(x + B0[0][0] - 0.1, y - h / 2, B0[1][0] - B0[0][0] + 0.2, 0.04);
+    for (let r = 0; r < L.rows; r++) {
+      const B = L.box(r).map(([u, v]) => [x + u, y + v]);
+      gvPoly(ctx, B); ctx.fillStyle = gvFill(ctx, B[0][1], B[2][1], B[0][0], B[1][0]); ctx.fill(); ctx.stroke();
+      // rings round the canister, and its front cover (dark once fired: the near column's)
+      ctx.lineWidth = lw * 0.5; ctx.strokeStyle = 'rgba(10,12,14,0.35)'; ctx.beginPath();
+      for (const f of L.rows > 1 ? [0.1, 0.88] : [0.08, 0.5, 0.9]) { ctx.moveTo(B[0][0] + (B[1][0] - B[0][0]) * f, B[0][1] + (B[1][1] - B[0][1]) * f); ctx.lineTo(B[3][0] + (B[2][0] - B[3][0]) * f, B[3][1] + (B[2][1] - B[3][1]) * f); }
+      ctx.stroke();
+      ctx.lineWidth = lw * 0.7; ctx.strokeStyle = GV_INK;
+      const fired = r >= n;
+      ctx.beginPath(); ctx.moveTo(B[1][0], B[1][1]); ctx.lineTo(B[2][0], B[2][1]); ctx.lineTo(B[2][0] + L.c * 0.04, B[2][1] + L.s * 0.04); ctx.lineTo(B[1][0] + L.c * 0.04, B[1][1] + L.s * 0.04); ctx.closePath();
+      ctx.fillStyle = fired ? '#121416' : NV_WHITE; ctx.fill(); ctx.stroke();
+    }
+    return;
+  }
+  if (st === 'nvVls') { // the module's top 0.45 m (its cells' pits under the hatches); the rest of its box is the hull's
+    const L = nvVlsLay(d), l = x - w / 2, t = y + h / 2, b = t - 0.45;
+    ctx.fillStyle = gvTone(-0.2); ctx.fillRect(l, b, w, t - b); ctx.strokeRect(l, b, w, t - b);
+    ctx.fillStyle = '#1c2023';
+    for (let i = 0; i < L.nx; i++) { const c = L.cells[i * L.nz]; ctx.fillRect(x + c.x - L.cx / 2, t - 0.34, L.cx, 0.3); }
+    ctx.lineWidth = lw * 0.7; ctx.strokeStyle = GV_INK;
+    for (let i = 0; i < L.nx; i++) { const c = L.cells[i * L.nz]; ctx.fillStyle = gvTone(0.04); ctx.fillRect(x + c.x - L.cx / 2 + 0.02, t - 0.1, L.cx - 0.04, 0.06); ctx.strokeRect(x + c.x - L.cx / 2 + 0.02, t - 0.1, L.cx - 0.04, 0.06); } // (the hatches)
+    return;
+  }
+  if (st === 'nvTorp') {
+    if (stealth) { const mid = h / 2 - 0.25; ctx.fillStyle = gvFill(ctx, y - h / 2, y + mid, x - w / 2, x + w / 2); ctx.fillRect(x - w / 2 + 0.02, y - h / 2, w - 0.04, mid + h / 2); ctx.strokeRect(x - w / 2 + 0.02, y - h / 2, w - 0.04, mid + h / 2); housing(x - w / 2 + 0.02, x + w / 2 - 0.02, y + mid, y + h / 2, 0.2); ctx.fillStyle = gvTone(-0.1); ctx.fillRect(x - w * 0.25, y - h / 2 + 0.12, w * 0.5, mid + h / 2 - 0.22); return; }
+    const L = nvTorpLay(d), T = L.tri, P = L.plate;
+    ctx.fillStyle = gvTone(-0.25); ctx.fillRect(x - P.hx, y + P.y0, P.hx * 2, P.y1 - P.y0); ctx.strokeRect(x - P.hx, y + P.y0, P.hx * 2, P.y1 - P.y0);
+    ctx.fillRect(x - T.post, y + P.y1, T.post * 2, T.cy0 - P.y1); ctx.strokeRect(x - T.post, y + P.y1, T.post * 2, T.cy0 - P.y1);
+    ctx.fillRect(x - w * 0.16, y + T.cy0, w * 0.32, T.cy1 - T.cy0); ctx.strokeRect(x - w * 0.16, y + T.cy0, w * 0.32, T.cy1 - T.cy0);
+    for (const ty of [T.yu, L.y]) { // the upper tube behind, the lower pair's near one in front
+      const r = T.r;
+      ctx.fillStyle = PartPaint.flat ? '#b9bfc2' : (() => { const g = ctx.createLinearGradient(0, y + ty - r, 0, y + ty + r); g.addColorStop(0, '#8f979b'); g.addColorStop(0.6, '#c9cfd2'); g.addColorStop(1, '#a3aaae'); return g; })();
+      ctx.fillRect(x + T.x0, y + ty - r, T.x1 - T.x0, r * 2); ctx.strokeRect(x + T.x0, y + ty - r, T.x1 - T.x0, r * 2);
+      ctx.fillStyle = '#2a2e32'; for (const xx of [T.x0 + 0.04, T.x1 - 0.12]) ctx.fillRect(x + xx, y + ty - T.R, 0.08, T.R * 2);
+    }
+    ctx.fillStyle = gvTone(-0.2); for (const f of [-0.33, 0.33]) { ctx.fillRect(x + f * w - 0.08, y + T.cy0, 0.16, T.fy - T.cy0); ctx.strokeRect(x + f * w - 0.08, y + T.cy0, 0.16, T.fy - T.cy0); }
+    return;
+  }
+  if (st === 'nvDecoy') {
+    if (stealth) { housing(x - w / 2 + 0.02, x + w / 2 - 0.02, y - h / 2, y + h / 2, 0.14); return; }
+    const L = nvDecoyLay(d), B = L.base, n = p.ammo == null ? Infinity : p.ammo;
+    ctx.fillStyle = gvTone(-0.22); ctx.fillRect(x - B.hx, y + B.y0, B.hx * 2, B.y1 - B.y0); ctx.strokeRect(x - B.hx, y + B.y0, B.hx * 2, B.y1 - B.y0);
+    for (const [i, T] of L.tubes.entries()) {
+      if (T.z !== 0) continue; // (the middle tube of each row: the others are behind it)
+      const c = Math.cos(T.a), s = Math.sin(T.a), r = L.tr, ex = T.x + c * T.L, ey = T.y + s * T.L;
+      ctx.beginPath(); ctx.moveTo(x + T.x + s * r, y + T.y - c * r); ctx.lineTo(x + ex + s * r, y + ey - c * r); ctx.lineTo(x + ex - s * r, y + ey + c * r); ctx.lineTo(x + T.x - s * r, y + T.y + c * r); ctx.closePath();
+      ctx.fillStyle = gvFill(ctx, y + T.y, y + ey, x + T.x - r, x + ex + r); ctx.fill(); ctx.stroke();
+      ctx.lineWidth = Math.max(lw * 1.2, 0.04); ctx.strokeStyle = i * 2 < n ? '#2a2e32' : '#0e1012'; ctx.beginPath(); ctx.moveTo(x + ex + s * r, y + ey - c * r); ctx.lineTo(x + ex - s * r, y + ey + c * r); ctx.stroke();
+      ctx.lineWidth = lw * 0.7; ctx.strokeStyle = GV_INK;
+    }
+  }
+}
+// ==== ships: the naval weapons' layouts and art [WP16d] (the guns, the gun house, the ring, the radars; the art of NV_KIT
+// below) ====
+// What the 3D models (parts3d.js, WP16d's region) and these 2D views share, per part, in its own frame. nvLook(d, f): f
+// drawn in the part's own look when it wears no skin (navy grey, never the armour's olive).
+function nvLook(d, f) {
+  const prev = PartPaint.skin;
+  if (!prev && d.look && hasOwn(SKINS, d.look)) PartPaint.skin = SKINS[d.look];
+  try { return f(); } finally { PartPaint.skin = prev; }
+}
+const NV_RUBBER = '#26282b', NV_WHITE = '#e6e8e6', NV_DARK = '#1c2529';
+// A naval gun (gunLayout's naval branch): the trunnion ty (Aim's, from def.aim.pivot), the muzzle at y1 = +h/2; the barrel
+// as a profile prof ([[r, y], ...] from its root, inside the house, to the muzzle: a lathe in 3D), its kind's details: the
+// 57's ribbed cooling jacket (ribs), the 76's bore evacuator and slotted brake, the 127's long plain taper and muzzle ring,
+// the 152's heavy barrel with an evacuator and reinforced muzzle; the rubber blast bag (bag: a bellows from r0 at y0 to r1
+// at y1, its folds) round the barrel's root where it leaves the house; the breech behind the trunnion (inside the house).
+// The fields gunLayout's users read (rb, rm, y0, y1, barrels, box, breech) are there too.
+function nvGunLay(d) {
+  let G = NV_LAY.get(d);
+  if (G) return G;
+  const w = d.w, h = d.h, D = d.depth || w, cal = (d.weapon && d.weapon.cal) || 76, ty = -h / 2 + (d.aim && d.aim.pivot != null ? d.aim.pivot : 0.18) * h, y1 = h / 2;
+  const kind = cal < 66 ? 'jacket' : cal < 100 ? 'brake' : cal < 140 ? 'plain' : 'heavy', R = Math.min(w, D) / 2;
+  const k = { jacket: { root: 0.1, r0: 0.07, r1: 0.06, bag: 0.5 }, brake: { root: 0.11, r0: 0.07, r1: 0.07, bag: 0.55 }, plain: { root: 0.24, r0: 0.2, r1: 0.1, bag: 0.75 }, heavy: { root: 0.26, r0: 0.21, r1: 0.16, bag: 0.9 } }[kind];
+  const yb = ty - 0.3, yr = ty + k.bag + 0.25, L = y1 - yr, prof = kind === 'jacket' ? [[k.root, yb]] : [[k.root, yb], [k.root, yr]]; // (a step in it 3.5 cm or more, or none)
+  G = { naval: true, kind, ty, st: d.style, y1, barrels: [[0, 0]], rb: k.r0, rm: k.r1, y0: yr, ribs: [], bands: [] };
+  const at = (f) => yr + L * f, rAt = (y) => k.r0 + (k.r1 - k.r0) * clamp((y - yr) / L, 0, 1);
+  if (kind === 'jacket') { // a water jacket over most of the barrel, ribbed; a plain muzzle beyond it
+    const j0 = yr, j1 = y1 - 0.55, rj = 0.1;
+    prof.push([rj, j1], [k.r1, j1], [k.r1, y1 - 0.12], [0.1, y1 - 0.12], [0.1, y1]);
+    G.jacket = { y0: j0, y1: j1, r: rj };
+    const n = Math.max(3, Math.round((j1 - j0 - 0.3) / 0.42));
+    for (let i = 0; i <= n; i++) { const y = j0 + 0.15 + ((j1 - j0 - 0.35) * i) / n; G.ribs.push({ y0: y, y1: y + 0.05, r0: rj, r1: rj + 0.038 }); }
+    G.muzzle = { y0: y1 - 0.12, r: 0.1 };
+  } else if (kind === 'brake') { // a slim barrel, the bore evacuator 0.4 along it, a slotted brake at the muzzle
+    const e0 = at(0.36), e1 = e0 + 0.45, b0 = y1 - 0.42, rb = 0.11;
+    prof.push([k.r0, yr + 0.001], [k.r0, e0], [rb, e0 + 0.08], [rb, e1 - 0.08], [k.r0, e1], [k.r0, b0]);
+    const sl = [[0, 0.2, 1], [0.2, 0.4, 0], [0.4, 0.6, 1], [0.6, 0.8, 0], [0.8, 1, 1]];
+    for (const [a, c, solid] of sl) { const r = solid ? rb : k.r0; prof.push([r, b0 + 0.42 * a + (a ? 0.001 : 0)], [r, b0 + 0.42 * c]); }
+    G.evac = { y0: e0, y1: e1, r: rb }; G.brake = { y0: b0, r: rb, slots: sl.filter((s) => !s[2]).map(([a, c]) => [b0 + 0.42 * a, b0 + 0.42 * c]) };
+  } else if (kind === 'plain') { // long, plain and tapering from a thickened root; a ring at the muzzle
+    prof.push([k.r0, yr + 0.001], [k.r1, y1 - 0.15], [0.155, y1 - 0.15], [0.155, y1]);
+    G.muzzle = { y0: y1 - 0.15, r: 0.155 };
+  } else { // heavy: an evacuator at its middle and a reinforced muzzle
+    const e0 = at(0.42), e1 = e0 + 0.8, m0 = y1 - 0.4;
+    prof.push([k.r0, yr + 0.001], [rAt(e0), e0], [0.25, e0 + 0.12], [0.25, e1 - 0.12], [rAt(e1), e1], [rAt(m0), m0], [0.205, m0 + 0.06], [0.205, y1]);
+    G.evac = { y0: e0, y1: e1, r: 0.25 }; G.muzzle = { y0: m0, r: 0.205 };
+  }
+  // its end: the bore, dark, 0.15 m in
+  const rEnd = prof[prof.length - 1][0];
+  prof.push([rEnd * 0.55, y1], [rEnd * 0.55, y1 - 0.15]);
+  G.prof = prof; G.bore = rEnd * 0.55;
+  const r0 = Math.min(R - 0.02, k.root + (kind === 'heavy' ? 0.2 : kind === 'plain' ? 0.17 : 0.13)), by0 = ty - 0.12, by1 = ty + k.bag, folds = 2;
+  G.bag = { y0: by0, y1: by1, r0, r1: k.root + 0.045, folds };
+  G.box = { y0: by0, y1: by1, hx: r0, hz: r0 };
+  G.breech = { y0: Math.max(-h / 2 + 0.05, yb - 1.1), y1: yb, hx: Math.min(w / 2 - 0.03, k.root * 1.5), hz: Math.min(D / 2 - 0.03, k.root * 1.7) };
+  NV_LAY.set(d, G);
+  return G;
+}
+// the barrel's outline in 2D: the profile's radius at y (its last value below y)
+function nvGunR(G, y) { let r = G.prof[0][0]; for (const [q, yy] of G.prof) { if (yy > y + 1e-9) break; r = q; } return r; }
+function nvGunDraw(ctx, p, lw) {
+  const d = p.def, G = nvGunLay(d), x = p.x, y = p.y, B = G.bag;
+  nvLook(d, () => {
+    // the barrel's silhouette from its profile (the outer points: up to where the bore turns in)
+    const P = G.prof.slice(0, -2);
+    ctx.beginPath(); P.forEach(([r, yy], i) => (i ? ctx.lineTo(x - r, y + yy) : ctx.moveTo(x - r, y + yy))); for (let i = P.length - 1; i >= 0; i--) ctx.lineTo(x + P[i][0], y + P[i][1]); ctx.closePath();
+    ctx.fillStyle = gvFill(ctx, y + G.y0, y + G.y1, x - G.rb, x + G.rb); ctx.fill(); ctx.lineWidth = lw * 0.6; ctx.strokeStyle = GV_INK; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(x + G.rm * 0.2, y + G.y0, G.rm * 0.45, G.y1 - G.y0); // (lit along one side)
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    for (const R of G.ribs) ctx.fillRect(x - R.r1, y + R.y0, R.r1 * 2, R.y1 - R.y0);
+    if (G.brake) for (const [a, c] of G.brake.slots) ctx.fillRect(x - G.brake.r, y + a, G.brake.r * 2, c - a);
+    // soot at the muzzle
+    const s = ctx.createLinearGradient(0, y + G.y1 - 0.6, 0, y + G.y1); s.addColorStop(0, 'rgba(30,30,32,0)'); s.addColorStop(1, 'rgba(30,30,32,0.55)');
+    ctx.fillStyle = s; ctx.fillRect(x - 0.3, y + G.y1 - 0.6, 0.6, 0.6);
+    // the blast bag, its folds
+    ctx.beginPath(); ctx.moveTo(x - B.r0, y + B.y0); ctx.lineTo(x - B.r1, y + B.y1); ctx.lineTo(x + B.r1, y + B.y1); ctx.lineTo(x + B.r0, y + B.y0); ctx.closePath();
+    ctx.fillStyle = NV_RUBBER; ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.beginPath();
+    for (let i = 1; i <= B.folds; i++) { const t = i / (B.folds + 1), yy = B.y0 + (B.y1 - B.y0) * t, r = B.r0 + (B.r1 - B.r0) * t; ctx.moveTo(x - r, y + yy); ctx.lineTo(x + r, y + yy); }
+    ctx.stroke();
+  });
+}
+// The Gun House (gvTurret's naval branch): its outline in the paint, a plate seam on every facet, the side door, the gun
+// port's slot and the sight window on the raked front, the roof hatch, soot round the port, grime at its foot
+function nvHouseDraw(ctx, p, lw) {
+  const d = p.def;
+  nvLook(d, () => {
+    const x = p.x, y = p.y, w = d.w, h = d.h, P = gvPts(d, x, y), b = y - h / 2, t = y + h / 2, l = x - w / 2, r = x + w / 2, Lh = nvHouseLay(d);
+    gvPoly(ctx, P); ctx.fillStyle = gvFill(ctx, b, t, l, r); ctx.fill();
+    ctx.save(); ctx.clip();
+    gvShade(ctx, l, r, b, t);
+    ctx.lineWidth = lw * 0.6; ctx.strokeStyle = 'rgba(0,0,0,0.22)'; ctx.beginPath();
+    for (const f of [-0.18, 0.22]) { ctx.moveTo(x + f * w, b); ctx.lineTo(x + f * w, t); } // (plate seams)
+    ctx.stroke();
+    const D0 = Lh.door; ctx.fillStyle = gvTone(-0.12); ctx.fillRect(x + D0.x0, y + D0.y0, D0.x1 - D0.x0, D0.y1 - D0.y0); ctx.strokeStyle = GV_INK; ctx.lineWidth = lw * 0.7; ctx.strokeRect(x + D0.x0, y + D0.y0, D0.x1 - D0.x0, D0.y1 - D0.y0);
+    gvGrime(ctx, l, r, b, t, 0.22, 0.25);
+    const s = ctx.createRadialGradient(x + Lh.port.x, y + Lh.port.y, 0, x + Lh.port.x, y + Lh.port.y, 1.1); s.addColorStop(0, 'rgba(32,32,34,0.5)'); s.addColorStop(1, 'rgba(32,32,34,0)');
+    ctx.fillStyle = s; ctx.fillRect(x + Lh.port.x - 1.1, y + Lh.port.y - 1.1, 2.2, 2.2);
+    ctx.restore();
+    // the raked front's slot and window, the roof hatch (edge on)
+    ctx.lineWidth = Math.max(lw * 1.6, 0.06); ctx.strokeStyle = NV_DARK;
+    const F = Lh.rake, at = (v) => [x + F[0][0] + (F[1][0] - F[0][0]) * v, y + F[0][1] + (F[1][1] - F[0][1]) * v];
+    ctx.beginPath(); let q = at(Lh.port.v0); ctx.moveTo(q[0], q[1]); q = at(Lh.port.v1); ctx.lineTo(q[0], q[1]); ctx.stroke();
+    ctx.strokeStyle = '#3a4a55'; ctx.beginPath(); q = at(Lh.sight.v0); ctx.moveTo(q[0], q[1]); q = at(Lh.sight.v1); ctx.lineTo(q[0], q[1]); ctx.stroke();
+    ctx.strokeStyle = gvTone(-0.25); ctx.beginPath(); ctx.moveTo(x + Lh.hatch.x - 0.35, t); ctx.lineTo(x + Lh.hatch.x + 0.35, t); ctx.stroke();
+    gvPoly(ctx, P); ctx.lineWidth = lw; ctx.strokeStyle = GV_INK; ctx.stroke();
+  });
+}
+// the house's layout from its outline (in metres, its own frame): the raked front face rake [[x, y] bottom, [x, y] top],
+// the gun port's slot and the sight window along it (v: 0 at its foot, 1 at its top; z across), a side door, the roof
+// hatch
+function nvHouseLay(d) {
+  let L = NV_LAY.get(d);
+  if (L) return L;
+  const w = d.w, h = d.h, D = d.depth || w, P = (d.outline || BOX_OUTLINE).map(([fx, fy]) => [fx * w, fy * h]);
+  let k = 0, best = -1; // (the raked face: the longest edge facing up and forward)
+  for (let i = 0; i < P.length; i++) { const a = P[i], c = P[(i + 1) % P.length], ex = c[0] - a[0], ey = c[1] - a[1], s = Math.hypot(ex, ey); if (ex < 0 && ey > 0 && s > best) { best = s; k = i; } }
+  const A = P[k], B = P[(k + 1) % P.length], len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+  const vy = (yy) => clamp((yy - A[1]) / (B[1] - A[1]), 0, 1); // (where on it a height is)
+  L = { P, rake: [A, B], len, D,
+    port: { v0: vy(-0.2), v1: vy(Math.min(B[1] - 0.25, 1.05)), hz: Math.min(0.45, D * 0.11), x: A[0] + (B[0] - A[0]) * vy(0.4), y: 0.4 },
+    sight: { v0: vy(0.35), v1: vy(0.7), z0: D * 0.24, z1: D * 0.36 },
+    door: { x0: -w * 0.36, x1: -w * 0.2, y0: -h / 2 + 0.25, y1: Math.min(-h / 2 + 2.05, h / 2 - 0.5), d: 0.05 },
+    hatch: { x: P.reduce((a, q) => (q[1] > h / 2 - 1e-6 ? Math.min(a, q[0]) : a), Infinity) + 0.75, z: -D * 0.22, s: 0.7 } };
+  NV_LAY.set(d, L);
+  return L;
+}
+// A naval radar's layout (radarLayout's naval branch; ctx: the part's model context: stealth, egg): the air search radar a
+// mesh reflector (ant: its middle, hw × hh, deep its curve) over a 0.15 m turntable (table), its horn feed on a boom; the
+// surface radar a slotted-waveguide bar (ant, its slot row's groove) over a gearbox (gear), a feed horn behind; the
+// fire-control radar a dish on a yoke at the trunnion ty (Aim's, from def.aim.pivot) on a pedestal (ped), or an egg
+// radome (eggR; egg: the context's, a flag). The fields radarLayout's users read (track, ty, post, dish, feed; mast, ant) are there too.
+function nvRadarLay(d, ctx) {
+  let R = NV_LAY.get(d);
+  if (!R) {
+    const w = d.w, h = d.h, D = d.depth || w, track = d.style === 'track' || !!d.trackRadar;
+    if (track) {
+      const ty = -h / 2 + ((d.aim && d.aim.pivot) || 0.3) * h, dr = Math.min(w, D) * 0.42;
+      R = { naval: true, track, ty, post: { x1: w / 2, r: 0.07 }, dish: { y: ty + 0.2, r: dr, deep: dr * 0.38 }, feed: ty + 0.2 + dr * 0.95,
+        ped: { y0: -h / 2, x0: 0.3, x1: 0.52, hz: 0.14 }, fork: { x0: 0.18, x1: 0.26, z: Math.min(D / 2 - 0.03, dr + 0.066) }, eggR: { rx: Math.min(w / 2 - 0.04, 0.5), r: Math.min(ty + h / 2 - 0.03, D / 2 - 0.04, 0.32) } };
+    } else if (d.searchRadar && d.searchRadar.air) {
+      const t0 = -h / 2 + 0.15;
+      R = { naval: true, track, kind: 'air', table: { y0: -h / 2, y1: t0, r: Math.min(0.35, D * 0.3) }, ant: { y: (t0 + h / 2) / 2, hw: w / 2 - 0.02, hh: (h / 2 - t0) / 2, deep: Math.min(0.3, D * 0.25) }, feed: { z: D / 2 - 0.08 } };
+      R.mast = { y0: -h / 2, y1: t0, r: R.table.r };
+    } else {
+      const g1 = -h / 2 + 0.24, hh = 0.15;
+      R = { naval: true, track, kind: 'sea', gear: { y0: -h / 2, y1: g1, hx: Math.min(0.3, w * 0.12), hz: Math.min(0.22, D * 0.36) }, ant: { y: h / 2 - 0.02 - hh, hw: w / 2 - 0.02, hh, deep: 0.1, slot: 0.1 }, horn: { z0: -D / 2 + 0.04, hx: 0.3 } };
+      R.mast = { y0: -h / 2, y1: g1, r: R.gear.hx };
+    }
+    NV_LAY.set(d, R);
+  }
+  if (!ctx) return R;
+  return Object.assign({}, R, { stealth: !!ctx.stealth, egg: !!ctx.egg && !ctx.stealth });
+}
+function nvRadarDraw(ctx, p, lw) {
+  const d = p.def;
+  nvLook(d, () => {
+    const sp = PartPaint.ship, c = sp ? { stealth: sp.stealth, ...(sp.of ? sp.of(p) : {}) } : null, R = nvRadarLay(d, c), x = p.x, y = p.y, w = d.w, h = d.h;
+    ctx.lineWidth = lw * 0.7; ctx.strokeStyle = GV_INK;
+    if (R.stealth) { // a faceted dome or director head
+      const b = y - h / 2, t = R.track ? y + R.ty + 0.35 : y + h / 2 - 0.02, hw = R.track ? 0.45 : w * 0.42;
+      ctx.beginPath(); ctx.moveTo(x - hw, b); ctx.lineTo(x + hw, b); ctx.lineTo(x + hw * 0.7, t); ctx.lineTo(x - hw * 0.7, t); ctx.closePath(); ctx.fillStyle = gvFill(ctx, b, t, x - hw, x + hw); ctx.fill(); ctx.stroke();
+      return;
+    }
+    if (R.track) {
+      const Pd = R.ped; ctx.fillStyle = gvTone(-0.15); ctx.fillRect(x + Pd.x0, y + Pd.y0, Pd.x1 - Pd.x0, R.ty + 0.12 - Pd.y0); ctx.strokeRect(x + Pd.x0, y + Pd.y0, Pd.x1 - Pd.x0, R.ty + 0.12 - Pd.y0);
+      if (R.egg) { const E = R.eggR; ctx.beginPath(); ctx.ellipse(x, y + R.ty, E.rx, E.r, 0, 0, TAU); ctx.fillStyle = NV_WHITE; ctx.fill(); ctx.stroke(); return; }
+      const S = R.dish, yd = y + S.y;
+      ctx.fillStyle = gvTone(-0.05); ctx.fillRect(x + R.fork.x0, y + R.ty - 0.08, Pd.x0 - R.fork.x0, 0.16); ctx.strokeRect(x + R.fork.x0, y + R.ty - 0.08, Pd.x0 - R.fork.x0, 0.16);
+      ctx.fillStyle = '#4a5157'; ctx.fillRect(x - 0.12, y + R.ty - 0.06, 0.24, S.y - R.ty); // (the housing behind the dish)
+      ctx.beginPath(); ctx.moveTo(x - S.r, yd + S.deep); ctx.quadraticCurveTo(x, yd - S.deep * 0.9, x + S.r, yd + S.deep); ctx.lineTo(x + S.r * 0.92, yd + S.deep * 1.1); ctx.quadraticCurveTo(x, yd - S.deep * 0.6, x - S.r * 0.92, yd + S.deep * 1.1); ctx.closePath();
+      ctx.fillStyle = '#c4cbd3'; ctx.fill(); ctx.stroke();
+      ctx.lineWidth = Math.max(lw * 0.6, 0.015); ctx.beginPath(); ctx.moveTo(x - S.r * 0.8, yd + S.deep); ctx.lineTo(x, y + R.feed); ctx.lineTo(x + S.r * 0.8, yd + S.deep); ctx.stroke();
+      ctx.fillStyle = '#2b2f34'; ctx.fillRect(x - 0.05, y + R.feed - 0.04, 0.1, 0.08);
+      return;
+    }
+    const A = R.ant;
+    if (R.kind === 'air') { // the turntable, the mesh in its frame (dark through the bars), the feed's boom
+      const T = R.table; ctx.fillStyle = gvTone(-0.2); ctx.fillRect(x - T.r, y + T.y0, T.r * 2, T.y1 - T.y0); ctx.strokeRect(x - T.r, y + T.y0, T.r * 2, T.y1 - T.y0);
+      ctx.fillStyle = '#3b4146'; ctx.fillRect(x - A.hw, y + A.y - A.hh, A.hw * 2, A.hh * 2);
+      ctx.strokeStyle = gvTone(0.05); ctx.lineWidth = Math.max(lw * 0.5, 0.03); ctx.beginPath();
+      for (let i = 0; i <= 16; i++) { const xx = x - A.hw + (A.hw * 2 * i) / 16; ctx.moveTo(xx, y + A.y - A.hh); ctx.lineTo(xx, y + A.y + A.hh); }
+      for (let j = 0; j <= 4; j++) { const yy = y + A.y - A.hh + (A.hh * 2 * j) / 4; ctx.moveTo(x - A.hw, yy); ctx.lineTo(x + A.hw, yy); }
+      ctx.stroke(); ctx.lineWidth = lw * 0.8; ctx.strokeStyle = GV_INK; ctx.strokeRect(x - A.hw, y + A.y - A.hh, A.hw * 2, A.hh * 2);
+      return;
+    }
+    const Gb = R.gear; ctx.fillStyle = gvTone(-0.2); ctx.fillRect(x - Gb.hx, y + Gb.y0, Gb.hx * 2, Gb.y1 - Gb.y0); ctx.strokeRect(x - Gb.hx, y + Gb.y0, Gb.hx * 2, Gb.y1 - Gb.y0);
+    ctx.fillStyle = gvFill(ctx, y + A.y - A.hh, y + A.y + A.hh, x - A.hw, x + A.hw); ctx.fillRect(x - A.hw, y + A.y - A.hh, A.hw * 2, A.hh * 2); ctx.strokeRect(x - A.hw, y + A.y - A.hh, A.hw * 2, A.hh * 2);
+    ctx.fillStyle = NV_DARK; ctx.fillRect(x - A.hw + 0.06, y + A.y - A.slot / 2, A.hw * 2 - 0.12, A.slot); // (the slot row's groove)
+  });
+}
+// their plan views (x along, z across, the part's middle at the origin) and ends, for a plated part's texture
+function nvKitPlan(ctx, p, lw) {
+  const d = p.def, w = d.w, D = d.depth || w;
+  if (d.style !== 'nvVls') return;
+  const L = nvVlsLay(d), n = p.ammo == null ? Infinity : p.ammo;
+  ctx.fillStyle = '#2e3338'; ctx.fillRect(-w / 2, -D / 2, w, D);
+  L.cells.forEach((c, i) => {
+    ctx.fillStyle = i < n ? gvTone(0.03) : '#0f1113'; ctx.fillRect(c.x - L.cx / 2, c.z - L.cz / 2, L.cx, L.cz);
+    ctx.lineWidth = lw; ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.strokeRect(c.x - L.cx / 2, c.z - L.cz / 2, L.cx, L.cz);
+    if (i < n) { ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(c.x - L.cx * 0.3, c.z - 0.03, L.cx * 0.6, 0.06); } // (each hatch's hinge line)
+  });
+}
+function nvKitEnd(ctx, p, lw, end) {
+  const d = p.def, h = d.h, D = d.depth || d.w;
+  if (d.style === 'nvVls') { ctx.fillStyle = '#3a3f45'; ctx.fillRect(-D / 2, -h / 2, D, h); }
+  void lw; void end;
+}
+// ==== ships: model context [WP16a] ====
+// What a ship part's 3D model and 2D art may depend on besides its own def and paint (docs/ships/WP16.md §5): looks only,
+// never saved, sent or read by the sim. The vessel's fields (shipCtx): stealth (a part with def.stealth aboard), aegis (two
+// or more Vertical Launchers and no Helicopter Hangar: an area-defence ship, whose bridge wears array faces), no (her hull
+// number: WP16b's shipNumber(parts, salt) once it exists, else null) and name (her design's name as her transom carries it:
+// shipName). A part's own (shipPartCtx, or shipPartCtxs for a whole ship at once): nb (which of its four walls another
+// part's box butts), bay (the Deckhouse nearest amidships carries the boats) and egg (the forward-most Fire-Control Radar of
+// a ship that is neither aegis nor stealth wears a white egg radome). Parts3D keys a model by only the fields its style
+// lists in CTX_USE (never no or name: text is drawn by per-vessel label patches).
+// Kept per part object (shipCtxKeep, shipCtxOf: one table per ship, its fields worked out the first time they are asked
+// for), so a split's halves, whose parts are the same objects, keep their number and context and build nothing new; 2D
+// (World, PartPaint.ship) and 3D (VesselMesh) read the same table, so they agree on the number whatever the salt. The
+// builder's and World's 2D draws and the hangar's design cards set PartPaint.ship (shipPaintOf) while they draw a design
+// with a ship part, so the 2D art can follow the same context; a part drawn on its own (the tray, a 3D texture) sees null.
+// Cost: shipCtx and shipLayout are linear, shipPartCtxs about n log n (a grid of the parts' boxes), so a 1,000-part ship
+// costs a millisecond or two, and nothing at all until a model or a 2D art asks.
+const SHIP_NB = { fore: 1, aft: 2, port: 4, stbd: 8 }; // (nb's bits: the part's own +x, -x, -z and +z walls)
+// A design's name as a ship's transom carries it: capitals, digits, spaces and hyphens only, the first two words, at most
+// 14 characters ('' when nothing is left). Text from a peer goes through here before it becomes geometry, never into HTML.
+function shipName(s) {
+  if (typeof s !== 'string') return '';
+  const w = s.slice(0, 200).toUpperCase().replace(/[^A-Z0-9 -]+/g, ' ').trim().split(/\s+/).filter(Boolean).slice(0, 2).join(' ');
+  return w.slice(0, 14).trim();
+}
+// The vessel's context { stealth, aegis, no, name }. salt: what sets her number apart from another of her design (WP16b's
+// shipNumber: the owner's room id, or an AI ship's order of first sight; 0 solo); name: her design's name (shipName'd).
+function shipCtx(parts, salt, name) {
+  let stealth = false, vls = 0, hangar = false;
+  for (const p of parts) {
+    const d = p && p.def;
+    if (!d) continue;
+    if (d.stealth) stealth = true;
+    if (d.ship && d.style === 'nvVls') vls++;
+    if (d.hangar) hangar = true;
+  }
+  const no = typeof shipNumber === 'function' ? shipNumber(parts, salt || 0) : null; // (WP16b's, when it is in)
+  return { stealth, aegis: vls >= 2 && !hangar, no: no == null ? null : no, name: shipName(name) || null };
+}
+// A part's box in part space: [x0, x1, y0, y1, z0, z1] (its side-view rectangle, turned, through its depth)
+function shipBox(p) { const R = partRect(p), z = partZ(p), D = partDepth(p) / 2; return [R.l, R.r, R.b, R.t, z - D, z + D]; }
+// nb's walls: whether box A's wall on axis ax (0 x, 1 y, 2 z), side s (+1, -1) is butted by one of the boxes `others` gives
+// (an iterable of boxes, never A's own part's): one whose near side is within 0.3 m outside the wall and whose far side is
+// past it, overlapping at least half the wall's area over the other two axes
+function shipWall(A, ax, s, others) {
+  const F = s > 0 ? A[ax * 2 + 1] : A[ax * 2], o0 = ax === 0 ? 1 : 0, o1 = ax === 2 ? 1 : 2, area = (A[o0 * 2 + 1] - A[o0 * 2]) * (A[o1 * 2 + 1] - A[o1 * 2]);
+  if (!(area > 1e-6)) return false;
+  for (const B of others) {
+    const near = s > 0 ? B[ax * 2] - F : F - B[ax * 2 + 1], far = s > 0 ? B[ax * 2 + 1] - F : F - B[ax * 2];
+    if (near > 0.3 || far <= 1e-6) continue;
+    const ov = Math.max(0, Math.min(A[o0 * 2 + 1], B[o0 * 2 + 1]) - Math.max(A[o0 * 2], B[o0 * 2])) * Math.max(0, Math.min(A[o1 * 2 + 1], B[o1 * 2 + 1]) - Math.max(A[o1 * 2], B[o1 * 2]));
+    if (ov >= 0.5 * area - 1e-9) return true;
+  }
+  return false;
+}
+// nb of a part with box A and quarter turn r (its own frame: the turn undone; a ground-update part's flip changes nothing
+// in 3D, so it isn't undone), its walls tested against `others`
+function shipNbOf(A, r, others) {
+  const fx = [[0, 1], [1, 1], [0, -1], [1, -1]][r & 3]; // (the part's own +x runs along part space's +x, +y, -x, -y for a turn of 0..3: partPt)
+  let nb = 0;
+  if (shipWall(A, fx[0], fx[1], others)) nb |= SHIP_NB.fore;
+  if (shipWall(A, fx[0], -fx[1], others)) nb |= SHIP_NB.aft;
+  if (shipWall(A, 2, -1, others)) nb |= SHIP_NB.port;
+  if (shipWall(A, 2, 1, others)) nb |= SHIP_NB.stbd;
+  return nb;
+}
+// whether a part's box takes part in nb (as a wall's owner or as what butts one): not a hull's, nor an inner part's
+const shipNbBox = (q) => q && q.def && !q.def.shull && !q.def.inner;
+// the Deckhouse (style house) whose centre is nearest the middle of her hulls' length (of all her parts' without a hull;
+// the first on a tie), or null
+function shipBayOf(parts) {
+  let x0 = Infinity, x1 = -Infinity, hull = false, best = null, bd = Infinity;
+  for (const q of parts) if (q && q.def && q.def.shull) hull = true;
+  for (const q of parts) if (q && q.def && (!hull || q.def.shull)) { const R = partRect(q); x0 = Math.min(x0, R.l); x1 = Math.max(x1, R.r); }
+  const mid = (x0 + x1) / 2;
+  for (const q of parts) if (q && q.def && q.def.ship && q.def.style === 'house') { const e = Math.abs(q.x - mid); if (e < bd - 1e-9) { bd = e; best = q; } }
+  return best;
+}
+// the forward-most Fire-Control Radar (tradar, track; the first on a tie) of a ship that is neither aegis nor stealth (V,
+// shipCtx's), or null
+function shipEggOf(parts, V) {
+  if (V.aegis || V.stealth) return null;
+  let best = null;
+  for (const q of parts) if (q && q.def && q.def.ship && q.def.shape === 'tradar' && q.def.style === 'track' && (!best || q.x > best.x + 1e-9)) best = q;
+  return best;
+}
+// A ship part's own context, given the vessel's (vctx, shipCtx's; worked out when not given): { nb, bay, egg }. Linear in
+// her parts: for every part of a ship at once, shipPartCtxs.
+//   nb: 4 bits (SHIP_NB) in the part's own frame, its quarter turn undone: a wall is butted when another part's box (not a
+//     hull's, nor an inner part's) reaches it from outside, within 0.3 m of it, over at least half its area. Hulls and
+//     inner parts: 0.
+//   bay: 1 for the Deckhouse (style house) whose centre is nearest the middle of her hulls' length (the first on a tie).
+//   egg: 1 for the forward-most Fire-Control Radar (tradar, track) when she is neither aegis nor stealth.
+function shipPartCtx(p, parts, vctx) {
+  const d = p.def, V = vctx || shipCtx(parts), out = { nb: 0, bay: 0, egg: 0 };
+  if (!d || !d.ship) return out;
+  if (shipNbBox(p)) {
+    const others = [];
+    for (const q of parts) if (q !== p && shipNbBox(q)) others.push(shipBox(q));
+    out.nb = shipNbOf(shipBox(p), p.rot || 0, others);
+  }
+  if (d.style === 'house') out.bay = shipBayOf(parts) === p ? 1 : 0;
+  if (d.shape === 'tradar' && d.style === 'track') out.egg = shipEggOf(parts, V) === p ? 1 : 0;
+  return out;
+}
+// Every ship part's own context at once (a Map part -> { nb, bay, egg }, the very values shipPartCtx gives), in about
+// n log n: bay and egg once, and each wall against only the boxes near it (a grid of 4 m cells over x and z).
+function shipPartCtxs(parts, vctx) {
+  const V = vctx || shipCtx(parts), out = new Map(), bay = shipBayOf(parts), egg = shipEggOf(parts, V), C = 4;
+  const boxes = [], who = [], grid = new Map(), cell = (v) => Math.floor(v / C);
+  for (const q of parts) if (shipNbBox(q)) {
+    const B = shipBox(q), i = boxes.length;
+    boxes.push(B); who.push(q);
+    for (let ix = cell(B[0]); ix <= cell(B[1]); ix++) for (let iz = cell(B[4]); iz <= cell(B[5]); iz++) { const k = ix * 1048576 + iz; let L = grid.get(k); if (!L) grid.set(k, (L = [])); L.push(i); }
+  }
+  const seen = new Int32Array(boxes.length).fill(-1), near = [];
+  for (let i = 0; i < who.length; i++) {
+    const p = who[i];
+    if (!p.def.ship) continue;
+    const A = boxes[i];
+    near.length = 0;
+    // (a box that can butt any wall of A overlaps A's x and z ranges widened by 0.3 m)
+    for (let ix = cell(A[0] - 0.3); ix <= cell(A[1] + 0.3); ix++) for (let iz = cell(A[4] - 0.3); iz <= cell(A[5] + 0.3); iz++) {
+      const L = grid.get(ix * 1048576 + iz);
+      if (L) for (const j of L) if (j !== i && seen[j] !== i) { seen[j] = i; near.push(boxes[j]); }
+    }
+    out.set(p, { nb: shipNbOf(A, p.rot || 0, near), bay: 0, egg: 0 });
+  }
+  for (const p of parts) if (p && p.def && p.def.ship) {
+    let o = out.get(p);
+    if (!o) out.set(p, (o = { nb: 0, bay: 0, egg: 0 }));
+    if (p.def.style === 'house') o.bay = bay === p ? 1 : 0;
+    if (p.def.shape === 'tradar' && p.def.style === 'track') o.egg = egg === p ? 1 : 0;
+  }
+  return out;
+}
+// The kept contexts: each ship part object -> its ship's table { parts, salt, name, V, own, out } (V the vessel's fields,
+// own every part's, each worked out the first time a part's context is asked for; out the frozen contexts handed out).
+// shipCtxKeep(parts, salt, name, fresh) gives every ship part among parts that has no table yet (fresh: every one, as the
+// hangar does on every edit) a new table of these parts; it returns that table (null when none was needed). shipCtxOf(p):
+// p's context, frozen ({ stealth, aegis, no, name, nb, bay, egg }), or null for a part never kept. A vessel made by a split
+// keeps her parts' tables (the whole ship's: the number and the context she had); in flight the first to see a ship (3D's
+// VesselMesh, else World's 2D) decides her salt and name.
+const SHIP_CTX = new WeakMap();
+function shipCtxKeep(parts, salt, name, fresh) {
+  let T = null;
+  for (const p of parts) {
+    if (!p || !p.def || !p.def.ship || (!fresh && SHIP_CTX.has(p))) continue;
+    if (!T) T = { parts: parts.filter((q) => q && q.def), salt: salt || 0, name: typeof name === 'string' ? name : '', V: null, own: null, out: new Map() };
+    SHIP_CTX.set(p, T);
+  }
+  return T;
+}
+// a table's vessel fields (worked out once)
+function shipCtxV(T) { if (!T.V) T.V = shipCtx(T.parts, T.salt, T.name); return T.V; }
+function shipCtxOf(p) {
+  const T = p && SHIP_CTX.get(p);
+  if (!T) return null;
+  let c = T.out.get(p);
+  if (!c) {
+    const V = shipCtxV(T);
+    if (!T.own) T.own = shipPartCtxs(T.parts, V);
+    c = Object.freeze({ ...V, ...(T.own.get(p) || { nb: 0, bay: 0, egg: 0 }) });
+    T.out.set(p, c);
+  }
+  return c;
+}
+// Whether a design's layout differs from the one o[key] last saw, keeping the new one there (a flat array; none yet counts
+// as a change): each part object in order, its def, place, turn, depth, flip and paint. Exact, so a mirrored pair spread
+// apart in depth (one part +z, its mirror -z) or two parts trading places still counts, where a sum of them would stay
+// put; nothing allocated while the layout is as it was. VesselMesh.dress's (the dressing hooks, the hangar's contexts) and
+// shipPaintOf's.
+const SHIP_LAY = 8; // (entries per part)
+function shipLayout(o, key, parts) {
+  const L = o[key], n = parts.length * SHIP_LAY;
+  let same = Array.isArray(L) && L.length === n;
+  for (let i = 0, j = 0; same && i < parts.length; i++, j += SHIP_LAY) {
+    const p = parts[i], d = p && p.def;
+    same = L[j] === p && L[j + 1] === d && (!d || (L[j + 2] === p.x && L[j + 3] === p.y && L[j + 4] === (p.rot || 0) && L[j + 5] === partZ(p) && L[j + 6] === !!p.flip && L[j + 7] === (p.skin || '')));
+  }
+  if (same) return false;
+  const A = Array.isArray(L) ? L : (o[key] = []);
+  A.length = n;
+  for (let i = 0, j = 0; i < parts.length; i++, j += SHIP_LAY) {
+    const p = parts[i], d = p && p.def;
+    A[j] = p; A[j + 1] = d;
+    if (d) { A[j + 2] = p.x; A[j + 3] = p.y; A[j + 4] = p.rot || 0; A[j + 5] = partZ(p); A[j + 6] = !!p.flip; A[j + 7] = p.skin || ''; } else A.fill(null, j + 2, j + SHIP_LAY);
+  }
+  return true;
+}
+// PartPaint.ship for a 2D draw of a whole design: the vessel's context (her number, stealth, aegis), her name, her parts and
+// of(p) (a part's own { nb, bay, egg }); null for a design with no ship part. name: the design's (the builder's
+// Builder.name, World's v.name, a card's d.name: shipName'd into .name, as her transom carries it in 3D; else the kept
+// table's); salt: her number's (World: v.shipSalt, set by whoever salts her (WP16a's a2); 0 solo, the builder, a card).
+// fresh (the builder, a card: a design being edited or drawn from its rows): the context worked out afresh whenever the
+// layout changes; else (World: a vessel in flight) the kept one (shipCtxKeep: the table 3D's VesselMesh made if it saw her
+// first), so 2D and 3D agree and nothing changes as she loses parts. Cached per parts array, until its layout (shipLayout),
+// the name or the salt changes.
+const SHIP_PAINT = new WeakMap();
+function shipPaintOf(parts, name, salt, fresh) {
+  if (!Array.isArray(parts) || !parts.some((p) => p && p.def && p.def.ship)) return null;
+  const nm = typeof name === 'string' ? name : '', sl = salt || 0;
+  let c = SHIP_PAINT.get(parts);
+  if (!c) SHIP_PAINT.set(parts, (c = { lay: null, name: null, salt: null, fresh: null, val: null }));
+  if (!shipLayout(c, 'lay', parts) && c.name === nm && c.salt === sl && c.fresh === !!fresh && c.val) return c.val;
+  c.name = nm; c.salt = sl; c.fresh = !!fresh;
+  const T0 = shipCtxKeep(parts, sl, nm, !!fresh), first = parts.find((p) => p && p.def && p.def.ship), T = T0 || SHIP_CTX.get(first), V = shipCtxV(T);
+  c.val = { ...V, name: shipName(nm) || V.name, parts, of: (p) => { const o = shipCtxOf(p); return o ? { nb: o.nb, bay: o.bay, egg: o.egg } : { nb: 0, bay: 0, egg: 0 }; } };
+  return c.val;
 }
