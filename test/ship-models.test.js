@@ -1439,6 +1439,28 @@ const counts = {};
   const big = ['vizby', 'olivar', 'arley'];
   t(`7b ...in fewer draws (the Arley T2 ${counts7.arley.T2.draws} of ${counts7.arley.T2.rigs}, T1 ${counts7.arley.T1.draws} of ${counts7.arley.T1.rigs}, T3 ${counts7.arley.T3.draws}): every ship at T2 and T1 no more than her rigs alone, the 70 m ships and bigger at most 55 % of them, one at T3`,
     SHIPS.every((k) => counts7[k].T3.draws === 1 && counts7[k].T2.draws <= counts7[k].T2.rigs && counts7[k].T1.draws <= counts7[k].T1.rigs) && big.every((k) => counts7[k].T2.draws <= 0.55 * counts7[k].T2.rigs && counts7[k].T1.draws <= 0.55 * counts7[k].T1.rigs), short(counts7));
+  // (WP16 §6.3's rows: draws at T0, T1, T2 and shadow draws at T1, T2; node counts every mesh shown, no culling, at a
+  // phone's pixel ratio, so her name's label patch is on at T1: the worst case)
+  const BUD = { arley: [26, 22, 14, 10, 5], olivar: [26, 22, 14, 10, 5], vizby: [22, 18, 10, 8, 4], osca: [24, 20, 12, 8, 5], pegazus: [24, 20, 12, 8, 5], cyclon: [22, 20, 14, 8, 6], zodiak: [16, 14, 10, 6, 4], higgens: [16, 14, 10, 6, 4] };
+  const over = SHIPS.filter((k) => { const c = counts7[k], b = BUD[k]; return !b || c.T0.draws > b[0] || c.T1.draws > b[1] || c.T2.draws > b[2] || c.T1.shadow > b[3] || c.T2.shadow > b[4]; });
+  t(`7b ...and every stock ship within her WP16 §6.3 row (draws at T0/T1/T2, shadow draws at T1/T2): the Arley ${['T0', 'T1', 'T2'].map((tr) => counts7.arley[tr].draws).join('/')} (26/22/14), the Osca ${['T0', 'T1', 'T2'].map((tr) => counts7.osca[tr].draws).join('/')} (24/20/12)`,
+    !over.length, short(over.map((k) => ({ k, T0: counts7[k].T0.draws, T1: counts7[k].T1.draws, T2: counts7[k].T2.draws, sh1: counts7[k].T1.shadow, sh2: counts7[k].T2.shadow, budget: BUD[k] }))));
+  // her parts under water (screws' shafts and bosses, their dressing) in the wet layer at T1 and T0, none at T2; a screw
+  // lost: its triangles collapsed there in place, what she draws still what her rigs draw
+  {
+    const A = parts('arley'), vm = new P3x.VesselMesh(A, { ship: true, name: ctx.TEMPLATES.arley.name, salt: 0 }), v = { parts: A, wreck: false };
+    frames(vm, v, q(5));
+    const W = vm.sl.wet, wetN = W ? W.meshes.length : 0, src = W ? W.src.size : 0, shown1 = W ? W.meshes.filter((it) => it.mesh.visible).length : 0;
+    frames(vm, v, q(1)); const shown2 = W ? W.meshes.filter((it) => it.mesh.visible).length : -1;
+    frames(vm, v, q(5));
+    const screw = A.find((p) => p.def.ship && p.def.style === 'screw'), mesh0 = W && W.meshes[0] && W.meshes[0].mesh, v2 = { parts: A.filter((p) => p !== screw), wreck: false };
+    frames(vm, v2, q(5), 3);
+    const on = drawn(vm); P3x.shipMerge = false; frames(vm, v2, q(5), 2); const off = drawn(vm); P3x.shipMerge = true; frames(vm, v2, q(5), 2);
+    const kept = !!mesh0 && vm.sl.wet === W && !!mesh0.parent && !W.meshes[0].parts.has(screw);
+    t(`7b the Arley's parts under water: their static pieces one wet mesh a material (${wetN}, from ${src} meshes), drawn at T1 (${shown1}) and not at T2 (${shown2}); a screw lost collapsed in it in place, and she still draws what her rigs draw`,
+      wetN >= 1 && src >= 4 && shown1 === wetN && shown2 === 0 && kept && sameDrawn(on, off), short({ wetN, src, shown1, shown2, kept, on: slim(on), off: slim(off) }));
+    vm.dispose();
+  }
   console.log('      WP16 §6.3 on today\'s models (node, no frustum culling; draws = meshes drawn, rigs = with the merge off, shadow = meshes casting):');
   for (const k of SHIPS) console.log(`      ${k.padEnd(8)} ` + ['T0', 'T1', 'T2', 'T3'].map((tr) => `${tr} ${counts7[k][tr].tris} tris ${counts7[k][tr].draws} draws (${counts7[k][tr].rigs}) ${counts7[k][tr].shadow} sh`).join(' | ') + ` | ${(counts7[k].T0.bytes / 1024).toFixed(0)} kB`);
 
@@ -1481,19 +1503,21 @@ const counts = {};
     // (every body mesh's runs added up: on a camouflage skin the painted walls are the shipCamo mesh's mid)
     const R = body && body.meshes.reduce((a, it) => { const r = it.mesh.userData.slRuns; a.midOnly[1] += r.midOnly[1]; a.mid[1] += r.mid[1]; a.near[1] += r.near[1]; a.order = a.order && r.midOnly[0] <= r.mid[0] && r.mid[0] + r.mid[1] <= r.near[0]; return a; }, { midOnly: [0, 0], mid: [0, 0], near: [0, 0], order: true });
     const camoL = body && body.meshes.find((it) => it.mesh.material.map);
-    const capsOk = Sx.caps && Sx.caps.meshes.length === 3 && Sx.caps.meshes.every((it) => it.mesh.userData.lidN === 3);
-    // lids as the missiles go (3, 2, 1, 0): drawn as far as the first p.ammo lids
+    const capsOk = Sx.caps && Sx.caps.meshes.length === 1 && Sx.caps.meshes[0].mesh.userData.ls.length === 3 && Sx.caps.meshes[0].mesh.userData.ls.every((x) => x.lidN === 3);
+    // lids as the missiles go (3, 2, 1, 0): drawn as far as the first p.ammo lids; then each launcher by its own (3, 0, 1)
     const lids = [];
     for (const n of [3, 2, 1, 0]) { for (const p of T3) p.ammo = n; frames(vm, v, q(30, camNear), 1); lids.push(Sx.caps.meshes.map((it) => (it.mesh.visible ? it.mesh.geometry.drawRange.count : 0))); }
+    T3[0].ammo = 3; T3[1].ammo = 0; T3[2].ammo = 1; frames(vm, v, q(30, camNear), 1);
+    const mixed = Sx.caps.meshes[0].mesh.geometry.drawRange.count, mixedOk = mixed === lids[0][0] / 3 + lids[2][0] / 3;
     for (const p of T3) p.ammo = 3;
     // fine chunks: one a part, each on by its own nearness (the camera at the first part: the far ones off at kd < 20)
     frames(vm, v, q(30, { x: -40, y: 0, z: 6 }));
     const chunks = Sx.fine ? Sx.fine.meshes.map((it) => it.on) : null;
     // camouflage: the pattern unshifted on the layer, each part's shift (camoMap's, by p.y: 0 here) in its uvs
     const camoOk = skin !== 'navySplinter' || (!!camoL && camoL.mesh.material.map.offset.y === 0 && camoL.mesh.geometry.attributes.uv.count > 0);
-    t(`7c the test part on ${skin}: its classes merged in order (midOnly, mid, near), its lids one mesh a launcher drawn as far as p.ammo goes (3, 2, 1, 0 missiles), its fine runs in chunks each on by its own nearness${skin === 'navySplinter' ? ', its camouflage on the pattern unshifted' : ''}`,
-      !!R && R.midOnly[1] >= 18 && R.mid[1] >= 90 && R.near[1] > 0 && R.order && capsOk && JSON.stringify(lids.map((L) => L.map((c) => (c > 0 ? 1 : 0)).join(''))) === '["111","111","111","000"]' && lids[0][0] > lids[1][0] && lids[1][0] > lids[2][0] && Array.isArray(chunks) && chunks.length >= 3 && chunks.filter(Boolean).length >= 1 && chunks.filter(Boolean).length < chunks.length && camoOk,
-      short({ R, lids, chunks, camoOk, caps: Sx.caps && Sx.caps.meshes.length }));
+    t(`7c the test part on ${skin}: its classes merged in order (midOnly, mid, near), its three launchers' lids one mesh, each launcher's drawn as far as its p.ammo goes (3, 2, 1, 0 missiles; 3, 0, 1), its fine runs in chunks each on by its own nearness${skin === 'navySplinter' ? ', its camouflage on the pattern unshifted' : ''}`,
+      !!R && R.midOnly[1] >= 18 && R.mid[1] >= 90 && R.near[1] > 0 && R.order && capsOk && JSON.stringify(lids.map((L) => L.map((c) => (c > 0 ? 1 : 0)).join(''))) === '["1","1","1","0"]' && lids[0][0] > lids[1][0] && lids[1][0] > lids[2][0] && mixedOk && Array.isArray(chunks) && chunks.length >= 3 && chunks.filter(Boolean).length >= 1 && chunks.filter(Boolean).length < chunks.length && camoOk,
+      short({ R, lids, mixed, chunks, camoOk, caps: Sx.caps && Sx.caps.meshes.length }));
     // equivalence on the test parts too, every tier
     const eq = [];
     for (const [k, cam] of [[1, camNear], [5, camNear], [30, camNear], [30, { x: -40, y: 0, z: 6 }]]) { P3x.shipMerge = true; frames(vm, v, q(k, cam)); const a = drawn(vm); P3x.shipMerge = false; frames(vm, v, q(k, cam), 2); const b = drawn(vm); P3x.shipMerge = true; if (!sameDrawn(a, b)) eq.push({ k, a: slim(a), b: slim(b) }); }
@@ -1520,8 +1544,9 @@ const counts = {};
       const A1 = m.geometry.index.array, R2 = rs.get(m), inR = (j) => R2.some(([s2, c]) => j >= s2 && j < s2 + c);
       for (let j = 0; j < A0.length; j++) if (inR(j)) { inLost++; if (j % 3 === 2 && !(A1[j] === A1[j - 1] && A1[j] === A1[j - 2])) notCollapsed++; } else if (A1[j] !== A0[j]) changedOut++;
     }
-    const capsLeft = Sx.caps.meshes.filter((it) => !it.gone).length;
-    t(`7c a part lost: its triangles collapsed in place in every layer (each a single corner), every other index untouched, its lids gone, nothing rebuilt (${skin})`, before.size > 0 && inLost > 0 && !rebuilt && !changedOut && !notCollapsed && capsLeft === 2 && vm.list.length === 2, short({ rebuilt, changedOut, notCollapsed, inLost, capsLeft }));
+    const capsDrawn = Sx.caps.meshes.reduce((a, it) => a + (it.mesh.visible ? it.mesh.geometry.drawRange.count : 0), 0); // (the lost launcher's lids no longer drawn, the others' all)
+    const capsLeft = Sx.caps.meshes.filter((it) => !it.gone).flatMap((it) => it.mesh.userData.ls).filter((x) => !x.gone).length;
+    t(`7c a part lost: its triangles collapsed in place in every layer (each a single corner), every other index untouched, its lids gone, nothing rebuilt (${skin})`, before.size > 0 && inLost > 0 && !rebuilt && !changedOut && !notCollapsed && capsLeft === 2 && capsDrawn === (lids[0][0] * 2) / 3 && vm.list.length === 2, short({ rebuilt, changedOut, notCollapsed, inLost, capsLeft, capsDrawn }));
     vm.dispose();
   }
   S.dressTest(null);
