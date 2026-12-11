@@ -558,6 +558,43 @@ try {
   });
   ok('4 at sea: the Arley drawn by her own camera, her ship meshes with their runs, her context worked out (aegis)', sea.ship > 50 && sea.runs === sea.ship && sea.aegis && sea.calls > 0, JSON.stringify(sea));
   await s.ctx.close();
+  // 6 [rest] a carrier's deck life (render3d deckSync), up close on a Nimits: a deck far busier than any (40 crewmen, as
+  // Carrier.deckLife would give them) drawn as whole figures only (its boxes a sum of whole figures', 7 standing, 8
+  // crouched: none cut in half at the buffer's end), at least the 24 of four catapult runs at once; and its own buffers
+  // let go with her (a new flight: the deck mesh's geometry disposed)
+  const cvp = await openPage(b, srv, [1280, 720], { quality: 'high', targets: 'off' }, errs);
+  await cvp.page.waitForFunction(() => Terrain.earthMap.state !== 'loading', null, { timeout: 300000 });
+  await cvp.page.evaluate(async () => { await Render3D.load(); });
+  await cvp.page.evaluate(([k, p, T]) => __sea.start(k, p, T), ['nimits', SEA, T_NOON]);
+  await cvp.page.evaluate(() => __sea.warm(30));
+  const deck = await cvp.page.evaluate(([p, T]) => {
+    const C = Flight.active, c = C.com, real = Carrier.deckLife, N = 40, size = (i) => (i % 2 ? 8 : 7);
+    Carrier.deckLife = (F, V, out) => {
+      const o = real(F, V, out);
+      if (V !== C) return o;
+      o.pulls.length = 0; o.crew.length = 0;
+      for (let i = 0; i < N; i++) o.crew.push({ x: c.x + (i % 10) * 3 - 15, y: C.bounds.maxY - 2, z: Math.floor(i / 10) * 3 - 6, fx: 1, fz: 0, col: 'yellow', pose: i % 2 ? 'crouch' : 'stand' });
+      return o;
+    };
+    try {
+      __sea.cam([c.x, c.y, c.z || 0], 150, 25, 90); __sl.settle(); __sea.draw(3);
+      const tier = ((Render3D.info().ships || []).find((x) => x.active) || {}).tier;
+      let m = null;
+      Render3D.meshOf(C).group.traverse((o) => { if (o.isMesh && o.frustumCulled === false && o.geometry.attributes.color && o.geometry.attributes.position.usage === 35048 && o.geometry.index) m = o; }); // (35048: DynamicDrawUsage)
+      if (!m) return { tier, found: false };
+      const boxes = m.geometry.drawRange.count / 36;
+      let sum = 0, whole = -1;
+      for (let i = 0; i <= N; i++) { if (sum === boxes) whole = i; if (i < N) sum += size(i); }
+      let disposed = false;
+      m.geometry.addEventListener('dispose', () => { disposed = true; });
+      __sea.start('arley', p, T); __sea.draw(3);
+      return { tier, found: true, shown: m.visible, boxes, whole, disposed };
+    } finally { Carrier.deckLife = real; }
+  }, [SEA, T_NOON]);
+  ok(`6 a Nimits' deck life up close (her tier ${deck.tier}): 40 crewmen drawn as whole figures only (${deck.boxes} boxes: the first ${deck.whole} men whole, none cut), at least the 24 of four catapult runs at once`,
+    deck.found && deck.shown && deck.whole >= 24 && deck.whole < 40 && deck.boxes <= 256, JSON.stringify(deck));
+  ok('6 ...and the deck mesh\'s buffers let go with her (a new flight: its geometry disposed)', deck.found && deck.disposed === true, JSON.stringify(deck));
+  await cvp.ctx.close();
   }
   // ---- 5 the ship layer (WP16a step 2: the merge and the tiers), at sea. Pixel-equal: the same paused frame (the flight
   // paused, the sea's clock held) with her layers merged and with her rigs alone differs in at most 0.01 % of its pixels by

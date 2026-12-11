@@ -428,6 +428,24 @@ t(`[review] U pressed mid-stroke (${dk4.stroke.st}) is refused ("Launching"): th
   dk4.stroke.st === 'shot' && dk4.stroke.r === false && dk4.stroke.active && !dk4.stroke.marshal && dk4.stroke.said && dk4.stroke.clear > 0 && dk4.stroke.alt > 50 && !dk4.stroke.dead, dk4.stroke);
 t(`...U while her wire still pays out (${dk4.trap.u != null ? dk4.trap.u.toFixed(0) : '-'} m/s) is refused ("On the wire"), never put on marshal; stopped, U strikes it below and turns it round`,
   dk4.trap.u > 5 && dk4.trap.r === false && dk4.trap.act && !dk4.trap.mar && dk4.trap.said && dk4.trap.r2 === true && dk4.trap.stowed && dk4.trap.turning === 1, dk4.trap);
+// [rest] review kept-2: a room's LAST FLIGHT also ends on the wall clock (CARRIER.KEPT s), as its host times a kept plane;
+// alone, only the sim's 60 s count (a slow phone, or the app put away, keeps it going)
+const dk5 = RB(`(() => { const out = {}, now0 = performance.now;
+  for (const room of [true, false]) {
+    const F = world(), C = F.start('nimits'); go(F, 3); Carrier.key(F); const v = F.active, K = F.catapult; go(F, 1); v.throttle = 1; Flight.launchCatapult.call(F); go(F, 8);
+    let W = 0; performance.now = () => W;
+    try {
+      if (room) F.mp = { solo: false }; F.onDestroyed = () => { F.ended = true; }; // (the end's own path a room's: MP, which this harness hasn't)
+      Ship.doom(C, F, 'sunk', null); go(F, 1);
+      const on = F.carrierDown === C && F.active === v;
+      W += (CARRIER.KEPT - 1) * 1000; go(F, 0.5); const still = F.carrierDown === C && F.active === v;
+      W += 2000; go(F, 0.5);
+      out[room ? 'room' : 'solo'] = { on, still, t: +(F.time).toFixed(1), over: !!F.ended && F.active === C };
+    } finally { performance.now = now0; F.mp = null; }
+  }
+  return out; })()`);
+t(`[review] in a room her LAST FLIGHT ends once CARRIER.KEPT (${RB('CARRIER.KEPT')} s) of the wall clock have gone, however few of the sim's 60 s ran (the host's window for a kept plane: never a landing it would refuse); alone it goes on`,
+  dk5.room.on && dk5.room.still && dk5.room.over && dk5.solo.on && dk5.solo.still && !dk5.solo.over && RB('CARRIER.KEPT') > RB('CARRIER.LAST') * 3, dk5);
 const dk7 = RB(`(() => { const F = world(), C = F.start('nimits'); go(F, 3); C.sas = 'manual'; Carrier.key(F); const v = F.active; go(F, 1); v.throttle = 1; Flight.launchCatapult.call(F); go(F, 6);
   const save = JSON.parse(JSON.stringify(Flight.serialize.call(F))); return [save.vessels[0].sas, C.sas]; })()`);
 t('[review] a save while her plane flies keeps her own helm mode (hand steering), not the HOLD her flying forced', dk7[0] === 'manual' && dk7[1] === 'hold', dk7);

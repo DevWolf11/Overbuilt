@@ -6338,7 +6338,7 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
     }
     for (const [v, e] of vessels) {
       if (e.seen !== frameNo && sinkGhost(F, v, e, camSim)) continue; // (an aircraft that crashed into the water, drawn sinking)
-      if (e.seen !== frameNo) { unveil(e); localWorld.remove(e.root); e.vm.dispose(); vessels.delete(v); }
+      if (e.seen !== frameNo) { unveil(e); localWorld.remove(e.root); if (e.deck) { e.deck.mesh.geometry.dispose(); e.deck = null; } e.vm.dispose(); vessels.delete(v); } // ([rest] a carrier's deck life: its own buffers, its material the shared S.deckMat)
     }
     if (shipL) { const t = Parts3D.shipTick(); if (t > 0) note('shipJobs', t); } // [WP16a a2] (the ship layers' jobs: at most 3 ms of JS a frame, every ship's together)
     sinkSlots(F);
@@ -6356,7 +6356,7 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
   // an Arresting Wires part is out (or paying back in, DECK.back s), that part's own triangles leave her layers and its rig
   // (the returned set: VesselMesh.sync's o.hide, parts3d slHide) and this mesh draws the whole part: its posts, its
   // cables at rest and the one pulled, so nothing is drawn twice. One draw and one shadow draw while shown.
-  const DECK = { back: 2.5, boxes: 160, cable: 0.09, h: 1.78 };
+  const DECK = { back: 2.5, boxes: 256, cable: 0.09, h: 1.78, man: 8 }; // (boxes: room for four catapult runs' crew, the rest of the deck's and a pulled wire's part; man: the most a figure takes)
   const DECK_C = {}, _dlo = { pulls: [], crew: [] };
   function deckCol(hex) { if (!DECK_C[hex]) { const c = new THREE.Color(hex); DECK_C[hex] = [c.r, c.g, c.b]; } return DECK_C[hex]; } // (three's Color takes sRGB hex to linear: as vertex colours are read)
   const JERSEY = { yellow: '#e8c21c', green: '#3c8a3a', brown: '#6b4a2b', white: '#e8ebee', blue: '#2f5fb8', purple: '#6b3d9a', red: '#c0352b' };
@@ -6451,7 +6451,7 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
         deckRod(G, A, Hk, DECK.cable, steel); deckRod(G, Hk, B, DECK.cable, steel);
       });
     }
-    L.crew.forEach((M, k) => deckMan(G, M, t, k));
+    L.crew.forEach((M, k) => { if (G.n + DECK.man <= DECK.boxes) deckMan(G, M, t, k); }); // (whole figures only: past the buffer, a man is left out, never cut in half)
     const g = G.mesh.geometry, A2 = g.attributes;
     g.setDrawRange(0, G.n * 36);
     for (const a of [A2.position, A2.normal, A2.color]) { a.clearUpdateRanges ? a.clearUpdateRanges() : null; a.addUpdateRange ? a.addUpdateRange(0, G.n * 72) : null; a.needsUpdate = true; }

@@ -17,6 +17,7 @@ const CARRIER = {
   TURN: 45,                                            // s to repair, refuel and rearm an aircraft back in its hangar
   MARSHAL: { alt: 1500, R: 5000 },                     // a plane left in the air orbits her this high and this far out
   LAST: 60,                                            // s to land anywhere once your carrier is going down under you
+  KEPT: 240,                                           // [rest] in a room, s of the wall clock her LAST FLIGHT lasts at most (LAST is the sim's: a slow phone or an app switch stretches it); the host believes a kept plane up to KEPT + 15 s after her down
   MAX_PARTS: 150,                                      // the most parts an aircraft from a Hangar Deck may have
   MAX_HANGARS: 16,                                     // the most Hangar Decks a design's air wing names (a forged code's longer list is cut)
   AID: { R: 4000, glide: 3.5 },                        // the landing aid: shown within R m astern of her wires, the glide slope (°) to her third wire
@@ -575,11 +576,13 @@ const Carrier = (() => {
     if (!A || A.carrier !== C || F.carrierDown) return;
     F.carrierDown = C;
     cvHud.lastEnd = (F.time || 0) + CARRIER.LAST;
+    cvHud.lastWall = F.mp ? wallNow() : null; // [rest] (a room's: the host times a kept plane by its clock, CARRIER.KEPT)
     if (F.mp && typeof MP !== 'undefined' && typeof MP.announceDown === 'function') MP.announceDown(C);
     if (typeof haptic === 'function') haptic([80, 50, 140]);
     say(F, `The ${C.name} is going down! ${CARRIER.LAST} s to land anywhere`, 'warn');
     if (F.updateHUD) F.updateHUD(true);
   }
+  function wallNow() { return typeof performance !== 'undefined' ? performance.now() : Date.now(); }
   // the LAST FLIGHT ends (its time out, the plane lost, or U): back to her and her end, today's way
   function endLastFlight(F) {
     const C = F && F.carrierDown;
@@ -612,7 +615,7 @@ const Carrier = (() => {
   // landed safe in a LAST FLIGHT: the plane is yours, no carrier's any more
   function saved(F, a) {
     const C = F.carrierDown;
-    F.carrierDown = null; cvHud.lastEnd = null;
+    F.carrierDown = null; cvHud.lastEnd = null; cvHud.lastWall = null;
     if (C && C.air === a) C.air = null;
     a.carrier = null; a.bay = null;
     say(F, `Down safe: the ${a.name} is yours now`, 'achievement');
@@ -637,7 +640,7 @@ const Carrier = (() => {
   }
 
   // ---- the frame (Combat.frame, when Combat.S.cv): turnarounds, her plane's marshal, her going down, the shoal stop
-  const cvHud = { msg: '', msgAt: -1e9, v: null, hitAt: -1e9, lastEnd: null, shoalAt: -1e9, warpAt: -1e9, pad: false }; // ([C3] warpAt: the warp's hold told; pad: the AIR pad open)
+  const cvHud = { msg: '', msgAt: -1e9, v: null, hitAt: -1e9, lastEnd: null, lastWall: null, shoalAt: -1e9, warpAt: -1e9, pad: false }; // ([C3] warpAt: the warp's hold told; pad: the AIR pad open)
   function frame(F, dt) {
     const t = F.time || 0, A = F.active;
     for (const C of F.vessels) if (cvOf(C) && !C.remote) clock(C, t);
@@ -649,7 +652,7 @@ const Carrier = (() => {
       if (!F.carrierDown && !shipUp(C, F)) lastFlight(F, C);
       if (F.carrierDown === C) {
         if (safe(F, A)) { saved(F, A); if (F.mp && typeof MP !== 'undefined' && typeof MP.keepPlane === 'function') MP.keepPlane(A); } // ([rest] in a room it becomes our main craft there too: MP.keepPlane)
-        else if (cvHud.lastEnd != null && t >= cvHud.lastEnd) endLastFlight(F);
+        else if ((cvHud.lastEnd != null && t >= cvHud.lastEnd) || (cvHud.lastWall != null && wallNow() - cvHud.lastWall >= CARRIER.KEPT * 1000)) endLastFlight(F); // ([rest] a room's also ends on the wall clock: never a landing its host would refuse)
       } else if (C._cvPark) shoal(F, C, t);
     }
   }
