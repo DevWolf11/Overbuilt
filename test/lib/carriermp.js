@@ -98,6 +98,26 @@ module.exports = async function carrierRooms(G, ROOM, t) {
     t('...her ship gone down (her design dropped): an AI jet of hers still comes from the hangars her ship had', X('gone && !!g7b'), X('[gone, !!g7b]'));
   }
 
+  // ================================================================ 1b. [review mp-2] an enemy player's second craft beside our AI jet
+  // Our CAP jet's snapshots go at the full rate (not MP_SNAP_FAR_MS) while another player's carrier plane (their extra,
+  // c 1) dogfights it 300 m off, their ship 24 km away: mpSync counts the peers' second craft as well as their ships
+  {
+    const Q = G.load({ mp: true, combat: true, earth: false }), X = (c) => G.run(Q, c);
+    X(ROOM); await X(`MP.host('sandbox', 'local')`); X(CV);
+    X(`Net.send = function (m, to) { m.f = Net.me; (this.out = this.out || []).push([JSON.parse(JSON.stringify(m)), to]); };`);
+    X(`MP.addPlayer(2, 'Bea'); __design = { name: 'Nimits', kind: 'ship', parts: templateRows(TEMPLATES.nimits), air: TEMPLATES.nimits.air }; MP.startFlight(false); flush(); var C = Flight.active;
+      Carrier.order(Flight, C, 'cap'); go(40); var a4 = MP.extra.get(4).v;
+      var ship = MP.vesselOf(mpSpawnRows(rowsOf('nimits'), 600), 'ship', 2); ship.placeOnSurface(EARTH, siteAngle(EARTH, BAY + 30000), VEHICLE_KINDS.ship.launchRot, 0, Math.PI);
+      emit({ t: 'spawn', f: 2, name: 'Nimits', kind: 'ship', parts: rowsOf('nimits') }); emit(snapOf(ship, 2));
+      var J = MP.vesselOf(mpSpawnRows(renum(rowsOf('fs35c'), 5000), 600), 'plane', 2);
+      emit({ t: 'spawn', f: 2, name: 'FS-35C', kind: 'plane', parts: renum(rowsOf('fs35c'), 5000), c: 1, hg: 'hangarDeck' });
+      var putJ = () => { J.x = a4.x + 300; J.y = a4.y; J.z = a4.z; J.q = a4.q; J.vx = a4.vx; J.vy = a4.vy; J.vz = a4.vz; J.com = a4.com; emit(snapOf(J, 2, 1)); emit(snapOf(ship, 2)); };
+      putJ(); MP.beforeUpdate(0.016); Net.out = []; for (let i = 0; i < 120; i++) { if (i % 6 === 0) putJ(); frame(); }
+      var far = MP.extra.get(4) && MP.extra.get(4).far, snaps = Net.out.filter(([m]) => m.t === 's' && m.c === 4).length, shipOff = Math.round(Math.hypot(MP.peers.get(2).ghost.x - a4.x, MP.peers.get(2).ghost.y - a4.y, MP.peers.get(2).ghost.z - a4.z));`);
+    const r = JSON.parse(X('JSON.stringify([far, snaps, shipOff])'));
+    t(`[review] an enemy player's carrier plane (their c 1) 300 m from our CAP jet, their ship ${(r[2] / 1000).toFixed(0)} km off: the jet streams at the full rate (${r[1]} snapshots in 2 s, not MP_SNAP_FAR_MS's 4)`, r[0] === false && r[1] >= 12 && r[2] > 20000, r);
+  }
+
   // ================================================================ 2. two players: the host's Nimits and her CAP, the client watching
   {
     const mk = async (host) => {
@@ -141,6 +161,10 @@ module.exports = async function carrierRooms(G, ROOM, t) {
     pump();
     const hl = JSON.parse(A(`JSON.stringify((() => { const a = MP.extra.get(4).v, p = a.parts.find((q) => q.id === ${hit[0]}); return [p && p.hp, p && Combat.maxHp(p.def), a.lastHitBy && a.lastHitBy.remote]; })())`));
     t('...the client\'s hit on her AI jet (hit to:1, its part) lands on the host\'s real jet (its hp down), which knows who hit it', hl[0] != null && hl[0] < hl[1] && hl[2] === 2, hl);
+    // [review mp-1] that hit is the jet's alone: the ship the host sails is not marked hit by them, so a later sinking by
+    // flooding (Ship.doom with no by) credits nobody, never the player who scratched her CAP
+    const hs = JSON.parse(A(`JSON.stringify([C.lastHitBy ? C.lastHitBy.remote || C.lastHitBy.name : null, Flight.active === C])`));
+    t('...and the ship the host sails is not marked hit by them (her lastHitBy untouched: no credit for her loss to whoever scratched her CAP)', hs[0] == null && hs[1], hs);
     // shot down on the host's screen (its pilot out): down with c, nothing booked, gone (or falling) on the client's
     A(`var st0 = JSON.stringify(MP.state.players.map((p) => [p.deaths, p.kills, p.flying])), fd0 = MP.state.feed.length; var a4 = MP.extra.get(4).v; a4.lastHitBy = MP.peers.get(2).ghost; a4.lastHitAt = Flight.time; Combat.aiDown(a4, Flight);`);
     B(`UI.toasts = [];`);

@@ -7181,7 +7181,7 @@ const Ship = (() => {
     const L = stockOf(cash), key = L.find((k) => { const T = aiTpl(k); return !!T && shipFits({ kind: T.kind, parts: T.rows }, cash); }) || L[0] || 'cyclon', T = aiTpl(key);
     const nm = d && d.name ? String(d.name).slice(0, 40) : 'design';
     const why = d && isSea(d.kind) && Array.isArray(d.parts) ? (partsFromDesign(d.parts).some((p) => p.def.hull) ? `Your ${nm} costs more than ${money$(cash)}` : `Your ${nm} has no hull`) : 'Naval practice is for ships';
-    return { design: { name: T.name, kind: T.kind, key, parts: T.rows.map((q) => ({ ...q })) }, why };
+    return { design: { name: T.name, kind: T.kind, key, parts: T.rows.map((q) => ({ ...q })), ...(T.t && T.t.air ? { air: T.t.air } : {}) }, why }; // ([C5] a stock carrier: her template's air wing)
   }
   // what the player may come back in: their saved ships within the money, then the tier's stock ones within it
   function choices(cash) {
@@ -7192,7 +7192,7 @@ const Ship = (() => {
       if (shipFits(des, cash)) out.push({ name: des.name, design: des, cost: designCost(partsFromDesign(d.parts)), saved: true });
     }
     for (const k of stockOf(cash)) {
-      const T = aiTpl(k), des = T && { name: T.name, kind: T.kind, key: k, parts: T.rows };
+      const T = aiTpl(k), des = T && { name: T.name, kind: T.kind, key: k, parts: T.rows, ...(T.t && T.t.air ? { air: T.t.air } : {}) };
       if (des && shipFits(des, cash)) out.push({ name: T.name, design: des, cost: designCost(partsFromDesign(T.rows)) });
     }
     return out;
@@ -7269,7 +7269,8 @@ const Ship = (() => {
   // still going down and the player's own last hulk kept (Flight.start's keep), the clock running on
   function bLaunch(F, B, design, P, fresh) {
     const old = meOf(F);
-    const keep = fresh || !F.vessels ? [] : F.vessels.filter((o) => !o.dead && ((o.ai && o.ai.nb === B) || o.wreck || (o.sh && o.fate) || (o.hydroFrom && o.isDebris) || (o === old && F.destroyed && o._nb === B)));
+    const keep = fresh || !F.vessels ? [] : F.vessels.filter((o) => !o.dead && ((o.ai && o.ai.nb === B) || o.wreck || (o.sh && o.fate) || (o.hydroFrom && o.isDebris) || (o === old && F.destroyed && o._nb === B)
+      || (o.ai && o.ai.wing && !o.ai.gone && !o.ai.landed && !!o.carrier && (o.carrier.ai ? o.carrier.ai.nb === B : o.carrier === old)))); // ([C5] a battle carrier's aircraft up fly on, her wing still counting them; yours lost, they divert as ever)
     B.launching = true;
     try { F.start(design, { place: P, keep, time: fresh ? undefined : F.time }); } finally { B.launching = false; }
     if (typeof store !== 'undefined' && store.set) store.set('rss.flight', null); // (a lent ship in a battle that can't be saved: nothing to resume)

@@ -777,7 +777,7 @@ const MP = {
         || keys.find((k) => hasOwn(TEMPLATES, k)) || Object.keys(TEMPLATES).find((k) => TEMPLATES[k].kind === 'ship');
       const t = TEMPLATES[key];
       UI.toast(`Your design can’t fight in this battle: you get the ${t.name} instead`, 'warn');
-      return { name: t.name, kind: t.kind, key, parts: templateRows(t) };
+      return { name: t.name, kind: t.kind, key, parts: templateRows(t), ...(t.air ? { air: t.air } : {}) }; // ([C5] a stock carrier: her template's air wing)
     }
     if (this.ground) { // a ground battle's stock: the money tier's vehicles (GROUND_STOCK), then the technical; never a plane
       if (this.fits(d, this.spawnAir)) return d;
@@ -824,7 +824,7 @@ const MP = {
       for (const k of Object.keys(TEMPLATES)) {
         const t = TEMPLATES[k];
         if (!kinds.includes(t.kind)) continue;
-        const des = { name: t.name, kind: t.kind, key: k, parts: templateRows(t) };
+        const des = { name: t.name, kind: t.kind, key: k, parts: templateRows(t), ...(t.air ? { air: t.air } : {}) };
         if (this.fits(des, air)) list.push({ name: t.name, design: des, cost: designCost(partsFromDesign(des.parts)), arms: arms(des.parts) });
       }
       list.sort((a, b) => (a.design.kind === 'car') - (b.design.kind === 'car') || (air ? !a.arms - !b.arms : 0)); // (Armour first, by era; then the cars. Aircraft: armed first)
@@ -897,7 +897,7 @@ const MP = {
         if (key && Builder.loadTemplate) { Builder.loadTemplate(key); UI.toast(`Naval battle: start from the ${TEMPLATES[key].name}, or build your own`); }
         else if (Builder.setKind) Builder.setKind('ship');
       }
-      if (first) this.lineup = [null, ...stock.filter((k) => this.fits({ kind: TEMPLATES[k].kind, parts: templateRows(TEMPLATES[k]) })).slice(0, 2).map((k) => ({ name: TEMPLATES[k].name, kind: TEMPLATES[k].kind, key: k, parts: templateRows(TEMPLATES[k]) }))];
+      if (first) this.lineup = [null, ...stock.filter((k) => this.fits({ kind: TEMPLATES[k].kind, parts: templateRows(TEMPLATES[k]) })).slice(0, 2).map((k) => ({ name: TEMPLATES[k].name, kind: TEMPLATES[k].kind, key: k, parts: templateRows(TEMPLATES[k]), ...(TEMPLATES[k].air ? { air: TEMPLATES[k].air } : {}) }))]; // ([C5] a stock carrier with her air wing)
       Builder.buildPalette(); Builder.changed(true);
       return;
     }
@@ -1977,9 +1977,11 @@ const MP = {
     const list = Array.isArray(m.list) ? m.list.slice(0, 64) : [[m.part, m.dmg]];
     // a part may have broken off into a piece of debris since: look in every craft of ours
     const mine = Flight.vessels.filter((x) => !x.remote && (!x.ai || (x.ai.wing && x.craft)) && !x.wreck && !x.foreign); // (not our old hulk, nor pieces of someone else's; [C5] our carrier's AI aircraft in the room are ours)
-    // first: the hit may be the one that brings us down. (A drone from a bay that we fly: the craft each row hits, below.)
-    if (!v.carrier) { v.lastHitBy = by; v.lastHitAt = Flight.time; }
     const find = (id) => { for (const x of mine) { const part = x.parts.find((p) => p.id === id); if (part) return [part, x]; } return [null, null]; };
+    // first: the hit may be the one that brings us down. (A drone from a bay that we fly: the craft each row hits, below.
+    // [C5] A hit on our carrier's AI aircraft alone, while we sail her, is theirs, never hers: no credit for her loss)
+    const aiOnly = this.extra.size > 0 && list.length > 0 && !Array.isArray(m.m) && m.ho === undefined && m.fi === undefined && m.kb === undefined && list.every((r) => { const o = Array.isArray(r) ? find(r[0])[1] : null; return !!o && o !== v && !!o.ai && !!o.ai.wing; });
+    if (!v.carrier && !aiOnly) { v.lastHitBy = by; v.lastHitAt = Flight.time; }
     // (the big update's drones) the hit on our drone or on the tank it came from: each of them knows who hit it, and a
     // hit on our tank while we fly its drone raises the alarm. Old craft (no bays, not a drone) get nothing new.
     let carrierHit = false;

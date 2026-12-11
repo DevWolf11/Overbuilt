@@ -315,7 +315,11 @@ const aj = await A.evaluate(() => [...MP.extra.values()].filter((E) => E.ai).map
 const bj = await B.evaluate((aj) => aj.map((J) => { const E = MP.peers.get(1).x.get(J.c), g = E && E.ghost; return g ? { c: J.c, d: Math.round(Math.hypot(g.x - J.P[0], g.y - J.P[1], g.z - J.P[2])), alt: Math.round(g.groundAltitude()) } : null; }), aj);
 log('A\'s jets', JSON.stringify(aj.map(({ P, ...j }) => j)), '| B\'s ghosts of them', JSON.stringify(bj));
 ok('...both fly off her catapults and climb out, and B\'s ghosts of them fly with them (within a snapshot\'s travel)', aj.length === 2 && aj.every((j) => j.op !== 'cat' && j.v > 60) && bj.every((g) => g && g.d < 120), { aj, bj });
+const khA = await A.evaluate(() => { Controls.keyHints(Flight, true); const l = document.querySelector('#key-hints-list'); return l ? l.textContent : ''; });
+ok('...A\'s key hints on her carrier in the room: U flies her aircraft, 8/9/0 her air wing (the room\'s AI aircraft on)', /Fly her aircraft/.test(khA) && /CAP, strike, recall/.test(khA), khA);
 const ownP = await A.evaluate(() => { const C = Flight.active, ok = Carrier.launch(Flight, C), v = Flight.active; return { ok, kind: v.kind, craft: v.craft, carrier: v.carrier === C }; });
+const helpA = await A.evaluate(() => ({ help: /Flown from a carrier/.test(Flight.controlsHelp()), chat: /Chat/.test(Flight.controlsHelp()) }));
+ok('...and flying her plane in the room, its help tells of U back to her (and the chat)', helpA.help && helpA.chat, helpA);
 await B.waitForFunction((c) => { const E = MP.peers.get(1).x.get(c); return !!E && !!E.ghost && !E.ghost.hiddenUntilSnap; }, ownP.craft, { timeout: 60000 }).catch(() => {});
 const ob = await B.evaluate((c) => { const P = MP.peers.get(1), E = P.x.get(c); return { name: E && E.ghost && E.ghost.name, ship: !!P.ghost && P.ghost.kind === 'ship', n: P.x.size }; }, ownP.craft);
 log('A flies her plane', JSON.stringify(ownP), '| B sees', JSON.stringify(ob));

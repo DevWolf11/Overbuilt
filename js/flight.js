@@ -1085,7 +1085,7 @@ const Flight = {
       <div>${K('camera')}<span>Reset the camera (drag to look around); in Aim, hold to look round, tap to put the circle on the nose</span></div>
       <div>${f('fire', 'weapon')}<span>Fire (hold) / change weapon · ${K('cm')} flares and chaff</span></div>
       <div>${f('radarNext', 'radarPower')}<span>Radar: the next target (Shift: back) / on or off · touch: tap a target, or tap RDR; hold RDR for on/off</span></div>
-      ${this.mp ? `<div>${K('catapult')}<span>Carrier catapult: launch</span></div><div>${f('chat', 'score')}<span>Chat · scoreboard (hold)</span></div>` : this.carrierLine()}
+      ${this.mp ? `${this.carrierLine() || `<div>${K('catapult')}<span>Carrier catapult: launch</span></div>`}<div>${f('chat', 'score')}<span>Chat · scoreboard (hold)</span></div>` : this.carrierLine()}
       <div><span class="tap">Tap a part</span><span>Toggle an engine, fire a separator, open a parachute</span></div>
     </div>`;
   },
@@ -1183,7 +1183,7 @@ const Flight = {
   // [C3] a carrier's air wing (8, 9, 0): in the manual's Ships list always, in flight on a carrier
   wingLine() {
     const c = this.running ? this.active : null;
-    return !this.running || (c && c.sh && c.sh.cv) ? `<div>${Keys.firsts('sCap', 'sStrike', 'sRecall')}<span>A carrier's air wing (Sandbox): CAP, two fighters over her that take on enemy aircraft (again: recall them) · a strike, a pair at the nearest enemy ship she can see (again: recall it) · recall everything (they land on her wires and are struck below)${Controls.touch ? ' · on touch, AIR' : ''}</span></div>` : '';
+    return !this.running || (c && c.sh && c.sh.cv) ? `<div>${Keys.firsts('sCap', 'sStrike', 'sRecall')}<span>A carrier's air wing (Sandbox, and rooms with AI aircraft on): CAP, two fighters over her that take on enemy aircraft (again: recall them) · a strike, a pair at the nearest enemy ship she can see (again: recall it) · recall everything (they land on her wires and are struck below)${Controls.touch ? ' · on touch, AIR' : ''}</span></div>` : '';
   },
   // (the big update) the U line: in the manual always, in flight for a vehicle with a drone bay aboard
   bayLine() {

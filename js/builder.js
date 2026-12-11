@@ -1386,8 +1386,9 @@ const Builder = {
 
   // Parts go with everything attached to them.
   removeParts(list) {
-    const kids = this.kidsOf(list), gone = new Set([...list, ...kids]);
+    const kids = this.kidsOf(list), gone = new Set([...list, ...kids]), hs = this.airChoice ? this.hangars() : null;
     this.parts = this.parts.filter((q) => !gone.has(q));
+    if (hs) { const left = hs.map((h, i) => (gone.has(h) ? undefined : this.airChoice[i] || null)).filter((c) => c !== undefined); this.airChoice = left.some(Boolean) ? left : null; } // [C1] (each Hangar Deck left keeps its own pick: airChoice is by their order)
     this.selected = null;
     this.linkMirrors();
     this.changed();

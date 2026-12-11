@@ -385,6 +385,82 @@ G.run(B2, `Math.random = mulberry32(4242);
     const pv = C.pointVel(v3(v.x - C.x, v.y - C.y, v.z - C.z)), fw = qrot(C.q, f.x, f.y, 0);
     v.vx = pv.x + fw.x * c; v.vy = pv.y + fw.y * c; v.vz = pv.z + fw.z * c; v.av = v3(); v.landed = false; v.throttle = thr; v.flaps = v.hasFlaps ? 1 : 0; v._airT = 3; v.carrier = C;
     F.vessels.push(v); return v; };`);
+// ================================================================ 6. the review's fixes (deck ops and her air wing)
+// Her doom mid-stroke or with her plane held: the stroke finishes, the held plane can still launch, and a LAST FLIGHT
+// runs (never "Down safe" on her own doomed deck); an enemy's wires never catch our plane nor is her deck a safe landing;
+// U is refused mid-stroke and while the wire pays out (never abandoning the plane); a save keeps her own helm mode
+const dk1 = RB(`(() => { const out = {};
+  { const F = world(), C = F.start('nimits'); go(F, 3); steam(C, 15); go(F, 2); Carrier.key(F); const v = F.active, K = F.catapult; go(F, 1); v.throttle = 1;
+    Flight.launchCatapult.call(F); go(F, 0.5); Ship.doom(C, F, 'sunk', null); let rel = null;
+    go(F, 3, () => { if (K.state === 'done' && rel == null) { const pv = C.pointVel(v3(v.x - C.x, v.y - C.y, v.z - C.z)); rel = Math.hypot(v.vx - pv.x, v.vy - pv.y, v.vz - pv.z); } }); go(F, 8);
+    out.shot = { rel, alt: Math.round(v.altitude()), down: F.carrierDown === C, active: F.active === v, ends: F.ends, dead: !!v.dead, safe: F.log.some((m) => /Down safe/.test(m)) }; }
+  { const F = world(), C = F.start('nimits'); go(F, 3); Carrier.key(F); const v = F.active, K = F.catapult; go(F, 1); Ship.doom(C, F, 'sunk', null); go(F, 3);
+    out.held = { K: K.state, down: F.carrierDown === C, safe: F.log.some((m) => /Down safe/.test(m)), carrier: v.carrier === C };
+    v.throttle = 1; Flight.launchCatapult.call(F); go(F, 10); out.held.alt = Math.round(v.altitude()); out.held.ends = F.ends; out.held.active = F.active === v; }
+  return out; })()`);
+t(`[review] her doomed 0.5 s into a catapult stroke at 15 kn: the stroke finishes (off at ${dk1.shot.rel != null ? dk1.shot.rel.toFixed(0) : '-'} m/s over her deck), the plane climbs (${dk1.shot.alt} m) on its LAST FLIGHT, no end screen`,
+  dk1.shot.rel > 70 && dk1.shot.alt > 100 && dk1.shot.down && dk1.shot.active && dk1.shot.ends === 0 && !dk1.shot.dead && !dk1.shot.safe, dk1.shot);
+t(`...doomed with her plane held on the catapult (she stopped): still held, never "Down safe" on her own sinking deck; LAUNCH throws it off and it climbs (${dk1.held.alt} m)`,
+  dk1.held.K === 'hold' && dk1.held.down && !dk1.held.safe && dk1.held.carrier && dk1.held.alt > 100 && dk1.held.ends === 0 && dk1.held.active, dk1.held);
+const dk2 = RB(`(() => { const F = world(), C = F.start('nimits', 6000); go(F, 2);
+  const E = Ship.aiSpawn(F, 'kusnetsoff', { e: 9000, z: 0, yaw: Math.PI }, { role: 'passive', skill: 0 }), A = Ship.aiSpawn(F, 'kusnetsoff', { e: 3000, z: 0, yaw: Math.PI }, { role: 'passive', skill: 0, ally: true }); go(F, 3);
+  const v = approach(F, E, 'fs35c', 60, 3.5, 60, 0.3, true); v.carrier = C; C.air = v; v.bay = C.sh.cv.bays[0]; F.active = v; let trap = false;
+  go(F, 6, () => { if (v.trap) trap = true; }); const wire = F.log.some((m) => /WIRE/.test(m));
+  // a LAST FLIGHT: lashed on the enemy's deck, not safe; on an allied carrier's, safe
+  if (v.trap) v.trap = null; Ship.unlash(v); v.dead = false; if (!F.vessels.includes(v)) F.vessels.push(v); F.active = v; Ship.doom(C, F, 'sunk', null); Carrier.frame(F, 0);
+  const lashOn = (S) => { Ship.unlash(v); const D = Ship.D.find((k) => k.v === S && k.p.def.deck && k.p.def.deck.fly); Ship.lash(v, D); Carrier.frame(F, 0); return F.log.some((m) => /Down safe/.test(m)); };
+  const onFoe = lashOn(E), onAlly = lashOn(A);
+  return { trap, wire, down: !!F.carrierDown || onAlly, onFoe, onAlly }; })()`);
+t('[review] our plane on an enemy carrier\'s deck: her wires never catch it (no WIRE), and in a LAST FLIGHT lashed there it is not "Down safe"; on an allied carrier\'s deck it is',
+  !dk2.trap && !dk2.wire && dk2.down && !dk2.onFoe && dk2.onAlly, dk2);
+const dk4 = RB(`(() => { const out = {};
+  { const F = world(), C = F.start('nimits'); go(F, 5); Carrier.key(F); const v = F.active, K = F.catapult; go(F, 1); v.throttle = 1; Flight.launchCatapult.call(F); go(F, 0.3);
+    const st = K.state, r = Carrier.key(F); const deck = C.altitude(); let minA = 1e9; go(F, 10, () => { minA = Math.min(minA, v.altitude()); });
+    out.stroke = { st, r, active: F.active === v, marshal: !!v._marshal, said: F.log.some((m) => /Launching/.test(m)), clear: Math.round(minA - deck), alt: Math.round(v.altitude()), dead: !!v.dead }; }
+  { const F = world(), C = F.start('nimits'); go(F, 5); steam(C, 15); go(F, 3);
+    const v = approach(F, C, 'fs35c', 60, 3.5, 62, 1, true); C.air = v; v.bay = C.sh.cv.bays[0]; C.sh.cv.bays[0].acN--; F.active = v; let tc = null;
+    go(F, 10, (F) => { if (v.trap && tc == null) tc = F.time; if (tc != null && F.time - tc >= 0.3) return false; });
+    const u = v.trap && v.trap.u, r = Carrier.key(F), act = F.active === v, mar = !!v._marshal; v.throttle = 0;
+    go(F, 6); const r2 = Carrier.key(F);
+    out.trap = { u, r, act, mar, said: F.log.some((m) => /On the wire/.test(m)), r2, stowed: !!v.dead && F.active === C, turning: (C.sh.cv.bays[0].acT || []).length }; }
+  return out; })()`);
+t(`[review] U pressed mid-stroke (${dk4.stroke.st}) is refused ("Launching"): the plane is still yours, flown off the catapult (${dk4.stroke.clear} m clear of her deck at the lowest), never left on the track`,
+  dk4.stroke.st === 'shot' && dk4.stroke.r === false && dk4.stroke.active && !dk4.stroke.marshal && dk4.stroke.said && dk4.stroke.clear > 0 && dk4.stroke.alt > 50 && !dk4.stroke.dead, dk4.stroke);
+t(`...U while her wire still pays out (${dk4.trap.u != null ? dk4.trap.u.toFixed(0) : '-'} m/s) is refused ("On the wire"), never put on marshal; stopped, U strikes it below and turns it round`,
+  dk4.trap.u > 5 && dk4.trap.r === false && dk4.trap.act && !dk4.trap.mar && dk4.trap.said && dk4.trap.r2 === true && dk4.trap.stowed && dk4.trap.turning === 1, dk4.trap);
+const dk7 = RB(`(() => { const F = world(), C = F.start('nimits'); go(F, 3); C.sas = 'manual'; Carrier.key(F); const v = F.active; go(F, 1); v.throttle = 1; Flight.launchCatapult.call(F); go(F, 6);
+  const save = JSON.parse(JSON.stringify(Flight.serialize.call(F))); return [save.vessels[0].sas, C.sas]; })()`);
+t('[review] a save while her plane flies keeps her own helm mode (hand steering), not the HOLD her flying forced', dk7[0] === 'manual' && dk7[1] === 'hold', dk7);
+// her air wing: a CAP that can't launch never holds up a strike; her wire broken under one jet costs only that jet; one
+// aircraft built a launch, not a frame; a stranger struck below into another Hangar Deck only with room for it
+const aw = RB(`(() => { const out = {};
+  { Math.random = mulberry32(21); const [F, C] = cvWorld(); const [b0, b1] = C.sh.cv.bays; b0.acN = 0; b0.acT = [F.time + 200, F.time + 200];
+    const capOk = Carrier.order(F, C, 'cap'), stkOk = Carrier.order(F, C, 'strike'); let n = 0, seen = new Set();
+    go(F, 60, () => { for (const a of upOf3(C)) if (!seen.has(a)) { seen.add(a); n++; } });
+    out.cap = { capOk, stkOk, n, kinds: [...seen].map((a) => a.name) }; }
+  { Math.random = mulberry32(22); const [F, C] = cvWorld(); let builds = 0; const pf = partsFromDesign; partsFromDesign = function (...a) { builds++; return pf.apply(this, a); };
+    Carrier.order(F, C, 'cap'); Carrier.order(F, C, 'strike'); go(F, 12); Combat.aiDown(upOf3(C)[0], F); go(F, 0.5); const b0 = builds; // (a CAP jet lost: its relief waits for a catapult)
+    go(F, 20); partsFromDesign = pf;
+    out.build = { first: b0, later: builds - b0, up: upOf3(C).length }; }
+  { Math.random = mulberry32(23); const [F, C] = cvWorld(); Carrier.order(F, C, 'cap'); Carrier.order(F, C, 'strike'); go(F, 60);
+    const up = upOf3(C), j = up.find((a) => a.ai.role === 'cap'), ab0 = Carrier.aboard(C) + up.length; Carrier.wingOf(C); // (one CAP jet home: put on her deck's rails)
+    j.ai.op = 'rtb'; let hit = false;
+    go(F, 300, () => { if (!hit && j.ai.op === 'deck') { hit = true; for (const w of C.sh.cv.wires) w.broken = true; } if (hit) return false; });
+    go(F, 2); const rest = upOf3(C).filter((a) => a !== j);
+    out.wire = { hit, ops: rest.map((a) => a.ai.op), orphan: rest.some((a) => a.ai.op === 'orphan'), said: F.log.some((m) => /nowhere to land/.test(m)), all: Carrier.aboard(C) + upOf3(C).length, ab0 }; }
+  { Math.random = mulberry32(24); const [F, C] = cvWorld(); Carrier.order(F, C, 'cap'); Carrier.order(F, C, 'strike'); go(F, 40);
+    const [b0, b1] = C.sh.cv.bays, up = upOf3(C), cap = up.filter((a) => a.bay === b0), stk = up.filter((a) => a.bay === b1); b1.broken = true;
+    for (const a of stk) { a.ai.landed = true; Carrier.stow(F, a, true, true); }
+    out.over = { cap: cap.length, stk: stk.length, b0: (b0.acN ?? 6) + (b0.acT || []).length + upOf3(C).filter((a) => a.bay === b0).length, n: b0.def.airGroup.n }; }
+  return out; })()`);
+t(`[review] CAP ordered while her fighters all turn round, then a strike: the strike still launches (${aw.cap.n}: ${aw.cap.kinds.join(', ')}) though the CAP can't`,
+  aw.cap.capOk && aw.cap.stkOk && aw.cap.n === 2 && aw.cap.kinds.every((k) => k === 'Striker'), aw.cap);
+t(`...a CAP jet lost while every catapult resets: its relief is built once, when one is free (${aw.build.later} builds in the next 20 s; it was one a frame)`, aw.build.later >= 1 && aw.build.later <= 3, aw.build);
+t(`...her wires broken under a CAP jet rolling out: that jet alone struck below, the others fly on (${aw.wire.ops.join(', ')}; none diverted ashore), nothing lost (${aw.wire.all} of ${aw.wire.ab0})`,
+  aw.wire.hit && !aw.wire.orphan && !aw.wire.said && aw.wire.ops.length >= 2 && aw.wire.all === aw.wire.ab0, aw.wire);
+t(`...her strike's Hangar Deck broken: its two Strikers struck below into the other deck only as its own CAP still up leaves room (${aw.over.b0} of its ${aw.over.n} in all)`,
+  aw.over.cap === 2 && aw.over.stk === 2 && aw.over.b0 <= aw.over.n, aw.over);
+
 RB(`var CVC = 0; for (const k of Object.keys(Carrier)) if (typeof Carrier[k] === 'function') { const f = Carrier[k]; Carrier[k] = function (...a) { CVC++; return f.apply(this, a); }; }`);
 const gate = (c) => G.run(c, `(() => { Math.random = mulberry32(77); const F = world(), C = F.start('arley'); let cv = 0; if (typeof CVC !== 'undefined') CVC = 0; go(F, 3); steam(C, 20); C.ctl.h = 1; go(F, 20, () => { if (Combat.S.cv) cv++; });
   return JSON.stringify([cv, typeof CVC === 'undefined' ? 0 : CVC, C.x, C.y, C.z, C.vx, C.vy, C.vz, C.q, C.parts.length]); })()`);

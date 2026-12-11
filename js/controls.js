@@ -491,7 +491,8 @@ const Controls = (() => {
         : v.kind === 'drone' ? `D${v.aircraft ? 'w' : ''}${v.sas}${F.fpv ? 'f' : ''}${v.carrier ? 'b' : ''}${v.dl && v.dl.lockOn ? 'L' : ''}${v.dr && v.dr.cam ? 'c' : ''}${F.fpv && v.dr && v.dr.cam && v.dr.cam.def.drone.cam.gimbal ? 'g' : ''}` : v.kind;
       const rdr = !!(v && !F.destroyed && typeof Radar !== 'undefined' && Radar.aboard(v)); // (a radar aboard: its keys)
       const cvk = !v ? '' : v.sh && v.sh.cv ? 'cv' : v.carrier && v.kind !== 'drone' ? 'cvp' : ''; // [C2] (a carrier: U flies her aircraft; her plane or helicopter: U back to her)
-      const key = `${mode}|${weap}|${cm}|${cat}|${!!F.mp}|${open}|${Keys.version}|${rdr}|${cvk}${v && v.kind === 'drone' ? '|' + Settings.get('droneStick') : ''}${dk && typeof Drone !== 'undefined' ? '|' + Drone.left(v) + (v.drone && !v.drone.dead ? 'u' : '') : ''}`;
+      const aiw = cvk === 'cv' && (!F.mp || (typeof MP !== 'undefined' && typeof MP.aiAir === 'function' && MP.aiAir())); // [C5] (her air wing's orders: alone, or a room with AI aircraft on)
+      const key = `${mode}|${weap}|${cm}|${cat}|${!!F.mp}|${aiw}|${open}|${Keys.version}|${rdr}|${cvk}${v && v.kind === 'drone' ? '|' + Settings.get('droneStick') : ''}${dk && typeof Drone !== 'undefined' ? '|' + Drone.left(v) + (v.drone && !v.drone.dead ? 'u' : '') : ''}`;
       if (key === S.hintKey && !force) return;
       S.hintKey = key;
       const b = q('#key-hints-toggle');
@@ -514,7 +515,8 @@ const Controls = (() => {
         if (cm) r.push(row(f('cm'), 'Decoys'));
         if (/[cC]/.test(mode)) r.push(row(f('sCiws'), mode.includes('C') ? 'CIWS auto' : 'CIWS hold fire')); // ([WP12] what the key does now, as the hold key's: the helm panel says what is set)
         r.push(row(f('sDc'), 'Damage control'), row(f('sView'), F.bridge ? 'Chase view' : 'Bridge view'));
-        if (cvk === 'cv' && !F.mp) r.push(row(f('drone'), 'Fly her aircraft'), row(f('sCap', 'sStrike', 'sRecall'), 'CAP, strike, recall'));
+        if (cvk === 'cv') r.push(row(f('drone'), 'Fly her aircraft')); // ([C5] in a room too: your second craft)
+        if (aiw) r.push(row(f('sCap', 'sStrike', 'sRecall'), 'CAP, strike, recall'));
         if (!F.mp && !F.groundAim) r.push(row(f('warpDown', 'warpUp'), 'Warp'));
       } else if (F.groundAim) { // (aiming a ground vehicle's guns)
         r.push(row(f('fwd', 'back'), 'Drive'), row(f('left', 'right'), 'Turn'), row('<kbd>Mouse</kbd>', 'Aim (click)'), row(`<kbd>LMB</kbd>${f('fire')}`, 'Fire'), row(`<kbd>RMB</kbd>${f('sight')}`, 'Sight'),

@@ -358,6 +358,23 @@ for (const [W, H, touch] of [[390, 844, true], [1280, 720, false]]) {
   await pg.close();
 }
 
+// ---- 7. [review hud-1] a carrier's Hangar Decks keep their own aircraft when another is deleted: the Nimits' first (her
+// FS-35Cs) deleted, her second keeps its Strikers (airChoice is by the hangars' order); the design and its code say so
+{
+  const pg = await open(1280, 720, false);
+  const r = await pg.evaluate(() => {
+    App.toBuild(); Builder.loadTemplate('nimits');
+    const hs = Builder.hangars(), before = hs.map((p) => Builder.hangarAir(p).name);
+    Builder.selected = hs[0]; Builder.deleteSelected();
+    const after = Builder.hangars().map((p) => Builder.hangarAir(p).name), ser = Builder.serialize().air, code = Builder.parseCode(Builder.designCode(Builder.serialize()));
+    Builder.selected = Builder.hangars()[0]; Builder.deleteSelected();
+    return { before, after, ser, code: code && code.air, none: Builder.airChoice };
+  });
+  ok('(C1 review) the Nimits\' first Hangar Deck deleted: the other keeps its Strikers (the design and its code carry them alone); both gone, no pick left over for the next one',
+    r.before.join() === 'FS-35C,Striker' && r.after.join() === 'Striker' && JSON.stringify(r.ser) === '[{"key":"striker"}]' && JSON.stringify(r.code) === '[{"key":"striker"}]' && r.none === null, JSON.stringify(r));
+  await pg.close();
+}
+
 ok('no page errors', errs.length === 0, errs.slice(0, 5).join('\n'));
 await b.close(); srv.close();
 ok.done();
