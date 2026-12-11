@@ -1,6 +1,6 @@
 // Offline support: always try the network first so updates show up on the next load, and fall back to
 // the cached copy when offline.
-const CACHE = 'overbuilt-v58';
+const CACHE = 'overbuilt-v59';
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-tab.svg',
   'js/util.js', 'js/space.js', 'js/terrain.js', 'js/props.js', 'js/parts.js', 'js/vessel.js', 'js/gear.js', 'js/aim.js', 'js/armour.js', 'js/ui.js', 'js/audio.js',
@@ -9,6 +9,10 @@ const SHELL = [
   'js/vendor/peer.min.js', 'js/net.js', 'js/mp.js', 'js/mpui.js', 'js/ghud.js', 'js/main.js',
   'assets/earth-height.png', 'assets/earth-color.jpg', 'assets/earth-night.jpg', 'assets/earth-lakes.png', 'assets/earth-urban.png',
   'assets/earth-regions.png', 'assets/earth-places.json', 'assets/earth-lines.bin',
+  // the menus' stickers (the UI redesign)
+  'assets/menu/st-ares.webp', 'assets/menu/st-buggy.webp', 'assets/menu/st-bumble.webp', 'assets/menu/st-camel.webp', 'assets/menu/st-dragonfly.webp',
+  'assets/menu/st-fs16.webp', 'assets/menu/st-hummingbird.webp', 'assets/menu/st-ma1.webp', 'assets/menu/st-nimits.webp', 'assets/menu/st-olivar.webp',
+  'assets/menu/st-sugoi57.webp', 'assets/menu/st-technical.webp', 'assets/menu/st-tk72.webp',
 ];
 self.addEventListener('install', (e) => {
   // bypass the browser's HTTP cache so a new version never caches old files

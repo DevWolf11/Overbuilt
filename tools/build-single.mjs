@@ -18,6 +18,8 @@ html = html.replace(/<script src="(js\/[\w/.-]+\.js)"><\/script>/g, (_, src) => 
 const TYPES = { png: 'image/png', jpg: 'image/jpeg', json: 'application/json', bin: 'application/octet-stream' };
 for (const file of ['earth-height.png', 'earth-color.jpg', 'earth-night.jpg', 'earth-lakes.png', 'earth-urban.png', 'earth-regions.png', 'earth-places.json', 'earth-lines.bin'].map((f) => 'assets/' + f))
   html = html.replace(`'${file}'`, () => `'data:${TYPES[file.split('.').pop()]};base64,${readFileSync(join(root, file)).toString('base64')}'`);
+// the menus' stickers (assets/menu) become data: URLs wherever they're named: the page, the stylesheet (from css/: ../assets) and the scripts
+html = html.replace(/(?:\.\.\/)?assets\/menu\/([\w-]+)\.webp/g, (_, n) => `data:image/webp;base64,${readFileSync(join(root, 'assets/menu', n + '.webp')).toString('base64')}`);
 // a single file has no service worker, manifest or icon files next to it
 html = html.replace(/<link rel="(manifest|icon|apple-touch-icon)"[^>]*>\n/g, '');
 html = html.replace('<script>\n\'use strict\';\n// Shared helpers', '<script>window.RSS_NO_SW = true;</script>\n<script>\n\'use strict\';\n// Shared helpers');
