@@ -52,7 +52,7 @@ await A.click('#home-mp');
 await A.fill('#mp-name', 'Alice'); await A.dispatchEvent('#mp-name', 'change');
 await A.click('[data-tr="local"]');
 let r = await A.evaluate(() => { const b = $('#mp-create-naval'); return { on: !b.disabled, name: b.querySelector('.hb-name').textContent, sub: b.querySelector('.hb-sub').textContent }; });
-ok('the connect screen has a Create naval battle button, on with the map', r.on && r.name === 'Create naval battle' && /Shetland Sound/.test(r.sub), r);
+ok('the connect screen has a Naval battle card (Create room), on with the map', r.on && /Naval battle/.test(r.name) && /Shetland Sound/.test(r.sub), r); // (the UI redesign: the card's title is "Naval battle")
 await shot(A, 'connect');
 await A.click('#mp-create-naval');
 await A.waitForFunction(() => MP.live && Net.code, null, { timeout: 10000 });

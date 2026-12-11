@@ -1,7 +1,7 @@
 // Redraw on demand (battery): the hangar is drawn only when something changes, so a change that forgets to ask for a
 // redraw would leave a stale picture on screen. Every kind of edit, by hand and from code, must show at once in 2D
-// and 3D; the idle 2D and 3D hangar must stop drawing; the home backdrop draws 30 times a second and a paused
-// flight 10; the frame cap gives a 90-144 Hz screen 60 frames' work a second. After a flight where things died (the big
+// and 3D; the idle 2D and 3D hangar must stop drawing; the home and multiplayer screens (the UI redesign: no backdrop,
+// the canvas hidden under them) draw nothing at all, idle or under a dialog, and a paused flight 10 times a second; the frame cap gives a 90-144 Hz screen 60 frames' work a second. After a flight where things died (the big
 // update's banners, crash sites and fires), the idle 3D hangar still draws nothing.
 //   node test/browser/redraw.mjs        (screenshots go to test/.cache/shots/)
 import fs from 'node:fs';
@@ -21,8 +21,10 @@ const ok = checks('Redraw on demand: every edit shows at once, idle screens stop
 await ev(() => {
   window.__n = { b2: 0, b3: 0, home: 0, flight: 0 };
   const wrap = (o, k, c) => { const f = o[k]; o[k] = function (...a) { const r = f.apply(this, a); if (r !== false) window.__n[c]++; return r; }; };
-  wrap(Builder, 'render', 'b2'); wrap(Render3D, 'renderBuilder', 'b3'); wrap(App, 'renderHome', 'home'); wrap(Render3D, 'renderFlight', 'flight');
+  wrap(Builder, 'render', 'b2'); wrap(Render3D, 'renderBuilder', 'b3');  wrap(Render3D, 'renderFlight', 'flight');
   App.heartbeat = 1e9;
+  // (the UI redesign) every 2D canvas operation, to show the menus do none
+  for (const k of ['clearRect', 'fillRect', 'strokeRect', 'fill', 'stroke', 'drawImage', 'fillText', 'putImageData']) { const c = App.ctx, f = c[k]; c[k] = function (...a) { window.__n.home++; return f.apply(this, a); }; }
   window.__hash = () => { const c = App.canvas, d = App.ctx.getImageData(0, 0, c.width, c.height).data; let h = 0; for (let i = 0; i < d.length; i += 3) h = (h * 31 + d[i]) | 0; return h; };
 });
 const at = (pick) => ev((pick) => { const p = Builder.parts.find((q) => q.type === pick) || Builder.parts[0], s = Builder.partScreen(p); return { x: s.x, y: s.y }; }, pick);
@@ -246,7 +248,7 @@ const near = (v, want, tol) => Math.abs(v - want) <= tol;
 await ev(() => App.toHome());
 await frames(2);
 const cap = { c120: await synth(60, 120), c90: await synth(60, 90), c144: await synth(60, 144), c60: await synth(60, 60), u120: await synth(0, 120), u60: await synth(0, 60) };
-console.log('home, 1 s of frames: work done, backdrop drawn', JSON.stringify(Object.fromEntries(Object.entries(cap).map(([k, r]) => [k, [r.work, r.home]]))));
+console.log('home, 1 s of frames: work done, canvas operations', JSON.stringify(Object.fromEntries(Object.entries(cap).map(([k, r]) => [k, [r.work, r.home]]))));
 ok('frame cap 60: a 120 Hz screen does 60 frames of work a second', near(cap.c120.work, 60, 2));
 ok('frame cap 60: a 90 Hz screen does 60', near(cap.c90.work, 60, 2));
 ok('frame cap 60: a 144 Hz screen does about 60', near(cap.c144.work, 60, 4));
@@ -258,11 +260,18 @@ ok('frame cap 30 (battery saver): a 60 Hz screen does 30 frames of work a second
 // and the Settings select offers it, set and read back
 const sel = await ev(() => { App.showSettings(); const s = document.getElementById('set-fps'), opts = [...s.options].map((o) => o.value); s.value = '30'; s.dispatchEvent(new Event('change')); const v = Settings.get('fps'); s.value = '0'; s.dispatchEvent(new Event('change')); UI.closeModal && UI.closeModal(); return { opts, v }; });
 ok('Settings → Frame rate offers 30 (battery saver), 60 and Unlimited, and 30 sets fps 30', JSON.stringify(sel.opts) === '["30","60","0"]' && sel.v === 30, JSON.stringify(sel));
-ok('the home backdrop draws 30 times a second', [cap.c120, cap.c90, cap.c144, cap.c60, cap.u120, cap.u60].every((r) => near(r.home, 30, 1)), JSON.stringify([cap.c120, cap.c90, cap.c144, cap.c60, cap.u120, cap.u60].map((r) => r.home)));
+ok('the idle home screen draws nothing on the canvas (no backdrop since the UI redesign)', [cap.c120, cap.c90, cap.c144, cap.c60, cap.u120, cap.u60].every((r) => r.home === 0), JSON.stringify([cap.c120, cap.c90, cap.c144, cap.c60, cap.u120, cap.u60].map((r) => r.home)));
 await ev(() => App.showSettings());
 let r = await synth(0, 60);
-ok('...and 10 times a second under a dialog', near(r.home, 10, 1), r.home);
+ok('...nor under a dialog', r.home === 0, r.home);
 await ev(() => UI.closeModal());
+const hid = async () => ev(() => getComputedStyle(document.getElementById('view')).visibility);
+const vHome = await hid();
+await ev(() => MPUI.open()); await frames(2);
+r = await synth(0, 60);
+const vMp = await hid();
+ok('the canvas is hidden under the home and multiplayer screens, and the idle multiplayer screen draws nothing', vHome === 'hidden' && vMp === 'hidden' && r.home === 0, JSON.stringify({ vHome, vMp, ops: r.home }));
+await ev(() => App.toHome()); await frames(2);
 // the 3D hangar with its turntable spinning: every frame, but 10 a second under a dialog
 await ev(() => { App.toBuild(); Render3D.resetCamera(); });
 await frames(2);
