@@ -22,16 +22,17 @@ const MPUI = {
     name.addEventListener('change', () => { store.set('rss.mp.name', name.value.trim().slice(0, 18)); if (MP.live) MP.setMine('name', MP.myName()); });
     const tr = store.get('rss.mp.tr', 'p2p');
     const seg = $('#mp-transport');
-    const setTr = (t) => { store.set('rss.mp.tr', t); for (const b of seg.querySelectorAll('.kind-btn')) b.setAttribute('aria-checked', String(b.dataset.tr === t)); };
-    seg.addEventListener('click', (e) => { const b = e.target.closest('.kind-btn'); if (b) { setTr(b.dataset.tr); Sound.click(); } });
+    const setTr = (t) => { store.set('rss.mp.tr', t); for (const b of seg.querySelectorAll('[data-tr]')) b.setAttribute('aria-checked', String(b.dataset.tr === t)); };
+    seg.addEventListener('click', (e) => { const b = e.target.closest('[data-tr]'); if (b) { setTr(b.dataset.tr); Sound.click(); } });
     setTr(tr);
     const busy = (on, text, err) => {
       for (const id of ['#mp-create-sandbox', '#mp-create-pvp', '#mp-create-ground', '#mp-practice']) $(id).disabled = on;
       this.navalBtn(on); // [WP11]
       this.practiceNavalBtn(on); // [WP10b]
       const jb = $('#mp-join'), joining = on && this.connecting && this.connecting.join; // (a join can wait a minute on a host: let the player call it off)
-      jb.textContent = joining ? 'Cancel' : 'Join'; jb.classList.toggle('primary', !joining); jb.disabled = on && !joining;
+      jb.querySelector('.t').textContent = joining ? 'Cancel' : 'Join'; jb.classList.toggle('primary', !joining); jb.classList.toggle('ghost', joining); jb.disabled = on && !joining;
       const st = $('#mp-status'); st.textContent = text || ''; st.classList.toggle('err', !!err);
+      $('#mp-dot').className = 'sdot' + (on ? ' warn' : err ? ' bad' : ''); // (the pilot card's light: amber while a room opens, red when it failed)
     };
     const go = async (fn, wait, isJoin) => {
       if (this.connecting) return; // (one attempt at a time)
@@ -60,6 +61,9 @@ const MPUI = {
     $('#mp-join-code').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.repeat) { if (isTouch) e.target.blur(); if (stoppable()) this.abandon(); join(); } }); // (a corrected code starts over; the keyboard goes away)
     $('#mp-back').addEventListener('click', () => this.leave());
     $('#mp-test').addEventListener('click', () => this.testNetwork());
+    $('#mp-code-box').addEventListener('click', (e) => { if (!e.target.closest('#mp-code')) $('#mp-code').click(); }); // (the whole ticket copies)
+    $('#mp-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) { this.lobbyTab(b.dataset.tab); Sound.click(); } });
+    this.lobbyTab('players');
     $('#mp-code').addEventListener('click', () => {
       const code = Net.code;
       try { navigator.clipboard.writeText(code).then(() => UI.toast('Room code copied'), () => UI.toast(`Room code: ${code}`)); } catch (e) { UI.toast(`Room code: ${code}`); }
@@ -98,10 +102,11 @@ const MPUI = {
   async testNetwork() {
     const b = $('#mp-test');
     if (b.disabled) return;
-    b.disabled = true; b.textContent = 'Testing… (10 s)';
+    const t = b.querySelector('.t');
+    b.disabled = true; t.textContent = 'Testing… (10 s)';
     let r;
     try { r = await Net.probe(); } catch (e) { r = null; }
-    b.disabled = false; b.textContent = 'Test this network';
+    b.disabled = false; t.textContent = 'Test this network';
     if (!r) { UI.toast('The test couldn’t run in this browser', 'warn'); return; }
     const relay = r.relay.length ? `gets through (${r.relay.map((p) => ({ udp: 'UDP', tcp: 'TCP', tls: 'TLS, port 443' })[p] || p).join(', ')})` : r.relaySetUp ? 'blocked' : 'none set up in the game yet';
     const verdict = !r.server ? 'This network blocks the matchmaking server (peerjs.com), so online rooms can’t open or be joined from here. “This device” still works.'
@@ -110,6 +115,9 @@ const MPUI = {
       : r.relaySetUp ? 'This network blocks direct links, and the relay too, so online play can’t get out of here.'
       : 'This network blocks direct links (it blocks UDP, as many school and office networks do). Online play needs a relay server to get out of here, and the game doesn’t have one set up yet.';
     const row = (ok, name, text) => el('div', { class: 'mp-test-row' + (ok ? ' ok' : '') }, el('span', { text: ok ? '✓' : '✗' }), el('b', { text: name }), el('span', { text }));
+    const through = r.server && (r.direct || r.relay.length > 0);
+    this.netSay = through ? 'Network check: online play gets through' : r.server ? 'Network check: direct links blocked here' : 'Network check: the matchmaking server is blocked';
+    this.netBad = !through; this.refresh();
     UI.modal({ kicker: 'Online play', title: 'This network', body: el('div', { class: 'mp-test-out' },
       row(r.server, 'Matchmaking server', r.server ? 'reachable' : 'blocked'),
       row(r.direct, 'Direct links (UDP)', r.direct ? 'get out' : 'blocked'),
@@ -157,7 +165,7 @@ const MPUI = {
     if (!b) return;
     const ok = MP.mapReady(), sub = b.querySelector('.hb-sub');
     b.disabled = !!busy || !ok;
-    const t = ok ? 'Warships, 1v1 to 3v3, in the Shetland Sound. Build a ship, then hold three zones at sea: respawn while your team has tickets.'
+    const t = ok ? 'Warships in the Shetland Sound. Hold three zones at sea.'
       : Terrain.earthMap && Terrain.earthMap.state === 'loading' ? 'Waiting for the map of the Earth: the battle is fought in the Shetland Sound, on it.' : 'Needs the real map of the Earth, which didn’t load on this device: the battle is fought in the Shetland Sound, on it.';
     if (sub && sub.textContent !== t) sub.textContent = t;
   },
@@ -171,49 +179,123 @@ const MPUI = {
     $('#mp-kicker').textContent = live ? (s.mode === 'pvp' ? `${MP.ground ? 'Ground battle' : MP.naval ? 'Naval battle' : 'Battle'} · ${s.settings.format.toUpperCase()}` : 'Sandbox') + (Net.transport === 'local' ? ' · this device' : ' · online') : 'Multiplayer';
     if (!live && !this.connecting) this.navalBtn(false); // [WP11]
     if (!live && !this.connecting) this.practiceNavalBtn(false); // [WP10b]
-    $('#mp-heading').textContent = live ? (s.mode === 'pvp' ? (s.phase === 'lobby' ? 'Battle lobby' : 'Battle in progress') : 'Shared sandbox') : 'Play together';
-    if (live) { this.renderPlayers(); this.renderSettings(); this.renderFoot(); }
+    $('#mp-heading').textContent = live ? (s.mode === 'pvp' ? (s.phase === 'lobby' ? 'Battle lobby' : 'Battle in progress') : 'Shared sandbox') : 'Play online';
+    const net = $('#mp-net'), off = live && !!Net.offline; // (the matchmaking server lost: joining paused)
+    const say = off ? 'Server lost: reconnecting…' : !live && this.netSay || ''; // (or the last network check's verdict, on the connect screen)
+    if (net.dataset.say !== say) { net.dataset.say = say; net.replaceChildren(el('b', { class: 'ti', 'aria-hidden': 'true' }, icon('pulse')), el('span', { text: say })); }
+    net.hidden = !say; net.classList.toggle('bad', off || (!live && !!this.netBad));
+    const game = !live ? '' : s.mode !== 'pvp' ? 'sandbox' : MP.ground ? 'ground' : MP.naval ? 'naval' : 'air';
+    const ui = $('#mp-ui');
+    if (game) { if (ui.dataset.game !== game) ui.dataset.game = game; } else if (ui.dataset.game) { delete ui.dataset.game; this.unread = 0; this.lobbyTab('players'); $('#mp-chat-log').textContent = ''; }
+    if (live) { this.renderBand(); this.renderPlayers(); this.renderSettings(); this.renderFoot(); }
     this.renderBar();
+  },
+  // The lobby's tabs (a phone shows one panel at a time; a desktop all three): players, match, chat
+  lobbyTab(t) {
+    const lob = $('#mp-lobby');
+    if (!lob) return;
+    lob.dataset.tab = t;
+    for (const b of $('#mp-tabs').querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === t));
+    if (t === 'chat') { this.unread = 0; this.badges(); }
+  },
+  badges() {
+    const tabs = $('#mp-tabs'); if (!tabs) return;
+    const pb = tabs.querySelector('[data-tab="players"] .badge'), cb = tabs.querySelector('[data-tab="chat"] .badge');
+    const n = MP.live && MP.state ? MP.state.players.length : 0, u = this.unread || 0;
+    pb.hidden = !n; pb.textContent = String(n);
+    cb.hidden = !u; cb.textContent = u > 9 ? '9+' : String(u);
+  },
+  // The band over the lobby: the mode's colour and sticker, what the match is (chips from its settings) and its phases
+  renderBand() {
+    const s = MP.state, st = s.settings, band = $('#mp-band'), pvp = s.mode === 'pvp';
+    const game = !pvp ? 'sandbox' : MP.ground ? 'ground' : MP.naval ? 'naval' : 'air';
+    const art = { air: 'assets/menu/st-sugoi57.webp', ground: 'assets/menu/st-tk72.webp', naval: 'assets/menu/st-nimits.webp', sandbox: 'assets/menu/st-hummingbird.webp' }[game]; // (whole paths: the one-file build inlines them)
+    const chip = (text, c) => el('span', { class: 'tag' + (c ? ' ' + c : ''), text });
+    const chips = el('div', { class: 'band-chips' });
+    const k = (v) => `$${Math.round(v / 1000)}k`, era = (v, names) => `${names[v] ? names[v] + ' · ' : ''}${k(v)}`;
+    if (!pvp) {
+      chips.append(chip('Shared sandbox', 'p'), chip(`${s.players.length} in the room`), chip(Net.transport === 'local' ? 'This device' : 'Online'));
+      if (st.cap === false) chips.append(chip('No part limit', 'x'));
+      if (MP.aiAir()) chips.append(chip('AI aircraft', 'x'));
+    } else {
+      const A = EARTH.arenas && EARTH.arenas[st.arena];
+      chips.append(chip(MP.ground ? (A ? A.name : 'Runway') : MP.naval ? 'Shetland Sound' : 'Air battle', 'p'), chip(st.format === 'ffa' ? 'Free-for-all' : st.format));
+      if (MP.ground) chips.append(chip(era(st.budget, { 45000: 'WWII', 75000: 'Cold War', 120000: 'Modern' })), chip(`${st.tickets} tickets`, 'y'), chip(st.aim === 'realistic' ? 'Realistic aim' : 'Arcade aim', 'x'));
+      else if (MP.naval) chips.append(chip(era(st.budget, { 45000: 'Patrol', 75000: 'Corvettes', 120000: 'Destroyers', 300000: 'Fleet' })), chip(`${st.tickets} tickets`, 'y'), chip(`${{ calm: 'Calm', moderate: 'Moderate', rough: 'Rough' }[st.sea] || 'Moderate'} sea`, 'x'));
+      else chips.append(chip(k(st.budget)), chip({ day: 'Day', dusk: 'Dusk', night: 'Night' }[st.tod] || 'Day', 'y'), ...(st.carriers ? [chip('Carriers', 'x')] : []));
+      if ((MP.ground || MP.naval) && st.air) chips.append(chip('Air support', 'x'));
+    }
+    const kids = [chips, el('span', { class: 'art', 'aria-hidden': 'true' }, el('img', { class: 'sticker', src: art, alt: '' }))];
+    if (pvp) {
+      const order = ['lobby', 'build', 'test', 'polish', 'battle'], at = s.phase === 'results' ? 5 : order.indexOf(s.phase);
+      const m = (sec) => fmtClock(sec).replace(/^0(\d:)/, '$1');
+      const rows = [['Lobby', at === 0 ? 'now' : ''], ['Build', m(st.build || 180)],
+        [MP.ground ? 'Test drive' : MP.naval ? 'Sea trial' : 'Test flight', st.test ? m(60) : 'off'], ['Final touches', st.test ? m(st.polish || 120) : 'off'], ['Battle', m(st.limit || 900)]];
+      const ol = el('ol', { class: 'steps', 'aria-label': 'Phases' });
+      rows.forEach(([name, tm], i) => {
+        const off = tm === 'off';
+        ol.append(el('li', { class: i === at ? 'now' : i < at ? 'done' : off ? 'off' : '' }, el('i', { text: String(i + 1).padStart(2, '0') }), el('span', { class: 'n', text: name }), el('span', { class: 'tm', text: i === at ? 'now' : off ? '' : tm })));
+      });
+      kids.push(ol);
+    } else kids.push(el('p', { class: 'band-say', text: 'Build anything, fly it into one shared world. Crash, and fly again.' }));
+    band.replaceChildren(...kids);
+    this.badges();
   },
   renderPlayers() {
     const s = MP.state, box = $('#mp-teams');
-    box.innerHTML = '';
+    box.textContent = '';
+    const KN = { plane: 'Plane', heli: 'Helicopter', car: 'Car', tank: 'Armour', drone: 'Drone', ship: 'Ship', rocket: 'Rocket' };
     const row = (p) => {
-      const r = el('div', { class: 'mp-player' + (p.pid === Net.me ? ' me' : '') + (p.ready ? ' ready' : '') });
-      const status = s.mode === 'sandbox' ? (p.flying ? 'flying' : 'hangar') : s.phase === 'lobby' ? '' : p.alive ? 'alive' : p.flying ? 'flying' : '';
-      r.append(el('span', { class: 'mp-ready-dot', title: p.ready ? 'Ready' : '' }), el('span', { class: 'mp-pname', text: p.name }),
-        el('span', { class: 'mp-tag' + (p.pid === 1 ? ' host' : ''), text: p.pid === 1 ? 'host' : status || '·' }),
-        el('span', { class: 'mp-ping' + (p.ping > 250 ? ' bad' : ''), text: p.pid === Net.me && !Net.isHost ? '' : p.pid === 1 ? '' : `${p.ping} ms` }));
+      const me = p.pid === Net.me, host = p.pid === 1, kind = hasOwn(KN, p.kind) ? p.kind : 'plane';
+      const r = el('div', { class: 'mp-player' + (me ? ' me' : '') + (p.ready ? ' ready' : '') });
+      const status = s.mode === 'sandbox' ? (p.flying ? 'flying' : 'in the hangar') : s.phase === 'lobby' ? '' : p.alive ? 'alive' : p.flying ? 'flying' : 'building';
+      const name = String(p.name || '?');
+      const line = el('span', { class: 'pline' }, el('span', { class: 'mp-pname', text: name }));
+      if (me) line.append(el('span', { class: 'tag hot mp-tag', text: 'You' }));
+      if (host) line.append(el('span', { class: 'tag mp-tag host', text: 'host' }));
+      const who = el('span', { class: 'pwho' }, line, el('small', { class: 'pstat', text: [KN[kind], status].filter(Boolean).join(' · ') }));
+      const av = el('span', { class: 'av', 'aria-hidden': 'true', style: `--c:var(--${{ air: 'air', ground: 'ground', sea: 'sea', space: 'space' }[MODE_OF[kind]] || 'air'})`, text: (name.trim()[0] || '?') });
+      const ping = el('span', { class: 'mp-ping' + (p.ping > 250 ? ' bad' : ''), text: me && !Net.isHost ? '' : host ? '' : `${p.ping} ms` });
+      const rd = s.mode === 'pvp' && s.phase === 'lobby' ? el('span', { class: 'tag rd ' + (p.ready ? 'y' : 'w'), text: p.ready ? 'Ready' : 'Waiting' }) : el('span');
+      r.append(av, who, ping, rd);
       return r;
     };
+    let total = s.mode === 'pvp' ? MP_FORMATS[s.settings.format].n : 5;
     if (s.mode === 'pvp' && s.settings.format !== 'ffa') {
       const per = MP_FORMATS[s.settings.format].n / 2;
       for (const t of [0, 1]) {
         const ps = s.players.filter((p) => p.team === t);
         const team = el('div', { class: `mp-team t${t}` });
-        const head = el('div', { class: 'mp-team-head' }, el('b', { text: MP_TEAM_NAMES[t] }), el('span', { class: 'muted', text: `${ps.length}/${per}` }));
+        const head = el('div', { class: 'mp-team-head' }, el('b', { text: MP_TEAM_NAMES[t] }), el('span', { class: 'n', text: `${ps.length}/${per}` }));
         if (s.phase === 'lobby' && MP.me && MP.me.team !== t) {
-          const b = el('button', { class: 'btn small', text: 'Join' });
+          const b = el('button', { class: 'chunk ghost small', 'data-icon': 'swap' }, icon('swap'), el('span', { text: 'Swap to' }));
           b.addEventListener('click', () => { MP.setMine('team', t); Sound.click(); });
           head.append(b);
         }
         team.append(head);
         for (const p of ps) team.append(row(p));
-        for (let i = ps.length; i < per; i++) team.append(el('div', { class: 'mp-empty', text: 'Open slot' }));
+        for (let i = ps.length; i < per; i++) team.append(el('div', { class: 'mp-empty hatch', text: 'Open slot' }));
         box.append(team);
       }
     } else {
+      total = s.mode === 'pvp' ? 6 : 5;
       const team = el('div', { class: 'mp-team' });
-      team.append(el('div', { class: 'mp-team-head' }, el('b', { text: s.mode === 'pvp' ? 'Free-for-all' : 'In the room' }), el('span', { class: 'muted', text: `${s.players.length}/${s.mode === 'pvp' ? 6 : 5}` })));
+      team.append(el('div', { class: 'mp-team-head' }, el('b', { text: s.mode === 'pvp' ? 'Free-for-all' : 'In the room' }), el('span', { class: 'n', text: `${s.players.length}/${total}` })));
       for (const p of s.players) team.append(row(p));
       box.append(team);
     }
+    $('#mp-players-n').textContent = `${s.players.length} / ${total}` + (s.mode === 'pvp' ? ` · ${s.settings.format === 'ffa' ? 'FFA' : s.settings.format}` : '');
   },
   renderSettings() {
     const s = MP.state, box = $('#mp-settings'), st = s.settings, host = Net.isHost && (s.phase === 'lobby' || s.mode === 'sandbox');
-    box.innerHTML = '';
+    box.textContent = '';
     $('#mp-settings-h').textContent = s.mode === 'pvp' ? 'Match' : 'How it works';
-    const set = (label, ctl) => box.append(el('div', { class: 'mp-set' }, el('span', { text: label }), ctl));
+    $('#mp-settings-who').textContent = host ? 'you set it' : s.mode === 'pvp' && s.phase !== 'lobby' ? 'locked' : 'host sets';
+    const set = (label, ctl) => { // (a checkbox shows as a switch that drives it: UI.toggle)
+      const row = el('div', { class: 'mp-set' }, el('span', { text: label }), ctl);
+      box.append(row);
+      for (const cb of row.querySelectorAll('input[type=checkbox]')) UI.toggle(cb, label);
+    };
     const seg = (key, opts, val, fit) => { // (fit: as many columns as choices; the air battle's keep their four)
       const g = el('div', { class: 'kind-select' + (fit ? ` n${opts.length}` : '') });
       for (const [v, label] of opts) {
@@ -351,14 +433,16 @@ const MPUI = {
     const s = MP.state, me = MP.me, pvp = s.mode === 'pvp';
     $('#mp-ready').hidden = !pvp || s.phase !== 'lobby';
     $('#mp-ready').setAttribute('aria-pressed', String(!!(me && me.ready)));
-    $('#mp-ready').textContent = me && me.ready ? 'Ready ✓' : 'Ready';
+    $('#mp-ready .t').textContent = me && me.ready ? 'Ready ✓' : 'Ready';
     $('#mp-start').hidden = !pvp || !Net.isHost || s.phase !== 'lobby';
     $('#mp-hangar').hidden = pvp;
     let note = '';
     if (pvp && s.phase === 'lobby') note = Net.isHost ? (MP.ground ? 'Start when everyone’s in. Build, (test drive), then hold the zones.' : MP.naval ? 'Start when everyone’s in. Build, (sea trial), then hold the zones at sea.' : 'Start when everyone’s in. Build, (test), then fight: one life each.') : 'Waiting for the host to start the battle.';
     else if (pvp) note = `Battle running: ${{ build: 'building', test: MP.ground ? 'test drives' : MP.naval ? 'sea trials' : 'test flights', polish: 'final touches', battle: 'fighting', results: 'results' }[s.phase] || s.phase}.`;
     else note = 'Build anything, then fly it into the shared world.';
-    $('#mp-foot-note').textContent = note;
+    const fn = $('#mp-foot-note');
+    if (pvp && s.phase === 'lobby') fn.replaceChildren(el('b', { text: `${s.players.filter((p) => p.ready).length} of ${s.players.length} ready.` }), document.createTextNode(' ' + note));
+    else fn.textContent = note;
   },
 
   // ------------------------------------------------------------------ the phase bar
@@ -543,9 +627,10 @@ const MPUI = {
   chat(pid, text) {
     const name = MP.nameOf(pid), team = MP.pvp && !MP.ffa() ? MP.teamOf(pid) : -1;
     const log = $('#mp-chat-log');
-    const line = el('div', null, el('b', { text: name + ': ' }), document.createTextNode(text));
+    const line = el('div', { class: 'msg' + (pid === Net.me ? ' me' : team >= 0 ? ` t${team}` : '') }, el('b', { text: name }), document.createTextNode(text));
     log.append(line); while (log.children.length > 80) log.firstChild.remove();
     log.scrollTop = log.scrollHeight;
+    if (pid !== Net.me && App.scene === 'mp' && $('#mp-lobby').dataset.tab !== 'chat') { this.unread = (this.unread || 0) + 1; this.badges(); }
     this.hudLine(el('div', null, el('b', { class: team >= 0 ? `t${team}` : '', text: name + ': ' }), document.createTextNode(text)));
     if (pid !== Net.me) Sound.click();
   },
@@ -904,9 +989,11 @@ const MPUI = {
     if (!b) return;
     const ok = MP.mapReady(), sub = b.querySelector('.hb-sub');
     b.disabled = !!busy || !ok;
-    const t = ok ? 'The naval battle on your own: you and two AI ships against three, holding three zones at sea in the Shetland Sound.'
+    const t = ok ? 'You and two AI ships vs three, in the Shetland Sound.'
       : Terrain.earthMap && Terrain.earthMap.state === 'loading' ? 'Waiting for the map of the Earth: the Shetland Sound is on it.' : 'Needs the real map of the Earth, which didn’t load on this device: the Shetland Sound is on it.';
     if (sub && sub.textContent !== t) sub.textContent = t;
+    const hb = $('#home-practice-naval'); // (the home screen's button: the same rule, its reason as a tooltip)
+    if (hb) { hb.disabled = !!busy || !ok; hb.title = ok ? 'Naval practice: you and two AI ships vs three' : t; }
   },
   // [WP10b] The Naval Practice battle (ship.js): the naval battle's rules alone on this device, against the AI. The class
   // sets the money and the stock ships; each says which ship you'll take (yours from the blueprint when it fits)

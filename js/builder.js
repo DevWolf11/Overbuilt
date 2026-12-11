@@ -2597,10 +2597,23 @@ const Builder = {
   // The launch button: Launch, or in a multiplayer room Fly (sandbox) and Ready (battle).
   renderLaunch() {
     const b = $('#btn-launch'), live = typeof MP !== 'undefined' && MP.live, ready = live && MP.pvp && MP.me && MP.me.ready;
-    const t = !live ? 'Launch' : MP.pvp ? (ready ? 'Ready ✓' : 'Ready') : 'Fly';
+    const t = !live ? 'Launch!' : MP.pvp ? (ready ? 'Ready ✓' : 'Ready') : 'Fly';
     if (b.textContent !== t) b.textContent = t;
     b.classList.toggle('on', !!ready);
     if (typeof Spawns !== 'undefined') Spawns.renderBtn(); // (the sandbox's Start button beside it: mpui.js)
+  },
+
+  // The blueprint's colours, from the theme layer at the top of style.css (--bp-*, --font): read once, the fallbacks
+  // the same values for a page without the stylesheet
+  theme() {
+    if (this._th) return this._th;
+    let cs = null;
+    try { cs = getComputedStyle(document.documentElement); } catch (e) { cs = null; }
+    const v = (k, d) => { const x = cs && cs.getPropertyValue(k).trim(); return x || d; };
+    return (this._th = { bg1: v('--bp-bg-1', '#1d1640'), bg2: v('--bp-bg-2', '#140f2c'), grid: v('--bp-grid', '150, 130, 255'), ruler: v('--bp-ruler', 'rgba(203, 191, 230, .45)'),
+      sym: v('--bp-sym', 'rgba(255, 210, 63, .4)'), fade: v('--bp-fade', '20, 15, 44'), sel: v('--bp-sel', '#ffd23f'), halo: v('--bp-halo', 'rgba(10, 7, 22, .9)'),
+      flag: v('--bp-flag', '#ffd23f'), flagText: v('--bp-flag-text', '#120d24'), labelBg: v('--bp-label-bg', 'rgba(10, 7, 22, .88)'), label: v('--bp-label', '#ffd23f'),
+      font: v('--font', 'system-ui, sans-serif') });
   },
 
   // Nose-to-tail length of a design (along part y).
@@ -3689,6 +3702,29 @@ const Builder = {
     tog.addEventListener('click', () => { const on = !stats.classList.contains('collapsed'); fold(on); store.set('rss.statsFolded', on); });
     $('#btn-templates').addEventListener('click', () => this.openHangar());
     document.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => this.pickKind(b.dataset.kind)));
+    this.moreMenu();
+  },
+  // A narrow phone's top bar: Hangar, 3D, Symmetry, X-ray and Clear move into the "…" popover (the very same buttons,
+  // their handlers and ids kept) and back when the window widens again
+  moreMenu() {
+    const more = $('#btn-more'), pop = $('#more-pop');
+    if (!more || !pop || !window.matchMedia) return;
+    const ids = ['#btn-templates', '#btn-3d-build', '#btn-sym', '#btn-xray', '#btn-clear'];
+    const home = ids.map((id) => { const b = $(id); return { b, parent: b.parentNode, next: b.nextSibling }; });
+    const show = (on) => { pop.hidden = !on; more.setAttribute('aria-expanded', String(on)); more.classList.toggle('on', on); };
+    const mq = matchMedia('(max-width: 480px)');
+    const place = () => {
+      show(false);
+      if (mq.matches) { for (const h of home) pop.append(h.b); }
+      else for (const h of home) h.parent.insertBefore(h.b, h.next); // (each before the text node that followed it: those never move)
+      this.redraw();
+    };
+    if (mq.addEventListener) mq.addEventListener('change', place); else if (mq.addListener) mq.addListener(place);
+    place();
+    more.addEventListener('click', (e) => { e.stopPropagation(); show(pop.hidden); Sound.click(); });
+    pop.addEventListener('click', (e) => { if (e.target.closest('button') && !e.target.closest('.toggle')) show(false); }); // (a toggle stays open to show its new state)
+    addEventListener('pointerdown', (e) => { if (!pop.hidden && !pop.contains(e.target) && !more.contains(e.target)) show(false); }, true);
+    addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) show(false); }, true);
   },
 
   confirmClear() {
@@ -3877,8 +3913,8 @@ const Builder = {
     const S = this.cam.scale * dpr;
     const Wd = W * dpr, Hd = H * dpr;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    const g = ctx.createLinearGradient(0, 0, 0, Hd);
-    g.addColorStop(0, '#0b1c33'); g.addColorStop(1, '#071222');
+    const g = ctx.createLinearGradient(0, 0, 0, Hd), T = this.theme();
+    g.addColorStop(0, T.bg1); g.addColorStop(1, T.bg2);
     ctx.fillStyle = g; ctx.fillRect(0, 0, Wd, Hd);
     const X = (x) => Wd / 2 + (x - this.cam.x) * S, Y = (y) => Hd / 2 - (y - this.cam.y) * S;
     const x0 = this.cam.x - Wd / 2 / S, x1 = this.cam.x + Wd / 2 / S;
@@ -3887,7 +3923,7 @@ const Builder = {
     // (a drone's blueprint: all of it a tenth the size, lines every 20 cm, the ruler in centimetres)
     const u = this.unit(), su = this.cam.scale * u, grid = this.gridOn(), minor = u * (su > 40 ? 0.25 : su > 14 ? 0.5 : 1);
     ctx.lineWidth = 1;
-    for (const [stepv, col] of grid ? [[minor, 'rgba(120,170,230,0.08)'], [2 * u, 'rgba(120,170,230,0.16)']] : [[2 * u, 'rgba(120,170,230,0.06)']]) {
+    for (const [stepv, col] of grid ? [[minor, `rgba(${T.grid},0.045)`], [2 * u, `rgba(${T.grid},0.10)`]] : [[2 * u, `rgba(${T.grid},0.045)`]]) {
       ctx.strokeStyle = col;
       ctx.beginPath();
       for (let x = Math.floor(x0 / stepv) * stepv; x <= x1; x += stepv) { const sx = Math.round(X(x)) + 0.5; ctx.moveTo(sx, 0); ctx.lineTo(sx, Hd); }
@@ -3895,14 +3931,14 @@ const Builder = {
       ctx.stroke();
     }
     // ruler on the left edge, in metres
-    ctx.fillStyle = 'rgba(150,185,230,0.45)';
+    ctx.fillStyle = T.ruler;
     ctx.font = `500 ${9 * dpr}px "IBM Plex Mono", ui-monospace, monospace`;
     ctx.textAlign = 'left';
     const rot = this.viewRot;
     if (!rot && u < 1) { for (let i = Math.ceil(y0 / (2 * u)); i * 2 * u <= y1; i++) if (su > 8) ctx.fillText(`${i * 20} cm`, 4 * dpr, Y(i * 2 * u) - 3 * dpr); }
     else if (!rot) for (let y = Math.ceil(y0 / 2) * 2; y <= y1; y += 2) if (this.cam.scale > 8) ctx.fillText(`${y} m`, 4 * dpr, Y(y) - 3 * dpr);
     // the symmetry axis is the part-space centre line, wherever the view turns it
-    ctx.strokeStyle = this.symmetry ? 'rgba(255,181,71,0.35)' : 'rgba(120,170,230,0.25)';
+    ctx.strokeStyle = this.symmetry ? T.sym : `rgba(${T.grid},0.25)`;
     ctx.setLineDash([6 * dpr, 6 * dpr]);
     const ax = this.toDisp(0, 1), far = (Wd + Hd) / S;
     ctx.beginPath(); ctx.moveTo(X(-ax.x * far), Y(-ax.y * far)); ctx.lineTo(X(ax.x * far), Y(ax.y * far)); ctx.stroke();
@@ -3926,7 +3962,7 @@ const Builder = {
         const loose = !this.attached.has(p.id), z = partZ(p);
         ctx.globalAlpha = (loose ? 0.4 : 1) * (hosts && hosts.has(p.id) ? 0.35 : 1);
         drawPart(ctx, p, lw);
-        if (z < -0.05 && !p.def.twinZ) { partPath(ctx, p); ctx.fillStyle = `rgba(7,18,34,${Math.min(0.5, 0.15 + 0.04 * -z).toFixed(3)})`; ctx.fill(); }
+        if (z < -0.05 && !p.def.twinZ) { partPath(ctx, p); ctx.fillStyle = `rgba(${T.fade},${Math.min(0.5, 0.15 + 0.04 * -z).toFixed(3)})`; ctx.fill(); }
       }
       ctx.globalAlpha = 1;
       this.xrayLabels = null;
@@ -3935,10 +3971,11 @@ const Builder = {
         for (const p of this.multi ? this.sel : [this.selected, this.selected.mirror]) {
           if (!p) continue;
           const r = partRect(p);
-          ctx.strokeStyle = '#ffb547'; ctx.lineWidth = 2 / this.cam.scale;
-          ctx.setLineDash([0.25, 0.15]);
-          ctx.strokeRect(r.l - 0.08, r.b - 0.08, r.r - r.l + 0.16, r.t - r.b + 0.16);
-          ctx.setLineDash([]);
+          const pad = 0.08 + 2 / this.cam.scale; // (an ink halo under a solid yellow box: it reads on any paint)
+          ctx.strokeStyle = T.halo; ctx.lineWidth = 6 / this.cam.scale;
+          ctx.strokeRect(r.l - pad, r.b - pad, r.r - r.l + 2 * pad, r.t - r.b + 2 * pad);
+          ctx.strokeStyle = T.sel; ctx.lineWidth = 3 / this.cam.scale;
+          ctx.strokeRect(r.l - pad, r.b - pad, r.r - r.l + 2 * pad, r.t - r.b + 2 * pad);
         }
         const R = !this.multi && this.selected.def.radarSet;
         if (R) { // where a radar looks: a wedge ±its cone along the part's own +y (a circle all round), 3 craft lengths out
@@ -4001,7 +4038,7 @@ const Builder = {
     }
     if (this.arcLabels) { // the arcs' numbers
       ctx.font = `600 ${10 * dpr}px "IBM Plex Mono", ui-monospace, monospace`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      for (const [x, y, t] of this.arcLabels) { const w = ctx.measureText(t).width + 8 * dpr; ctx.fillStyle = 'rgba(5,9,18,0.85)'; ctx.fillRect(x + 4 * dpr, y - 8 * dpr, w, 16 * dpr); ctx.fillStyle = '#ffb547'; ctx.fillText(t, x + 8 * dpr, y); }
+      for (const [x, y, t] of this.arcLabels) { const w = ctx.measureText(t).width + 8 * dpr; ctx.fillStyle = T.labelBg; ctx.fillRect(x + 4 * dpr, y - 8 * dpr, w, 16 * dpr); ctx.fillStyle = T.label; ctx.fillText(t, x + 8 * dpr, y); }
     }
     // stage badges
     ctx.font = `600 ${10 * dpr}px "IBM Plex Mono", ui-monospace, monospace`;
@@ -4014,8 +4051,8 @@ const Builder = {
       const sx = ex + (ex - px) * k, sy = ey + (ey - py) * k;
       ctx.fillStyle = 'rgba(5,9,18,0.85)';
       ctx.beginPath(); ctx.arc(sx, sy, 8 * dpr, 0, TAU); ctx.fill();
-      ctx.strokeStyle = '#ffb547'; ctx.lineWidth = 1 * dpr; ctx.stroke();
-      ctx.fillStyle = '#ffb547';
+      ctx.strokeStyle = T.label; ctx.lineWidth = 1 * dpr; ctx.stroke();
+      ctx.fillStyle = T.label;
       ctx.fillText(String(st), sx, sy + 0.5 * dpr);
     }
     // the side view can't show depth: copies of a part behind one another get a count, and the selected
@@ -4037,8 +4074,16 @@ const Builder = {
       const r = partRect(sp), [ex, ey] = XY(r.l, r.b), [fx, fy] = XY(r.r, r.t), t = this.zText(sp);
       ctx.textAlign = 'left';
       const w = ctx.measureText(t).width + 10 * dpr, bx = Math.min(ex, fx), by = Math.max(ey, fy) + 6 * dpr;
-      ctx.fillStyle = 'rgba(5,9,18,0.85)'; ctx.fillRect(bx, by, w, 15 * dpr);
-      ctx.fillStyle = '#ffb547'; ctx.fillText(t, bx + 5 * dpr, by + 8 * dpr);
+      ctx.fillStyle = T.labelBg; ctx.fillRect(bx, by, w, 15 * dpr);
+      ctx.fillStyle = T.label; ctx.fillText(t, bx + 5 * dpr, by + 8 * dpr);
+    }
+    if (sp && !this.multi && !d) { // the selected part's name on a yellow flag over its top-left corner
+      const r = partRect(sp), [ex, ey] = XY(r.l, r.t), [fx, fy] = XY(r.r, r.b), name = String(sp.def.name || sp.type);
+      ctx.font = `700 ${11 * dpr}px ${T.font}`; ctx.textAlign = 'left';
+      const w = ctx.measureText(name).width + 14 * dpr, h = 20 * dpr, bx = Math.min(ex, fx) - 2 * dpr, by = Math.min(ey, fy) - h - 7 * dpr;
+      ctx.fillStyle = T.halo; ctx.fillRect(bx + 2 * dpr, by + 3 * dpr, w, h);
+      ctx.fillStyle = T.flag; ctx.fillRect(bx, by, w, h);
+      ctx.fillStyle = T.flagText; ctx.fillText(name, bx + 7 * dpr, by + h / 2 + 0.5 * dpr);
     }
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'center';

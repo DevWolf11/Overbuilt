@@ -1,6 +1,14 @@
 'use strict';
 // App shell: canvas sizing, scenes (home, hangar, flight), menus and the main loop.
 
+// The home's news line (and a phone's NEW tag): one line to change each update. topic: the How to fly section it opens.
+const WHATS_NEW = { title: 'The carriers update', short: 'Carriers', topic: 'ships' };
+// The home's mode tiles: the kinds of craft each opens the hangar on (the first is the one a fresh blueprint takes)
+const MODE_GO = { air: ['plane', 'heli', 'drone'], ground: ['tank', 'car'], sea: ['ship'], space: ['rocket'] };
+// A sticker for each kind (assets/menu: the game's own 2D art, baked by test/tools/menu-stickers.*): the Resume thumbnail
+const MODE_STICKER = { rocket: 'assets/menu/st-ares.webp', plane: 'assets/menu/st-fs16.webp', heli: 'assets/menu/st-hummingbird.webp', drone: 'assets/menu/st-bumble.webp',
+  car: 'assets/menu/st-technical.webp', tank: 'assets/menu/st-ma1.webp', ship: 'assets/menu/st-olivar.webp' };
+
 const App = {
   scene: 'home',
 
@@ -16,10 +24,11 @@ const App = {
     Controls.init(); // (the floating stick, touch or desktop controls, the HUD's size, the custom layout, key tips)
     if (typeof Ship !== 'undefined') Ship.setSea(Settings.get('sea') || 'moderate'); // (the ships update: the sea state, Settings → Sea)
     this.init3D();
-    this.homeTime = 0;
+    this.syncCalm();
     this.bindHome();
-    // a dialog closes on a tap outside it or Escape (not the end-of-flight or end-of-battle ones)
+    // a dialog closes on a tap outside it or Escape (not the end-of-flight or end-of-battle ones: no ✕ on those)
     const locked = () => (App.scene === 'flight' && Flight.ended) || MP.modalLocked;
+    UI.locked = locked;
     $('#modal').addEventListener('pointerdown', (e) => { if (e.target.id === 'modal' && !locked()) UI.closeModal(); });
     addEventListener('keydown', (e) => { if (e.code === 'Escape' && UI.modalOpen && !locked()) { e.preventDefault(); e.stopImmediatePropagation(); UI.closeModal(); } }, true);
     Spawns.bind(); // (the sandbox's Start button and its picker: mpui.js)
@@ -52,8 +61,8 @@ const App = {
   // Battery first: a frame does only the work that can change what is on screen. The frame cap (Settings)
   // lets a 90-144 Hz screen do at most 60 frames' work a second. A picture that can't have changed (the
   // idle hangar, 2D or 3D) isn't drawn again: the canvases keep the last one until something changes, with
-  // a redraw every half second as a safety net. Slow backdrops draw less often: the home and multiplayer
-  // screens 30 times a second, anything under a dialog (a paused flight too) 10 times.
+  // a redraw every half second as a safety net. Anything under a dialog (a paused flight too) draws 10 times a
+  // second. The home and multiplayer screens draw nothing at all: their canvas is hidden (style.css).
   frame(t) {
     requestAnimationFrame(this.loop);
     const fps = Settings.get('fps'), cap = fps > 0 ? 1000 / fps : 0;
@@ -114,10 +123,10 @@ const App = {
           this.ink = true;
           this.drew(t, 100);
         }
-      } else { // home and the multiplayer screens: the solar system turns slowly behind the menus
+      } else { // home and the multiplayer screens: no backdrop (the UI redesign: #view is hidden there), so an idle menu
+        // draws no frames; the 2D canvas is cleared once on the way in (and on a redraw asked for), nothing more
         const force = this.stale('home', t);
-        this.lag += dt;
-        if (force || t >= this.next - 2) { this.renderHome(this.lag); this.lag = 0; this.ink = true; this.drew(t, modal ? 100 : 1000 / 30); }
+        if (force && (this.dirty || this.ink)) { this.clear2D(); this.drew(t, 1000); }
       }
       if (!in3d && Render3D.ready) Render3D.setVisible(false);
       // the props of the battlefields (props.js), laid out 3 ms a frame ahead of need: while Armour is being
@@ -219,12 +228,20 @@ const App = {
   },
 
   showScene(name) {
+    const was = this.scene;
     this.scene = name;
     $('#home').hidden = name !== 'home';
     $('#build-ui').hidden = name !== 'build';
     $('#flight-ui').hidden = name !== 'flight';
     $('#mp-ui').hidden = name !== 'mp';
     document.body.classList.toggle('flying', name === 'flight'); // (the HUD's panels lose their blur: style.css)
+    document.body.dataset.scene = name; // (the menus hide the canvas: style.css)
+    // a menu's one entrance: its pieces slap on (.slap under .enter, 0.55 s, staggered), then nothing moves
+    const root = name === 'home' ? $('#home') : name === 'mp' ? $('#mp-ui') : null;
+    if (root && was !== name && !document.body.classList.contains('calm')) {
+      root.classList.remove('enter'); void root.offsetWidth; root.classList.add('enter');
+      clearTimeout(this.enterT); this.enterT = setTimeout(() => root.classList.remove('enter'), 700);
+    }
     if (name === 'build') Builder.layout();
     MPUI.renderBar();
     this.redraw();
@@ -242,8 +259,26 @@ const App = {
     $('#home-settings').addEventListener('click', () => this.showSettings());
     $('#home-help').addEventListener('click', () => this.showHelp());
     $('#home-dv').addEventListener('click', () => this.showDeltaV());
+    $('#home-fs').addEventListener('click', () => this.toggleFullscreen());
     $('#btn-home').addEventListener('click', () => { if (MP.active) MPUI.leave(); else this.toHome(); });
     $('#home-mp').addEventListener('click', () => MPUI.open());
+    // what's new: How to fly, at its section
+    $('#home-new-title').textContent = WHATS_NEW.title;
+    $('#home-newtag').textContent = `New · ${WHATS_NEW.short} ▸`;
+    $('#home-newtag').setAttribute('aria-label', `New: ${WHATS_NEW.title}`);
+    for (const id of ['#home-new', '#home-newtag']) $(id).addEventListener('click', () => this.showHelp(WHATS_NEW.topic));
+    // solo play, one tap from home (the multiplayer screen's own practice buttons do the same)
+    $('#home-practice').addEventListener('click', () => { if (!MPUI.connecting && !MP.active) MPUI.practice(); });
+    $('#home-practice-naval').addEventListener('click', () => { if (!MPUI.connecting && !MP.active) MPUI.practiceNaval(); });
+    $('#home-stock').addEventListener('click', () => { this.toBuild(); Builder.openHangar(); });
+    // the mode board: the hangar on that kind of craft
+    for (const b of document.querySelectorAll('#home .mode[data-go]')) b.addEventListener('click', () => this.toBuild({ go: b.dataset.go }));
+    $('#home-nparts').textContent = Object.values(PARTS).filter((d) => !d.retired).length;
+    $('#home-ntemplates').textContent = Object.keys(TEMPLATES).length;
+    // the naval practice needs the Earth map: its button waits for it
+    MPUI.practiceNavalBtn(false);
+    const em = Terrain.earthMap;
+    if (em && em.promise) em.promise.then(() => MPUI.practiceNavalBtn(false), () => MPUI.practiceNavalBtn(false));
     // a first run: how to fly, once (it came after picking a mode when there were modes to pick)
     if (!store.get('rss.seenHelp', false)) { store.set('rss.seenHelp', true); setTimeout(() => this.showHelp(), 250); }
   },
@@ -257,26 +292,40 @@ const App = {
     if (saved && saved.vessels && saved.vessels.length) {
       const av = saved.vessels[clamp(saved.active || 0, 0, saved.vessels.length - 1)];
       $('#home-resume-sub').textContent = `${av.name} · ${BODY_BY_ID[av.body] ? BODY_BY_ID[av.body].name : ''} · T+ ${fmt.clock(saved.time || 0)}`;
+      // its thumbnail: the sticker of its kind of craft (a saved flight can't be drawn here without the hangar's canvas)
+      const k = hasOwn(MODE_STICKER, av.kind) ? av.kind : 'plane';
+      $('#home-resume .thumb').style.backgroundImage = `url("${MODE_STICKER[k]}")`;
     }
+    if (!MPUI.connecting) MPUI.practiceNavalBtn(false);
   },
 
-  renderHome(dt) {
-    this.homeTime += dt * 40000;
-    const ctx = this.ctx, dpr = this.dpr;
-    const portrait = this.H > this.W * 1.1;
-    const S = (Math.min(this.W, this.H * (portrait ? 0.55 : 1)) * 0.48 * dpr) / (MARS.orbitRadius * 1.08);
-    // keep the system clear of the title: right of it on wide screens, above it on phones
-    const c = portrait ? { x: 0, y: -(this.H * 0.26 * dpr) / S } : { x: -(this.W * 0.16 * dpr) / S, y: 0 };
-    MapView.drawSystem(ctx, this.W * dpr, this.H * dpr, dpr, this.homeTime, c, S, {});
+  // Fullscreen, from the home's button and Settings
+  toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else document.documentElement.requestFullscreen().catch(() => UI.toast('Fullscreen isn’t available here'));
+    } catch (e) { UI.toast('Fullscreen isn’t available here'); }
   },
+  // calm mode (the battery saver's 30 fps, or Low graphics): no entrances, no transitions in the menus
+  syncCalm() { document.body.classList.toggle('calm', Settings.get('fps') === 30 || Settings.get('quality') === 'low'); },
 
   // ---------------------------------------------------------------- scenes
-  toBuild() {
+  // o.go (the home's mode tiles): the hangar on that kind of craft. Already building one of its kinds, the blueprint stays;
+  // else the newest hangar design of one of them, else the first civil stock one of its first kind, loaded through the
+  // hangar's own guard (unsaved work is never lost without asking)
+  toBuild(o) {
     if (this.scene === 'flight') { if (Flight.mp) MP.leaveFlight(); else { Flight.save(); Flight.stop(); } }
     this.showScene('build');
     Builder.buildPalette();
     Builder.changed(true);
     Builder.fitView();
+    const kinds = o && o.go && MODE_GO[o.go];
+    if (!kinds || kinds.includes(Builder.kind) || (typeof MP !== 'undefined' && MP.borrowed)) return;
+    const d = Builder.designs().find((x) => kinds.includes(x.kind)) || null;
+    const key = d ? null : Object.keys(TEMPLATES).find((k) => TEMPLATES[k].kind === kinds[0] && !TEMPLATES[k].military) || Object.keys(TEMPLATES).find((k) => TEMPLATES[k].kind === kinds[0]);
+    if (!d && !key) return;
+    const go = () => { if (d) { Builder.loadDesign(d); Builder.markSaved(d); } else Builder.loadTemplate(key); Builder.buildPalette(); };
+    if (Builder.unsavedWork()) Builder.confirmLeave(go); else go();
   },
 
   launch() {
@@ -335,31 +384,47 @@ const App = {
   },
 
   // ---------------------------------------------------------------- menus
-  // the manual: its keys as bound now (Keys), with the lists of Flight.controlsHelp and groundHelp after it
-  showHelp() {
+  // the manual, in the sheet: a section a kind of craft (the rail down its side), its words as ever, with its keys as
+  // bound now (Keys) and the lists of Flight.controlsHelp, groundHelp, droneHelp and shipHelp under Keys. topic: the
+  // section to open on (WHATS_NEW's), set-sec-<topic>
+  showHelp(topic) {
     const k = (id) => Keys.k(id), T = Controls.touch, tilt = Settings.get('droneStick') === 'tilt'; // (tilt: the drone stick's Tilt layout swaps turning and sliding)
-    UI.modal({
-      kicker: 'Flight manual', title: 'How to fly',
-      body: `<ol class="howto">
-        <li><b>Build.</b> Drag parts from the tray onto the craft: they attach to whatever you drop them on, right where you drop them, and things attached to a part move with it. Tap a tray part to stack it automatically, or drag a part back onto the tray to remove it. Press ${k('bRotate')} (or the turn button) to rotate the selected part a quarter turn. The yellow disc is the centre of mass; the purple arrow is where the stage-1 engines push.</li>
-        <li><b>Depth and paint.</b> The blueprint is a side view; in 3D, drop engines, pods and missiles anywhere along a wing, as many as fit. In 2D, ${k('bIn')} and ${k('bOut')} (or the Depth slider) move the selected part in and out across the craft. With symmetry on, a plane's parts come in left and right pairs. Paint any part, Match it to what it hangs on, or paint the whole craft (All). ${k('bGrid')} switches on a grid in 2D.</li>
-        <li><b>Stage.</b> Orange numbers show the firing order. Separators split the rocket, and fuel can't flow through them. Solid boosters can't be shut down.</li>
-        <li><b>Launch.</b> Hit STAGE to light the engines. Climb straight up to about 3 km, then lean east (${k('right')}) a little at a time. ${k('fwd')}/${k('back')} lean the rocket towards or away from you and ${k('rollL')}/${k('rollR')} roll it: the world is fully 3D, so you can fly in any direction.</li>
-        <li><b>Orbit.</b> Once apoapsis clears 30 km, cut the engines, coast up, press PRO and burn until periapsis also clears 30 km.</li>
-        <li><b>Travel.</b> In the map, tap a planet or moon to target it. The HUD tells you when the transfer window opens. Warp to it, burn prograde until an encounter appears, then burn retrograde at periapsis to be captured.</li>
-        <li><b>Come home hot.</b> Returns from the Moon and planets heat the leading part. Lead with a heat shield, then open the parachute below 250 m/s.</li>
-        <li><b>Planes.</b> Built nose-right with wings, a tail and landing gear; they take off from the runway. Full throttle, then pull back (${k('back')}), or lift the circle, at about 55 m/s. In Aim (${k('apAim')}; Settings → Planes start in can start every flight in it, or in any autopilot mode): ${T ? 'the stick moves the circle (it keeps moving while you hold it over, and stays where you leave it); drag anywhere else on the view to look round, and it swings back when you let go; double-tap the view to put the circle on the nose' : 'move the mouse (click the view to capture it)'}, and the plane flies its nose to the circle, the cross is where it points now and where the guns shoot; keys still fly it by hand (the circle follows), hold ${k('camera')} to look round. Or fly the stick: bank with ${k('left')}/${k('right')} to turn, ${k('rollL')}/${k('rollR')} use the rudder, and the autopilot holds your pitch and bank when you let go (${k('apHold')}); Off (${k('apOff')}) is yours alone: the stick asks for g, the plane stays trimmed and stops rolling when you let go, but it can stall and over-g. Fast jets can break the sound barrier: watch for the vapour cone at Mach 1. Every wing has a speed limit (the builder shows it): past it, it flutters and tears off, so slow down when the Overspeed warning comes up.</li>
-        <li><b>Missiles.</b> A hostile missile in sight, within 4 km, shows a red MSL marker. Only a warning receiver (RWR, in the Weapons tab) tells you one is homing on you: the basic one that it's coming, the advanced one what kind, from where and what to do. Without one, keep looking around. ${k('cm')} drops flares and chaff; flying solo, with an RWR on board, they go out by themselves.</li>
-        <li><b>Radar.</b> Aircraft have no radar unless you fit one (Builder → Radar: a set inside the nose, cockpit or fuselage, or a pod, a mast or a rotodome outside). Without one, radar missiles can't lock and you see other aircraft only by eye, about 6 km (less for stealthy ones). With one, the scope on the left shows what it sees; ${T ? 'tap a target or RDR' : k('radarNext')} for the next target, ${T ? 'hold RDR' : k('radarPower')} to go silent. A pulse radar can't look down; better ones can, but a low target flying across the beam can hide (notching). Active radar missiles fly on alone for the last 6 km.</li>
-        <li><b>Cars and helicopters.</b> Cars drive with ${k('fwd')}/${k('back')} and steer with ${k('left')}/${k('right')}. Helicopters lift off as you raise the throttle (${k('thrUp')}); the stick tilts them to fly that way and they level out when you let go, ${k('rollL')}/${k('rollR')} turn. Hold ${k('brake')} (or Brake) to stop on the ground.</li>
-        <li><b>Armour (tanks, SPAA, launchers).</b> ${k('fwd')}/${k('back')} drive, ${k('left')}/${k('right')} turn: tracks turn on the spot. The camera looks where you aim and the turret follows at its own pace; the small circle shows where the gun points as it catches up, and fills as it reloads. Click the view to capture the mouse: it aims, left click fires, the right button (or ${k('sight')}) is the gunner's sight. ${Keys.k('shell1')}–${Keys.k('shell4')} choose the next shell, ${k('mg')} the machine guns, ${k('cm')} smoke. On a phone the left thumb drives, the right thumb fires on FIRE and aims by sliding on it or dragging the view.</li>
-        <li><b>Drones.</b> Build one from the Drone kind's four tabs: a frame, a flight controller, motors (symmetry places them in pairs), a battery, a link and a camera; a shaped charge makes it a kamikaze. It starts in first person (FPV), ${k('dView')} for the chase view. Level (${k('dLevel')}) ${T ? `the stick flies it, sideways ${tilt ? 'slides' : 'turns'} it, the round arrow buttons by the stick ${tilt ? 'turn' : 'slide'} it; the throttle box is the climb lever: drag up to climb, down to descend, and let go: it springs back and holds the height` : `${k('fwd')}/${k('back')} fly it forward and back, ${k('left')}/${k('right')} ${tilt ? 'slide' : 'turn'} it, ${k('rollL')}/${k('rollR')} ${tilt ? 'turn' : 'slide'} it, ${k('thrUp')}/${k('thrDown')} climb and descend`} (Settings → Drone stick: Tilt swaps turning and sliding); let go and it stops and hovers. Acro (${k('dAcro')}) is for experts: the stick sets rates, nothing levels it and the throttle is yours. ${k('dHome')} flies it home, ${k('dLand')} lands it, and ${k('dLock')} locks on to the vehicle in the middle of the picture: the drone flies the attack itself, up to 30 m, in and down onto its roof, until any stick takes it back. The battery drains with thrust (warnings at 25% and 10%); a radio link reaches only so far and jammers cut it (a cheap FPV falls, a GPS one flies home); a fibre spool can't be jammed. From a tank: a Drone Rack, Hangar or Launch Tubes carry drones; ${k('drone')} launches one and switches between it and the tank (the tank parks, its crew keeps working), Home docks it again. Tanks answer drones with jammers, a detector, a drone radar, an anti-drone gun, a laser and a roof cage.</li>
-        <li><b>Ships.</b> Build one from the Ship kind's tabs: hull segments end to end (a bow, midsections, a stern), a wheelhouse, engines inside, screws and rudders under the stern; guns go on as a tank's. She starts in the bay, afloat and bow out to sea. ${T ? 'The lever on the left is her engine telegraph: drag it up to ring ahead (Flank at the top, Stop just under the middle, astern below; FLANK and STOP ring them at once); the stick is her rudder' : `${k('fwd')}/${k('back')} ring the engine telegraph a step at a time (Stop, Slow, Half, Full, Flank ahead; Slow, Half, Full astern), ${k('thrFull')} flank speed, ${k('thrCut')} all stop; ${k('left')}/${k('right')} put the rudder over`}: ships are heavy, so speed builds and dies slowly. Let go of the rudder and she holds her new heading (${k('sHold')}: hand steering instead). Her speed is in knots. Armed, her guns aim and fire as a tank's. ${k('sView')} is the bridge view; ${k('sCiws')} lets her CIWS fire by itself, ${k('sDc')} tells damage control what to fight first. Settings → Sea sets the swell: calm, moderate or rough. On a carrier, ${k('drone')} ${T ? '(FLY) ' : ''}puts one of her planes on a catapult or her ski jump (a helicopter on her deck) and you fly it: full throttle, then ${k('catapult')} ${T ? '(LAUNCH) ' : ''}to launch; come back down the landing aid's glide with the Tailhook down and a wire catches you (fly over them and it's a bolter: go round); ${k('drone')} ${T ? '(SHIP) ' : ''}takes you back to her, and stopped on her deck strikes the plane below to be ready again in 45 s. Her air wing flies itself too: ${k('sCap')} ${T ? '(AIR, then CAP) ' : ''}puts two fighters up over her to take on enemy aircraft, ${k('sStrike')} ${T ? '(STRIKE) ' : ''}sends a pair at the nearest enemy ship she can see, each again calls it back, and ${k('sRecall')} ${T ? '(RECALL) ' : ''}brings everything home to land on her wires (the helm panel's AIR line counts them; in a room, only while its AI aircraft setting is on).</li>
-        <li><b>Camera.</b> Drag to look around, scroll or pinch to zoom, ${k('camera')} to reset. It follows behind planes, cars and helicopters and beside rockets; in Aim it follows the circle a moment behind${T ? ', and a drag looks round (only the stick moves the circle)' : ', and a drag moves the circle instead: hold ' + k('camera') + ' to look round'}. On touch screens the stick flies the craft: put your left thumb down anywhere in the bottom-left corner and it comes to you (in Aim it moves the circle).</li>
-        <li><b>Your controls.</b> Settings → Keys rebinds every key (two per action); Settings → Edit controls moves, sizes and fades the touch controls (also from the pause menu on a phone); UI size (also in Edit controls) makes the whole HUD bigger or smaller, as far as it fits; Touch controls switches between the phone's controls and a desktop's key hints.</li>
-      </ol>${Flight.controlsHelp()}<h3 class="summary-h">Armour and armed cars</h3>${Flight.groundHelp()}<h3 class="summary-h">Drones</h3>${Flight.droneHelp()}<h3 class="summary-h">Ships</h3>${Flight.shipHelp()}`,
-      actions: [{ label: 'Got it', primary: true }],
-    });
+    const L = {
+      build: `<li><b>Build.</b> Drag parts from the tray onto the craft: they attach to whatever you drop them on, right where you drop them, and things attached to a part move with it. Tap a tray part to stack it automatically, or drag a part back onto the tray to remove it. Press ${k('bRotate')} (or the turn button) to rotate the selected part a quarter turn. The yellow disc is the centre of mass; the purple arrow is where the stage-1 engines push.</li>`,
+      depth: `<li><b>Depth and paint.</b> The blueprint is a side view; in 3D, drop engines, pods and missiles anywhere along a wing, as many as fit. In 2D, ${k('bIn')} and ${k('bOut')} (or the Depth slider) move the selected part in and out across the craft. With symmetry on, a plane's parts come in left and right pairs. Paint any part, Match it to what it hangs on, or paint the whole craft (All). ${k('bGrid')} switches on a grid in 2D.</li>`,
+      stage: `<li><b>Stage.</b> Orange numbers show the firing order. Separators split the rocket, and fuel can't flow through them. Solid boosters can't be shut down.</li>`,
+      launch: `<li><b>Launch.</b> Hit STAGE to light the engines. Climb straight up to about 3 km, then lean east (${k('right')}) a little at a time. ${k('fwd')}/${k('back')} lean the rocket towards or away from you and ${k('rollL')}/${k('rollR')} roll it: the world is fully 3D, so you can fly in any direction.</li>`,
+      orbit: `<li><b>Orbit.</b> Once apoapsis clears 30 km, cut the engines, coast up, press PRO and burn until periapsis also clears 30 km.</li>`,
+      travel: `<li><b>Travel.</b> In the map, tap a planet or moon to target it. The HUD tells you when the transfer window opens. Warp to it, burn prograde until an encounter appears, then burn retrograde at periapsis to be captured.</li>`,
+      hot: `<li><b>Come home hot.</b> Returns from the Moon and planets heat the leading part. Lead with a heat shield, then open the parachute below 250 m/s.</li>`,
+      planes: `<li><b>Planes.</b> Built nose-right with wings, a tail and landing gear; they take off from the runway. Full throttle, then pull back (${k('back')}), or lift the circle, at about 55 m/s. In Aim (${k('apAim')}; Settings → Planes start in can start every flight in it, or in any autopilot mode): ${T ? 'the stick moves the circle (it keeps moving while you hold it over, and stays where you leave it); drag anywhere else on the view to look round, and it swings back when you let go; double-tap the view to put the circle on the nose' : 'move the mouse (click the view to capture it)'}, and the plane flies its nose to the circle, the cross is where it points now and where the guns shoot; keys still fly it by hand (the circle follows), hold ${k('camera')} to look round. Or fly the stick: bank with ${k('left')}/${k('right')} to turn, ${k('rollL')}/${k('rollR')} use the rudder, and the autopilot holds your pitch and bank when you let go (${k('apHold')}); Off (${k('apOff')}) is yours alone: the stick asks for g, the plane stays trimmed and stops rolling when you let go, but it can stall and over-g. Fast jets can break the sound barrier: watch for the vapour cone at Mach 1. Every wing has a speed limit (the builder shows it): past it, it flutters and tears off, so slow down when the Overspeed warning comes up.</li>`,
+      missiles: `<li><b>Missiles.</b> A hostile missile in sight, within 4 km, shows a red MSL marker. Only a warning receiver (RWR, in the Weapons tab) tells you one is homing on you: the basic one that it's coming, the advanced one what kind, from where and what to do. Without one, keep looking around. ${k('cm')} drops flares and chaff; flying solo, with an RWR on board, they go out by themselves.</li>`,
+      radar: `<li><b>Radar.</b> Aircraft have no radar unless you fit one (Builder → Radar: a set inside the nose, cockpit or fuselage, or a pod, a mast or a rotodome outside). Without one, radar missiles can't lock and you see other aircraft only by eye, about 6 km (less for stealthy ones). With one, the scope on the left shows what it sees; ${T ? 'tap a target or RDR' : k('radarNext')} for the next target, ${T ? 'hold RDR' : k('radarPower')} to go silent. A pulse radar can't look down; better ones can, but a low target flying across the beam can hide (notching). Active radar missiles fly on alone for the last 6 km.</li>`,
+      cars: `<li><b>Cars and helicopters.</b> Cars drive with ${k('fwd')}/${k('back')} and steer with ${k('left')}/${k('right')}. Helicopters lift off as you raise the throttle (${k('thrUp')}); the stick tilts them to fly that way and they level out when you let go, ${k('rollL')}/${k('rollR')} turn. Hold ${k('brake')} (or Brake) to stop on the ground.</li>`,
+      armour: `<li><b>Armour (tanks, SPAA, launchers).</b> ${k('fwd')}/${k('back')} drive, ${k('left')}/${k('right')} turn: tracks turn on the spot. The camera looks where you aim and the turret follows at its own pace; the small circle shows where the gun points as it catches up, and fills as it reloads. Click the view to capture the mouse: it aims, left click fires, the right button (or ${k('sight')}) is the gunner's sight. ${Keys.k('shell1')}–${Keys.k('shell4')} choose the next shell, ${k('mg')} the machine guns, ${k('cm')} smoke. On a phone the left thumb drives, the right thumb fires on FIRE and aims by sliding on it or dragging the view.</li>`,
+      drones: `<li><b>Drones.</b> Build one from the Drone kind's four tabs: a frame, a flight controller, motors (symmetry places them in pairs), a battery, a link and a camera; a shaped charge makes it a kamikaze. It starts in first person (FPV), ${k('dView')} for the chase view. Level (${k('dLevel')}) ${T ? `the stick flies it, sideways ${tilt ? 'slides' : 'turns'} it, the round arrow buttons by the stick ${tilt ? 'turn' : 'slide'} it; the throttle box is the climb lever: drag up to climb, down to descend, and let go: it springs back and holds the height` : `${k('fwd')}/${k('back')} fly it forward and back, ${k('left')}/${k('right')} ${tilt ? 'slide' : 'turn'} it, ${k('rollL')}/${k('rollR')} ${tilt ? 'turn' : 'slide'} it, ${k('thrUp')}/${k('thrDown')} climb and descend`} (Settings → Drone stick: Tilt swaps turning and sliding); let go and it stops and hovers. Acro (${k('dAcro')}) is for experts: the stick sets rates, nothing levels it and the throttle is yours. ${k('dHome')} flies it home, ${k('dLand')} lands it, and ${k('dLock')} locks on to the vehicle in the middle of the picture: the drone flies the attack itself, up to 30 m, in and down onto its roof, until any stick takes it back. The battery drains with thrust (warnings at 25% and 10%); a radio link reaches only so far and jammers cut it (a cheap FPV falls, a GPS one flies home); a fibre spool can't be jammed. From a tank: a Drone Rack, Hangar or Launch Tubes carry drones; ${k('drone')} launches one and switches between it and the tank (the tank parks, its crew keeps working), Home docks it again. Tanks answer drones with jammers, a detector, a drone radar, an anti-drone gun, a laser and a roof cage.</li>`,
+      ships: `<li><b>Ships.</b> Build one from the Ship kind's tabs: hull segments end to end (a bow, midsections, a stern), a wheelhouse, engines inside, screws and rudders under the stern; guns go on as a tank's. She starts in the bay, afloat and bow out to sea. ${T ? 'The lever on the left is her engine telegraph: drag it up to ring ahead (Flank at the top, Stop just under the middle, astern below; FLANK and STOP ring them at once); the stick is her rudder' : `${k('fwd')}/${k('back')} ring the engine telegraph a step at a time (Stop, Slow, Half, Full, Flank ahead; Slow, Half, Full astern), ${k('thrFull')} flank speed, ${k('thrCut')} all stop; ${k('left')}/${k('right')} put the rudder over`}: ships are heavy, so speed builds and dies slowly. Let go of the rudder and she holds her new heading (${k('sHold')}: hand steering instead). Her speed is in knots. Armed, her guns aim and fire as a tank's. ${k('sView')} is the bridge view; ${k('sCiws')} lets her CIWS fire by itself, ${k('sDc')} tells damage control what to fight first. Settings → Sea sets the swell: calm, moderate or rough. On a carrier, ${k('drone')} ${T ? '(FLY) ' : ''}puts one of her planes on a catapult or her ski jump (a helicopter on her deck) and you fly it: full throttle, then ${k('catapult')} ${T ? '(LAUNCH) ' : ''}to launch; come back down the landing aid's glide with the Tailhook down and a wire catches you (fly over them and it's a bolter: go round); ${k('drone')} ${T ? '(SHIP) ' : ''}takes you back to her, and stopped on her deck strikes the plane below to be ready again in 45 s. Her air wing flies itself too: ${k('sCap')} ${T ? '(AIR, then CAP) ' : ''}puts two fighters up over her to take on enemy aircraft, ${k('sStrike')} ${T ? '(STRIKE) ' : ''}sends a pair at the nearest enemy ship she can see, each again calls it back, and ${k('sRecall')} ${T ? '(RECALL) ' : ''}brings everything home to land on her wires (the helm panel's AIR line counts them; in a room, only while its AI aircraft setting is on).</li>`,
+      camera: `<li><b>Camera.</b> Drag to look around, scroll or pinch to zoom, ${k('camera')} to reset. It follows behind planes, cars and helicopters and beside rockets; in Aim it follows the circle a moment behind${T ? ', and a drag looks round (only the stick moves the circle)' : ', and a drag moves the circle instead: hold ' + k('camera') + ' to look round'}. On touch screens the stick flies the craft: put your left thumb down anywhere in the bottom-left corner and it comes to you (in Aim it moves the circle).</li>`,
+      controls: `<li><b>Your controls.</b> Settings → Keys rebinds every key (two per action); Settings → Edit controls moves, sizes and fades the touch controls (also from the pause menu on a phone); UI size (also in Edit controls) makes the whole HUD bigger or smaller, as far as it fits; Touch controls switches between the phone's controls and a desktop's key hints.</li>`,
+    };
+    const S = [
+      { id: 'basics', label: 'Basics', icon: 'star', c: 'var(--yellow)', li: ['build', 'depth', 'stage', 'camera', 'controls'] },
+      { id: 'rockets', label: 'Rockets', icon: 'rocket', c: 'var(--space)', art: MODE_STICKER.rocket, tall: true, li: ['launch', 'orbit', 'travel', 'hot'] },
+      { id: 'planes', label: 'Planes', icon: 'plane', c: 'var(--air)', art: MODE_STICKER.plane, li: ['planes', 'missiles', 'radar'] },
+      { id: 'cars', label: 'Cars & helis', icon: 'heli', c: 'var(--ground)', art: MODE_STICKER.heli, li: ['cars'] },
+      { id: 'armour', label: 'Armour', icon: 'tank', c: 'var(--ground)', art: MODE_STICKER.tank, li: ['armour'] },
+      { id: 'drones', label: 'Drones', icon: 'drone', c: 'var(--air)', art: MODE_STICKER.drone, li: ['drones'] },
+      { id: 'ships', label: 'Ships & carriers', icon: 'ship', c: '#7fa6ff', art: MODE_STICKER.ship, li: ['ships'] },
+    ];
+    let n = 1;
+    const body = S.map((x) => {
+      const html = `<section id="set-sec-${x.id}" class="sheet-sec help-sec" style="--c:${x.c}"><h3><span class="sw"></span>${x.label}</h3>${x.art ? `<img class="sticker help-art${x.tall ? ' tall' : ''}" src="${x.art}" alt="">` : ''}<ol class="howto" start="${n}">${x.li.map((i) => L[i]).join('')}</ol></section>`;
+      n += x.li.length;
+      return html;
+    }).join('') + `<section id="set-sec-keys" class="sheet-sec help-sec" style="--c:var(--paper)"><h3><span class="sw"></span>Keys</h3>${Flight.controlsHelp()}<h3 class="summary-h">Armour and armed cars</h3>${Flight.groundHelp()}<h3 class="summary-h">Drones</h3>${Flight.droneHelp()}<h3 class="summary-h">Ships</h3>${Flight.shipHelp()}</section>`;
+    const rail = S.map((x) => ({ id: `set-sec-${x.id}`, label: x.label, icon: x.icon, c: x.c })).concat([{ id: 'set-sec-keys', label: 'Keys', icon: 'keys', c: 'var(--paper)' }]);
+    UI._spyTo = topic ? `set-sec-${topic}` : null;
+    UI.modal({ kicker: 'Flight manual', title: 'How to fly', size: 'sheet', rail, body, actions: [{ label: 'Got it', primary: true }] });
   },
 
   showDeltaV() {
@@ -379,72 +444,82 @@ const App = {
     t.append(tb);
     const wrap = el('div', { class: 'dv-wrap' }, t);
     wrap.append(el('p', { class: 'muted small', text: 'Δv in m/s, measured from low orbits, assuming Hohmann transfers and a good launch. Thick atmospheres cost more to climb out of; parachutes and aerobraking save fuel on the way down.' }));
-    UI.modal({ kicker: 'Reference', title: 'Δv map', body: wrap, actions: [{ label: 'Close' }] });
+    UI.modal({ kicker: 'Reference', title: 'Δv map', body: wrap, cls: 'violet wide', actions: [{ label: 'Close' }] }); // (space's one corner of the menus: violet)
   },
 
+  // Settings, in the sheet: a section a subject (the rail down its side remembers the last one, rss.setTab), every
+  // control the same element it always was (its id, value and change event), wrapped: a short choice as a row of
+  // buttons (UI.seg), a box as a switch (UI.toggle), a range as a slider with its value (UI.range)
   showSettings() {
-    const wrap = el('div', { class: 'settings' });
-    const row = (label, control) => el('label', { class: 'setting' }, el('span', { text: label }), control);
+    const pane = el('div', { class: 'settings' });
+    const sec = (id, label, c, intro, tag) => {
+      const h = el('h3', null, el('span', { class: 'sw' }), document.createTextNode(label));
+      if (tag) h.append(el('span', { class: 'tag', text: tag }));
+      const s = el('section', { id: `set-sec-${id}`, class: 'sheet-sec', style: `--c:${c}` }, h);
+      if (intro) s.append(el('p', { class: 'intro', text: intro }));
+      pane.append(s);
+      return s;
+    };
+    // a row: the label (and for a choice, a line saying it in full) left, the control right
+    const row = (label, ctl, o = {}) => {
+      const lbl = el('span', { class: 'lbl', text: label }), c = el('span', { class: 'ctl' }, ctl);
+      return el(o.toggle ? 'label' : 'div', { class: 'setting' + (o.toggle ? ' inline' : ' wide') }, lbl, c);
+    };
+    const seg = (label, sel) => { const r = row(label, sel); const w = UI.seg(sel, { label }); r.firstChild.append(w.hint); return r; };
+    const tog = (label, cb) => { const r = row(label, cb, { toggle: true }); UI.toggle(cb, label); return r; };
+    const rng = (label, input, f) => { const r = row(label, input); UI.range(input, f); return r; };
+    const opts = (e, list) => { for (const [v, t, short] of list) e.append(el('option', { value: v, text: t, ...(short ? { 'data-short': short } : {}) })); return e; };
     const vol = el('input', { id: 'set-volume', type: 'range', min: '0', max: '1', step: '0.05', value: String(Settings.get('volume')) });
     vol.addEventListener('input', () => { Settings.set('volume', +vol.value); Sound.unlock(); Sound.applyVolume(); });
-    const q = el('select', { id: 'set-quality' });
-    q.innerHTML = '<option value="high">High: clouds, trees, shadows, sharper ground, effects</option><option value="low">Low: faster on older phones (soft shadows under vehicles only)</option>';
+    const q = opts(el('select', { id: 'set-quality' }), [['high', 'High: clouds, trees, shadows, sharper ground, effects'], ['low', 'Low: faster on older phones (soft shadows under vehicles only)']]);
     q.value = Settings.get('quality');
-    q.addEventListener('change', () => Settings.set('quality', q.value));
-    const fps = el('select', { id: 'set-fps' });
-    fps.innerHTML = '<option value="30">30 fps: battery saver, coolest</option><option value="60">60 fps: saves battery, runs cooler</option><option value="0">Unlimited: as fast as the screen refreshes</option>';
+    q.addEventListener('change', () => { Settings.set('quality', q.value); this.syncCalm(); });
+    const fps = opts(el('select', { id: 'set-fps' }), [['30', '30 fps: battery saver, coolest'], ['60', '60 fps: saves battery, runs cooler'], ['0', 'Unlimited: as fast as the screen refreshes']]);
     fps.value = Settings.get('fps') === 30 ? '30' : Settings.get('fps') > 0 ? '60' : '0';
-    fps.addEventListener('change', () => Settings.set('fps', +fps.value));
+    fps.addEventListener('change', () => { Settings.set('fps', +fps.value); this.syncCalm(); });
     const hints = el('input', { id: 'set-hints', type: 'checkbox' }); hints.checked = Settings.get('hints');
     hints.addEventListener('change', () => Settings.set('hints', hints.checked));
     const marks = el('input', { id: 'set-markers', type: 'checkbox' }); marks.checked = Settings.get('markers');
     marks.addEventListener('change', () => Settings.set('markers', marks.checked));
     const reMs = el('input', { id: 'set-repeat-ms', type: 'checkbox' }); reMs.checked = !!Settings.get('repeatMs'); // (off: each milestone once ever)
     reMs.addEventListener('change', () => Settings.set('repeatMs', reMs.checked));
-    const tg = el('select', { id: 'set-targets' });
-    tg.innerHTML = '<option value="practice">Practice: targets don’t fight back</option><option value="hostile">Hostile: AA, SAMs and enemy fighters</option><option value="off">Off: no targets</option>';
+    const tg = opts(el('select', { id: 'set-targets' }), [['practice', 'Practice: targets don’t fight back'], ['hostile', 'Hostile: AA, SAMs and enemy fighters'], ['off', 'Off: no targets']]);
     tg.value = Settings.get('targets');
     tg.addEventListener('change', () => Settings.set('targets', tg.value));
     // ground vehicles' aim: easing onto the lead point, Arcade or Realistic aim flying solo (a room's lobby decides there), the mouse's speed
     const assist = el('input', { id: 'set-aim-assist', type: 'checkbox' }); assist.checked = !!Settings.get('aimAssist');
     assist.addEventListener('change', () => Settings.set('aimAssist', assist.checked));
-    const am = el('select', { id: 'set-aim-mode' });
-    am.innerHTML = '<option value="arcade">Arcade: guns lifted for the range you aim at</option><option value="realistic">Realistic: set the sight\'s range yourself</option>';
+    const am = opts(el('select', { id: 'set-aim-mode' }), [['arcade', 'Arcade: guns lifted for the range you aim at'], ['realistic', 'Realistic: set the sight\'s range yourself']]);
     am.value = Settings.get('aimMode') === 'realistic' ? 'realistic' : 'arcade';
     am.addEventListener('change', () => Settings.set('aimMode', am.value));
     const sens = el('input', { id: 'set-aim-sens', type: 'range', min: '0.3', max: '3', step: '0.1', value: String(Settings.get('aimSens') || 1) });
     sens.addEventListener('input', () => Settings.set('aimSens', +sens.value));
-    // planes: start a flight in Aim (the mouse aim: the plane flies to the circle), or on the stick with the hold autopilot
     // planes: the autopilot mode a new flight starts in (hold by default; Aim, the mouse aim, only in 3D)
-    const pa = el('select', { id: 'set-plane-start' });
-    pa.innerHTML = `<option value="hold">Hold: the autopilot holds pitch and bank</option><option value="level">Level: holds the altitude</option><option value="heading">Heading: holds heading and altitude</option><option value="manual">Off: you fly it</option><option value="aim">Aim: it flies to the circle (${isTouch ? 'the stick' : 'the mouse'})</option>`;
+    const pa = opts(el('select', { id: 'set-plane-start', class: 'select' }), [['hold', 'Hold: the autopilot holds pitch and bank'], ['level', 'Level: holds the altitude'], ['heading', 'Heading: holds heading and altitude'], ['manual', 'Off: you fly it'], ['aim', `Aim: it flies to the circle (${isTouch ? 'the stick' : 'the mouse'})`]]);
     pa.value = ['level', 'heading', 'manual', 'aim'].includes(Settings.get('planeStart')) ? Settings.get('planeStart') : 'hold';
     pa.addEventListener('change', () => Settings.set('planeStart', pa.value));
     // (the big update) drones: the stick's layout, the mode a multirotor starts in, the view a drone starts in
-    const sel = (id, key, opts, def) => {
-      const e = el('select', { id });
-      e.innerHTML = opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
-      e.value = opts.some(([v]) => v === Settings.get(key)) ? Settings.get(key) : def;
+    const sel = (id, key, list, def) => {
+      const e = opts(el('select', { id }), list);
+      e.value = list.some(([v]) => v === Settings.get(key)) ? Settings.get(key) : def;
       e.addEventListener('change', () => Settings.set(key, e.value));
       return e;
     };
     const dStick = sel('set-drone-stick', 'droneStick', [['turn', `Turn: sideways turns, ${Keys.k('rollL')}/${Keys.k('rollR')} slide`], ['tilt', `Tilt: sideways slides, ${Keys.k('rollL')}/${Keys.k('rollR')} turn`]], 'turn');
     const dStart = sel('set-drone-start', 'droneStart', [['level', 'Level: stops and holds its height'], ['acro', 'Acro: no self-levelling']], 'level');
-    const dView = sel('set-drone-view', 'droneView', [['fpv', 'First person'], ['fpvLevel', 'First person, level horizon'], ['chase', 'Chase']], 'fpv');
+    const dView = sel('set-drone-view', 'droneView', [['fpv', 'First person', 'FPV'], ['fpvLevel', 'First person, level horizon', 'FPV level'], ['chase', 'Chase']], 'fpv');
     // (the ships update) the sea state: the swell ships ride (ship.js waves); a room's host's decides there
     const seaS = sel('set-sea', 'sea', [['calm', 'Calm: a gentle swell'], ['moderate', 'Moderate: a metre of swell'], ['rough', 'Rough: big seas, small boats struggle']], 'moderate');
     seaS.addEventListener('change', () => { if (typeof Ship !== 'undefined') Ship.setSea(seaS.value); });
-    const head = (t) => el('h3', { class: 'summary-h set-h', text: t });
     // the controls (controls.js): touch controls or a desktop's key hints, the HUD's size, the floating stick, the keys and the layout
-    const tu = el('select', { id: 'set-touch-ui' });
-    tu.innerHTML = `<option value="auto">Auto (${isTouch ? 'on' : 'off'} here)</option><option value="on">On: stick and buttons</option><option value="off">Off: keys, with hints</option>`;
+    const tu = opts(el('select', { id: 'set-touch-ui' }), [['auto', `Auto: ${isTouch ? 'on' : 'off'} here`, 'Auto'], ['on', 'On: stick and buttons'], ['off', 'Off: keys, with hints']]);
     tu.value = ['on', 'off'].includes(Settings.get('touchUI')) ? Settings.get('touchUI') : 'auto';
     tu.addEventListener('change', () => { Settings.set('touchUI', tu.value); Controls.applyMode(); Controls.relayout(); this.redraw(); });
     const pct = (id, key, min, max, def, after) => {
       const v0 = Math.round(clamp(+Settings.get(key) || def, min / 100, max / 100) * 100);
-      const r = el('input', { id, type: 'range', min: String(min), max: String(max), step: '5', value: String(v0) }), out = el('output', { class: 'set-val', text: `${v0}%` });
-      r.addEventListener('input', () => { out.textContent = `${r.value}%`; Settings.set(key, +r.value / 100); if (after) after(); });
-      return el('span', { class: 'set-range' }, r, out);
+      const r = el('input', { id, type: 'range', min: String(min), max: String(max), step: '5', value: String(v0) });
+      r.addEventListener('input', () => { Settings.set(key, +r.value / 100); if (after) after(); });
+      return r;
     };
     const uiSize = pct('set-ui-size', 'uiSize', 50, 150, 1, () => Controls.relayout()); // (the whole HUD; over 100% as far as it fits: Controls.fit)
     const stSize = pct('set-stick-size', 'stickSize', 75, 150, 1, () => Controls.relayout());
@@ -453,43 +528,51 @@ const App = {
     inv.addEventListener('change', () => Settings.set('aimInvert', inv.checked));
     const hap = el('input', { id: 'set-haptics', type: 'checkbox' }); hap.checked = Settings.get('haptics') !== false;
     hap.addEventListener('change', () => Settings.set('haptics', hap.checked));
-    const keys = el('button', { id: 'set-keys', class: 'btn small', text: 'Keys…' });
+    // the rail's tools (and on a phone the footer's icons, which press them): Keys, the touch layout, fullscreen
+    const keys = el('button', { id: 'set-keys', class: 'chunk ghost small', type: 'button' }, icon('keys'), el('span', { text: 'Keys…' }));
     keys.addEventListener('click', () => Controls.keysScreen({ onClose: () => this.showSettings() }));
-    const lay = el('button', { id: 'set-layout', class: 'btn small', text: 'Edit controls…' });
+    const lay = el('button', { id: 'set-layout', class: 'chunk ghost small', type: 'button' }, icon('layout'), el('span', { text: 'Edit touch layout…' }));
     lay.addEventListener('click', () => { UI.closeModal(); Controls.edit({ done: () => this.showSettings() }); });
-    wrap.append(row('Volume', vol), row('Graphics', q), row('Frame rate', fps), row('Targets near the islands', tg), row('Flight hints', hints), row('Prograde markers', marks), row('Repeat milestones every flight', reMs),
-      head('Controls'), row('Touch controls', tu), row('UI size', uiSize), row('Stick size', stSize), row('Aim stick speed', stSens), row('Aim stick: invert up and down', inv), row('Stick haptics', hap),
-      el('div', { class: 'setting-actions' }, keys, lay),
-      head('Flying and aiming'), row('Planes start in', pa), row('Aim assist (ground)', assist), row('Ground aim (solo)', am), row(isTouch ? 'Aim speed (drag)' : 'Mouse aim speed', sens), // (a finger's drag too: fine aim in a phone's 6x sight)
-      head('Drones'), row('Drone stick', dStick), row('Drones start in', dStart), row('Drone view', dView),
-      head('Ships'), row('Sea', seaS));
-    const fs = el('button', { class: 'btn small', text: 'Toggle fullscreen' });
-    fs.addEventListener('click', () => {
-      try {
-        if (document.fullscreenElement) document.exitFullscreen();
-        else document.documentElement.requestFullscreen().catch(() => UI.toast('Fullscreen isn’t available here'));
-      } catch (e) { UI.toast('Fullscreen isn’t available here'); }
-    });
-    wrap.append(el('div', { class: 'setting-actions' }, fs));
-    UI.modal({ kicker: 'Settings', title: 'Options', body: wrap, actions: [{ label: 'Done', primary: true }] });
-    // the secret: tap the title seven times
-    if (Silly.unlocked) { wrap.append(this.sillySettings()); return; }
+    const fs = el('button', { class: 'chunk ghost small', type: 'button' }, icon('full'), el('span', { text: 'Fullscreen' }));
+    fs.addEventListener('click', () => this.toggleFullscreen());
+    const pc = (v) => `${v}%`;
+    sec('general', 'General', 'var(--yellow)', 'Sound, picture and the little helpers. Battery tip: 30 fps and Low keep a phone cool.', 'Saved on this device').append(
+      rng('Volume', vol, (v) => `${Math.round(v * 100)}%`), seg('Graphics', q), seg('Frame rate', fps), seg('Targets near the islands', tg),
+      tog('Flight hints', hints), tog('Prograde markers', marks), tog('Repeat milestones every flight', reMs));
+    sec('controls', 'Controls', 'var(--pink)', 'Touch controls or a desktop’s key hints, the HUD’s size and the floating stick.').append(
+      seg('Touch controls', tu), rng('UI size', uiSize, pc), rng('Stick size', stSize, pc), rng('Aim stick speed', stSens, pc),
+      tog('Aim stick: invert up and down', inv), tog('Stick haptics', hap));
+    sec('fly', 'Flying & aim', 'var(--air)', 'How a plane flight starts, and how ground vehicles aim.').append(
+      row('Planes start in', pa), tog('Aim assist (ground)', assist), seg('Ground aim (solo)', am), rng(isTouch ? 'Aim speed (drag)' : 'Mouse aim speed', sens, (v) => `${v.toFixed(1)}×`)); // (a finger's drag too: fine aim in a phone's 6x sight)
+    sec('drones', 'Drones', 'var(--ground)', 'The stick’s layout, and the mode and view a drone starts in.').append(
+      seg('Drone stick', dStick), seg('Drones start in', dStart), seg('Drone view', dView));
+    sec('ships', 'Ships', '#7fa6ff', 'The swell ships ride (a room’s host sets the room’s).').append(seg('Sea', seaS));
+    const rail = [{ id: 'set-sec-general', label: 'General', icon: 'star', c: 'var(--yellow)' }, { id: 'set-sec-controls', label: 'Controls', icon: 'stick', c: 'var(--pink)' },
+      { id: 'set-sec-fly', label: 'Flying & aim', icon: 'plane', c: 'var(--air)' }, { id: 'set-sec-drones', label: 'Drones', icon: 'drone', c: 'var(--ground)' }, { id: 'set-sec-ships', label: 'Ships', icon: 'wave', c: '#7fa6ff' }];
+    if (Silly.unlocked) { sec('silly', 'Silly', 'var(--hot)').append(this.sillySettings()); rail.push({ id: 'set-sec-silly', label: 'Silly', icon: 'sparkle', c: 'var(--hot)' }); }
+    rail.key = 'rss.setTab';
+    const tool = (b, ic, aria) => ({ label: '', icon: ic, aria, cls: 'ptool icon-only', keepOpen: true, onClick: () => b.click() });
+    UI.modal({ kicker: 'Settings', title: 'Options', body: pane, size: 'sheet', rail, tools: [keys, lay, fs], note: 'Changes apply at once.',
+      actions: [tool(keys, 'keys', 'Keys'), tool(lay, 'layout', 'Edit touch layout'), tool(fs, 'full', 'Fullscreen'), { label: 'Done', primary: true }] });
+    const title = $('#modal-card .modal-title');
+    if (Silly.unlocked) { title.append(el('span', { class: 'tag hot silly-tag', text: 'Silly mode' })); return; }
+    // the secret: tap the title seven times (it wobbles; from the third, a countdown)
     let taps = 0;
-    $('#modal-card .modal-title').addEventListener('click', () => {
+    title.addEventListener('click', () => {
       if (Silly.unlocked) return;
+      title.classList.remove('wobble'); void title.offsetWidth; title.classList.add('wobble');
       if (++taps >= 7) {
         Silly.unlock(); Sound.unlock(); Sound.boom(0.6);
         UI.toast('You found the silly settings. No refunds.');
-        const box = this.sillySettings();
-        wrap.append(box);
-        box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        UI._spyTo = 'set-sec-silly';
+        this.showSettings();
       } else if (taps >= 3) UI.toast(`${7 - taps} more…`);
     });
   },
 
   sillySettings() {
     const box = el('div', { class: 'silly' },
-      el('div', { class: 'silly-head', text: 'Silly settings' }),
+      el('div', { class: 'silly-head vh', text: 'Silly settings' }),
       el('p', { class: 'muted small', text: 'Unofficial, unbalanced and mostly unsafe. Battles switch them off; sandbox rooms don’t, and we won’t tell.' }));
     const boxes = [];
     for (const [k, label, desc] of Silly.list) {
@@ -497,10 +580,11 @@ const App = {
       cb.checked = Silly.on(k);
       cb.addEventListener('change', () => Silly.set(k, cb.checked));
       boxes.push(cb);
-      box.append(el('label', { class: 'silly-row' }, cb, el('span', null, el('b', { text: label }), el('small', { text: desc }))));
+      box.append(el('label', { class: 'silly-row' }, el('span', null, el('b', { text: label }), el('small', { text: desc })), cb));
+      UI.toggle(cb, label);
     }
-    const off = el('button', { class: 'btn small', text: 'All off' });
-    off.addEventListener('click', () => { for (const cb of boxes) { cb.checked = false; Silly.set(cb.dataset.silly, false); } });
+    const off = el('button', { class: 'chunk ghost small', type: 'button', text: 'All off' });
+    off.addEventListener('click', () => { for (const cb of boxes) if (cb.checked) { cb.checked = false; cb.dispatchEvent(new Event('change', { bubbles: true })); } });
     box.append(off);
     return box;
   },
