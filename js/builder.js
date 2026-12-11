@@ -2610,9 +2610,9 @@ const Builder = {
     let cs = null;
     try { cs = getComputedStyle(document.documentElement); } catch (e) { cs = null; }
     const v = (k, d) => { const x = cs && cs.getPropertyValue(k).trim(); return x || d; };
-    return (this._th = { bg1: v('--bp-bg-1', '#1d1640'), bg2: v('--bp-bg-2', '#140f2c'), grid: v('--bp-grid', '150, 130, 255'), ruler: v('--bp-ruler', 'rgba(203, 191, 230, .45)'),
-      sym: v('--bp-sym', 'rgba(255, 210, 63, .4)'), fade: v('--bp-fade', '20, 15, 44'), sel: v('--bp-sel', '#ffd23f'), halo: v('--bp-halo', 'rgba(10, 7, 22, .9)'),
-      flag: v('--bp-flag', '#ffd23f'), flagText: v('--bp-flag-text', '#120d24'), labelBg: v('--bp-label-bg', 'rgba(10, 7, 22, .88)'), label: v('--bp-label', '#ffd23f'),
+    return (this._th = { bg1: v('--bp-bg-1', '#1a1d15'), bg2: v('--bp-bg-2', '#0f110c'), grid: v('--bp-grid', '201, 181, 131'), ruler: v('--bp-ruler', 'rgba(180, 173, 148, .5)'),
+      sym: v('--bp-sym', 'rgba(226, 181, 42, .45)'), fade: v('--bp-fade', '15, 17, 12'), sel: v('--bp-sel', '#e2b52a'), halo: v('--bp-halo', 'rgba(7, 8, 6, .9)'),
+      flag: v('--bp-flag', '#e2b52a'), flagText: v('--bp-flag-text', '#14160f'), labelBg: v('--bp-label-bg', 'rgba(7, 8, 6, .88)'), label: v('--bp-label', '#e2b52a'),
       font: v('--font', 'system-ui, sans-serif') });
   },
 

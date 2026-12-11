@@ -13,6 +13,7 @@ const SHELL = [
   'assets/menu/st-ares.webp', 'assets/menu/st-buggy.webp', 'assets/menu/st-bumble.webp', 'assets/menu/st-camel.webp', 'assets/menu/st-dragonfly.webp',
   'assets/menu/st-fs16.webp', 'assets/menu/st-hummingbird.webp', 'assets/menu/st-ma1.webp', 'assets/menu/st-nimits.webp', 'assets/menu/st-olivar.webp',
   'assets/menu/st-sugoi57.webp', 'assets/menu/st-technical.webp', 'assets/menu/st-tk72.webp',
+  'assets/menu/ins-air.svg', 'assets/menu/ins-ground.svg', 'assets/menu/ins-sea.svg', 'assets/menu/ins-space.svg', 'assets/menu/ins-sandbox.svg', 'assets/menu/topo.png',
 ];
 self.addEventListener('install', (e) => {
   // bypass the browser's HTTP cache so a new version never caches old files

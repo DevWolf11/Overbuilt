@@ -1,8 +1,8 @@
 // The menus' stickers (assets/menu/st-*.webp), step 1 of 2: draws stock templates with the game's own 2D blueprint art
 // (sideOrder + drawPart, as the hangar shows them) on a big transparent canvas each, cropped to the art, into RAW_DIR.
 //   node test/tools/menu-stickers.mjs RAW_DIR fs16,ma1,olivar,...      (keys of TEMPLATES)
-// then step 2 fits them and writes the WebP files (--edge: with a die-cut white edge):
-//   python3 test/tools/menu-stickers.py RAW_DIR assets/menu [--edge] [name ...]
+// then step 2 fits them and writes the WebP files, a 2 px dark hairline round each (--plain: none; --edge: a die-cut cream edge):
+//   python3 test/tools/menu-stickers.py RAW_DIR assets/menu [--plain | --edge] [name ...]
 // A new update's headline craft becomes a sticker by adding a row to menu-stickers.py's table and running both.
 import fs from 'node:fs';
 import { launch, serve, openGame } from '../lib/browser.mjs';

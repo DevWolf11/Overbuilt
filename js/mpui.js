@@ -254,7 +254,7 @@ const MPUI = {
       if (me) line.append(el('span', { class: 'tag hot mp-tag', text: 'You' }));
       if (host) line.append(el('span', { class: 'tag mp-tag host', text: 'host' }));
       const who = el('span', { class: 'pwho' }, line, el('small', { class: 'pstat', text: [KN[kind], status].filter(Boolean).join(' · ') }));
-      const av = el('span', { class: 'av', 'aria-hidden': 'true', style: `--c:var(--${{ air: 'air', ground: 'ground', sea: 'sea', space: 'space' }[MODE_OF[kind]] || 'air'})`, text: (name.trim()[0] || '?') });
+      const av = el('span', { class: 'av', 'aria-hidden': 'true', style: `--c:var(--${{ air: 'air', ground: 'ground', sea: 'sea', space: 'space' }[MODE_OF[kind]] || 'air'}-a)`, text: (name.trim()[0] || '?') });
       const ping = el('span', { class: 'mp-ping' + (p.ping > 250 ? ' bad' : ''), text: me && !Net.isHost ? '' : host ? '' : `${p.ping} ms` });
       const rd = s.mode === 'pvp' && s.phase === 'lobby' ? el('span', { class: 'tag rd ' + (p.ready ? 'y' : 'w'), text: p.ready ? 'Ready' : 'Waiting' }) : el('span');
       r.append(av, who, ping, rd);

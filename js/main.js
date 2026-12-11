@@ -409,12 +409,12 @@ const App = {
     };
     const S = [
       { id: 'basics', label: 'Basics', icon: 'star', c: 'var(--yellow)', li: ['build', 'depth', 'stage', 'camera', 'controls'] },
-      { id: 'rockets', label: 'Rockets', icon: 'rocket', c: 'var(--space)', art: MODE_STICKER.rocket, tall: true, li: ['launch', 'orbit', 'travel', 'hot'] },
-      { id: 'planes', label: 'Planes', icon: 'plane', c: 'var(--air)', art: MODE_STICKER.plane, li: ['planes', 'missiles', 'radar'] },
-      { id: 'cars', label: 'Cars & helis', icon: 'heli', c: 'var(--ground)', art: MODE_STICKER.heli, li: ['cars'] },
-      { id: 'armour', label: 'Armour', icon: 'tank', c: 'var(--ground)', art: MODE_STICKER.tank, li: ['armour'] },
-      { id: 'drones', label: 'Drones', icon: 'drone', c: 'var(--air)', art: MODE_STICKER.drone, li: ['drones'] },
-      { id: 'ships', label: 'Ships & carriers', icon: 'ship', c: '#7fa6ff', art: MODE_STICKER.ship, li: ['ships'] },
+      { id: 'rockets', label: 'Rockets', icon: 'rocket', c: 'var(--space-a)', art: MODE_STICKER.rocket, tall: true, li: ['launch', 'orbit', 'travel', 'hot'] },
+      { id: 'planes', label: 'Planes', icon: 'plane', c: 'var(--air-a)', art: MODE_STICKER.plane, li: ['planes', 'missiles', 'radar'] },
+      { id: 'cars', label: 'Cars & helis', icon: 'heli', c: 'var(--ground-a)', art: MODE_STICKER.heli, li: ['cars'] },
+      { id: 'armour', label: 'Armour', icon: 'tank', c: 'var(--ground-a)', art: MODE_STICKER.tank, li: ['armour'] },
+      { id: 'drones', label: 'Drones', icon: 'drone', c: 'var(--air-a)', art: MODE_STICKER.drone, li: ['drones'] },
+      { id: 'ships', label: 'Ships & carriers', icon: 'ship', c: 'var(--sea-a)', art: MODE_STICKER.ship, li: ['ships'] },
     ];
     let n = 1;
     const body = S.map((x) => {
@@ -539,16 +539,16 @@ const App = {
     sec('general', 'General', 'var(--yellow)', 'Sound, picture and the little helpers. Battery tip: 30 fps and Low keep a phone cool.', 'Saved on this device').append(
       rng('Volume', vol, (v) => `${Math.round(v * 100)}%`), seg('Graphics', q), seg('Frame rate', fps), seg('Targets near the islands', tg),
       tog('Flight hints', hints), tog('Prograde markers', marks), tog('Repeat milestones every flight', reMs));
-    sec('controls', 'Controls', 'var(--pink)', 'Touch controls or a desktop’s key hints, the HUD’s size and the floating stick.').append(
+    sec('controls', 'Controls', 'var(--sandbox-a)', 'Touch controls or a desktop’s key hints, the HUD’s size and the floating stick.').append(
       seg('Touch controls', tu), rng('UI size', uiSize, pc), rng('Stick size', stSize, pc), rng('Aim stick speed', stSens, pc),
       tog('Aim stick: invert up and down', inv), tog('Stick haptics', hap));
-    sec('fly', 'Flying & aim', 'var(--air)', 'How a plane flight starts, and how ground vehicles aim.').append(
+    sec('fly', 'Flying & aim', 'var(--air-a)', 'How a plane flight starts, and how ground vehicles aim.').append(
       row('Planes start in', pa), tog('Aim assist (ground)', assist), seg('Ground aim (solo)', am), rng(isTouch ? 'Aim speed (drag)' : 'Mouse aim speed', sens, (v) => `${v.toFixed(1)}×`)); // (a finger's drag too: fine aim in a phone's 6x sight)
-    sec('drones', 'Drones', 'var(--ground)', 'The stick’s layout, and the mode and view a drone starts in.').append(
+    sec('drones', 'Drones', 'var(--ground-a)', 'The stick’s layout, and the mode and view a drone starts in.').append(
       seg('Drone stick', dStick), seg('Drones start in', dStart), seg('Drone view', dView));
-    sec('ships', 'Ships', '#7fa6ff', 'The swell ships ride (a room’s host sets the room’s).').append(seg('Sea', seaS));
-    const rail = [{ id: 'set-sec-general', label: 'General', icon: 'star', c: 'var(--yellow)' }, { id: 'set-sec-controls', label: 'Controls', icon: 'stick', c: 'var(--pink)' },
-      { id: 'set-sec-fly', label: 'Flying & aim', icon: 'plane', c: 'var(--air)' }, { id: 'set-sec-drones', label: 'Drones', icon: 'drone', c: 'var(--ground)' }, { id: 'set-sec-ships', label: 'Ships', icon: 'wave', c: '#7fa6ff' }];
+    sec('ships', 'Ships', 'var(--sea-a)', 'The swell ships ride (a room’s host sets the room’s).').append(seg('Sea', seaS));
+    const rail = [{ id: 'set-sec-general', label: 'General', icon: 'star', c: 'var(--yellow)' }, { id: 'set-sec-controls', label: 'Controls', icon: 'stick', c: 'var(--sandbox-a)' },
+      { id: 'set-sec-fly', label: 'Flying & aim', icon: 'plane', c: 'var(--air-a)' }, { id: 'set-sec-drones', label: 'Drones', icon: 'drone', c: 'var(--ground-a)' }, { id: 'set-sec-ships', label: 'Ships', icon: 'wave', c: 'var(--sea-a)' }];
     if (Silly.unlocked) { sec('silly', 'Silly', 'var(--hot)').append(this.sillySettings()); rail.push({ id: 'set-sec-silly', label: 'Silly', icon: 'sparkle', c: 'var(--hot)' }); }
     rail.key = 'rss.setTab';
     const tool = (b, ic, aria) => ({ label: '', icon: ic, aria, cls: 'ptool icon-only', keepOpen: true, onClick: () => b.click() });
