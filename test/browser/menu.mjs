@@ -6,6 +6,10 @@
 //    ids are the old ones: every other test and Settings itself read those)
 //  - the home screen issues no canvas operation while it sits still (the old backdrop drew 30 times a second), nor
 //    under a dialog, and the canvas is hidden under it
+//  - with a saved flight a phone's home still fits (the Resume plate's long line once pushed the column off the screen)
+//  - a phone lobby's Chat badge clears when Chat opens and the Players count stays; with the server lost the room code and its
+//    copy button stay on screen
+//  - the board's names clear their play buttons and the art from 1024 to 1920 px wide (GROUND ran under its button at 1280)
 //  - no console errors
 //   node test/browser/menu.mjs        (SHOTS=<dir>: a screenshot of each screen at each size)
 import fs from 'node:fs';
@@ -69,6 +73,16 @@ for (const [w, h] of SIZES) {
   let bad = await ev(layout, ['#home', touch]);
   ok(`${tag}: home: everything inside the window, nothing over anything${touch ? ', every button 44 px tall' : ''}`, !bad.length, bad);
   await shot('home');
+  if (w < 821) { // a saved flight: the Resume plate shows (its long line must not widen the column past the screen)
+    await ev(() => { localStorage.setItem('rss.flight', JSON.stringify({ time: 3, active: 0, vessels: [{ name: 'Rocket with a long name, saved', body: 'earth', kind: 'rocket' }] })); App.toHome(); });
+    await page.waitForTimeout(300);
+    bad = await ev(layout, ['#home', touch]);
+    const fs = await ev(() => { const n = document.getElementById('home-fs'); n.scrollIntoView({ block: 'center' }); const r = n.getBoundingClientRect(), t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { resume: !document.getElementById('home-resume').hidden, right: Math.round(r.right), hit: n.contains(t) }; });
+    ok(`${tag}: home with a saved flight: Resume shows, everything inside the window, Fullscreen tappable`, !bad.length && fs.resume && fs.hit, { bad, fs });
+    await shot('home-saved');
+    await ev(() => { localStorage.removeItem('rss.flight'); App.toHome(); document.getElementById('home').scrollTo(0, 0); });
+    await page.waitForTimeout(200);
+  }
   // Play online
   await page.click('#home-mp');
   await page.waitForTimeout(500);
@@ -89,6 +103,26 @@ for (const [w, h] of SIZES) {
     const seen = [];
     for (const t of ['match', 'chat', 'players']) { await page.click(`#mp-tabs [data-tab="${t}"]`); seen.push(await ev(() => [...document.querySelectorAll('.mp-card')].filter((n) => n.offsetParent).map((n) => n.dataset.tab).join())); }
     ok(`${tag}: the lobby's tabs show Match, Chat, then Players`, seen.join('|') === 'match|chat|players', seen);
+    // the badges: chat from a peer counts on Chat; opening Chat clears it, and Players keeps its count (#mp-lobby's own
+    // data-tab once matched the Chat badge's selector first)
+    const badge = () => ev(() => { const q = (t) => document.querySelector(`#mp-tabs > [data-tab="${t}"] .badge`); return { p: q('players').hidden ? null : q('players').textContent, c: q('chat').hidden ? null : q('chat').textContent }; });
+    await ev(() => { MP.state.players.push({ pid: 7, name: 'Bob', team: 1, kind: 'tank', ping: 50 }); MPUI.refresh(); for (let i = 0; i < 3; i++) MPUI.chat(7, 'hi ' + i); });
+    const b0 = await badge();
+    await page.click('#mp-tabs [data-tab="chat"]');
+    const b1 = await badge();
+    await ev(() => { MPUI.chat(7, 'read at once'); MPUI.refresh(); });
+    const b2 = await badge();
+    await page.click('#mp-tabs [data-tab="players"]');
+    await ev(() => { MP.state.players = MP.state.players.filter((p) => p.pid !== 7); MPUI.refresh(); });
+    ok(`${tag}: the Chat badge counts a peer's chat and clears when Chat opens; Players keeps its count`, b0.c === '3' && b0.p === '2' && b1.c === null && b1.p === '2' && b2.c === null && b2.p === '2', { b0, b1, b2 });
+  }
+  { // the matchmaking server lost: its toast takes the head, and the room code and its copy button stay on screen and tappable
+    await ev(() => { Net.offline = true; MPUI.refresh(); document.getElementById('mp-ui').scrollTo(0, 0); });
+    await page.waitForTimeout(100);
+    const off = await ev(() => ['#mp-net', '#mp-code', '#mp-code-box .cp'].map((s) => { const n = document.querySelector(s), r = n.getBoundingClientRect(), t = document.elementFromPoint(Math.min(r.left + r.width / 2, innerWidth - 1), r.top + r.height / 2); return { s, l: Math.round(r.left), r: Math.round(r.right), hit: !n.hidden && n.contains(t) }; }));
+    await shot('lobby-offline');
+    await ev(() => { Net.offline = false; MPUI.refresh(); });
+    ok(`${tag}: server lost: the toast shows, and the room code and its copy button are inside the window and tappable`, off.every((o) => o.hit && o.l >= -0.5 && o.r <= w + 0.5), off);
   }
   await ev(() => MP.end());
   await page.waitForFunction(() => !MP.active && App.scene === 'home', null, { timeout: 10000 }).catch(() => {});
@@ -138,6 +172,25 @@ for (const [w, h] of SIZES) {
     });
     ok(`${tag}: the idle home screen does no canvas work, nor under a dialog; the canvas is hidden`, idle.still === 0 && idle.dialog === 0 && idle.view === 'hidden' && idle.scene === 'home', idle);
   }
+  await ctx.close();
+}
+// the board's names on a desktop: none runs under its tile's play button or its art (GROUND reached its button at 1280 x 720,
+// SPACE its rocket)
+for (const [w, h] of [[1024, 768], [1280, 720], [1366, 768], [1920, 1080]]) {
+  const tag = `${w}x${h}`, ctx = await b.newContext({ viewport: { width: w, height: h } });
+  const page = await ctx.newPage(); watch(page, errs, tag + ' ');
+  await openGame(page, srv.url);
+  await page.waitForTimeout(900);
+  const tiles = await page.evaluate(() => [...document.querySelectorAll('.mode')].map((m) => {
+    const g = document.createRange(); g.selectNodeContents(m.querySelector('.name'));
+    const t = g.getBoundingClientRect(), a = m.querySelector('.arrow').getBoundingClientRect(), img = m.querySelector('.art img').getBoundingClientRect(), tile = m.getBoundingClientRect();
+    const meet = (p, q) => p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom;
+    // (the art's box is mostly clear sky: only the rocket, standing up the tile's right side, can meet a name)
+    return { go: m.dataset.go, fs: getComputedStyle(m.querySelector('.name')).fontSize, arrow: meet(t, a), art: m.dataset.go === 'space' && meet(t, img), out: t.right > tile.right };
+  }));
+  const badT = tiles.filter((t) => t.arrow || t.art || t.out);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/board-${tag}.png` });
+  ok(`${tag}: the board's names clear their play buttons and the rocket`, !badT.length, tiles);
   await ctx.close();
 }
 ok('no console errors', errs.length === 0, errs.slice(0, 5).join('\n'));

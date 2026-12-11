@@ -186,7 +186,7 @@ const MPUI = {
     net.hidden = !say; net.classList.toggle('bad', off || (!live && !!this.netBad));
     const game = !live ? '' : s.mode !== 'pvp' ? 'sandbox' : MP.ground ? 'ground' : MP.naval ? 'naval' : 'air';
     const ui = $('#mp-ui');
-    if (game) { if (ui.dataset.game !== game) ui.dataset.game = game; } else if (ui.dataset.game) { delete ui.dataset.game; this.unread = 0; this.lobbyTab('players'); $('#mp-chat-log').textContent = ''; }
+    if (game) { if (ui.dataset.game !== game) { if (!ui.dataset.game) ui.scrollTop = 0; ui.dataset.game = game; } } // (the lobby opens at its top, not where the connect screen was scrolled to) else if (ui.dataset.game) { delete ui.dataset.game; this.unread = 0; this.lobbyTab('players'); $('#mp-chat-log').textContent = ''; }
     if (live) { this.renderBand(); this.renderPlayers(); this.renderSettings(); this.renderFoot(); }
     this.renderBar();
   },
@@ -200,7 +200,7 @@ const MPUI = {
   },
   badges() {
     const tabs = $('#mp-tabs'); if (!tabs) return;
-    const pb = tabs.querySelector('[data-tab="players"] .badge'), cb = tabs.querySelector('[data-tab="chat"] .badge');
+    const pb = tabs.querySelector(':scope > [data-tab="players"] .badge'), cb = tabs.querySelector(':scope > [data-tab="chat"] .badge'); // (:scope: #mp-lobby, an ancestor, carries a data-tab too)
     const n = MP.live && MP.state ? MP.state.players.length : 0, u = this.unread || 0;
     pb.hidden = !n; pb.textContent = String(n);
     cb.hidden = !u; cb.textContent = u > 9 ? '9+' : String(u);

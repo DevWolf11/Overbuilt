@@ -209,7 +209,7 @@ const ICONS = {
 function icon(name) { const s = el('span', { class: 'icon' }); s.innerHTML = ICONS[name]; return s; }
 
 // The menus' line set (the UI redesign: 24 px, drawn at 2.6 in the menus by css), under new names and redrawing a few
-// old ones; the HUD keeps its own weight. Every data-icon keeps its name.
+// old ones; the HUD keeps its own weight. Every data-icon keeps its name (the menus' Home is 'house').
 for (const [k, p] of Object.entries({
   wrench: '<path d="M12.7 6.3a4 4 0 0 0 5 5L20 14l-8 8-2.5-2.5 6-6-2.6-2.6-6 6L4.4 14.4l6-6-.8-.8a4 4 0 0 1-5-5l2.6 2.6 2-2-2.6-2.6a4 4 0 0 1 5 5z"/>',
   hammer: '<path d="M14 4h5l2 3-2 2-2-1-9.5 9.5a2.1 2.1 0 0 1-3-3L14 5z"/>',
@@ -221,7 +221,7 @@ for (const [k, p] of Object.entries({
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
   full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   back: '<path d="M15 5 8 12l7 7"/>',
-  home: '<path d="m3 11 9-7 9 7"/><path d="M5 10v10h14V10"/>',
+  house: '<path d="m3 11 9-7 9 7"/><path d="M5 10v10h14V10"/>', // (the menus' Home, its own name: the drone pad's Fly home keeps ICONS.home)
   wifi: '<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19.3" r="1" fill="currentColor"/>',
   laptop: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
   pulse: '<path d="M3 12h4l2-5 4 10 2-5h6"/>',
