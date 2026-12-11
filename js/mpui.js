@@ -231,6 +231,7 @@ const MPUI = {
         el('p', { class: 'mp-explain', text: `Share the code ${Net.code} with up to four friends. ${Net.transport === 'local' ? 'This room is on this device: open the game in another tab to join it.' : 'They join from anywhere over the internet.'}` }));
       this.partCap(st, host, set);
       if (typeof SHIP !== 'undefined') sea();
+      this.aiAirSet(host, seg, set); // [C5]
       this.stayHint(box);
       return;
     }
@@ -295,8 +296,8 @@ const MPUI = {
   // the sea, aim, then as a ground battle's; the arena is the Sound (the real map's)
   renderNaval(box, st, host, seg, set, sea) {
     set('Format', seg('format', [['1v1', '1v1'], ['2v2', '2v2'], ['3v3', '3v3']], st.format, true));
-    const cls = el('div', { class: 'kind-select mp-money' });
-    for (const [v, m, e] of [[45000, '$45k', 'Patrol'], [75000, '$75k', 'Corvettes'], [120000, '$120k', 'Destroyers']]) {
+    const cls = el('div', { class: 'kind-select mp-money n4' });
+    for (const [v, m, e] of [[45000, '$45k', 'Patrol'], [75000, '$75k', 'Corvettes'], [120000, '$120k', 'Destroyers'], [300000, '$300k', 'Fleet']]) { // ([C5] the Fleet: the carriers)
       const b = el('button', { class: 'kind-btn' }, el('b', { text: m }), el('small', { text: e }));
       b.setAttribute('aria-checked', String(st.budget === v)); b.disabled = !host;
       b.addEventListener('click', () => { MP.setSetting('budget', v); Sound.click(); });
@@ -306,6 +307,7 @@ const MPUI = {
     set('Tickets', seg('tickets', [[400, '400'], [600, '600'], [900, '900']], st.tickets, true));
     set('Respawns', seg('respawn', [['free', 'Free'], ['lineup', 'Lineup of 3']], st.respawn, true));
     set('Air support', seg('air', [[false, 'Off'], [true, 'On']], !!st.air, true));
+    this.aiAirSet(host, seg, set); // [C5]
     sea();
     set('Aim', seg('aim', [['arcade', 'Arcade'], ['realistic', 'Realistic']], st.aim, true));
     set('Build time', seg('build', [[120, '2 min'], [180, '3 min'], [300, '5 min']], st.build, true));
@@ -328,6 +330,12 @@ const MPUI = {
   },
   // The host's game is the room: on a phone it can't let anyone in while the screen is off or another app is
   // in front (as when sending the code in a chat app), so say so, first thing in the card.
+  // [C5] AI aircraft (settings.aiAir): a carrier's AI air wing (CAP, strikes) flies in this room, each player's run on
+  // their own screen; unset, on in a sandbox and off in a battle (MP.aiAir). The host's to set: in a sandbox at any time
+  aiAirSet(host, seg, set) {
+    if (typeof Carrier === 'undefined') return;
+    set('AI aircraft', seg('aiAir', [[false, 'Off'], [true, 'On']], MP.aiAir(), true));
+  },
   // The part limit (settings.cap): on, MP_MAX_PARTS a craft; off, as many as the network carries. The host's to set: in
   // a sandbox at any time (for the next craft flown), in a battle in its lobby.
   partCap(st, host, set) {
@@ -671,9 +679,10 @@ const MPUI = {
       if (!friend && typeof Radar !== 'undefined') Radar.mark(g, s.x, s.y - 14); // (a tap on an enemy's tag picks it: radar.js)
     }
     // (the big update) the other players' drones from their tanks' bays: "Ann's drone", only while our eyes or sensors
-    // mark it (Drone.marked: 400 m by eye, a detector, a Drone Radar), a small diamond
-    if (typeof Drone !== 'undefined' && MP.extraGhosts) for (const g of MP.extraGhosts()) {
-      if (g === F.spectate || !F.active || !Drone.marked(F.active, g)) continue;
+    // mark it (Drone.marked: 400 m by eye, a detector, a Drone Radar), a small diamond. [C5] And their carrier's aircraft,
+    // "Ann's plane", "Ann's AI plane": seen as an aircraft is (spotted: friends always, enemies by eye or our radar)
+    if (MP.extraGhosts) for (const g of MP.extraGhosts()) {
+      if (g === F.spectate || !F.active || (g.kind === 'drone' ? typeof Drone === 'undefined' || !Drone.marked(F.active, g) : !this.airSpotted(g, me, F))) continue;
       const bp = bodyPos(g.body, F.time), c = g.toWorld(g.com.x, g.com.y, g.com.z || 0), d = Math.hypot(c.x - me.x, c.y - me.y, c.z - me.z);
       const s = Render3D.project(bp.x + c.x, bp.y + c.y, c.z);
       if (s.behind) continue;
@@ -703,6 +712,13 @@ const MPUI = {
     if (d < 6000 * (1 - 0.5 * Combat.stealthOf(g))) return true;
     // further only on our own radar: what its last scan held (radar.js: its cone, its reach less their stealth, look-down,
     // notching, the ground in the way; nothing with the radar off or no radar part aboard)
+    return !F.destroyed && !!F.active && typeof Radar !== 'undefined' && Radar.has(g);
+  },
+  // [C5] an aircraft off another player's carrier: friends (and everyone in a sandbox) always; enemies as an air battle's
+  // aircraft are seen (by eye within about 6 km less half its stealth, or on our own radar), in a naval battle too
+  airSpotted(g, me, F) {
+    if (!MP.pvp || (!MP.ffa() && MP.teamOf(g.remote) === MP.teamOf(Net.me))) return true;
+    if (Math.hypot(g.x - me.x, g.y - me.y, g.z - me.z) < 6000 * (1 - 0.5 * Combat.stealthOf(g))) return true;
     return !F.destroyed && !!F.active && typeof Radar !== 'undefined' && Radar.has(g);
   },
   // A heading-up radar scope under the flight data (wide screens): 8 km round; friends, spotted enemies, bases.
@@ -898,7 +914,7 @@ const MPUI = {
     if (!MP.mapReady()) { UI.toast('Naval practice needs the real map of the Earth: it hasn’t loaded on this device', 'warn'); return; }
     const body = el('div', { class: 'rsp' }), list = el('div', { class: 'rsp-list' });
     body.append(el('p', { class: 'mp-explain', text: 'You and two AI ships against three, 600 tickets a side, in the Shetland Sound: take and hold its three zones at sea. Pick the class: it sets the money and the stock ships. You take the ship on your blueprint when it fits the money.' }), list);
-    for (const [cash, name, sub] of [[45000, 'Patrol · $45k', 'Patrol boats, missile boats and RIBs'], [75000, 'Corvettes · $75k', 'Stealth corvettes, hydrofoils and missile boats'], [120000, 'Destroyers · $120k', 'Destroyers and frigates: radar SAMs, torpedoes, anti-ship missiles']]) {
+    for (const [cash, name, sub] of [[45000, 'Patrol · $45k', 'Patrol boats, missile boats and RIBs'], [75000, 'Corvettes · $75k', 'Stealth corvettes, hydrofoils and missile boats'], [120000, 'Destroyers · $120k', 'Destroyers and frigates: radar SAMs, torpedoes, anti-ship missiles'], [300000, 'Fleet · $300k', 'Aircraft carriers with their air wings, and destroyers']]) { // ([C5] the Fleet)
       const me = Ship.practiceShip(cash);
       const b = el('button', { class: 'rsp-opt' }, el('b', { text: name }), el('span', { text: sub }), el('span', { class: 'rsp-you', text: `You take ${me.yours ? 'your' : 'the stock'} ${me.name} · ${money(me.cost)}` }));
       b.addEventListener('click', () => { UI.closeModal(); Sound.click(); Ship.practice({ money: cash }); });

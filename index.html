@@ -194,6 +194,9 @@
     <div id="pi-dock" class="pi-block" hidden>
       <div class="pi-row"><span class="pi-label">Drones</span><button id="btn-dock" class="btn small pi-dock" title="Pick the drone this bay carries">Carries ▸</button></div>
     </div>
+    <div id="pi-air" class="pi-block" hidden>
+      <div class="pi-row"><span class="pi-label">Aircraft</span><button id="btn-air" class="btn small pi-dock" title="Pick the aircraft this Hangar Deck carries">Carries ▸</button></div>
+    </div>
     <div id="pi-turret" class="pi-block" hidden>
       <div class="pi-row"><span class="pi-label">Aim</span><span id="pi-arc" class="pi-arc"></span>
         <button id="btn-test-turret" class="btn small" title="Turn the turret through its arc and show what it would hit">Test turret</button>
@@ -328,6 +331,7 @@
   </div>
 
   <button id="btn-catapult" class="round catapult" hidden title="Catapult launch (L)" data-k="catapult" data-tip="Catapult launch ({k})">Launch</button>
+  <button id="btn-ship" class="round ship-back" hidden data-k="drone" title="Back to the carrier (U)" data-tip="Back to the carrier ({k})" aria-label="Back to the carrier (U)" data-aria="Back to the carrier ({k})">SHIP</button>
   <div id="weapon-box" class="weapon-box" hidden>
     <button id="btn-radar" class="radar-pill" data-k="radarNext" title="Tap: next target (I) · hold: radar on or off" data-tip="Tap: next target ({k}) · hold: radar on or off" aria-label="Radar: next target (I); hold to switch it on or off" data-aria="Radar: next target ({k}); hold to switch it on or off" hidden>RDR</button>
     <button id="btn-weapon" class="weapon-chip" title="Change weapon (Tab)" data-k="weapon" data-tip="Change weapon ({k})"><span id="w-name">GUN</span><span id="w-ammo">0</span></button>
@@ -347,6 +351,13 @@
   <button id="btn-shold" class="round gbtn g-ship" hidden aria-pressed="true" data-k="sHold" title="Heading hold or hand steering (5)" data-tip="Heading hold or hand steering ({k})" aria-label="Heading hold or hand steering (5)" data-aria="Heading hold or hand steering ({k})">HOLD</button>
   <button id="btn-sdc" class="round gbtn g-ship" hidden aria-pressed="false" data-k="sDc" title="Damage control first on: anything, flooding, fires (7)" data-tip="Damage control first on: anything, flooding, fires ({k})" aria-label="Damage control first on: anything, flooding, fires (7)" data-aria="Damage control first on: anything, flooding, fires ({k})">DC<span class="sb-sub">ANY</span></button>
   <button id="btn-sciws" class="round gbtn g-ship" hidden aria-pressed="true" data-k="sCiws" title="CIWS fires by itself (6)" data-tip="CIWS fires by itself ({k})" aria-label="CIWS fires by itself (6)" data-aria="CIWS fires by itself ({k})">CIWS</button>
+  </div>
+  <!-- [C3] a carrier's air wing (carrier.js hud shows them): AIR beside FLY opens its pad of orders -->
+  <button id="btn-awing" class="round gbtn g-air" hidden aria-pressed="false" aria-expanded="false" aria-controls="air-pad" title="Her air wing: CAP, strike, recall" aria-label="Her air wing: CAP, strike, recall">AIR<span class="sb-sub"></span></button>
+  <div id="air-pad" class="air-pad" role="group" aria-label="Air wing orders" hidden>
+  <button id="btn-acap" class="round gbtn" aria-pressed="false" data-k="sCap" title="CAP up; again: recall it (8)" data-tip="CAP up; again: recall it ({k})" aria-label="CAP up; again: recall it (8)" data-aria="CAP up; again: recall it ({k})">CAP</button>
+  <button id="btn-astrike" class="round gbtn" aria-pressed="false" data-k="sStrike" title="Launch a strike; again: recall it (9)" data-tip="Launch a strike; again: recall it ({k})" aria-label="Launch a strike; again: recall it (9)" data-aria="Launch a strike; again: recall it ({k})">STRIKE</button>
+  <button id="btn-arecall" class="round gbtn" data-k="sRecall" title="Recall every aircraft (0)" data-tip="Recall every aircraft ({k})" aria-label="Recall every aircraft (0)" data-aria="Recall every aircraft ({k})">RECALL</button>
   </div>
   <canvas id="gmap" class="gmap" hidden aria-label="Minimap: tap for the tactical map"></canvas>
   <div id="gtac" class="gtac" hidden>
@@ -435,6 +446,7 @@
 <script src="js/groundai.js"></script>
 <script src="js/drone.js"></script>
 <script src="js/ship.js"></script>
+<script src="js/carrier.js"></script>
 <script src="js/builder.js"></script>
 <script src="js/flight.js"></script>
 <script src="js/vendor/peer.min.js"></script>

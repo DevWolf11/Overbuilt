@@ -12,7 +12,8 @@ const src = (root, f) => fs.readFileSync(path.join(root, 'js', f), 'utf8');
 // opts: root, earth (the real Earth map, default true), combat (combat.js with its internals on Combat._t, then
 // radar.js and death.js when present), flight (world.js and flight.js), mp (mp.js with Net/UI/Flight stubs), ground
 // (gmode.js and groundai.js, which combat, flight and mp also bring), props (every map's props built: Props.buildAll),
-// drone (false: no drone.js, as before the big update's drones), ship (false: no ship.js, as before the ships update)
+// drone (false: no drone.js, as before the big update's drones), ship (false: no ship.js, as before the ships update),
+// carrier (false: no carrier.js, as before the carriers update)
 function load(opts = {}) {
   const root = opts.root || ROOT;
   const ctx = { console, Math: Object.create(Math), performance: { now: () => 0 } };
@@ -32,6 +33,7 @@ function load(opts = {}) {
   const has = (f) => fs.existsSync(path.join(root, 'js', f));
   for (const f of ['gear.js', 'aim.js', 'armour.js', 'drone.js']) if (has(f) && !(f === 'drone.js' && opts.drone === false)) run(src(root, f), f); // (the big update's drones: drone.js after armour.js; drone: false leaves it out, for old play's proof)
   if (has('ship.js') && opts.ship !== false) run(src(root, 'ship.js'), 'ship.js'); // (the ships update: ship.js after drone.js, as the page has it; ship: false leaves it out, for old play's proof)
+  if (has('carrier.js') && opts.ship !== false && opts.carrier !== false) run(src(root, 'carrier.js') + '\nthis.CARRIER = CARRIER; this.Carrier = Carrier;', 'carrier.js'); // (the carriers update: carrier.js after ship.js; carrier: false leaves it out, for old play's proof)
   if (opts.flight && opts.mp) throw new Error('load(): flight and mp stub each other out; load them in separate contexts');
   run('var Sound = new Proxy({}, { get: () => () => {} });');
   if (opts.flight) { // world.js brings the real Settings and FX

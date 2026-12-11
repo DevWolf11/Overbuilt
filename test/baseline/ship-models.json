@@ -411,5 +411,103 @@
   "navyDark": "a4a593a743f2bd8c",
   "navySplinter": "7eb1a5234608c52f",
   "patrolWhite": "f83268ff1be661b9"
+ },
+ "look:hbBowC": {
+  "-": "b30df4274c27b4d7",
+  "navyGrey": "21a3ef43eb59b127",
+  "navyDark": "703d9cf0fa35c277",
+  "navySplinter": "d93e0a8ca6ccb623",
+  "patrolWhite": "43da97bca0a514d9"
+ },
+ "look:hbMidC": {
+  "-": "e38d83424e5d351e",
+  "navyGrey": "3e36bc15dd26cfb4",
+  "navyDark": "6d1c82d214741adc",
+  "navySplinter": "f99290654e4a747c",
+  "patrolWhite": "8196b677772a33cd"
+ },
+ "look:hbSternC": {
+  "-": "0c33b17832996077",
+  "navyGrey": "79311e1ef4f9bfed",
+  "navyDark": "11a1355f64e1aec7",
+  "navySplinter": "3c1f487ec356e507",
+  "patrolWhite": "9c48599bd8729169"
+ },
+ "look:flightDeck": {
+  "-": "a3b25e747cf767a7",
+  "navyGrey": "cd6fba3c67b8ab2f",
+  "navyDark": "aded158806f8d936",
+  "navySplinter": "6b7a914aa7129501",
+  "patrolWhite": "a8e6ff848510ca85"
+ },
+ "look:deckSponson": {
+  "-": "08f1c2202ea3293b",
+  "navyGrey": "74a3112850d2eab3",
+  "navyDark": "70ca5a94c770a8c1",
+  "navySplinter": "62faa94e989a1a26",
+  "patrolWhite": "95ed4e6022ff292e"
+ },
+ "look:catapult": {
+  "-": "cda386bcc063867c",
+  "navyGrey": "cda386bcc063867c",
+  "navyDark": "cda386bcc063867c",
+  "navySplinter": "cda386bcc063867c",
+  "patrolWhite": "cda386bcc063867c"
+ },
+ "look:arrestGear": {
+  "-": "97c737d87f687a99",
+  "navyGrey": "97c737d87f687a99",
+  "navyDark": "97c737d87f687a99",
+  "navySplinter": "97c737d87f687a99",
+  "patrolWhite": "97c737d87f687a99"
+ },
+ "look:skiJump": {
+  "-": "e35c5c4a27928e09",
+  "navyGrey": "25c573ca0ee52586",
+  "navyDark": "624a738ae077a737",
+  "navySplinter": "24d781a6e9592a98",
+  "patrolWhite": "e02f170a6a51284d"
+ },
+ "look:acLift": {
+  "-": "bccf2e300bd29d53",
+  "navyGrey": "85e0e608b578209e",
+  "navyDark": "bbc904d4a4397bc1",
+  "navySplinter": "119a9f5e8def778d",
+  "patrolWhite": "012ab5f0b0e9b0db"
+ },
+ "look:hangarDeck": {
+  "-": "19c49630b4b7e626",
+  "navyGrey": "19c49630b4b7e626",
+  "navyDark": "19c49630b4b7e626",
+  "navySplinter": "19c49630b4b7e626",
+  "patrolWhite": "19c49630b4b7e626"
+ },
+ "look:carrierIsland": {
+  "-": "359157fc1994e8c9",
+  "navyGrey": "3e4968a0e8c4567b",
+  "navyDark": "31cfaa24354fc2ec",
+  "navySplinter": "d3f6e13044159a33",
+  "patrolWhite": "23548c6ef2ecbe17"
+ },
+ "look:steamPlant": {
+  "-": "d2edf87493d768a9",
+  "navyGrey": "d2edf87493d768a9",
+  "navyDark": "d2edf87493d768a9",
+  "navySplinter": "d2edf87493d768a9",
+  "patrolWhite": "d2edf87493d768a9"
+ },
+ "look:screwXL": {
+  "-": "85b34f7202769066",
+  "navyGrey": "85b34f7202769066",
+  "navyDark": "85b34f7202769066",
+  "navySplinter": "85b34f7202769066",
+  "patrolWhite": "85b34f7202769066"
+ },
+ "look:rudderXL": {
+  "-": "ca808a9cdc7a9756",
+  "navyGrey": "ca808a9cdc7a9756",
+  "navyDark": "ca808a9cdc7a9756",
+  "navySplinter": "ca808a9cdc7a9756",
+  "patrolWhite": "ca808a9cdc7a9756"
  }
 }

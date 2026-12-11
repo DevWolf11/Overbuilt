@@ -9,6 +9,8 @@
 // sandbox stays on A's screen as a wreck. Then drones (the big update): B's TK-34 with a Drone Rack launches its drone;
 // A's ghost of it is B's drone exactly, a motor torn off it leaves the tank's ghost whole, and docked it goes. Then radar: A's FS-16 locks B's 8 km ahead and B's warning receiver warns;
 // A's radar off stops the warning and its search strobe on B's screen, on again brings the strobe back.
+// Then carriers (C5): A's Nimits and B's Arley start 450 m abreast; A's CAP puts two AI jets up as her extras, which B sees
+// launch and climb out where A flies them; A's own plane off her deck is seen too.
 //   node test/browser/mp-two-tabs.mjs        (screenshot in test/.cache/shots/)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -285,6 +287,43 @@ ok('...A switches its radar off: no lock and no contacts on A; on B the warning 
 await A.evaluate(() => Radar.toggle(Flight));
 const onB = await B.waitForFunction(() => MP.peers.get(1).radarOff === false && Radar.S.scanners.some((s) => s.ref === MP.peers.get(1).ghost), null, { timeout: 30000 }).then(() => true).catch(() => false);
 ok('...on again: B hears A\'s search again', onB);
+
+// carriers in a room (the carriers update, C5): A sails the Nimits and B an Arley (B's close-in guns held: in a sandbox
+// every player is everyone's foe, and on AUTO they shoot a neighbour's jets off her bow), 450 m abreast at the bay (two
+// ships no longer start inside each other); A's CAP order puts two AI jets up as A's extras (c 4 and 5, the room's AI
+// aircraft on by default in a sandbox) and B sees them ("Alice's AI plane") off her catapults and climbing out where A
+// has them; then A flies one of her own (U): B sees "Alice's plane" leave the deck
+await A.evaluate(() => { UI.closeModal(); Builder.loadTemplate('nimits'); Builder.changed(); MP.launch(); });
+await B.evaluate(() => { UI.closeModal(); Builder.loadTemplate('arley'); Builder.changed(); MP.launch(); });
+await A.waitForFunction(() => Flight.running && Flight.active && Flight.active.sh && Flight.active.sh.cv && Flight.time > 2, null, { timeout: 180000 });
+await B.waitForFunction(() => Flight.running && Flight.active && Flight.active.name === TEMPLATES.arley.name && Flight.time > 2, null, { timeout: 180000 });
+await B.evaluate(() => { Flight.active.sh.ciwsOn = false; });
+await B.waitForFunction(() => { const g = MP.peers.get(1) && MP.peers.get(1).ghost; return !!g && !g.hiddenUntilSnap && g.kind === 'ship'; }, null, { timeout: 60000 });
+const cv0 = await B.evaluate(() => { const g = MP.peers.get(1).ghost, v = Flight.active; return { d: Math.round(Math.hypot(v.x - g.x, v.y - g.y, v.z - g.z)), name: g.name, ai: MP.aiAir() }; });
+const ord = await A.evaluate(() => Carrier.order(Flight, Flight.active, 'cap'));
+await A.waitForFunction(() => [...MP.extra.values()].filter((E) => E.ai).length === 2, null, { timeout: 60000 }).catch(() => {});
+const xa = await A.evaluate(() => [...MP.extra.values()].map((E) => ({ c: E.c, ai: !!E.ai, kind: E.msg.kind, hg: E.msg.hg, keys: Object.keys(E.msg).filter((k) => k !== 'f').join() })));
+await B.waitForFunction(() => { const P = MP.peers.get(1); return !!P && !!P.x && [...P.x.values()].filter((E) => E.ghost && !E.ghost.hiddenUntilSnap).length === 2; }, null, { timeout: 120000 }).catch(() => {});
+const xb = await B.evaluate(() => { const P = MP.peers.get(1); return P && P.x ? [...P.x.values()].map((E) => ({ c: E.c, name: E.ghost && E.ghost.name })) : []; });
+log('carriers: B\'s Arley off A\'s Nimits', JSON.stringify(cv0), '| CAP', ord, '| A sends', JSON.stringify(xa), '| B sees', JSON.stringify(xb));
+ok('carriers in a room: two ships at the bay start 450 m abreast; A\'s CAP order puts two AI jets up as A\'s extras (c 4, 5: kind plane, then c and hg, her Hangar Deck, as a drone\'s c and bay) and B sees both ("Alice\'s AI plane")',
+  Math.abs(cv0.d - 450) < 30 && cv0.ai && ord === true && xa.length === 2 && xa.every((E) => E.ai && E.c >= 4 && E.kind === 'plane' && E.hg === 'hangarDeck' && E.keys === 't,name,kind,parts,c,hg')
+  && xb.length === 2 && xb.every((E) => E.name === "Alice's AI plane"), { cv0, ord, xa, xb });
+await A.waitForFunction(() => [...MP.extra.values()].filter((E) => E.ai && E.v.ai && E.v.ai.op !== 'cat').length === 2, null, { timeout: 300000 }).catch(() => {});
+await B.waitForTimeout(1500);
+const aj = await A.evaluate(() => [...MP.extra.values()].filter((E) => E.ai).map((E) => ({ c: E.c, op: E.v.ai.op, alt: Math.round(E.v.groundAltitude()), P: [E.v.x, E.v.y, E.v.z], v: Math.round(E.v.speed()) })));
+const bj = await B.evaluate((aj) => aj.map((J) => { const E = MP.peers.get(1).x.get(J.c), g = E && E.ghost; return g ? { c: J.c, d: Math.round(Math.hypot(g.x - J.P[0], g.y - J.P[1], g.z - J.P[2])), alt: Math.round(g.groundAltitude()) } : null; }), aj);
+log('A\'s jets', JSON.stringify(aj.map(({ P, ...j }) => j)), '| B\'s ghosts of them', JSON.stringify(bj));
+ok('...both fly off her catapults and climb out, and B\'s ghosts of them fly with them (within a snapshot\'s travel)', aj.length === 2 && aj.every((j) => j.op !== 'cat' && j.v > 60) && bj.every((g) => g && g.d < 120), { aj, bj });
+const khA = await A.evaluate(() => { Controls.keyHints(Flight, true); const l = document.querySelector('#key-hints-list'); return l ? l.textContent : ''; });
+ok('...A\'s key hints on her carrier in the room: U flies her aircraft, 8/9/0 her air wing (the room\'s AI aircraft on)', /Fly her aircraft/.test(khA) && /CAP, strike, recall/.test(khA), khA);
+const ownP = await A.evaluate(() => { const C = Flight.active, ok = Carrier.launch(Flight, C), v = Flight.active; return { ok, kind: v.kind, craft: v.craft, carrier: v.carrier === C }; });
+const helpA = await A.evaluate(() => ({ help: /Flown from a carrier/.test(Flight.controlsHelp()), chat: /Chat/.test(Flight.controlsHelp()) }));
+ok('...and flying her plane in the room, its help tells of U back to her (and the chat)', helpA.help && helpA.chat, helpA);
+await B.waitForFunction((c) => { const E = MP.peers.get(1).x.get(c); return !!E && !!E.ghost && !E.ghost.hiddenUntilSnap; }, ownP.craft, { timeout: 60000 }).catch(() => {});
+const ob = await B.evaluate((c) => { const P = MP.peers.get(1), E = P.x.get(c); return { name: E && E.ghost && E.ghost.name, ship: !!P.ghost && P.ghost.kind === 'ship', n: P.x.size }; }, ownP.craft);
+log('A flies her plane', JSON.stringify(ownP), '| B sees', JSON.stringify(ob));
+ok('...A flies one of her own (U): her extra c 1-3, and B sees "Alice\'s plane" on her deck beside her AI jets, her ship still there', ownP.ok && ownP.kind === 'plane' && ownP.craft >= 1 && ownP.craft <= 3 && ownP.carrier && ob.name === "Alice's plane" && ob.ship && ob.n === 3, { ownP, ob });
 
 ok('no page errors', errs.length === 0, errs.join('\n'));
 ok.done();

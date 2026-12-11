@@ -72,7 +72,7 @@ for (const vp of [[1280, 720, false], [390, 844, true]]) {
   const pick = await ev(() => ({ kicker: $('#modal-card .modal-kicker').textContent, opts: [...document.querySelectorAll('#modal-card .rsp-opt')].map((e) => [e.querySelector('b').textContent, e.querySelector('.rsp-you').textContent]) }));
   await shot(page, `picker-${sz}`);
   ok(`${tag}the button "${btn.text}" is on (the map in) and on the screen; the class picker says which ship you'll take: ${pick.opts.map((o) => `${o[0]}: ${o[1]}`).join('; ')}`,
-    btn.on && btn.inside && /Naval practice/i.test(btn.text) && pick.kicker === 'Naval practice' && pick.opts.length === 3 && /^You take the stock Cyclon Patrol Boat · \$30,900$/.test(pick.opts[0][1]) && /Vizby/.test(pick.opts[1][1]) && /Arley Berk/.test(pick.opts[2][1]), { btn, pick });
+    btn.on && btn.inside && /Naval practice/i.test(btn.text) && pick.kicker === 'Naval practice' && pick.opts.length === 4 && /^You take the stock Cyclon Patrol Boat · \$30,900$/.test(pick.opts[0][1]) && /Vizby/.test(pick.opts[1][1]) && /Arley Berk/.test(pick.opts[2][1]) && /^Fleet · \$300k$/.test(pick.opts[3][0]) && /Nimits Supercarrier/.test(pick.opts[3][1]), { btn, pick });
   await press('#modal-card .rsp-opt >> text=/Patrol/');
   await page.waitForFunction(() => App.scene === 'flight' && Ship.battle && Flight.running && Flight.time > 1, null, { timeout: 180000 });
   // ---- the battle on

@@ -619,7 +619,95 @@ const TEMPLATES = {
       ['pontoon', 0.18, 1, 1, { z: 12.6, att: 2 }], ['vtailL', -2.45, -7, 0, { att: 0 }], ['elevatorL', -3.83, -7.6, 0, { att: 7 }],
       ['torpedo', -1.2, 0.8, 0, { z: 2.6, att: 2 }], ['gun', -1.78, 7.9, 0, { z: -0.4, att: 0 }], ['gun', -1.78, 7.9, 0, { z: 0.4, att: 0 }]],
     paint: { stepHull: 'navyGrey', cockpit: 'navyGrey', wingStraightL: 'navyGrey', pontoon: 'navyGrey', vtailL: 'navyGrey', elevatorL: 'navyGrey' },
-  }
+  },
+  // [C1] the carriers (CARRIERS.md §2.4): hulls of class C from the stern forward, the flight deck's slabs over them and
+  // sponsons over the side, the island on the starboard edge (on its own sponson's footing), catapults or a ski jump, the
+  // wires aft on the angled port lane, Hangar Decks inside her; her guns and launchers on the sponsons, off the deck
+  nimits: { // (a Nimitz-class supercarrier: four plants on three screws, four catapults, three lifts to starboard, two hangars
+    // of six; two eight-cell launchers, four close-in guns and three radars on the island)
+    name: 'Nimits Supercarrier', kind: 'ship', tier: 4,
+    blurb: 'A 300 m supercarrier, 100,000 tonnes at 30 knots: four catapults throw her jets off the bow and the angled deck, four wires catch them coming home, and two hangars below hold twelve of them.',
+    parts: [['hbMidC', -90, 0, 0], ['hbMidC', -50, 0, 0, { att: 0 }], ['hbMidC', -10, 0, 0, { att: 1 }], ['hbMidC', 30, 0, 0, { att: 2 }],
+      ['hbMidC', 70, 0, 0, { att: 3 }], ['hbBowC', 120, 0, 0, { att: 4 }], ['hbSternC', -130, 0, 0, { att: 0 }],
+      ['steamPlant', 0, -9.782, 0, { z: 5.01, att: 2 }], ['steamPlant', 0, -9.782, 0, { z: -5.01, att: 2 }],
+      ['steamPlant', -14, -9.782, 0, { z: 5.01, att: 2 }], ['steamPlant', -14, -9.782, 0, { z: -5.01, att: 2 }],
+      ['flightDeck', -130, 14.6, 0, { att: 6 }], ['flightDeck', -90, 14.6, 0, { att: 0 }], ['flightDeck', -50, 14.6, 0, { att: 1 }],
+      ['flightDeck', -10, 14.6, 0, { att: 2 }], ['flightDeck', 30, 14.6, 0, { att: 3 }], ['flightDeck', 70, 14.6, 0, { att: 4 }],
+      ['flightDeck', 110, 14.6, 0, { att: 5 }], ['deckSponson', -121.25, 14.6, 0, { z: -28, att: 11 }],
+      ['deckSponson', -81.25, 14.6, 0, { z: -28, att: 12 }], ['deckSponson', -41.25, 14.6, 0, { z: -28, att: 13 }],
+      ['deckSponson', -1.25, 14.6, 0, { z: -28, att: 14 }], ['deckSponson', 38.75, 14.6, 0, { z: -28, att: 15 }],
+      ['deckSponson', 78.75, 14.6, 0, { z: -28, att: 16 }], ['catapult', 85, 15.3, 0, { att: 16 }], ['catapult', 85, 15.3, 0, { z: 12, att: 16 }],
+      ['arrestGear', -121.25, 15.3, 0, { z: -21, att: 18 }], ['hangarDeck', 0, 9.5, 0, { att: 2 }], ['hangarDeck', 40, 9.5, 0, { att: 3 }],
+      ['carrierIsland', -30, 25.2, 0, { z: 24, att: 13 }], ['screwXL', -145.52, -12.784, 0, { z: 8, att: 6 }],
+      ['screwXL', -145.52, -12.784, 0, { z: -8, att: 6 }], ['screwXL', -145.52, -12.784, 0, { att: 6 }],
+      ['rudderXL', -149.37, -12.436, 0, { z: 8, att: 6 }], ['rudderXL', -149.37, -12.436, 0, { z: -8, att: 6 }],
+      ['deckSponson', -121.25, 14.6, 0, { z: 28, att: 11 }], ['deckSponson', 50, 14.6, 0, { z: 28, att: 15 }],
+      ['deckSponson', -30, 14.6, 0, { z: 28, att: 13 }], ['catapult', -5, 15.3, 0, { z: -16, att: 14 }],
+      ['catapult', -5, 15.3, 0, { z: -26, att: 21 }], ['acLift', 0, 14.6, 0, { z: 28, att: 14 }], ['acLift', 20, 14.6, 0, { z: 28, att: 15 }],
+      ['acLift', -70, 14.6, 0, { z: 28, att: 12 }], ['pump', -80, -13, 0, { z: 0.51, att: 0 }], ['pump', -40, -13, 0, { z: 0.51, att: 1 }],
+      ['pump', 40, -13, 0, { z: 0.51, att: 3 }], ['pump', 80, -13, 0, { z: 0.51, att: 4 }], ['dcLocker', 0, -12.493, 0, { z: 11.01, att: 2 }],
+      ['dcLocker', 0, -12.493, 0, { z: -11.01, att: 2 }], ['dcLocker', 8, -12.932, 0, { z: 1.01, att: 2 }],
+      ['dcLocker', 8, -12.932, 0, { z: -1.01, att: 2 }], ['nRadarAir', -30, 35.8, 0, { z: 24, att: 29 }],
+      ['nRadarSea', -24, 35.5, 0, { z: 24, att: 29 }], ['nRadarFC', -36, 35.8, 0, { z: 24, att: 29 }],
+      ['ciws', -139, 17.3, 0, { z: -37.2, att: 18 }], ['ciws', -137, 17.3, 0, { z: 33, att: 35 }], ['ciws', 90, 17.3, 0, { z: -33, att: 23 }],
+      ['ciws', 50, 17.3, 0, { z: 33, att: 36 }], ['vls8', -130, 16.4, 0, { z: 33, att: 35 }], ['vls8', 82, 16.4, 0, { z: -33, att: 23 }],
+      ['decoy', 30, 15.7, 0, { z: -35.5, att: 22 }], ['decoy', 45, 15.7, 0, { z: 35.5, att: 36 }], ['torpDecoy', -149, 15.5, 0, { z: 15, att: 11 }]],
+    paint: { hbSternC: 'navyGrey', hbMidC: 'navyGrey', hbBowC: 'navyGrey', flightDeck: 'navyGrey', deckSponson: 'navyGrey', carrierIsland: 'navyGrey' },
+    air: [null, { key: 'striker' }], // ([C3] her first hangar its stock FS-35Cs, the second Strikers: her strikes' bombers)
+  },
+  kusnetsoff: { // (the Kuznetsov: a carrier-cruiser with a ski jump and no catapults; anti-ship missiles and launchers along
+    // her port side, one hangar)
+    name: 'Admiral Kusnetsoff', kind: 'ship', tier: 4,
+    blurb: 'A 260 m heavy carrier, 84,000 tonnes at 30 knots: no catapults, her jets run up a ski jump at the bow. A cruiser\'s sting too: twelve anti-ship missiles, sixteen SAM cells and four close-in guns.',
+    parts: [['hbMidC', -70, 0, 0], ['hbMidC', -30, 0, 0, { att: 0 }], ['hbMidC', 10, 0, 0, { att: 1 }], ['hbMidC', 50, 0, 0, { att: 2 }],
+      ['hbBowC', 100, 0, 0, { att: 3 }], ['hbSternC', -110, 0, 0, { att: 0 }], ['steamPlant', 0, -9.782, 0, { z: 5.01, att: 2 }],
+      ['steamPlant', 0, -9.782, 0, { z: -5.01, att: 2 }], ['steamPlant', 14, -9.782, 0, { z: 5.01, att: 2 }],
+      ['steamPlant', 14, -9.782, 0, { z: -5.01, att: 2 }], ['flightDeck', -110, 14.6, 0, { att: 5 }], ['flightDeck', -70, 14.6, 0, { att: 0 }],
+      ['flightDeck', -30, 14.6, 0, { att: 1 }], ['flightDeck', 10, 14.6, 0, { att: 2 }], ['flightDeck', 50, 14.6, 0, { att: 3 }],
+      ['skiJump', 88, 17, 0, { att: 4 }], ['deckSponson', -101.25, 14.6, 0, { z: -28, att: 10 }],
+      ['deckSponson', -61.25, 14.6, 0, { z: -28, att: 11 }], ['deckSponson', -21.25, 14.6, 0, { z: -28, att: 12 }],
+      ['deckSponson', 18.75, 14.6, 0, { z: -28, att: 13 }], ['arrestGear', -101.25, 15.3, 0, { z: -21, att: 16 }],
+      ['hangarDeck', 0, 9.5, 0, { att: 2 }], ['carrierIsland', -26, 25.2, 0, { z: 22.5, att: 12 }],
+      ['screwXL', -125.52, -12.784, 0, { z: 8, att: 5 }], ['screwXL', -125.52, -12.784, 0, { z: -8, att: 5 }],
+      ['screwXL', -125.52, -12.784, 0, { att: 5 }], ['rudderXL', -129.37, -12.436, 0, { z: 8, att: 5 }],
+      ['rudderXL', -129.37, -12.436, 0, { z: -8, att: 5 }], ['deckSponson', -30, 14.6, 0, { z: 28, att: 12 }],
+      ['acLift', 10, 14.6, 0, { z: 28, att: 13 }], ['acLift', 30, 14.6, 0, { z: 28, att: 13 }], ['pump', -60, -13, 0, { z: 0.51, att: 0 }],
+      ['pump', -40, -13, 0, { z: 0.51, att: 0 }], ['pump', 40, -13, 0, { z: 0.51, att: 3 }], ['pump', 60, -13, 0, { z: 0.51, att: 3 }],
+      ['dcLocker', -50, -12.932, 0, { z: 1.01, att: 0 }], ['dcLocker', 50, -12.932, 0, { z: -1.01, att: 3 }],
+      ['nRadarAir', -26, 35.8, 0, { z: 22.5, att: 22 }], ['nRadarSea', -20, 35.5, 0, { z: 22.5, att: 22 }],
+      ['nRadarFC', -32, 35.8, 0, { z: 22.5, att: 22 }], ['ciws', -119, 17.3, 0, { z: -37.2, att: 16 }], ['ciws', 35, 17.3, 0, { z: -33, att: 19 }],
+      ['ciws', -15, 17.3, 0, { z: 33, att: 28 }], ['ciws', -125, 17.3, 0, { z: 15, att: 10 }], ['vls8', -44, 16.4, 0, { z: 32, att: 28 }],
+      ['vls8', -34, 16.4, 0, { z: 32, att: 28 }], ['asm4', 10, 16.4, 0, { z: -33, att: 19 }], ['asm4', 22, 16.4, 0, { z: -33, att: 19 }],
+      ['asm4', -50, 16.4, 0, { z: -33, att: 17 }], ['decoy', -10, 15.7, 0, { z: -35.5, att: 18 }], ['decoy', -45, 15.7, 0, { z: 35.5, att: 28 }],
+      ['torpDecoy', -129, 15.5, 0, { z: 8, att: 10 }]],
+    paint: { hbSternC: 'navyDark', hbMidC: 'navyDark', hbBowC: 'navyDark', flightDeck: 'navyDark', deckSponson: 'navyDark', carrierIsland: 'navyDark' },
+    air: [{ key: 'sugoi33' }], // (her Hangar Deck's Sugoi-33s, not its stock FS-35Cs)
+  },
+  // [C1] the carriers' own jets (kind plane, after the ships): each the jet it is built from with a tailhook
+  sugoi33: { // (a carrier Flanker, the Su-33: the Sugoi-27's airframe with canards and a tailhook; bombs on the inner wing pylons
+    // for a strike, where the Sugoi-27 carries radar missiles) [C1]
+    name: 'Sugoi-33', kind: 'plane', tier: 3, military: true,
+    blurb: 'The Sugoi-27 made for a carrier: canards for slow, nose-high approaches, a tailhook to catch the wires and a ski jump to fly off. Radar missiles, heat seekers and bombs.',
+    parts: [['ruNose27', -0.1, 17.75], ['ruIRST', -1.13, 17.7, 0, { z: 0.25, att: 0 }], ['ruBody27', -0.3, 8.6], ['ruNacelle27', 1.025, 8.6, 0, { att: 2 }],
+      ['ruAL31', 0.95, 2.45, 0, { att: 3 }], ['ruStinger27', 0.525, 1.8], ['ruBoom27', 0.505, 3.9, 0, { att: 3 }], ['ruFins27', -1.185, 3.6, 0, { att: 6 }],
+      ['ruVentral27', 1.05, 4.0, 0, { att: 6 }], ['ruWing27', 0.2, 11.025, 0, { att: 2 }], ['ruTail27', 0.505, 2.5, 0, { att: 6 }],
+      ['ruGearNoseL', 2.025, 15.0, 0, { att: 0 }], ['ruGearMainL', 2.5, 9.0, 0, { att: 3 }],
+      ['cannon', 0.1, 13.0, 0, { z: 1.55, att: 2 }], ['radarMissiles', 1.95, 8.6, 0, { z: 1.3, att: 3 }], ['bombs', 0.63, 7.8, 0, { z: 4.0, att: 9 }],
+      ['aam', 0.58, 6.9, 0, { z: 5.6, att: 9 }], ['aam', 0.565, 6.2, 0, { z: 6.95, att: 9 }], ['flares', 1.1, 1.95, 0, { att: 5 }], ['chaff', 1.1, 1.0, 0, { att: 5 }], ['rwrPlus', -1.045, 8.5, 0, { att: 2, skin: 'ruFlanker' }], ['radarPD', -0.038, 20.345, 0, { att: 0 }],
+      ['canard', -0.6, 15.4, 0, { att: 2 }], ['tailhook', 1.05, 4.2, 0, { att: 6 }]],
+    paint: { ruNose27: 'ruFlanker', ruIRST: 'ruFlanker', ruBody27: 'ruFlanker', ruNacelle27: 'ruFlanker', ruStinger27: 'ruFlanker', ruBoom27: 'ruFlanker', ruFins27: 'ruFlanker',
+      ruVentral27: 'ruFlanker', ruWing27: 'ruFlanker', ruTail27: 'ruFlanker', canard: 'ruFlanker', tailhook: 'ruFlanker' },
+  },
+  fs35c: { // (the F-35C: the FS-35 with a tailhook for the wires) [C1]
+    name: 'FS-35C', kind: 'plane', tier: 4, military: true,
+    blurb: 'The FS-35 for carriers, with a tailhook to catch the wires and fly off a catapult. Stealthy, four radar missiles in its belly bays and a hidden cannon: the supercarrier\'s own fighter.',
+    parts: [['us5Nose35', 0, 13.45], ['us5Intake35', 0, 9.9], ['us5Bay35', 0, 6.7], ['us5Aft35', 0, 3.6], ['us5Eng35', 0, 1.2, 0, { att: 3 }],
+      ['us5Wing35', -0.02, 6.77], ['us5Tail35', 0.35, 2.45], ['us5Fins35', -1.17, 3.5, 0, { att: 3 }],
+      ['us5GearN', 1.65, 11.0, 0, { att: 1 }], ['us5GearM', 1.65, 5.9, 0, { att: 2 }], ['us5Gun', -0.25, 9.0, 0, { z: -2.175, att: 1 }],
+      ['flares', -1.306, 6.3, 0, { att: 2 }], ['chaff', -1.282, 5.3, 0, { att: 2 }], ['rwrPlus', -1.296, 9.6, 0, { att: 1, skin: 'lightning' }], ['radarAESA', 0.085, 14.355, 0, { att: 0 }],
+      ['tailhook', 1.4, 2.8, 0, { att: 3 }]],
+    paint: { us5Gun: 'lightning', tailhook: 'lightning' },
+  },
 };
 
 // A template's parts as design rows (extras: z, att, skin, mm).
@@ -639,13 +727,14 @@ function groundClass(t) {
 }
 // What class of ship a stock one is, for the hangar (§7, from its hull parts): a boat (under 25 m), a patrol boat (25-60
 // m), an escort (60-120 m and under 3,000 t), a destroyer (the rest); a craft of another kind on a hull (the flying boat)
-// after them. { name, rank (the hangar's order), len (m), t (tonnes), cost }
-const SHIP_CLASSES = ['Boat', 'Patrol boat', 'Escort', 'Destroyer', 'Flying boat'];
+// after them; [C1] a carrier (a flight deck to fly from and a Hangar Deck) after the destroyers. { name, rank (the
+// hangar's order), len (m), t (tonnes), cost }
+const SHIP_CLASSES = ['Boat', 'Patrol boat', 'Escort', 'Destroyer', 'Carrier', 'Flying boat'];
 function shipClass(t) {
   const ps = partsFromDesign(templateRows(t));
-  let x0 = Infinity, x1 = -Infinity, kg = 0;
-  for (const p of ps) { kg += partKg(p); if (p.def.shull) { const R = partRect(p); x0 = Math.min(x0, R.l); x1 = Math.max(x1, R.r); } }
-  const len = x1 > x0 ? x1 - x0 : 0, tn = kg / 1000, rank = t.kind !== 'ship' ? 4 : len < 25 ? 0 : len < 60 ? 1 : len < 120 && tn < 3000 ? 2 : 3;
+  let x0 = Infinity, x1 = -Infinity, kg = 0, fly = false, air = false;
+  for (const p of ps) { kg += partKg(p); if (p.def.deck && p.def.deck.fly) fly = true; if (p.def.airGroup) air = true; if (p.def.shull) { const R = partRect(p); x0 = Math.min(x0, R.l); x1 = Math.max(x1, R.r); } }
+  const len = x1 > x0 ? x1 - x0 : 0, tn = kg / 1000, rank = t.kind !== 'ship' ? 5 : fly && air ? 4 : len < 25 ? 0 : len < 60 ? 1 : len < 120 && tn < 3000 ? 2 : 3;
   return { name: SHIP_CLASSES[rank], rank, len, t: tn, cost: designCost(ps) };
 }
 function templateRows(t) {
@@ -666,7 +755,7 @@ const KIND_TAB = { rocket: 'command', plane: 'cabins', car: 'ground', heli: 'air
 // jet that carries it (the IRST ball to the MyG-29). A retired part (def.retired: the small turret) is left out: old
 // designs keep it, but the tray no longer offers it. The armour parts go by their era (def.family), oldest first.
 // Worked out once.
-const PART_ERAS = ['WWII', 'Cold War', 'Modern', 'AA', 'Drones', 'Boats', 'Escorts', 'Destroyers', 'Naval']; // (Drones: the bays and counter-drone kit, last in Launchers and Kit; then the ships update's, by size)
+const PART_ERAS = ['WWII', 'Cold War', 'Modern', 'AA', 'Drones', 'Boats', 'Escorts', 'Destroyers', 'Naval', 'Carriers']; // (Drones: the bays and counter-drone kit, last in Launchers and Kit; then the ships update's, by size; [C1] the carriers' last)
 // (the groups parts name for themselves, def.tray, in this order: the radar's, then the Drone kind's four tabs')
 const TRAY_ORDER = ['Inside a nose', 'Outside', 'Controllers', 'Multirotor', 'Fixed wing', 'Motors', 'Batteries', 'Links', 'Cameras', 'Warheads', 'Drops', 'Missiles'];
 let PART_FAMILIES = null;
@@ -814,13 +903,23 @@ const Builder = {
   // ---------------------------------------------------------------- design io
   // (the big update) a design with drone bays carries the drone they hold when one was picked (#pi-dock): { key } for a
   // stock drone, { name, parts } for a saved one. Never without a bay aboard, so every other design is byte-identical.
-  serialize() { const d = { name: this.name, kind: this.kind, parts: designRows(this.parts) }; if (this.droneChoice && this.parts.some((p) => p.def.dock)) d.drone = this.droneChoice; return d; },
+  // [C1] likewise a design with a Hangar Deck aboard carries its air wing when one was picked (#pi-air): air, one pick per
+  // Hangar Deck in part order ({ key } a stock aircraft, { name, kind, parts } a saved one, null its own stock aircraft)
+  serialize() {
+    const d = { name: this.name, kind: this.kind, parts: designRows(this.parts) };
+    if (this.droneChoice && this.parts.some((p) => p.def.dock)) d.drone = this.droneChoice;
+    if (this.airChoice && this.parts.some((p) => p.def.airGroup)) d.air = this.airChoice;
+    return d;
+  },
   // the bays' drone a design names, cleaned (Drone.cleanChoice), when it has a bay aboard; else null
   choiceIn(d, ps) { return d && d.drone && typeof Drone !== 'undefined' && (ps || partsFromDesign(d.parts)).some((p) => p.def.dock) ? Drone.cleanChoice(d.drone) : null; },
+  // [C1] the air wing a design names, cleaned (Carrier.cleanAir), when it has a Hangar Deck aboard; else null
+  airIn(d, ps) { return d && d.air && typeof Carrier !== 'undefined' && (ps = ps || partsFromDesign(d.parts)).some((p) => p.def.airGroup) ? Carrier.cleanAir(d.air, ps) : null; },
   save() { if (typeof MP !== 'undefined' && MP.borrowed) return; store.set('rss.design', { ...this.serialize(), savedAs: this.savedAs || null }); }, // (not while a match borrows the builder)
   loadDesign(d, keepHistory) {
     this.parts = partsFromDesign(d.parts);
     this.droneChoice = d.drone && typeof Drone !== 'undefined' ? Drone.cleanChoice(d.drone) : null;
+    this.airChoice = this.airIn(d, this.parts);
     if (d.name) this.name = String(d.name).slice(0, 40);
     const kind = hasOwn(VEHICLE_KINDS, d.kind) ? d.kind : 'rocket';
     this.kindSymmetry(kind);
@@ -840,7 +939,7 @@ const Builder = {
   loadTemplate(key) {
     const t = TEMPLATES[key];
     this.savedAs = null;
-    this.loadDesign({ name: t.name, kind: t.kind, parts: templateRows(t) });
+    this.loadDesign({ name: t.name, kind: t.kind, parts: templateRows(t), ...(t.air ? { air: t.air } : {}) });
   },
   // Symmetry. Planes, armour, drones and ships mirror left and right (across the blueprint), rockets turn half round the stack,
   // cars and helicopters mirror front and back. The pose of the mirror copy of a part, or null when it sits on
@@ -1287,8 +1386,9 @@ const Builder = {
 
   // Parts go with everything attached to them.
   removeParts(list) {
-    const kids = this.kidsOf(list), gone = new Set([...list, ...kids]);
+    const kids = this.kidsOf(list), gone = new Set([...list, ...kids]), hs = this.airChoice ? this.hangars() : null;
     this.parts = this.parts.filter((q) => !gone.has(q));
+    if (hs) { const left = hs.map((h, i) => (gone.has(h) ? undefined : this.airChoice[i] || null)).filter((c) => c !== undefined); this.airChoice = left.some(Boolean) ? left : null; } // [C1] (each Hangar Deck left keeps its own pick: airChoice is by their order)
     this.selected = null;
     this.linkMirrors();
     this.changed();
@@ -2623,12 +2723,18 @@ const Builder = {
   // The Radar row (any kind with a radar part or radar missiles aboard): the best radar's kind, reach and cover, amber
   // when nothing aboard guides the radar missiles; and the Fit a radar button while that holds.
   renderRadar(R, ps) {
-    const row = $('#s-radar-row'), fix = $('#s-fix'), on = !!R && (R.missiles || ps.some((p) => p.def.radarSet));
+    const row = $('#s-radar-row'), fix = $('#s-fix'), on = !!R && (R.missiles || !!R.sea || ps.some((p) => p.def.radarSet));
     if (row.hidden !== !on) row.hidden = !on;
     const need = !!this.ctrl && !!R && R.missiles && !R.guiding;
     if (fix.hidden !== !need) fix.hidden = !need;
     if (!on) return;
-    const b = R.best, dd = $('#s-radar');
+    const b = R.best, dd = $('#s-radar'), N = R.sea;
+    if (N && !b && !R.missiles) { // ([C4] a ship's own radars: air and surface search, fire control; amber when her SAM cells have no fire-control radar)
+      const km = (m) => `${+(m / 1000).toFixed(1)} km`, bits = [N.air ? `air ${km(N.air)}` : '', N.surf ? `surface ${km(N.surf)}` : '', N.fc ? `fire control${N.fc > 1 ? ' ×' + N.fc : ''}` : ''].filter(Boolean);
+      dd.textContent = bits.length ? bits.join(' · ') : 'none';
+      dd.className = N.cells && !N.fc ? 'warnv' : '';
+      return;
+    }
     dd.textContent = b ? `${b.kind} ${b.range / 1000} km ${b.cone >= 180 ? 'all round' : '±' + b.cone + '°'}${R.tail ? ' · tail' : ''}` : R.tail ? 'tail only' : 'none';
     dd.className = R.missiles && !R.guiding ? 'warnv' : '';
   },
@@ -2691,6 +2797,8 @@ const Builder = {
     if (S.kw > 0) out.push(`${Math.round(S.kw).toLocaleString('en-US')} kW`);
     if (S.turn > 0 && S.top > 0) out.push(`turns in ~${Math.round(S.turn / 10) * 10} m`);
     if (Math.abs(S.trim) >= 0.5 && !S.sinks) out.push(`trim ${Math.abs(S.trim).toFixed(1)}° by the ${S.trim > 0 ? 'bow' : 'stern'}`);
+    const wing = this.airWing(); // ([C1] a carrier: "air wing: 6 × FS-35C, 6 × Striker")
+    if (wing) out.push(`air wing: ${wing}`);
     return out.join(' · ');
   },
   // a ship's waterline (the blueprint draws it across her, Render3D as a sheet in 3D): the sea plane she floats at in part
@@ -2866,6 +2974,76 @@ const Builder = {
     UI.modal({ kicker: 'Drone bay', title: `${p.def.name}: ${cur.name} ×${D.n}`, body, actions: [{ label: 'Close' }] });
   },
 
+  // ---- [C1] a carrier's Hangar Decks (CARRIERS.md §3.10): what each carries, picked as a drone bay's drone is
+  // the Hangar Decks aboard, in part order (airChoice[i] is the i-th one's pick)
+  hangars() { return this.parts.filter((p) => p.def.airGroup); },
+  // What a Hangar Deck carries: its pick if it still fits, else its stock aircraft. { name, n, chosen, why }
+  hangarAir(p) {
+    const A = p.def.airGroup, i = this.hangars().indexOf(p), c = this.airChoice && i >= 0 ? this.airChoice[i] : null;
+    const st = typeof Carrier !== 'undefined' ? Carrier.rowsOf(null, A) : null, stock = st ? st.name : 'its stock aircraft';
+    const r = c && typeof Carrier !== 'undefined' ? Carrier.rowsOf(c, A) : null;
+    if (!r) return { name: stock, n: A.n, chosen: null, why: null };
+    const f = Carrier.fits({ kind: r.kind, parts: r.rows }, A, true);
+    return f.ok ? { name: r.name, n: A.n, chosen: r.name, why: null } : { name: stock, n: A.n, chosen: r.name, why: f.why };
+  },
+  // the stats line's air wing: "6 × FS-35C, 6 × Striker" (the same aircraft merged), or '' with no Hangar Deck
+  airWing() {
+    const hs = typeof Carrier !== 'undefined' ? this.hangars() : [];
+    if (!hs.length) return '';
+    const n = new Map();
+    for (const p of hs) { const a = this.hangarAir(p); n.set(a.name, (n.get(a.name) || 0) + a.n); }
+    return [...n].map(([k, v]) => `${v} × ${k}`).join(', ');
+  },
+  // The part panel's hangar row: what the selected Hangar Deck carries, a tap away from the picker.
+  renderAir() {
+    const row = $('#pi-air'), p = !this.multi && this.selected, on = !!(p && p.def.airGroup) && typeof Carrier !== 'undefined';
+    if (!row) return;
+    if (row.hidden !== !on) row.hidden = !on;
+    if (!on) return;
+    const a = this.hangarAir(p);
+    $('#btn-air').textContent = `Carries: ${a.n} × ${a.name} ▸`;
+  },
+  // The picker: the stock planes and helicopters, then the hangar's plane and helicopter designs, each with its picture, size,
+  // weight and price, and a tick or the reason this Hangar Deck can't take it. A tap on one that fits makes it what this
+  // Hangar Deck carries. (Names are the player's own text: DOM nodes only, never innerHTML.)
+  pickAir() {
+    const p = this.selected, A = p && p.def.airGroup;
+    if (!A || typeof Carrier === 'undefined') return;
+    const i = this.hangars().indexOf(p), dpr = Math.min(devicePixelRatio || 1, 2), list = el('div', { class: 'design-list dock-pick' }), cur = this.hangarAir(p);
+    const air = (k) => k === 'plane' || k === 'heli';
+    const cards = [
+      ...Object.keys(TEMPLATES).filter((k) => air(TEMPLATES[k].kind) && TEMPLATES[k].group !== 'ship').map((k) => ({ choice: { key: k }, d: { name: TEMPLATES[k].name, kind: TEMPLATES[k].kind, parts: templateRows(TEMPLATES[k]) } })),
+      ...this.designs().filter((x) => air(x.kind)).map((x) => ({ choice: { name: x.name, kind: x.kind, parts: x.parts }, d: x })),
+    ];
+    for (const { choice, d } of cards) {
+      const ps = partsFromDesign(d.parts), f = Carrier.fits({ kind: d.kind, parts: ps }, A, true), m = Carrier.measure(ps, d.kind), name = String(d.name || 'Plane').slice(0, 40);
+      const line = `${(m.kg / 1000).toFixed(1)} t · ${m.span.toFixed(1)} m across · ${m.len.toFixed(1)} m long · ${money(designCost(ps))}`;
+      const main = el('button', { class: 'design-main', title: f.ok ? `Carry the ${name}` : f.why },
+        renderDesignThumb(d, 64, 64, dpr, 0),
+        el('span', { class: 'design-text' }, el('span', { class: 'template-name', text: name }), el('span', { class: 'template-blurb', text: line }),
+          el('span', { class: f.ok ? 'dock-ok' : 'dock-why', text: f.ok ? '✓ fits' : f.why })));
+      main.disabled = !f.ok;
+      if (f.ok) main.addEventListener('click', () => {
+        UI.closeModal();
+        const c = Carrier.cleanPick(choice, A), n = this.hangars().length;
+        if (!c || i < 0) return;
+        const list2 = (this.airChoice || []).slice(0, n);
+        while (list2.length < n) list2.push(null);
+        list2[i] = c;
+        this.airChoice = list2.some(Boolean) ? list2 : null;
+        this.changed();
+        this.renderInfo();
+        UI.toast(`The ${p.def.name} carries ${A.n} × ${name}`);
+      });
+      list.append(el('div', { class: 'design' + (name === cur.name && f.ok ? ' current' : '') }, main));
+    }
+    const kinds = (A.kinds || ['plane', 'heli']).map((k) => (k === 'heli' ? 'helicopters' : 'planes')).join(' or ');
+    const body = el('div', { class: 'hangar' },
+      el('p', { class: 'hangar-hint', text: `Each ${p.def.name} carries ${A.n} ${kinds} of up to ${A.span} m across, ${A.len} m long and ${A.kg / 1000} t (wings folded or not). Pick what it carries:` }),
+      cards.length ? list : el('p', { class: 'hangar-hint', text: 'No aircraft to pick: save a plane or helicopter design in the hangar first.' }));
+    UI.modal({ kicker: 'Hangar Deck', title: `${p.def.name}: ${cur.n} × ${cur.name}`, body, actions: [{ label: 'Close' }] });
+  },
+
   renderInfo() {
     this.redraw();
     const p = this.selected;
@@ -2878,6 +3056,7 @@ const Builder = {
     this.renderArmour();
     this.renderTurret();
     this.renderDock();
+    this.renderAir();
     if (this.multi) {
       const g = [...this.sel], mass = g.reduce((s, q) => s + (q.mm != null ? armourMassT(q.def, q.mm) : q.def.mass), 0), cost = g.reduce((s, q) => s + (q.def.cost || 0) + (q.mm != null ? armourCostDelta(q.def, q.mm) : 0), 0);
       this.renderHolds(null);
@@ -2989,7 +3168,7 @@ const Builder = {
     if (!p || this.multi || zLocked(p.def) || core || innerRadar(p.def)) { row.hidden = true; return; } // (a radar set: its depth is its host's)
     row.hidden = false;
     const d = p.def, z = partZ(p), wings = this.parts.filter((q) => q.def.wing).map((q) => q.def.wing.span / 2 + 1);
-    const lim = Math.min(PART_Z_MAX, Math.ceil(Math.max(4, Math.abs(z) + 1, ...wings))), input = $('#pi-z');
+    const lim = Math.min(zMax(p.def), Math.ceil(Math.max(4, Math.abs(z) + 1, ...wings))), input = $('#pi-z');
     $('#pi-z-label').textContent = d.twinZ ? 'Spread' : 'Depth';
     if (!live) { input.min = d.twinZ ? +twinMinZ(d).toFixed(2) : -lim; input.max = lim; input.step = this.unit() < 1 ? (this.gridOn() ? 0.025 : 0.005) : this.gridOn() ? 0.25 : 0.05; input.value = z; }
     $('#pi-z-val').textContent = this.zText(p);
@@ -3065,12 +3244,12 @@ const Builder = {
   // The hangar keeps up to 100 designs in this browser. The blueprint remembers which one it is (savedAs),
   // so Save overwrites it in place and the button shows when there are changes that aren't saved yet.
   designs() { return store.get('rss.hangar', []).filter((x) => x && x.name && Array.isArray(x.parts)); },
-  snapOf(d) { return JSON.stringify(d.drone ? [d.kind || 'rocket', d.parts, d.drone] : [d.kind || 'rocket', d.parts]); }, // (the bays' drone too, once picked)
+  snapOf(d) { return JSON.stringify(d.air ? [d.kind || 'rocket', d.parts, d.drone || null, d.air] : d.drone ? [d.kind || 'rocket', d.parts, d.drone] : [d.kind || 'rocket', d.parts]); }, // (the bays' drone too, once picked; [C1] the air wing)
   // (the saved design read back the way the blueprint writes it, so one saved by an older version isn't
   // taken for changed)
   markSaved(d) {
-    const ps = partsFromDesign(d.parts), c = this.choiceIn(d, ps);
-    this.savedAs = d.name; this.savedSnap = this.snapOf({ kind: d.kind, parts: designRows(ps), ...(c ? { drone: c } : {}) }); this.save(); this.renderSaveState();
+    const ps = partsFromDesign(d.parts), c = this.choiceIn(d, ps), a = this.airIn(d, ps);
+    this.savedAs = d.name; this.savedSnap = this.snapOf({ kind: d.kind, parts: designRows(ps), ...(c ? { drone: c } : {}), ...(a ? { air: a } : {}) }); this.save(); this.renderSaveState();
   },
   isDirty() { return !this.savedAs || this.snapOf(this.serialize()) !== this.savedSnap; },
   // work that would be lost by loading something else: changes since the last save, or since a template was loaded
@@ -3145,6 +3324,7 @@ const Builder = {
     });
     const o = { n: d.name, k: d.kind || 'rocket', p: rowsOf(d.parts, true) }, c = d.drone;
     if (c && (c.key || Array.isArray(c.parts))) o.d = c.key ? { k: c.key } : { n: c.name, p: rowsOf(c.parts, false) };
+    if (Array.isArray(d.air)) o.a = d.air.map((a) => (!a ? null : a.key ? { k: a.key } : { n: a.name, t: a.kind, p: rowsOf(a.parts || [], false) })); // ([C1] the air wing)
     const bytes = new TextEncoder().encode(JSON.stringify(o));
     let bin = '';
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -3168,6 +3348,12 @@ const Builder = {
       // (the big update) the drone its bays carry, cleaned as a save's is (Drone.cleanChoice: a stock key, or at most 40 rows)
       const D = o.d;
       if (D && typeof D === 'object' && typeof Drone !== 'undefined') out.drone = Drone.cleanChoice(D.k != null ? { key: D.k } : { name: D.n, parts: Array.isArray(D.p) && D.p.length <= DRONE.MAX_PARTS ? rowsOf(D.p) : null });
+      // ([C1] the air wing its Hangar Decks carry, cleaned as a save's is: Carrier.cleanAir against the design's own hangars)
+      if (Array.isArray(o.a) && typeof Carrier !== 'undefined') {
+        const air = Carrier.cleanAir(o.a.slice(0, CARRIER.MAX_HANGARS).map((a) => (!a || typeof a !== 'object' ? null : a.k != null ? { key: a.k }
+          : { name: a.n, kind: a.t, parts: Array.isArray(a.p) && a.p.length <= CARRIER.MAX_PARTS ? rowsOf(a.p).filter(Boolean) : null })), parts.filter(Boolean));
+        if (air) out.air = air;
+      }
       return out;
     } catch (e) { return null; }
   },
@@ -3470,6 +3656,7 @@ const Builder = {
     $('#btn-mm-up').addEventListener('click', () => this.stepMm(1));
     $('#btn-test-turret').addEventListener('click', () => this.testTurret());
     $('#btn-dock').addEventListener('click', () => this.pickDrone()); // (the big update: what a drone bay carries)
+    $('#btn-air').addEventListener('click', () => this.pickAir()); // ([C1] what a Hangar Deck carries)
     $('#btn-xray').addEventListener('click', () => this.setXray(!this.xrayOn()));
     $('#btn-armour').addEventListener('click', () => this.setArmourView(!this.armourView));
     $('#pi-skins').addEventListener('click', (e) => { const b = e.target.closest('.skin-sw'); if (b) this.paintSel(b.dataset.skin || null); });

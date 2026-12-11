@@ -64,7 +64,7 @@ const KEY_ACTIONS = [
   ['zeroDown', 'Armour', 'ground', 'Realistic aim: the sight\'s range −100 m', ['PageDown']],
   // (the big update's drones: U launches one from a tank's bay and switches between the drone and its tank; the rest are
   // live while a drone is flown. J is the Armour's spot key, which is never live on a drone)
-  ['drone', 'Drones', 'bay', 'Drones: launch one from the bay · switch between the drone and its tank', ['KeyU']],
+  ['drone', 'Drones', 'bay', 'Drones and aircraft: launch from a drone bay or a carrier\'s deck · switch between it and its tank or carrier', ['KeyU']],
   ['dView', 'Drones', 'drone', 'Drone: first-person (FPV) or chase view', ['KeyH']],
   ['dLevel', 'Drones', 'drone', 'Drone: Level (stops and holds its height when you let go)', ['Digit1']],
   ['dAcro', 'Drones', 'drone', 'Drone: Acro (no self-levelling; the throttle is yours)', ['Digit2']],
@@ -78,6 +78,10 @@ const KEY_ACTIONS = [
   ['sCiws', 'Ships', 'ship', 'Ships: CIWS and point defence fire by themselves (on/off)', ['Digit6']],
   ['sDc', 'Ships', 'ship', 'Ships: damage control first on: anything, flooding, fires', ['Digit7']],
   ['sView', 'Ships', 'ship', 'Ships: bridge view or chase view', ['KeyH']],
+  // [C3] a carrier's air wing (the number row's last three: 5-7 are the helm's, so a carrier's orders sit after them)
+  ['sCap', 'Ships', 'ship', 'Carriers: CAP up (again: recall it)', ['Digit8']],
+  ['sStrike', 'Ships', 'ship', 'Carriers: launch a strike (again: recall it)', ['Digit9']],
+  ['sRecall', 'Ships', 'ship', 'Carriers: recall every aircraft', ['Digit0']],
   ['fire', 'Weapons', 'any', 'Fire (hold)', ['KeyV']],
   ['weapon', 'Weapons', 'any', 'Change weapon (with Shift: back)', ['Tab']],
   ['cm', 'Weapons', 'any', 'Flares, chaff or smoke', ['KeyK']],
@@ -121,7 +125,7 @@ const Keys = (() => {
   }
   // Rows added after keys could be rebound (PR #40): a player may have given their default key to another action before
   // the row existed. A new row's default gives way to the player's own key (below). Add every later row here.
-  const LATE = ['radarNext', 'radarPower', 'drone', 'dView', 'dLevel', 'dAcro', 'dHome', 'dLand', 'dThermal', 'dLock', 'sHold', 'sCiws', 'sDc', 'sView'];
+  const LATE = ['radarNext', 'radarPower', 'drone', 'dView', 'dLevel', 'dAcro', 'dHome', 'dLand', 'dThermal', 'dLock', 'sHold', 'sCiws', 'sDc', 'sView', 'sCap', 'sStrike', 'sRecall'];
   // the player's own keys from rss.keys: only actions that exist, at most two keys each, real key codes (never Esc)
   function clean(raw) {
     const out = {}, own = raw && typeof raw === 'object' ? raw : null;
@@ -223,10 +227,11 @@ const Controls = (() => {
     fire: ['#btn-fire', 'Fire', 'both'], cm: ['#btn-cm', 'Flares, chaff, smoke', 'both'], chip: ['#btn-weapon', 'Weapon chip', 'both'], catapult: ['#btn-catapult', 'Catapult', 'air'],
     sight: ['#btn-sight', 'Sight', 'ground'], mg: ['#btn-mg', 'Machine guns', 'ground'], lock: ['#btn-lock', 'Radar lock', 'ground'], ammo: ['#ammo-stack', 'Shell chips', 'ground'],
     range: ['#btn-range', 'Sight\'s range', 'ground'], gmap: ['#gmap', 'Minimap', 'ground'], hints: ['#key-hints', 'Key hints', 'both'],
-    radar: ['#btn-radar', 'Radar', 'air'], drone: ['#btn-drone', 'Drone', 'ground'],
+    radar: ['#btn-radar', 'Radar', 'air'], drone: ['#btn-drone', 'Drone', 'ground'], ship: ['#btn-ship', 'Back to the carrier', 'air'], // ([C2] a carrier's plane's)
     // [WP12] a ship's own (the ships update: a ship sails with the ground HUD and its ship layer, body.ship; the style
     // sheet shows these only there, so a tank's HUD, its fit and its editor never meet them)
     hold: ['#btn-shold', 'Heading hold', 'ground'], dc: ['#btn-sdc', 'Damage control', 'ground'], ciws: ['#btn-sciws', 'CIWS', 'ground'],
+    airw: ['#btn-awing', 'Air wing', 'ground'], apad: ['#air-pad', 'Air wing orders', 'ground'], // [C3] a carrier's
   };
   const has = (o, k) => o != null && Object.prototype.hasOwnProperty.call(o, k);
   // the panels the controls must stay clear of when the HUD grows (fit)
@@ -485,7 +490,9 @@ const Controls = (() => {
       const mode = !v ? '' : sea ? `s${gm}${v.sas === 'manual' ? 'm' : ''}${F.bridge ? 'b' : ''}${v.ciws && v.ciws.length ? (v.sh && v.sh.ciwsOn === false ? 'C' : 'c') : ''}` : F.groundAim ? gm : F._bodyGround ? `d${dk ? 'u' : ''}` : v.kind === 'plane' ? (F.flyAim ? 'pa' : 'p') + (v.hasFlaps || v.hasRetract ? 'f' : '')
         : v.kind === 'drone' ? `D${v.aircraft ? 'w' : ''}${v.sas}${F.fpv ? 'f' : ''}${v.carrier ? 'b' : ''}${v.dl && v.dl.lockOn ? 'L' : ''}${v.dr && v.dr.cam ? 'c' : ''}${F.fpv && v.dr && v.dr.cam && v.dr.cam.def.drone.cam.gimbal ? 'g' : ''}` : v.kind;
       const rdr = !!(v && !F.destroyed && typeof Radar !== 'undefined' && Radar.aboard(v)); // (a radar aboard: its keys)
-      const key = `${mode}|${weap}|${cm}|${cat}|${!!F.mp}|${open}|${Keys.version}|${rdr}${v && v.kind === 'drone' ? '|' + Settings.get('droneStick') : ''}${dk && typeof Drone !== 'undefined' ? '|' + Drone.left(v) + (v.drone && !v.drone.dead ? 'u' : '') : ''}`;
+      const cvk = !v ? '' : v.sh && v.sh.cv ? 'cv' : v.carrier && v.kind !== 'drone' ? 'cvp' : ''; // [C2] (a carrier: U flies her aircraft; her plane or helicopter: U back to her)
+      const aiw = cvk === 'cv' && (!F.mp || (typeof MP !== 'undefined' && typeof MP.aiAir === 'function' && MP.aiAir())); // [C5] (her air wing's orders: alone, or a room with AI aircraft on)
+      const key = `${mode}|${weap}|${cm}|${cat}|${!!F.mp}|${aiw}|${open}|${Keys.version}|${rdr}|${cvk}${v && v.kind === 'drone' ? '|' + Settings.get('droneStick') : ''}${dk && typeof Drone !== 'undefined' ? '|' + Drone.left(v) + (v.drone && !v.drone.dead ? 'u' : '') : ''}`;
       if (key === S.hintKey && !force) return;
       S.hintKey = key;
       const b = q('#key-hints-toggle');
@@ -508,6 +515,8 @@ const Controls = (() => {
         if (cm) r.push(row(f('cm'), 'Decoys'));
         if (/[cC]/.test(mode)) r.push(row(f('sCiws'), mode.includes('C') ? 'CIWS auto' : 'CIWS hold fire')); // ([WP12] what the key does now, as the hold key's: the helm panel says what is set)
         r.push(row(f('sDc'), 'Damage control'), row(f('sView'), F.bridge ? 'Chase view' : 'Bridge view'));
+        if (cvk === 'cv') r.push(row(f('drone'), 'Fly her aircraft')); // ([C5] in a room too: your second craft)
+        if (aiw) r.push(row(f('sCap', 'sStrike', 'sRecall'), 'CAP, strike, recall'));
         if (!F.mp && !F.groundAim) r.push(row(f('warpDown', 'warpUp'), 'Warp'));
       } else if (F.groundAim) { // (aiming a ground vehicle's guns)
         r.push(row(f('fwd', 'back'), 'Drive'), row(f('left', 'right'), 'Turn'), row('<kbd>Mouse</kbd>', 'Aim (click)'), row(`<kbd>LMB</kbd>${f('fire')}`, 'Fire'), row(`<kbd>RMB</kbd>${f('sight')}`, 'Sight'),
@@ -542,6 +551,7 @@ const Controls = (() => {
         if (cm) r.push(row(f('cm'), 'Flares'));
         if (rdr) r.push(row(f('radarNext', 'radarPower'), 'Radar: next, on/off'));
         if (cat) r.push(row(f('catapult'), 'Launch'));
+        if (cvk === 'cvp') r.push(row(f('drone'), 'Carrier'));
         r.push(row(f('map'), 'Map'));
       } else { // a rocket or a helicopter
         const heli = v.kind === 'heli';
@@ -551,6 +561,7 @@ const Controls = (() => {
         if (weap) r.push(row(f('fire'), 'Fire'), row(f('weapon'), 'Weapon'));
         if (cm) r.push(row(f('cm'), 'Flares'));
         if (rdr) r.push(row(f('radarNext', 'radarPower'), 'Radar: next, on/off'));
+        if (cvk === 'cvp') r.push(row(f('drone'), 'Carrier'));
         if (!F.mp) r.push(row(f('warpDown', 'warpUp'), 'Warp'));
         r.push(row(f('map'), 'Map'));
       }

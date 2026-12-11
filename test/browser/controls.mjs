@@ -125,14 +125,14 @@ if (part(1)) {
   const zone = await page.evaluate(() => { const r = document.querySelector('#joy-zone').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, at: document.elementFromPoint(60, 540).id }; });
   ok('the stick\'s zone takes the bottom-left corner (a thumb\'s reach round the stick), under the other controls', zone.l === 0 && zone.r > 150 && zone.r < 230 && zone.t < 560 && zone.b >= 843 && zone.at === 'joy-zone', zone);
   // the stick: the ring comes to the thumb; held right, the circle turns right at the stick's rate, the plane not flown by hand
-  const r0 = s.right, D0 = s.D;
-  await T.down(1, 60, 540); await T.move(1, 80, 540); await T.move(1, 100, 540); // (40 px: past the edge, full)
+  const r0 = s.right;
+  await T.down(1, 60, 540); await T.move(1, 80, 540); await T.move(1, 100, 540); await frames(page, 2); // (40 px: past the edge, full; touch moves reach the page on its next frame)
   let h = await state(page);
   ok('the ring comes to the thumb (where it landed), the knob out to its edge', Math.hypot(h.joy.x - 60, h.joy.y - 540) < 3 && h.aim.x > 0.99, { joy: h.joy, aim: h.aim });
-  const t0 = h.t;
+  const t0 = h.t, D1 = h.D; // (the rate from here: the circle already moved while the drag reached the page)
   await until(page, t0 + 0.5);
   h = await state(page);
-  const rate = angD(h.D, D0) / (h.t - t0 + 0.0001);
+  const rate = angD(h.D, D1) / (h.t - t0 + 0.0001);
   ok('in Aim the stick moves the circle (right turns it right, at most about 100°/s at full throw), and the plane isn\'t flown by hand',
     h.right > r0 + 0.2 && rate > 40 && rate < 125 && h.ctl.h === 0 && h.ctl.v === 0 && h.flyAim, { right: [r0, h.right], rate, ctl: h.ctl });
   await T.up(1);
@@ -440,14 +440,14 @@ if (part(5)) {
   const dk = await page.evaluate(() => {
     const clash = []; for (const [id] of Keys.ACTIONS) for (const c of Keys.defaults(id)) for (const o of Keys.conflicts(id, c)) if (Keys.defaults(o).includes(c)) clash.push(`${id}/${o}:${c}`);
     const late = Keys.clean({ fire: ['KeyU'] }), late2 = Keys.clean({ tacMap: ['KeyU'] });
-    const ships = Keys.ACTIONS.filter((r) => r[1] === 'Ships').map((r) => `${r[0]}:${r[2]}:${r[4].join('+')}`), lateShip = Keys.clean({ shell1: ['Digit5'], dView: ['KeyH'] });
+    const ships = Keys.ACTIONS.filter((r) => r[1] === 'Ships').map((r) => `${r[0]}:${r[2]}:${r[4].join('+')}`), lateShip = Keys.clean({ shell1: ['Digit5'], dView: ['KeyH'] }), lateCv = Keys.clean({ fire: ['Digit8'], map: ['Digit0'] });
     return { lateMap: late2.drone, lateMapC: Keys.conflicts('tacMap', 'KeyU'), clash, rows: Keys.ACTIONS.length, drones: Keys.ACTIONS.filter((r) => r[1] === 'Drones').map((r) => `${r[0]}:${r[2]}:${r[4].join('+')}`), lateDrone: late.drone, lateFire: late.fire, thermal: Keys.INFO.dThermal.ctx, chat: Keys.defaults('chat'),
-      ships, lateHold: lateShip.sHold, lateView: lateShip.sView, shipAny: Keys.conflicts('sHold', 'KeyW').join(), shipGround: Keys.conflicts('sView', 'KeyY').join(), shipDrone: Keys.conflicts('sView', 'KeyH').join() };
+      ships, lateHold: lateShip.sHold, lateView: lateShip.sView, lateCap: lateCv.sCap, lateRecall: lateCv.sRecall, lateStrike: lateCv.sStrike, cvAny: Keys.conflicts('sCap', 'KeyW').join(), shipAny: Keys.conflicts('sHold', 'KeyW').join(), shipGround: Keys.conflicts('sView', 'KeyY').join(), shipDrone: Keys.conflicts('sView', 'KeyH').join() };
   });
-  ok('the Ships group (the ships update): 4 rows, live on a ship (5 the heading hold, 6 the CIWS, 7 damage control, H the bridge view); they clash with the flight keys and, a ship aiming, the Armour keys, never a drone\'s; a player\'s own 5 for a shell leaves the hold unbound, a drone\'s H keeps the bridge view\'s',
-    dk.ships.join() === 'sHold:ship:Digit5,sCiws:ship:Digit6,sDc:ship:Digit7,sView:ship:KeyH' && dk.lateHold.length === 0 && dk.lateView.join() === 'KeyH' && dk.shipAny === 'fwd' && dk.shipGround === 'zero' && dk.shipDrone === '', dk);
-  ok('the Drones group: 8 rows (U launches and switches, H the view, 1-4 Level, Acro, Home, Land, 5 lock-on, J the gimbal\'s thermal), 78 in all (the Ships group\'s 4 too), no default key clashes; Fire on U leaves the drone key unbound',
-    dk.rows === 78 && dk.clash.length === 0 && dk.drones.join() === 'drone:bay:KeyU,dView:drone:KeyH,dLevel:drone:Digit1,dAcro:drone:Digit2,dHome:drone:Digit3,dLand:drone:Digit4,dLock:drone:Digit5,dThermal:drone:KeyJ'
+  ok('the Ships group (the ships update): 7 rows, live on a ship (5 the heading hold, 6 the CIWS, 7 damage control, H the bridge view, [C3] 8, 9, 0 a carrier\'s CAP, strike and recall); they clash with the flight keys and, a ship aiming, the Armour keys, never a drone\'s; a player\'s own 5 for a shell leaves the hold unbound, a drone\'s H keeps the bridge view\'s; a player\'s own 8 or 0 leaves CAP or recall unbound (9 still the strike)',
+    dk.ships.join() === 'sHold:ship:Digit5,sCiws:ship:Digit6,sDc:ship:Digit7,sView:ship:KeyH,sCap:ship:Digit8,sStrike:ship:Digit9,sRecall:ship:Digit0' && dk.lateCap.length === 0 && dk.lateRecall.length === 0 && dk.lateStrike.join() === 'Digit9' && dk.cvAny === 'fwd' && dk.lateHold.length === 0 && dk.lateView.join() === 'KeyH' && dk.shipAny === 'fwd' && dk.shipGround === 'zero' && dk.shipDrone === '', dk);
+  ok('the Drones group: 8 rows (U launches and switches, H the view, 1-4 Level, Acro, Home, Land, 5 lock-on, J the gimbal\'s thermal), 81 in all (the Ships group\'s 7 too), no default key clashes; Fire on U leaves the drone key unbound',
+    dk.rows === 81 && dk.clash.length === 0 && dk.drones.join() === 'drone:bay:KeyU,dView:drone:KeyH,dLevel:drone:Digit1,dAcro:drone:Digit2,dHome:drone:Digit3,dLand:drone:Digit4,dLock:drone:Digit5,dThermal:drone:KeyJ'
     && dk.lateDrone.length === 0 && dk.lateFire.join() === 'KeyU' && dk.chat.join() === 'KeyT,Enter'
     && dk.lateMap.length === 0 && dk.lateMapC.join() === 'drone', dk); // (P4-OF-4: the drone key is read before an Armour's own: a saved Tactical map on U keeps U)
   await page.click(slot('fire', 0));
@@ -548,7 +548,7 @@ if (part(5)) {
   const k = await page.evaluate(() => { const c = document.querySelector('#modal-card'), rows = [...c.querySelectorAll('.kb-row')]; return { fit: c.scrollWidth <= c.clientWidth + 1, rows: rows.length, over: rows.filter((r) => r.getBoundingClientRect().right > innerWidth).length }; });
   await shot(page, 'keys-390x844');
   ok('on a phone: Settings has the controls (Touch controls, UI size, Stick size, Aim stick speed, Keys, Edit controls) and the Keys screen fits its width',
-    s.w && /Touch controls/.test(s.text) && /UI size/.test(s.text) && /Stick size/.test(s.text) && /Aim stick speed/.test(s.text) && /Sea/.test(s.text) && k.fit && k.rows === 78 && k.over === 0, { s: { w: s.w }, k });
+    s.w && /Touch controls/.test(s.text) && /UI size/.test(s.text) && /Stick size/.test(s.text) && /Aim stick speed/.test(s.text) && /Sea/.test(s.text) && k.fit && k.rows === 81 && k.over === 0, { s: { w: s.w }, k });
   await page.evaluate(() => UI.closeModal());
   await pageErrors(page, 'phone keys ');
   await ctx.close();

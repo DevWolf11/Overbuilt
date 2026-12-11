@@ -30,7 +30,7 @@ await B.waitForTimeout(300);
 for (const p of [A, B]) await p.waitForFunction(() => Terrain.earthMap.state !== 'loading', null, { timeout: 90000 });
 const mapState = await A.evaluate(() => Terrain.earthMap.state);
 log('map', mapState, 'NET_VERSION', await A.evaluate(() => NET_VERSION));
-ok('the real map is in (the Sound is on it) and NET_VERSION is 14', mapState === 'ready' && (await A.evaluate(() => NET_VERSION)) === 14);
+ok('the real map is in (the Sound is on it) and NET_VERSION is 15', mapState === 'ready' && (await A.evaluate(() => NET_VERSION)) === 15);
 // (the capture rings' LineSegments caught as render3d makes them, to read where they are drawn: a wrapper, the game as it is)
 for (const p of [A, B]) await p.evaluate(() => Render3D.load().then(() => { const LS = THREE.LineSegments; window.__ls = []; THREE.LineSegments = function (g, m) { const o = new LS(g, m); window.__ls.push(o); return o; }; THREE.LineSegments.prototype = LS.prototype; }));
 const shot = async (page, name, sizes = [[390, 844], [1280, 720]]) => {
@@ -70,6 +70,12 @@ log('lobby', JSON.stringify(r));
 ok('the lobby: a naval battle (Game: Naval, MP.naval, never MP.ground), the Shetland Sound, the sea and the naval settings shown, teams 0 and 1',
   r.st.game === 'naval' && r.st.arena === 'sound' && r.st.sea === 'moderate' && r.naval && !r.ground && r.teams.join() === '0,1' && /Naval battle/.test(r.kicker) && /Shetland Sound/.test(r.arena)
   && ['Game', 'Format', 'Money', 'Tickets', 'Respawns', 'Air support', 'Sea', 'Aim', 'Sea trial', 'Arena'].every((k) => r.rows.includes(k)) && !r.rows.includes('Carriers'), r);
+// [C5] the carriers: the Money row's Fleet ($300k, a naval battle's alone) and the AI aircraft setting, off in a battle until the host turns it on
+r = await B.evaluate(() => ({ money: [...$('#mp-settings').querySelectorAll('.mp-money button, .mp-money .seg-btn, .mp-money > *')].map((e) => e.textContent.trim()).filter(Boolean),
+  ai: MP.aiAir(), stored: 'aiAir' in MP.state.settings, rows: [...$('#mp-settings').querySelectorAll('.mp-set > span')].map((e) => e.textContent) }));
+log('lobby (carriers)', JSON.stringify(r));
+ok('...the Money row offers the Fleet ($300k, with carriers) and an AI aircraft setting is there, off in a battle by default (never stored until set)',
+  r.money.some((t) => /300k/.test(t) && /Fleet/.test(t)) && r.rows.includes('AI aircraft') && r.ai === false && !r.stored, r);
 await A.evaluate(() => { MP.setSetting('test', false); MP.setSetting('sea', 'calm'); }); // (no sea trial: straight from building to the battle; a calm sea)
 await B.waitForFunction(() => MP.state.settings.test === false && MP.state.settings.sea === 'calm' && Ship.sea() === 'calm');
 ok('the host\'s sea is everyone\'s (calm on both screens)', (await A.evaluate(() => Ship.sea())) === 'calm' && (await B.evaluate(() => Ship.sea())) === 'calm');

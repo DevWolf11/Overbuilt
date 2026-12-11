@@ -35,8 +35,8 @@ const Combat = (() => {
   // from it: o.carrier, undefined on every other craft), so a kill finished after the drone that started it died still
   // counts; and the tank that carries the drone flown (its counter-drone kit at work while its drone is up: P4-CTR-4).
   // And the AI fighters (bandits): every AI aircraft that is neither the ground AI's nor a drone.
-  function byMe(o, sim) { const A = sim && sim.active; return !!o && !!A && (o === A || (!!o.carrier && o.carrier === A) || (!!A.carrier && o === A.carrier)); }
-  function isFighter(o) { return !!o.ai && !o.ai.ground && !o.ai.drone && !o.ai.sea; } // ([WP9] never a ship: the computer's ships are ai.sea)
+  function byMe(o, sim) { const A = sim && sim.active; return !!o && !!A && (o === A || (!!o.carrier && o.carrier === A) || (!!A.carrier && o === A.carrier) || (!!o.ai && !!o.ai.wing && !!A.carrier && o.carrier === A.carrier)); } // ([C3] a carrier's AI aircraft: hers, so ours, while we fly her own plane too)
+  function isFighter(o) { return !!o.ai && !o.ai.ground && !o.ai.drone && !o.ai.sea && !o.ai.ally; } // ([C3] never our side's: a carrier's air wing) // ([WP9] never a ship: the computer's ships are ai.sea)
   // which half of an aircraft's plain wing a hit at `at` (body coordinates) lands on: 1 for +z, -1 for -z (else undefined)
   function wingSide(v, p, at) { return isAirKind(v.kind) && p.def.wing && !p.def.wing.control ? Math.sign(v.toLocal(at.x, at.y, at.z).z - partZc(p)) || 1 : undefined; }
 
@@ -62,7 +62,7 @@ const Combat = (() => {
     p.hp -= amount * (1 - (p.def.armor || 0)); // armour plate turns most of it away
     if (by) { v.lastHitBy = by; v.lastHitAt = sim.time || 0; }
     if (v.gv) v.hurtAt = sim.time || 0; // (repairs wait until 6 s after the last hit)
-    if (v.parked && sim.active && v === sim.active.carrier) Drone.alarm(sim); // (the big update: our tank hit while its drone flies)
+    if (v.parked && sim.active && v === sim.active.carrier) { if (sim.active.kind === 'drone') Drone.alarm(sim); else if (typeof Carrier !== 'undefined') Carrier.alarm(sim); } // (the big update: our tank hit while its drone flies; [C2] our carrier while her plane flies)
     const after = hpFrac(p);
     if (by && cause !== 'fire' && byMe(by, sim) && v !== sim.active && (isAirKind(v.kind) || isGround(v.kind) || isSea(v.kind))) Death.hit(sim); // (our hit: the HUD's tick; a fire we lit burning on is no hit; [WP8] a ship too, S6)
     const own = v === sim.active && !v.ai; // (the player's own losses from this hit: one toast for all of it, death.js)
@@ -208,8 +208,9 @@ const Combat = (() => {
   function targetCentre(e) { const u = 1 / (len(e.pos.x, e.pos.y, e.pos.z) || 1), k = e.def.h / 2; return { x: e.pos.x * (1 + k * u), y: e.pos.y * (1 + k * u), z: e.pos.z * (1 + k * u) }; }
 
   // ---------------------------------------------------------------- explosions
-  // ours: our craft and its pieces (not someone else's, not AI, not a site on the range)
-  const ours = (o) => !!o && !!o.parts && !o.remote && !o.ai;
+  // ours: our craft and its pieces (not someone else's, not AI, not a site on the range). [C5] And in a room our carrier's
+  // AI aircraft (ai.wing, sent as our extra: o.craft): their rounds, missiles and blasts are ours to tell and to credit
+  const ours = (o) => !!o && !!o.parts && !o.remote && (!o.ai || (!!o.ai.wing && !!o.craft));
   // An explosion's sight and sound only (also one someone else set off: netBoom).
   function boomFX(b, at, blast, quiet, sim) {
     const air = airDensity(b, Math.hypot(at.x, at.y, at.z) - b.radius) > 0.01;
@@ -417,7 +418,7 @@ const Combat = (() => {
     else { const m = muzzle(p, p.side), ax = partAxis(p); wp = v.toWorld(m.x, m.y, m.z); dir = v.axis(ax.x, ax.y, 0); down = v.kind === 'plane' ? v.axis(1, 0, 0) : { x: 0, y: 0, z: 0 }; }
     const s = { k: 'missile', b: v.body, x: wp.x, y: wp.y, z: wp.z, vx: v.vx + down.x * 4, vy: v.vy + down.y * 4, vz: v.vz + down.z * 4,
       dx: dir.x, dy: dir.y, dz: dir.z, t: 0, life: w.life || 24, burn: w.burn, accel: w.accel, vmax: w.vmax, turn: w.turn, dmg: w.dmg, blast: w.blast,
-      seek: w.seek, heat: !w.radar && w.seek === 'air', glide: !!w.glide, target, owner: v, launcher: v, enemy: !!v.ai, ...airframe(w) };
+      seek: w.seek, heat: !w.radar && w.seek === 'air', glide: !!w.glide, target, owner: v, launcher: v, enemy: !!v.ai && !v.ai.ally, ...airframe(w) }; // ([C3] a carrier's AI aircraft's are ours)
     if (w.asm || w.vls) Ship.armShot(s, v, p, w, sim); // ([WP9] an anti-ship missile out of its canister, a SAM up out of its cell: ship.js)
     else if (A) { // a hot launch (the motor at once, guidance a moment later: no nose-dive off the rail), a shaped charge, its guidance
       s.coast = 0.05; s.gt = 0.2; s.spare = v; s.part = p; s.sim = sim; s.enemy = !!v.ai && !v.ai.ally; s.gvp = true;
@@ -720,7 +721,7 @@ const Combat = (() => {
       if (key !== S.gunKey) { if (S.gunKey) MP.sendGun(S.gunKey, false); if (key) MP.sendGun(key, true); S.gunKey = key; }
       if (v) netGuns(h, F);
     }
-    for (const o of F.vessels) if (o.ai && o.aiFire && !o.dead && o.control) for (const p of o.parts) if (p.def.weapon && p.def.weapon.kind === 'gun') fireGun(o, p, h, true, F);
+    for (const o of F.vessels) if (o.ai && o.aiFire && !o.dead && o.control) for (const p of o.parts) if (p.def.weapon && p.def.weapon.kind === 'gun') fireGun(o, p, h, !o.ai.ally, F); // ([C3] a carrier's AI aircraft's rounds are ours)
     if (v && v.parts.length && !F.destroyed && v.turrets !== 0) {
       let n = 0;
       for (const p of v.parts) if (p.def.weapon && p.def.weapon.kind === 'turret') { n++; turretStep(v, p, h, F); }
@@ -753,7 +754,7 @@ const Combat = (() => {
       if (p.def.cuas && p.gunOn) { Drone.netFire(g, p, h, F); continue; } // (the big update: an anti-drone gun or laser at work, for show)
       const w = p.def.weapon;
       if (!w || !(p.ammo > 0)) continue;
-      if (w.kind === 'gun' && P.gun && P.gun[p.type]) fireGun(g, p, h, foe, F, true);
+      if (w.kind === 'gun' && (g.craft >= 4 ? p.gunOn : P.gun && P.gun[p.type])) fireGun(g, p, h, foe, F, true); // ([C5] their carrier's AI aircraft (c 4-11): each gun as its owner's part state says, not their gun key)
       else if (w.kind === 'turret' && p.gunOn) turretFire(g, p, h, F, foe, true);
       else if (w.kind === 'agun' && p.gunOn) Aim.netFire(g, p, h, F, foe); // (an aimed automatic gun, along its aim as we see it)
     }
@@ -1483,6 +1484,9 @@ const Combat = (() => {
     S.sea = F.vessels.some((o) => o.hydro);
     if (S.sea) Ship.frame(F, dt); // (mooring, collisions, flooding, fires, damage control, fate, the AI: ship.js)
     else if (typeof Ship !== 'undefined' && Ship.D.length) Ship.D.length = 0; // [WP6] (no ship afloat: no moving decks)
+    // [C2] (the carriers update: a carrier's flight deck in play, or her plane: shut while no ship is afloat)
+    S.cv = S.sea && typeof Carrier !== 'undefined' && F.vessels.some((o) => (o.sh && o.sh.cv) || (o.carrier && o.carrier.sh && o.carrier.sh.cv));
+    if (S.cv) Carrier.frame(F, dt);
     if (!S.sea && typeof Ship !== 'undefined' && Ship.aiOn) Ship.aiFrame(F, dt); // [WP10] (no ship afloat, the Naval Range's bar, ships or aircraft still out: its checks put them away)
     S.pd = F.vessels.some((o) => !!o.ciws && o.ciws.length > 0 && !o.dead); // ([WP9] a close-in gun aboard anything: ship.js fires it)
     if (S.pd && typeof Ship !== 'undefined') Ship.ciwsStep(F, dt);
@@ -1519,7 +1523,7 @@ const Combat = (() => {
       }
       // enemy fighters in hostile mode: two at a time
       if (hostile() && !F.destroyed) {
-        const alive = F.vessels.filter((o) => isFighter(o) && !o.ai.strike && !o.ai.down && o.control && !o.dead); // ([WP10] the Naval Range's strike aircraft aren't this range's: its own two still come)
+        const alive = F.vessels.filter((o) => isFighter(o) && !o.ai.strike && !o.ai.wing && !o.ai.down && o.control && !o.dead); // ([WP10] the Naval Range's strike aircraft aren't this range's: its own two still come; [C4] nor an enemy carrier's aircraft)
         S.fighterT -= dt;
         if (alive.length < 2 && S.fighterT <= 0 && (v.kind === 'tank' ? flying : !v.landed && !(v.kind === 'drone' && v.carrier))) { // (a tank's own bay drone is the tank's: no jets for it, review P5-MODES-2)
           const b = spawnFighter(F); S.fighterT = 45;
@@ -1529,14 +1533,14 @@ const Combat = (() => {
     }
     for (const t of S.targets) if (!t.alive && t.fv) fallTarget(t, dt, F); // (drones shot down fall: the range's and the Tank Range's)
     for (const o of F.vessels) if (o.ai && !o.dead) {
-      if (o.ai.ground || o.ai.drone || o.ai.sea || o.ai.strike) continue; // (the ground AI: groundai.js runs it, and says when it goes; an AI drone is drone.js's, never flyFighter's; [WP9] the computer's ships ship.js's, never flown as bandits nor cleared with them; [WP10] the Naval Range's strike aircraft too: ship.js flies them)
+      if (o.ai.ground || o.ai.drone || o.ai.sea || o.ai.strike || o.ai.wing) continue; // (the ground AI: groundai.js runs it, and says when it goes; an AI drone is drone.js's, never flyFighter's; [WP9] the computer's ships ship.js's, never flown as bandits nor cleared with them; [WP10] the Naval Range's strike aircraft too: ship.js flies them; [C3] a carrier's air wing carrier.js's, never cleared as bandits)
       if (o.control && !o.ai.down) flyFighter(o, F, dt);
       if (!o.control && !o.ai.down) aiDown(o, F);
       if (!hostile() || !near) o.dead = true;
     }
     // the ground update: the Tank Range and the Practice Battle (groundai.js); repairs, fires and crews taking another's
     // seat, and radars, for the player's ground vehicle and the ground AI's
-    if (v.gv || v.kind === 'tank' || S.gai || GroundAI.battle || GroundAI.shown || v.carrier) GroundAI.frame(F, dt); // (shown: its bar still up from a flight before; carrier: a drone flown from a tank's bay)
+    if (v.gv || v.kind === 'tank' || S.gai || GroundAI.battle || GroundAI.shown || (v.carrier && v.kind === 'drone')) GroundAI.frame(F, dt); // (shown: its bar still up from a flight before; carrier: a drone flown from a tank's bay)
     if (v.gv) { Armour.repairStep(v, dt, F); Aim.radarStep(v, F, dt); }
     const C = v.carrier; // (the big update: a tank parked while its drone flies: its crew mends and its radars look on)
     if (C && C.gv && !C.dead && !C.wreck) { Armour.repairStep(C, dt, F); Aim.radarStep(C, F, dt); }
@@ -1605,7 +1609,7 @@ const Combat = (() => {
   function reset(F) {
     S.shots = []; S.flares = []; S.targets = []; S.spawned = false; S.lock = S.cand = null; S.lockT = 0; S.warn = S.warnR = false; S.threats = []; S.rwr = 0; S.fighterT = 20; S.wasFiring = false;
     S.cmAt = -9; S.gunKey = null; S.lockPid = 0; // (the other players' missile copies and flares went with shots and flares)
-    S.smoke = []; S.gai = 0; S.rip = null; S.dr = false; S.sea = false; S.pd = false;
+    S.smoke = []; S.gai = 0; S.rip = null; S.dr = false; S.sea = false; S.pd = false; S.cv = false;
     // a new flight stands the props it knocked over up again (not a respawn in a battle, which keeps the field as it is,
     // nor any flight in a room: there the room's set rules, and a new battle stands them up, mp.js)
     if (typeof Props !== 'undefined' && Props.crushed && !(F && F.spawnOpts && Array.isArray(F.spawnOpts.keep) && F.spawnOpts.keep.length) && !mpOn()) Props.reset();

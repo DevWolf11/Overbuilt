@@ -127,10 +127,10 @@ const SHIP = {
   CAM: { near: 0.8, sea: 0.3, rim: 0.75, ease: 1.5, fit: 0.85 }, // [WP12] the bridge view's eye at least `near` m over any of her own parts it would be in, and `sea` m over the wave at it; a hole's scorch drawn out to `rim` of its half-size (held to her plating by it); the aim camera eased into the follow camera over `ease` s when she is lost; the follow camera far enough back that her farther end seen broadside lies at most `fit` of the way from the screen's middle to its side (a phone in portrait: her bow and stern on it from any bearing)
   // ---- the builder (§11.3) [WP4]: the still-water float, top speed, tap placement and the warnings
   BUILD: { tol: 2e-4, iters: 8, dA: 0.003, dGM: 0.02, gmLow: 0.3, heel: 2, trim: 1, free: 0.25, capsize: 60,
-           vMax: 40, vStep: 0.25, turn: [4.5, 0.25, 1.2, 10], steerA: 1.5, inM: 0.03, step: 0.25, pair: 0.4, wash: 0.05, dry: 0.5 },
+           vMax: 40, vStep: 0.25, turn: [4.5, 0.25, 1.2, 10], turnC: 3.3, steerA: 1.5, inM: 0.03, step: 0.25, pair: 0.4, wash: 0.05, dry: 0.5 },
   //   (the float found to tol m of CB under CG in at most iters Newton steps, dA rad apart for the slopes; GM from ±dGM rad of
   //   heel; warnings: GM under gmLow m, a list past heel°, a trim past trim°, the deck within free m of the water, capsized past
-  //   capsize°; top speed searched to vMax m/s in vStep steps; turning ≈ turn[0]·L·(turn[1] + turn[2]·A_lat/(A_rudder·turn[3]))
+  //   capsize°; top speed searched to vMax m/s in vStep steps; turning ≈ turn[0]·L·(turn[1] + turn[2]·A_lat/(A_rudder·turn[3])), a carrier hull's turnC·L
   //   with steerA m² of rudder for each steering thruster; tap placement: inM m inside the skin, candidates every step m, a
   //   pair of screws pair × the hull's half-beam apart, a rudder wash m behind its screw; a screw or rudder under dry of its
   //   depth in water is out of it)
@@ -181,7 +181,12 @@ const SHIP = {
     // controller calls her place to it every `call` s until it sees her. A Practice ship comes back only where nothing
     // lies within `clear` m. The time warp is held at 1× while a Hostile wave's ship is within warpR m of her or sees her
     // within its weapons' reach, or a strike aircraft is within strikeR m
-    spawn: [6500, 10500], margin: 1200, near: 1.25, detour: 1.8, call: 30, clear: 200, warpR: 4000, strikeR: 12000 },
+    spawn: [6500, 10500], margin: 1200, near: 1.25, detour: 1.8, call: 30, clear: 200, warpR: 4000, strikeR: 12000,
+    // [C4] an enemy carrier group with wave `from` (beside its ships, never one of them: the waves come on as before), and
+    // with every `every`th wave after once she is gone; the groups in turn (`groups`: the carrier, then her escorts in
+    // column astern), `d` m out (the first of these with open water and a way to her), the range's controller calling her
+    // place to the carrier every `call` s (her strikes' target: CARRIER.FOE)
+    cv: { from: 4, every: 3, groups: [['kusnetsoff', 'arley'], ['nimits', 'arley', 'olivar']], d: [24000, 20000, 16000] } },
   STRIKE: { alt: 300, low: 60, lowR: 3000, rel: 800, every: 180, max: 2, v: 210, err: [55, 30] }, // strike aircraft: run in at alt m, low for the last lowR m, release at rel m; one every `every` s, at most max; [WP10] its run at v m/s (the bombs' fall from low at v carries them about rel m); [WP10 review] one bomb a pass, let go off by about err m along its run (worst..best: the wave's skill)
   // [WP10 review] the sea round the Naval Range for the computer's ships' ways: depths on a `cell` m lattice over (e, z)
   // from (e0, z0), w × h cells, `slice` looked up a frame; a cell deeper than `deep` m is open water (dearer beside the shallows)
@@ -263,6 +268,7 @@ const Ship = (() => {
   // and the helm's state, the frame and the water under her, and the last step's per-ring results.
   function groups(v) {
     const was = v.sh, hulls = [], rings = [], comps = [], thrust = [], foils = [], rudders = [], engines = [], decks = [];
+    let cv = false;
     for (const p of v.parts) {
       const d = p.def;
       if (d.shull) hulls.push(p);
@@ -271,6 +277,7 @@ const Ship = (() => {
       if (d.steer || (d.jet && d.jet.steer)) rudders.push(p); // (an outboard turns whole, a waterjet's nozzle turns)
       if (d.engine) engines.push(p);
       if (d.deck) decks.push(p);
+      if (!cv && (d.catapult || d.arrest || d.skiJump || d.airGroup || d.acLift || (d.deck && d.deck.fly))) cv = true; // [C1] (a carrier's flight deck: carrier.js groups it)
     }
     let big = null; // (the longest hull part: its axes are the hull's)
     for (const p of hulls) {
@@ -371,6 +378,7 @@ const Ship = (() => {
       if (X < bb.x0) bb.x0 = X; if (X > bb.x1) bb.x1 = X; if (Y < bb.y0) bb.y0 = Y; if (Y > bb.y1) bb.y1 = Y; if (Z < bb.z0) bb.z0 = Z; if (Z > bb.z1) bb.z1 = Z;
     }
     if (v.afloat === undefined) { v.afloat = false; v.moored = false; v.heel = 0; v.trim = 0; v.draft = 0; }
+    if (cv && typeof Carrier !== 'undefined') Carrier.groups(v); // [C1] (v.sh.cv: her flight deck; an old ship has none and never calls)
     return v.sh;
   }
 
@@ -1432,7 +1440,9 @@ const Ship = (() => {
       const S = v.sh;
       if (!S || v.dead || !S.decks.length) continue;
       if (!S.dk) S.dk = S.decks.flatMap((p) => { const o = partPt(p, 0, 0), a = partPt(p, 1, 0), u = partPt(p, 0, 1), d = p.def.deck;
-        return partZs(p).map((z) => ({ v, p, hl: d.hl || p.def.w / 2, hw: d.hw || partDepth(p) / 2, top: p.def.h / 2, x: o.x, y: o.y, z, ex: { x: a.x - o.x, y: a.y - o.y }, ey: { x: u.x - o.x, y: u.y - o.y } })); });
+        return partZs(p).map((z) => { const D = { v, p, hl: d.hl || p.def.w / 2, hw: d.hw || partDepth(p) / 2, top: p.def.h / 2, x: o.x, y: o.y, z, ex: { x: a.x - o.x, y: a.y - o.y }, ey: { x: u.x - o.x, y: u.y - o.y } };
+          if (d.fly) { D.fly = true; D.ramp = d.ramp || null; } // [C2] (a carrier's flight deck: wheels roll on it; a ski jump's ramp rises along it)
+          return D; }); });
       for (const D of S.dk) if (!D.p.broken && v.byId.has(D.p.id)) DECKS.push(D);
     }
   }
@@ -1470,23 +1480,33 @@ const Ship = (() => {
       const s = D.v;
       if (s === v || s.dead || s.body !== v.body || (v.sh && s.remote) || !near(s, v)) continue; // ([WP11] a ship meets another player's ship by her hull only (bump), never riding her decks: a ghost's deck moves as its owner's word says, and a forged one would lift and throw her)
       const up = deckUp(D, _dU);
-      const probe = (k, rad) => {
+      const probe = (k, rad, wheel) => {
         const o = qrot(q, k.x - c.x, k.y - c.y, k.z - cz, v3());
         if (rad) { o.x -= up.x * rad; o.y -= up.y * rad; o.z -= up.z * rad; }
         _dO.x = v.x + o.x; _dO.y = v.y + o.y; _dO.z = v.z + o.z;
         localOf(s, _dO, _dL);
         const ex = _dL.x - D.x, ey = _dL.y - D.y, lx = ex * D.ex.x + ey * D.ex.y, ly = ex * D.ey.x + ey * D.ey.y, lz = _dL.z - D.z;
         if (Math.abs(lx) > D.hl || Math.abs(lz) > D.hw) return;
-        const pen = D.top - ly;
+        const pen = (D.ramp ? rampTop(D, lx) : D.top) - ly;
         if (pen <= 0 || pen > SHIP.DECK_BAND) return;
         // (a wheel on a deck is chocked: it holds as a skid does, 0.9 of grip, so a craft set down on a deck rolling about
-        // the swell stays where it was put)
-        contacts.push({ p: k.p, k, r: o, pen, n: v3(up.x, up.y, up.z), wheel: false, side: false, float: !!k.p.def.float, water: false, deck: D, P: v3(_dO.x, _dO.y, _dO.z) });
+        // the swell stays where it was put; [C2] on a carrier's flight deck (D.fly) it rolls, relative to her, as on a
+        // runway: a plane lands and takes off on it. A ski jump's ramp pushes along its slope's normal)
+        const fly = !!D.fly && !!wheel, n = D.ramp ? rampNormal(D, lx, up) : v3(up.x, up.y, up.z);
+        contacts.push({ p: k.p, k, r: o, pen, n, wheel: fly, side: false, float: !!k.p.def.float, water: false, deck: D, P: v3(_dO.x, _dO.y, _dO.z) });
         v._deckHit = D;
+        if (D.fly) { v._flyDeck = D; if (v._hookN !== v.parts.length) { v._hookN = v.parts.length; const h = v.parts.find((x) => x.def.hook); v._hook = h ? h.def.hook.k : 0; } } // [C2] (carrier.js's trap reads it; vessel.js's crash limit the hook's)
       };
       for (const k of v.hull) probe(k, 0);
-      for (const k of v.wheelPts) if (!(k.retract && v.gearUp)) probe(k, k.r);
+      for (const k of v.wheelPts) if (!(k.retract && v.gearUp)) probe(k, k.r, true);
     }
+  }
+  // [C2] a ski jump's ramp (def.deck.ramp): its top (part-local y) at lx along it, the art's curve (cvRampPts: the foot
+  // level with the slabs, rising as the square of the way along to the box's top), and its surface's normal (world)
+  function rampTop(D, lx) { const d = D.p.def, foot = Math.min(1.2, d.h * 0.3), u = clamp((lx + d.w / 2) / d.w, 0, 1); return -d.h / 2 + foot + (d.h - foot) * u * u; }
+  function rampNormal(D, lx, up) {
+    const d = D.p.def, foot = Math.min(1.2, d.h * 0.3), u = clamp((lx + d.w / 2) / d.w, 0, 1), sl = (2 * (d.h - foot) * u) / d.w, ex = qrot(D.v.q, D.ex.x, D.ex.y, 0, v3());
+    return norm3(v3(up.x - ex.x * sl, up.y - ex.y * sl, up.z - ex.z * sl));
   }
   // a deck contact's velocity made relative to the deck (the solver's: after pointVel)
   function deckRel(k, vp) { deckVel(k.deck, k.P, _dV); vp.x -= _dV.x; vp.y -= _dV.y; vp.z -= _dV.z; return vp; }
@@ -1509,7 +1529,7 @@ const Ship = (() => {
     }
   }
   function tiltOk(D) { const s = D.v, up = deckUp(D, _dU), r = Math.hypot(s.x, s.y, s.z) || 1; return (up.x * s.x + up.y * s.y + up.z * s.z) / r > Math.cos((SHIP.LASH.tilt * Math.PI) / 180); }
-  function lash(v, D) {
+  function lash(v, D) { // ([C2] carrier.js lashes a helicopter it spots on her deck at once)
     const s = D.v;
     v.lash = { s, p: D.p, D, q: qmul(qconj(s.q), v.q), X: localOf(s, v, v3()), thr: v.throttle || 0 };
     v._lashT = 0; v.landed = true;
@@ -1859,7 +1879,7 @@ const Ship = (() => {
   }
   // the hull segments' ends: which meet another of their class section to section (as Ship.groups joins them, within 2
   // cm in x, y and z: segments that meet touch, so they are adjacent too), each end's kind, fore and aft in part space
-  const CLS = ['S', 'M', 'L', 'X'];
+  const CLS = ['S', 'M', 'L', 'X', 'C']; // ([C1] a carrier's after a destroyer's)
   function hullEnds(parts) {
     const E = [];
     for (const p of parts) {
@@ -1901,6 +1921,7 @@ const Ship = (() => {
     st.top = H.hull && !H.sinks ? topSpeed(M, H, Pr, fA, foilsOf(parts, M, H)) : 0;
     const Ar = rud.reduce((s, p) => s + p.def.foil.area * partZs(p).length, 0) + BD.steerA * steer.length, T = BD.turn;
     st.turn = Ar > 0 && H.Lwl > 0 && !H.sinks ? T[0] * H.Lwl * (T[1] + (T[2] * H.Lwl * H.T) / (Ar * T[3])) : 0;
+    if (st.turn && parts.some((p) => p.def.shull && p.def.shull.cls === 'C')) st.turn = BD.turnC * H.Lwl; // [C2] (a carrier's hull: the fit above is a destroyer's and down; hers in flight is about 3.3 lengths, ~1 km at 30 kn: carrier.test.js's trials)
     return st;
   }
 
@@ -1924,6 +1945,14 @@ const Ship = (() => {
     const w = d.weapon || {}, f = d.foil;
     if (d.shull) { const en = d.shull.ends || {}; return en.aft === 'joint' || en.fore === 'joint' ? 'segment' : 'onePiece'; }
     if (isRing(d)) return 'gunRing';
+    // [C1] a carrier's: the island, the Hangar Deck, the catapult, the wires, the ski jump, a lift, a slab of flight deck
+    if (d.island) return 'island';
+    if (d.airGroup) return 'hangarDeck';
+    if (d.catapult) return 'catapult';
+    if (d.arrest) return 'wires';
+    if (d.skiJump || (d.deck && d.deck.ramp)) return 'skiJump';
+    if (d.acLift) return 'lift';
+    if (d.deck && d.deck.fly) return 'flyDeck';
     if (d.deck) return 'pad';
     if (w.vls) return 'vls';
     if (d.ciws) return 'ciws';
@@ -2069,9 +2098,73 @@ const Ship = (() => {
     }
     if (def.place === 'front' || def.place === 'top' || def.place === 'flank') return null; // (a gun house aboard: tankSpot)
 
-    const onHull = ['deck', 'super', 'mast', 'inside', 'stern', 'bow', 'edge', 'keel'].includes(def.place) || role === 'gunRing' || role === 'torpDecoy';
+    const onHull = ['deck', 'super', 'mast', 'inside', 'stern', 'bow', 'edge', 'keel', 'fdeck'].includes(def.place) || role === 'gunRing' || role === 'torpDecoy';
     if (!onHull) return null;
     if (!hulls.length) return first;
+
+    // ---- [C1] a carrier's flight deck (CARRIERS.md §2.2): its slabs end to end along her top from the stern (on the deck's
+    // highest point under each), sponsons hung over her side level with them (port first), the catapults at the bow on the
+    // slabs (on the centre line, a second 12 m to starboard), the wires aft on the port lane, the ski jump at the bow end of
+    // the deck, lifts at the deck's edge (starboard first), the island at the starboard edge a little aft of amidships (on
+    // the slabs), a Hangar Deck high inside her (just under her deck), amidships
+    if (['flyDeck', 'catapult', 'wires', 'skiJump', 'lift', 'island', 'hangarDeck'].includes(role)) {
+      const hb = hulls.reduce((m, p) => Math.max(m, Math.abs(partZ(p)) + shullOf(p.def).rings.reduce((s, r) => Math.max(s, r.bd), 0)), 0);
+      const slabs = parts.filter((p) => p.def.deck && p.def.deck.fly && !p.def.deck.ramp);
+      const slabAt = (s, z) => { // the highest slab over (s, z)
+        let best = null;
+        for (const p of slabs) if (Math.abs(s - p.x) <= p.def.w / 2 + 1e-6 && Math.abs(z - partZ(p)) <= partDepth(p) / 2 + 1e-6 && (!best || partRect(p).t > partRect(best).t)) best = p;
+        return best;
+      };
+      const onSlabs = (x, z) => { // on the slabs all along it at z: its bottom on the highest of them
+        let top = -Infinity, host = null;
+        for (const s of samples(x - w / 2, x + w / 2)) { const q = slabAt(s, z); if (!q) return null; top = Math.max(top, partRect(q).t); if (!host || Math.abs(q.x - x) < Math.abs(host.x - x)) host = q; }
+        return pose(x, top + h / 2, z, host);
+      };
+      const edgePose = (x, z) => { // over her side, its inboard edge on her straight side, level with the slabs (else on her deck's level)
+        let bot = -Infinity, host = null;
+        for (const s of samples(x - w / 2, x + w / 2)) {
+          const d = deckAt(s);
+          if (!Number.isFinite(d) || beamAt(s) < hb - 0.5) return null;
+          const q = slabAt(s, Math.sign(z) * (hb - 0.5));
+          bot = Math.max(bot, q ? partRect(q).b : d);
+          if (q && (!host || Math.abs(q.x - x) < Math.abs(host.x - x))) host = q;
+        }
+        return pose(x, bot + h / 2, z, host || over(x)[0]);
+      };
+      if (role === 'flyDeck') {
+        const xs = up(X0 + w / 2, X1 - w / 2);
+        if (dep >= hb) return scan(xs, [0], deckPose) || room; // (a slab across her: from the stern forward)
+        const zs = pairs(-(hb + dep / 2)); // (a sponson: along her port side from aft, then her starboard)
+        return scan(xs, [zs[0]], edgePose) || (zs.length > 1 ? scan(xs, zs.slice(1), edgePose) : null) || room;
+      }
+      if (role === 'catapult' || role === 'wires' || role === 'island') {
+        if (!slabs.length) return { why: `Lay the Flight Deck first (Flight deck): the ${def.name} goes on it.` };
+        if (role === 'catapult') return scan(down(X1 - w / 2, X0 + w / 2), at.sym ? [12] : [0, 12], onSlabs) || room;
+        if (role === 'wires') { // (aft, on the angled lane: its port edge on the port sponson's, else on the centre line)
+          const port = slabs.filter((p) => partZ(p) + partDepth(p) / 2 < -hb + 1), z = port.length ? Math.min(...port.map((p) => partZ(p) - partDepth(p) / 2)) + dep / 2 : 0;
+          return scan(up(X0 + w / 2, X1 - w / 2), [z], onSlabs) || room;
+        }
+        return scan(near(mid - 0.1 * L, X0 + w / 2, X1 - w / 2), [Math.max(0, hb - dep / 2)], onSlabs) || room;
+      }
+      if (role === 'skiJump') { // (just ahead of the slabs, its foot on their front edge, if it fits on her; else the foremost clear deck)
+        const f = slabs.length ? Math.max(...slabs.map((p) => p.x + p.def.w / 2)) : null;
+        return (f != null && f + w <= X1 + 1e-6 && scan([f + w / 2], [0], deckPose)) || scan(down(X1 - w / 2, X0 + w / 2), [0], deckPose) || room;
+      }
+      if (role === 'lift') return scan(near(xt, X0 + w / 2, X1 - w / 2), pairs(hb + dep / 2), edgePose) || room;
+      // the Hangar Deck: its top just under her deck (0.5 m), its box inside the hull all along it
+      const m = BD.inM;
+      return scan(near(mid, X0 + w / 2 + m, X1 - w / 2 - m), [0], (x) => {
+        let y1 = Infinity;
+        const ss = samples(x - w / 2, x + w / 2);
+        for (const s of ss) { const d = deckAt(s); if (!Number.isFinite(d)) return null; y1 = Math.min(y1, d - 0.5); }
+        const y0 = y1 - h;
+        for (const s of ss) {
+          const G = over(s)[0], S = G.def.shull, P = shullPoly(shullSec(S.st, s - G.x), S.wl);
+          if (!(halfAt(P, y0 - G.y) >= dep / 2 + m - 1e-9) || !(halfAt(P, y1 - G.y) >= dep / 2 + m - 1e-9)) return null;
+        }
+        return pose(x, (y0 + y1) / 2, 0, over(x)[0]);
+      }) || room;
+    }
 
     // ---- the deck
     // a gun ring: the foremost clear spot on the centre line ahead of the superstructure, then the aftmost behind it
@@ -2347,13 +2440,23 @@ const Ship = (() => {
     // ---- red
     if (has((d) => d.weapon && d.weapon.kind === 'torp') && !has((d) => d.hull) && !has((d) => d.wing)) warn.push('Torpedo tubes need water under them: put them on a ship (or a plane, to drop them).');
     if (has((d) => d.weapon && d.weapon.vls) && !has((d) => d.trackRadar)) warn.push('The vertical launcher\'s missiles need a Fire-Control Radar aboard.');
-    for (const pad of all((d) => d.deck)) {
+    for (const pad of all((d) => d.deck && !d.deck.fly)) { // ([C1] a flight deck has catapults, wires and an island on it)
       const R = partRect(pad), hz = partZ(pad), hd = partDepth(pad) / 2;
       const on = ps.some((q) => q !== pad && pad.att !== q.id && !q.def.shull && (() => {
         const Q = partRect(q), qd = partDepth(q) / 2;
         return spanOverlap(Q.l, Q.r, R.l, R.r) > 0.02 && Q.t > R.t + 0.02 && Q.b < R.t + 4 && partZs(q).some((z) => spanOverlap(z - qd, z + qd, hz - hd, hz + hd) > 0.02);
       })());
       if (on) { warn.push('Something stands on the helicopter deck: a helicopter can\'t land there. Clear it.'); break; }
+    }
+    // [C1] a carrier's (any design with a Hangar Deck, catapult or wires aboard)
+    const hangars = all((d) => d.airGroup), cats = all((d) => d.catapult), fly = all((d) => d.deck && d.deck.fly && !d.deck.ramp);
+    if (hangars.length || cats.length || has((d) => d.arrest || d.skiJump)) {
+      if (hangars.length && !cats.length && !has((d) => d.skiJump)) warn.push('No catapult or ski jump: only helicopters can take off from her.');
+      if (hangars.length && !has((d) => d.arrest)) warn.push('No arresting wires: planes can\'t land back.');
+      const island = all((d) => d.island);
+      if (island.some((q) => cats.some((c) => { const I = partRect(q), C = partRect(c); return spanOverlap(I.l, I.r, C.l, C.r) > 0.02 && Math.abs(partZ(q) - partZ(c)) < partDepth(q) / 2 + 6; }))) warn.push('The island stands in the catapult\'s lane: move it to the deck\'s edge.');
+      if (hangars.some((g) => !fly.some((f) => { const G = partRect(g), F = partRect(f); return spanOverlap(G.l, G.r, F.l, F.r) > 0.02 && F.b >= G.t - 0.05; }))) warn.push('A Hangar Deck with no flight deck over it: lay Flight Deck slabs on her above it.');
+      if (hangars.length && has((d) => d.dock)) warn.push('Drone bays and a Hangar Deck: U launches aircraft; drones from the AIR pad.');
     }
     const foils = all((d) => d.foil && d.foil.kind === 'foil');
     if (foils.length) {
@@ -2442,6 +2545,12 @@ const Ship = (() => {
       else out.push(R.sea || R.low ? `sees ships ${kmTxt(R.range)} (the horizon permitting)` : `sees aircraft ${kmTxt(R.range)}`);
       return out;
     }
+    if (d.airGroup) { const A = d.airGroup; out.push(`${A.n} aircraft`, `up to ${A.span} m across, ${A.len} m long, ${tTxt(A.kg / 1000)} t`, `each ready again in ${A.turn} s`); return out; } // [C1]
+    if (d.catapult) { out.push(`throws a plane at ${d.catapult.v} m/s over her speed`, `${d.catapult.len} m of track`, `one launch every ${d.catapult.cycle} s`); return out; }
+    if (d.arrest) { out.push(`${d.arrest.n} wires`, `stops a plane in about ${d.arrest.run} m`); return out; }
+    if (d.skiJump) { out.push(`a ${d.skiJump.ang}° ramp`, `a ${d.skiJump.run} m run under the plane's own power`); return out; }
+    if (d.acLift) { out.push('brings aircraft up from the hangar', 'planes stand on it'); return out; }
+    if (d.deck && d.deck.fly) { out.push('planes land and roll on it', `${d.w} × ${d.depth || d.w} m`); return out; }
     if (d.deck) { out.push('a helicopter lands and is lashed', `${d.w} × ${d.depth || d.w} m`); return out; }
     if (d.hangar) { out.push('repairs and rearms a helicopter on the deck'); return out; }
     if (d.funnel) { out.push('her smoke', 'broken: the engines lose 15%'); return out; }
@@ -2477,6 +2586,12 @@ const Ship = (() => {
     if (d.decoy && d.decoy.torp) return `${d.decoy.ammo} decoys`;
     if (w.kind === 'tgun') return `${Math.round(60 / w.reload)}/min`;
     if (d.searchRadar || d.trackRadar) return `${kmTxt((d.searchRadar || d.trackRadar).range)}`;
+    if (d.airGroup) return `${d.airGroup.n} aircraft`; // [C1]
+    if (d.catapult) return `+${d.catapult.v} m/s`;
+    if (d.arrest) return `${d.arrest.n} wires`;
+    if (d.skiJump) return `${d.skiJump.ang}° ramp`;
+    if (d.acLift) return 'lift';
+    if (d.deck && d.deck.fly) return 'flight deck';
     if (d.deck) return 'helicopters';
     if (d.hangar) return 'repairs';
     if (d.funnel) return 'smoke';
@@ -3710,7 +3825,7 @@ const Ship = (() => {
   }
   function foe(a, o) {
     if (!a || !o || a === o || o.dead || o.isDebris || o.fate || o.hulk != null || a.carrier === o || o.carrier === a) return false;
-    if (o.remote) return !a.ai && typeof MP !== 'undefined' && typeof Net !== 'undefined' && !!MP.enemy && MP.enemy(Net.me, o.remote);
+    if (o.remote) return (!a.ai || (!!a.ai.wing && !!a.carrier && !a.carrier.ai && !a.carrier.remote)) && typeof MP !== 'undefined' && typeof Net !== 'undefined' && !!MP.enemy && MP.enemy(Net.me, o.remote); // ([C5] our carrier's AI aircraft fight the room's enemies too)
     if (a.remote) return false;
     if (!a.ai && !o.ai) return true; // (a stand-in target: two local craft, neither the computer's)
     return teamOf(a) !== teamOf(o);
@@ -5617,6 +5732,7 @@ const Ship = (() => {
       torp: null, retreat: false, smokeAt: -9, avoid: null, want: null, telAt: -9, loop: o.loop || null, wp: 0, wave: o.wave || 0, slot: o.slot || 0, lead: o.lead || null, course: o.course || null,
       path: null, pathAt: -99, pi: 0, wayTo: null, away: null, awayAt: -99, stuckT: 0, backUntil: -9, burstAt: -99 }; // ([WP10 review] her way by sea, a retreat's open water, aground or pinned, her automatic guns' bursts)
     if (v.ai.loop) { const L = v.ai.loop; v.ai.wp = Number.isFinite(L.wp) ? L.wp : 0; }
+    if (v.sh.cv && typeof Carrier !== 'undefined') v.airChoice = Carrier.cleanAir(T.t.air, v.parts); // [C4] (a computer's carrier: her template's air wing)
     ciwsOn(v, v.ai.role === 'fight'); // ([WP10 review] a Practice target's close-in gun stays off: they never fire)
     if (T.top == null) T.top = topOf(v, _ot).h; // (her masthead over the water: how far off a wave comes, beyond the horizon)
     F.vessels.push(v);
@@ -5773,6 +5889,7 @@ const Ship = (() => {
     helm(v, F, now);
     if (a.down) return; // [WP10b] (a battle's ship given up adrift: her helm put her out of action)
     weapons(v, F, now);
+    if (S.cv && typeof Carrier !== 'undefined') Carrier.aiThink(F, v); // [C4] (a computer's carrier: her air wing's orders)
   }
   // round her loop's waypoints (16 to a lap) at its speed, the next one when within a quarter of the loop's radius
   const LOOPN = 16;
@@ -6255,6 +6372,7 @@ const Ship = (() => {
       hdg = a.away ? seaWay(v, a.away, now) : from ? wrapAngle(bearingTo(v, S, from) + Math.PI) : psi; tel = 4; a.state = 'retreat';
       if (now - a.smokeAt >= 1 && Combat.S.smoke.length < 60) { a.smokeAt = now; smokeAstern(v); }
     } else if (a.nb && battleHelm(v, F, now, psi, T, BH)) { hdg = BH.hdg; tel = BH.tel; // [WP10b] (the Naval Practice battle's orders: a zone held, the column, the side's goal)
+    } else if (S.cv && typeof Carrier !== 'undefined' && cvHelm(v, F, now, T, BH)) { hdg = BH.hdg; tel = BH.tel; // [C4] (a computer's carrier: into the wind for flying, else standing off)
     } else if (T && a.seen) { // (her range: between gunK × her reach, closing at Full (Flank while far off), opening at Full, broadside at Half)
       const P = T.def ? Combat.targetCentre(T) : T, b = bearingTo(v, S, P), d = a.D, R = a.reach;
       if (d > AIC.gunK[1] * R) { hdg = seaWay(v, P, now); tel = d > 1.5 * AIC.gunK[1] * R ? 4 : 3; a.state = 'close'; }
@@ -6292,6 +6410,22 @@ const Ship = (() => {
     // waterjets not at all: an allied Vizby in column, her engines stopped as she closed on her lead, coasted at 7 m/s
     // onto your ship's quarter with her helm hard over and her heading still swinging the other way)
     order(v, hdg, tel, F);
+  }
+  // [C4] a computer's carrier (not in a battle: its orders rule there): into the wind at CARRIER.FOE.ops while she launches
+  // or takes aircraft aboard (Carrier.flyOps); else CARRIER.FOE.stand..far m off the enemy she knows of (the ship she sees,
+  // the range controller's call, where she saw one last within two minutes): opening at Full inside it, closing at Full
+  // past it, Slow ahead into the wind between, as with nothing known. The wind: where the swell comes from
+  const windHdg = () => wrapAngle((SHIP.swellDir + 180) * DEG);
+  function cvHelm(v, F, now, T, o) {
+    const a = v.ai, S = v.sh, K = CARRIER.FOE, wind = windHdg();
+    if (Carrier.flyOps(v)) { o.hdg = wind; o.tel = K.ops; a.state = 'flyops'; return true; }
+    const W = v.cvAI, cue = W && W.cue && !W.cue.dead && !W.cue.fate ? W.cue : null;
+    const P = T && a.seen ? (T.def ? Combat.targetCentre(T) : T) : cue || (a.tLast && now - a.tSeen < 120 ? a.tLast : null);
+    const d = P ? hdist(P, v) : Infinity;
+    if (P && d < K.stand) { along(v, S, bearingTo(v, S, P) + Math.PI, 3000, _ap); o.hdg = seaWay(v, _ap, now); o.tel = 3; a.state = 'open'; }
+    else if (P && d > K.far) { o.hdg = seaWay(v, P, now); o.tel = 3; a.state = 'close'; }
+    else { o.hdg = wind; o.tel = 1; a.state = 'station'; }
+    return true;
   }
   // [WP10b] open water (her draft and 3 m more under her) 300 and 600 m along heading h, in her battle's area
   const OW = v3(), _ow = { e: 0, z: 0 };
@@ -6575,6 +6709,7 @@ const Ship = (() => {
     if (a.nb) { if (a.nb === AIS.B) battleDown(v, F, by); return; } // [WP10b] (a Naval Practice battle's ship: its tickets, the credit, the feed, back later)
     if (!R || !R.mine.has(v)) return;
     if (me) { R.kos++; const A = F.active; if (A) R.best = Math.max(R.best, hdist(A, v)); }
+    if (v === R.cv) say(F, `The enemy carrier ${v.name} is going down: another group comes with a later wave`, 'kill'); // [C4]
     if (R.mode === 'practice') R.dead.push({ key: a.key, role: a.role, loop: a.loop, at: now + RANGE.back });
     else if (R.left.includes(v)) {
       R.left = R.left.filter((o) => o !== v);
@@ -6621,6 +6756,8 @@ const Ship = (() => {
       }
       if (R.mode === 'hostile' && !F.destroyed) {
         if (!R.left.length && now >= R.waveAt) nextWave(F, R);
+        if (R.cv && (R.cv.dead || R.cv.fate || (R.cv.ai && R.cv.ai.down))) { R.cvNext = R.wave + RANGE.cv.every; R.cv = null; } // [C4] (her group gone with her: the next with a later wave)
+        if (!R.cv && R.wave >= R.cvNext && typeof Carrier !== 'undefined') { R.cvNext = cvGroup(F, R) ? Infinity : R.wave + 1; } // (none could come: with the next wave)
         // ([WP10 review] the range's controller calls her place to the wave until one of its ships sees her)
         if (R.left.length && now >= R.callAt) {
           R.callAt = now + RANGE.call;
@@ -6630,6 +6767,7 @@ const Ship = (() => {
             if (c2) for (const o of R.left) if (o.ai && o.ai.course) { o.ai.course = c2; o.ai.wp = 0; }
           }
         }
+        if (R.cv && now >= (R.cvCall ?? 0)) { R.cvCall = now + RANGE.call; const me = F.active && (F.active.carrier || F.active); Carrier.wingOf(R.cv).cue = me && !me.fate && !me.dead ? me : null; } // [C4] (the controller calls her place to the carrier too: her strikes' target)
         R.strikers = R.strikers.filter((o) => !o.dead && o.ai && !o.ai.down && o.control);
         if (R.wave >= 2 && now >= R.strikeAt) {
           R.strikeAt = now + STR.every;
@@ -6689,7 +6827,7 @@ const Ship = (() => {
     if (mpLive() || !F || !F.vessels) return false;
     const N = NR(), now = clockOf(F);
     AIS.rnd = typeof mulberry32 === 'function' ? mulberry32(5150 + ((now * 10) | 0)) : Math.random;
-    const R = (AIS.R = { mode, me: F.active.carrier || F.active, kos: 0, best: 0, wave: 0, waveAt: now + RANGE.first, strikeAt: Infinity, callAt: Infinity, left: [], dead: [], strikers: [], mine: new Set() });
+    const R = (AIS.R = { mode, me: F.active.carrier || F.active, kos: 0, best: 0, wave: 0, waveAt: now + RANGE.first, strikeAt: Infinity, callAt: Infinity, left: [], dead: [], strikers: [], mine: new Set(), cv: null, cvNext: RANGE.cv.from, cvN: 0 }); // ([C4] cv: the enemy carrier out, cvNext: the wave her group comes with)
     AIS.last = null; // ([WP10 review] the last range's tally, kept for the end screen once it is reset: Ship.tally)
     if (mode === 'practice') {
       const h = hulk(F, R);
@@ -6769,12 +6907,39 @@ const Ship = (() => {
     const Lp = R.left[0] ? ezOf(R.left[0], { e: 0, z: 0 }) : { e: e0, z: z0 };
     say(F, `Wave ${n}: ${R.left.length} ship${R.left.length === 1 ? '' : 's'} from the ${compass(P, Lp)}, ${fmt.dist(Math.hypot(Lp.e - P.e, Lp.z - P.z))} off`, 'warn');
   }
+  // [C4] an enemy carrier group (RANGE.cv's next, in turn): out of sight RANGE.cv.d m off where the sea allows (waveSpot,
+  // as a wave's), the carrier first and her escorts in column astern, the wave's skill; hers, not the wave's (R.cv, and
+  // R.mine for the tally): the waves come on without waiting for her
+  function cvGroup(F, R) {
+    const N = NR(), C = RANGE.cv, keys = C.groups[R.cvN++ % C.groups.length], me = F.active && (F.active.carrier || F.active);
+    const P = me ? ezOf(me, { e: N.e, z: 0 }) : { e: N.e, z: 0 }, s = Math.min(0.9, 0.1 + 0.1 * R.wave);
+    let sp = null;
+    for (const d of C.d) if ((sp = waveSpot(P, d))) break;
+    let e0, z0, ue, uz;
+    if (sp) { e0 = sp.e; z0 = sp.z; const w = sp.way[0], l = Math.hypot(w.e - e0, w.z - z0) || 1; ue = (w.e - e0) / l; uz = (w.z - z0) / l; }
+    else { e0 = P.e + C.d[C.d.length - 1]; z0 = P.z; ue = -1; uz = 0; }
+    const yaw = Math.atan2(-uz, ue);
+    let lead = null;
+    keys.forEach((key, i) => {
+      const v = aiSpawn(F, key, { e: e0 - ue * i * AIC.column * 1.5, z: z0 - uz * i * AIC.column * 1.5, yaw }, { role: 'fight', skill: s, wave: R.wave, slot: i, lead });
+      if (!v) return;
+      R.mine.add(v);
+      if (!i) R.cv = v;
+      lead = v;
+    });
+    if (!R.cv) return null;
+    R.cvCall = 0;
+    const L = ezOf(R.cv, { e: 0, z: 0 });
+    say(F, `An enemy carrier group from the ${compass(P, L)}, ${fmt.dist(Math.hypot(L.e - P.e, L.z - P.z))} off: the ${R.cv.name} and ${keys.length - 1} escort${keys.length === 2 ? '' : 's'}. Her aircraft will come for you`, 'warn');
+    return R.cv;
+  }
   // everything the range put out, gone (its ships, wrecks and all, and its strike aircraft); the bar hidden
   function aiReset(F) {
     if (AIS.B) battleReset(F); // [WP10b] (a Naval Practice battle's ships, wrecks and bar too)
     const R = AIS.R;
     for (const v of AIS.ships) if (!R || R.mine.has(v)) v.dead = true;
     if (R) { for (const v of R.mine) if (!(F && v === F.active)) v.dead = true; for (const v of R.strikers) v.dead = true; }
+    if (F && F.vessels) for (const o of F.vessels) if (o.ai && o.ai.wing && o.carrier && o.carrier.ai && o.carrier.dead) { o.dead = true; o.kin = false; } // [C4] (a computer's carrier's aircraft go with her)
     for (const v of AIS.strikers) v.dead = true;
     if (R) AIS.last = { me: R.me, kos: R.kos, best: R.best };
     AIS.ships = AIS.ships.filter((v) => !v.dead); AIS.strikers = []; AIS.R = null; AIS.chkT = 0;
@@ -7016,7 +7181,7 @@ const Ship = (() => {
     const L = stockOf(cash), key = L.find((k) => { const T = aiTpl(k); return !!T && shipFits({ kind: T.kind, parts: T.rows }, cash); }) || L[0] || 'cyclon', T = aiTpl(key);
     const nm = d && d.name ? String(d.name).slice(0, 40) : 'design';
     const why = d && isSea(d.kind) && Array.isArray(d.parts) ? (partsFromDesign(d.parts).some((p) => p.def.hull) ? `Your ${nm} costs more than ${money$(cash)}` : `Your ${nm} has no hull`) : 'Naval practice is for ships';
-    return { design: { name: T.name, kind: T.kind, key, parts: T.rows.map((q) => ({ ...q })) }, why };
+    return { design: { name: T.name, kind: T.kind, key, parts: T.rows.map((q) => ({ ...q })), ...(T.t && T.t.air ? { air: T.t.air } : {}) }, why }; // ([C5] a stock carrier: her template's air wing)
   }
   // what the player may come back in: their saved ships within the money, then the tier's stock ones within it
   function choices(cash) {
@@ -7027,7 +7192,7 @@ const Ship = (() => {
       if (shipFits(des, cash)) out.push({ name: des.name, design: des, cost: designCost(partsFromDesign(d.parts)), saved: true });
     }
     for (const k of stockOf(cash)) {
-      const T = aiTpl(k), des = T && { name: T.name, kind: T.kind, key: k, parts: T.rows };
+      const T = aiTpl(k), des = T && { name: T.name, kind: T.kind, key: k, parts: T.rows, ...(T.t && T.t.air ? { air: T.t.air } : {}) };
       if (des && shipFits(des, cash)) out.push({ name: T.name, design: des, cost: designCost(partsFromDesign(T.rows)) });
     }
     return out;
@@ -7069,10 +7234,10 @@ const Ship = (() => {
   // else (nothing clear: everything crowding the pad) the pad's first
   // ([WP10b] finish2: and her way ahead open, no hull lying stopped on it within NBATTLE.wayL m (a hulk of her side going
   // down off the pad had been right on the way out of one); out of sight first, then the open way, then the least seen)
-  function startSpot(F, B, team, top, anyway, reach = NB.reach) {
+  function startSpot(F, B, team, top, anyway, reach = NB.reach, kind = 'ship') { // ([C5] kind 'carrier': her own rows, further astern)
     let best = null, bs = null;
     for (let i = 0; i < 24; i++) {
-      const P = GroundMode.placement(B.arena, team, i % 12, 'ship');
+      const P = GroundMode.placement(B.arena, team, i % 12, kind);
       if (!P) continue;
       if (i >= 12) { P.e -= Math.cos(P.yaw || 0) * NB.back2; P.z -= Math.sin(P.yaw || 0) * NB.back2; }
       if (!spotClear(F, P.e, P.z, NB.clear, reach)) continue;
@@ -7080,7 +7245,13 @@ const Ship = (() => {
       if (m > 0 && w) return P;
       if (!bs || (m > 0) > bs[0] || ((m > 0) === bs[0] && (w > bs[1] || (w === bs[1] && m > bs[2])))) { bs = [m > 0, w, m]; best = P; }
     }
-    return anyway ? best || GroundMode.placement(B.arena, team, 0, 'ship') : null;
+    return anyway ? best || GroundMode.placement(B.arena, team, 0, kind) : null;
+  }
+  // [C5] where a ship starts in a sea arena: 'carrier' for one with a Hangar Deck (GroundMode.placement's own rows), else
+  // 'ship'. d: a design ({ key } or { parts }) or a stock key
+  function placeKind(d) {
+    const T = typeof d === 'string' ? aiTpl(d) : d && d.key && typeof TEMPLATES !== 'undefined' && hasOwn(TEMPLATES, d.key) ? aiTpl(d.key) : null, rows = T ? T.rows : d && d.parts;
+    return typeof Carrier !== 'undefined' && Array.isArray(rows) && rows.some((q) => { const t = q && (q.type || q[0]); return typeof t === 'string' && hasOwn(PARTS, t) && !!PARTS[t].airGroup; }) ? 'carrier' : 'ship';
   }
   // [WP10b] finish2: no hull lying stopped (given up, adrift, holding, at Stop: avoidShips' `still`) within NBATTLE.wayL m
   // ahead of start P on its heading, within her reach, its own and NBATTLE.gap m of her track
@@ -7098,7 +7269,8 @@ const Ship = (() => {
   // still going down and the player's own last hulk kept (Flight.start's keep), the clock running on
   function bLaunch(F, B, design, P, fresh) {
     const old = meOf(F);
-    const keep = fresh || !F.vessels ? [] : F.vessels.filter((o) => !o.dead && ((o.ai && o.ai.nb === B) || o.wreck || (o.sh && o.fate) || (o.hydroFrom && o.isDebris) || (o === old && F.destroyed && o._nb === B)));
+    const keep = fresh || !F.vessels ? [] : F.vessels.filter((o) => !o.dead && ((o.ai && o.ai.nb === B) || o.wreck || (o.sh && o.fate) || (o.hydroFrom && o.isDebris) || (o === old && F.destroyed && o._nb === B)
+      || (o.ai && o.ai.wing && !o.ai.gone && !o.ai.landed && !!o.carrier && (o.carrier.ai ? o.carrier.ai.nb === B : o.carrier === old)))); // ([C5] a battle carrier's aircraft up fly on, her wing still counting them; yours lost, they divert as ever)
     B.launching = true;
     try { F.start(design, { place: P, keep, time: fresh ? undefined : F.time }); } finally { B.launching = false; }
     if (typeof store !== 'undefined' && store.set) store.set('rss.flight', null); // (a lent ship in a battle that can't be saved: nothing to resume)
@@ -7115,7 +7287,7 @@ const Ship = (() => {
     v.ai.nb = B; v.ai.side = team; v.ai.order = ++B.born; v.spawnAt = clockOf(F); B.all.add(v);
     return v;
   }
-  // Ship.practice(opts): a Naval Practice battle on this device. opts: { money: 45000 | 75000 | 120000, design (the
+  // Ship.practice(opts): a Naval Practice battle on this device. opts: { money: 45000 | 75000 | 120000 | 300000 ([C5] the Fleet), design (the
   // player's; default the blueprint's), seed, F (default Flight) }. False: not now (a room; no map, so no Sound)
   function practice(opts = {}) {
     const F = opts.F || (typeof Flight !== 'undefined' ? Flight : null), ui = typeof UI !== 'undefined';
@@ -7124,18 +7296,19 @@ const Ship = (() => {
     if (typeof App !== 'undefined' && App.afterEarth && Terrain.earthMap && Terrain.earthMap.state === 'loading') { App.afterEarth(() => practice(opts)); return true; }
     const arena = typeof GroundMode !== 'undefined' && GroundMode.pickNaval ? GroundMode.pickNaval(mapReady()) : null;
     if (!arena) { if (ui) UI.toast('Naval practice needs the real map of the Earth (the Shetland Sound is on it): it hasn’t loaded on this device', 'warn'); return false; }
-    const cash = [45000, 75000, 120000].includes(+opts.money) ? +opts.money : 45000;
+    const tiers = typeof NAVAL_STOCK !== 'undefined' ? Object.keys(NAVAL_STOCK).filter((k) => k !== 'fallback').map(Number) : [45000, 75000, 120000]; // ([C4] NAVAL_STOCK's tiers: a new one (the carriers' Fleet, C5) is data alone)
+    const cash = tiers.includes(+opts.money) ? +opts.money : 45000;
     const mine = opts.design || (typeof Builder !== 'undefined' && Builder.serialize ? Builder.serialize() : null), D = navalDesign(cash, mine);
     aiReset(F); // (a range or a battle before it: gone)
     if (typeof App !== 'undefined' && App.showScene) { if (App.scene === 'flight' && F.running && !F.mp) F.stop(); if (typeof store !== 'undefined') store.set('rss.flight', null); App.showScene('flight'); }
     AIS.rnd = typeof mulberry32 === 'function' ? mulberry32(opts.seed != null ? +opts.seed : 9090 + ((Date.now() / 1000) | 0)) : Math.random;
     const B = (AIS.B = { F, arena, obj: GroundMode.init(arena, { tickets: NB.tickets, format: '3v3' }, [3, 3]), money: cash, team: 0, t: 0, kos: 0, caps: 0, lost: 0, over: null, result: null,
       design: D.design, cost: 0, kind: D.design.kind, respawnAt: 0, tickT: 0, ordT: NB.orders, dead: [], oobAt: -Infinity, launching: false, panelT: null, endT: null, born: 0, all: new Set(), meAt: -Infinity }); // (all: every craft it put out)
-    bLaunch(F, B, D.design, GroundMode.placement(arena, B.team, 0, 'ship'), true);
+    bLaunch(F, B, D.design, GroundMode.placement(arena, B.team, 0, placeKind(D.design)), true); // ([C5] a carrier: her own rows)
     if (D.why) say(F, `${D.why}: you take the ${D.design.name}`, 'warn');
     const fit = stockOf(cash).filter((k) => { const T = aiTpl(k); return !!T && shipFits({ kind: T.kind, parts: T.rows }, cash); }), stock = (fit.length ? fit : stockOf(cash)).slice(0, 3), at = (i) => stock[i % stock.length]; // ([WP10b review] the money holds for the computer's ships too: at $45k the tier's $57,200 Osca, never yours to take, stays out)
-    for (let i = 1; i <= 2; i++) bSpawn(F, B, at(i), B.team, GroundMode.placement(arena, B.team, i, 'ship'), i);
-    for (let i = 0; i < 3; i++) bSpawn(F, B, at(i), 1 - B.team, GroundMode.placement(arena, 1 - B.team, i, 'ship'), i);
+    for (let i = 1; i <= 2; i++) bSpawn(F, B, at(i), B.team, GroundMode.placement(arena, B.team, i, placeKind(at(i))), i);
+    for (let i = 0; i < 3; i++) bSpawn(F, B, at(i), 1 - B.team, GroundMode.placement(arena, 1 - B.team, i, placeKind(at(i))), i);
     orders(F, B);
     say(F, `Naval practice in the ${GroundMode.arena(arena).name}: hold the zones at sea · ${NB.tickets} tickets a side`, 'info');
     if (typeof App !== 'undefined' && App.use3D && !App.use3D()) say(F, 'Naval battles need the 3D view: this device can’t show it', 'warn');
@@ -7280,7 +7453,7 @@ const Ship = (() => {
     for (let i = B.dead.length; i--;) {
       const d = B.dead[i];
       if (now < d.at || B.over || !(B.obj.tk[d.team] > 0)) continue;
-      const P = startSpot(F, B, d.team, topFor({ key: d.key }), now - d.due >= NB.wait, reachFor({ key: d.key }));
+      const P = startSpot(F, B, d.team, topFor({ key: d.key }), now - d.due >= NB.wait, reachFor({ key: d.key }), placeKind(d.key));
       if (!P) { d.at = now + 5; continue; }
       B.dead.splice(i, 1);
       const v = bSpawn(F, B, d.key, d.team, P, 0);
@@ -7333,7 +7506,7 @@ const Ship = (() => {
     if (!B || B.F !== F || B.over || !F.destroyed || clockOf(F) < B.respawnAt - 0.3 || !(B.obj.tk[B.team] > 0)) return false;
     const D = navalDesign(B.money, d || B.design);
     if (typeof UI !== 'undefined' && UI.modalOpen) UI.closeModal();
-    bLaunch(F, B, D.design, startSpot(F, B, B.team, topFor(D.design), true, reachFor(D.design)));
+    bLaunch(F, B, D.design, startSpot(F, B, B.team, topFor(D.design), true, reachFor(D.design), placeKind(D.design)));
     say(F, `Back in the fight: ${D.design.name || 'your ship'}`, 'info');
     AIS.barKey = ''; bar(F);
     return true;
@@ -7348,7 +7521,7 @@ const Ship = (() => {
     const n = GroundMode.death(B.obj, B.team, B.cost, false);
     B.lost++;
     say(F, `Back to your start (−${n} tickets)`, 'warn');
-    bLaunch(F, B, B.design, startSpot(F, B, B.team, topFor(B.design), true, reachFor(B.design)));
+    bLaunch(F, B, B.design, startSpot(F, B, B.team, topFor(B.design), true, reachFor(B.design), placeKind(B.design)));
     AIS.barKey = ''; bar(F);
     return true;
   }
@@ -7808,7 +7981,7 @@ const Ship = (() => {
     S,
     // core
     groups, pre, forces, addedMass, floorAt, floorNormal, overWater, launch, seaPlace, drift, stab, impactSea, bump,
-    insideHull, deckContacts, deckRel, deckVel, deckTop, lashStep, unlash, // [WP6]
+    insideHull, deckContacts, deckRel, deckVel, deckTop, lashStep, unlash, lash, rampTop, worldOf, localOf, // [WP6] ([C2] lash, rampTop, worldOf, localOf: carrier.js's)
     setTel, telStep, settle, moor, unmoor, heading,
     // waves
     wave, seaT, setSea, sea, fadeAt, waveUniforms,

@@ -107,6 +107,56 @@ var reachOf = (key) => { const ps = partsFromDesign(templateRows(TEMPLATES[key])
       && !o.pick[0].yours && !o.pick[1].yours && o.pick[2].yours && o.pick[2].name === 'Olivar Perri Frigate', o);
 }
 
+// 2b. [C5] The Fleet ($300k, the carriers update): you take the Nimits, your allies the Kusnetsoff and an Arley, the enemy
+// all three; the carriers start in their own rows 700 m astern of their pads (their islands, 40 m up, are seen 10.3 km
+// over the horizon: the pads are 9.4 km apart), the others at the pads, nobody in sight of the other side; then a minute
+// on (stepped with physicsTick's deck: Carrier.step), the computer's carriers have their air wings up and yours takes orders
+{
+  const o = J(`(() => { fresh(40); var F = world(); const ok = Ship.practice({ F, money: 300000, design: null, seed: 40 });
+    var goD = (F, secs) => { for (let f = 0, N = Math.round(secs * 60); f < N; f++) {
+      for (let i = 0; i < 2; i++) { const L = []; for (const v of F.vessels.slice()) { if (v.remote || v.wreck || v.kin || v.dead || !v.parts.length) continue; if (v.lash) { L.push(v); continue; } if (v.moored && v !== F.active) { Ship.drift(v, 1 / 120, F); continue; } if (near(F, v) || (v.ai && v.ai.wing)) v.physicsStep(1 / 120, F); }
+        for (const v of L) if (!v.dead) Ship.lashStep(v, 1 / 120, F); if (Combat.S.cv) Carrier.step(1 / 120, F); Combat.step(1 / 120, F); F.time += 1 / 120; }
+      Combat.frame(F, 1 / 60); if (f % 6 === 0) F.cleanup(); } };
+    goD(F, 1.5);
+    const me = F.active, A = ships(), cv = (v) => !!(v.sh && v.sh.cv && v.sh.cv.bays.length);
+    const seen = A.map((v) => Ship._ai.seaSeen(v, F).length), meSees = Ship._ai.seaSeen(me, F).length;
+    const start = { me: [me.name, fromPad(me, 0), cv(me), me.afloat], ai: A.map((v) => [v.ai.key, v.ai.side, fromPad(v, v.ai.side), cv(v), v.afloat]), seen, meSees, cost: designCost(me.parts), aiCost: Math.max(...A.map((v) => designCost(v.parts))) };
+    const order = Carrier.order(F, me, 'cap');
+    goD(F, 60);
+    const wing = F.vessels.filter((v) => v.ai && v.ai.wing && !v.dead && !v.ai.gone);
+    return JSON.stringify({ ok, start, order, ours: wing.filter((v) => v.carrier === me).length, allies: wing.filter((v) => v.carrier !== me && v.ai.ally).length, foes: wing.filter((v) => !v.ai.ally).length,
+      lost: F.toasts.filter((m) => / lost$/.test(m)).length, destroyed: F.destroyed }); })()`);
+  const S = o.start;
+  t(`the Fleet ($300k): you take the ${S.me[0]} ($${S.cost}), allies ${S.ai.filter((a) => a[1] === 0).map((a) => a[0]).join(', ')}, enemies ${S.ai.filter((a) => a[1] === 1).map((a) => a[0]).join(', ')}, every ship within the money ($${S.aiCost} the dearest of the computer's)`,
+    o.ok && S.me[0] === 'Nimits Supercarrier' && S.me[2] && S.me[3] && S.ai.filter((a) => a[1] === 0).map((a) => a[0]).join() === 'kusnetsoff,arley' && S.ai.filter((a) => a[1] === 1).map((a) => a[0]).join() === 'nimits,kusnetsoff,arley' && S.cost <= 300000 && S.aiCost <= 300000 && S.ai.every((a) => a[4]), o);
+  t(`...the carriers in their own rows astern (you ${S.me[1]} m from your pad, theirs ${S.ai.filter((a) => a[3]).map((a) => a[2]).join(', ')} m), the Arleys at the pads (${S.ai.filter((a) => !a[3]).map((a) => a[2]).join(', ')} m); nobody in sight of the other side (${S.seen.join(', ')}; you see ${S.meSees})`,
+    S.me[1] >= 650 && S.ai.filter((a) => a[3]).every((a) => a[2] >= 650) && S.ai.filter((a) => !a[3]).every((a) => a[2] <= 300) && S.seen.every((n) => n === 0) && S.meSees === 0, o);
+  t(`...a minute on: your CAP order taken (${o.ours} of yours up, ${o.lost} lost to the enemy's air wing and relieved), the allied carrier's CAP up (${o.allies}) and the enemy's air wing (${o.foes}: CAP and a strike), you afloat`,
+    o.order === true && o.ours === 2 && o.allies >= 2 && o.foes >= 4 && !o.destroyed, o);
+}
+
+// 2c. [review] The Fleet's stock carriers carry their templates' air wings (the Nimits her Strikers: the design given,
+// and the respawn panel's stock ships); and you lost and back (Ship.battleRespawn) with the computer's carriers' aircraft
+// up, those aircraft stay in the flight, flying (every one their wings count up is in F.vessels, then and 20 s on)
+{
+  const o = J(`(() => { fresh(40); var F = world(); Ship.practice({ F, money: 300000, design: null, seed: 40 });
+    var goD = (F, secs) => { for (let f = 0, N = Math.round(secs * 60); f < N; f++) {
+      for (let i = 0; i < 2; i++) { const L = []; for (const v of F.vessels.slice()) { if (v.remote || v.wreck || v.kin || v.dead || !v.parts.length) continue; if (v.lash) { L.push(v); continue; } if (v.moored && v !== F.active) { Ship.drift(v, 1 / 120, F); continue; } if (near(F, v) || (v.ai && v.ai.wing)) v.physicsStep(1 / 120, F); }
+        for (const v of L) if (!v.dead) Ship.lashStep(v, 1 / 120, F); if (Combat.S.cv) Carrier.step(1 / 120, F); Combat.step(1 / 120, F); F.time += 1 / 120; }
+      Combat.frame(F, 1 / 60); if (f % 6 === 0) F.cleanup(); } };
+    const air = JSON.stringify(TEMPLATES.nimits.air), given = JSON.stringify(F.design.air || null), panel = Ship.practiceChoices(300000).filter((c) => c.design.key === 'nimits' || c.design.key === 'kusnetsoff').map((c) => [c.design.key, JSON.stringify(c.design.air || null) === JSON.stringify(TEMPLATES[c.design.key].air || null)]);
+    goD(F, 45);
+    const cvs = Ship.aiShips.filter((v) => v.sh && v.sh.cv && v.sh.cv.bays.length);
+    const snap = () => cvs.map((C) => { const up = C.cvAI ? C.cvAI.wing.filter((a) => !a.dead && !a.ai.gone && !a.ai.landed) : []; return [up.length, up.filter((a) => F.vessels.includes(a)).length]; });
+    const before = snap(); Ship.doom(F.active, F, 'action', null); goD(F, SHIP.NBATTLE.respawn + 0.5); const ok = Ship.battleRespawn(F, Ship.battle.design);
+    const after = snap(); goD(F, 20); const later = snap();
+    return JSON.stringify({ air, given, panel, ok, before, after, later, again: JSON.stringify(F.design.air || null) }); })()`);
+  t(`[review] the Fleet's stock Nimits given with her template's air wing (${o.given}), and the respawn panel's stock carriers with theirs (${o.panel.map((p) => p[0]).join(', ')})`,
+    o.given === o.air && o.again === o.air && o.panel.length >= 1 && o.panel.every((p) => p[1]), o);
+  t(`...you lost and back with their aircraft up (${o.before.map((b) => b[0]).join('/')}): every aircraft the carriers count up is still in the flight (${o.after.map((b) => b.join(' of ')).join(', ')}; 20 s on ${o.later.map((b) => b.join(' of ')).join(', ')})`,
+    o.ok && o.before.some((b) => b[0] > 0) && [...o.after, ...o.later].every((b) => b[0] === b[1]), o);
+}
+
 // ================================================================ the battle played (§9.3)
 // 3. Seven minutes of a $75k battle, you parked at your start: the allies steam in column (the second 600 m astern of
 // the first) to the nearest zone and take it, the enemy the same on their side; they fight on the way (rounds, missiles

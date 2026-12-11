@@ -23,7 +23,7 @@ t = await tabs();
 ok('a plane shows cockpits, fuselage, wings, aero engines, gear, weapons and radar', t.join('|') === 'Cockpits*|Fuselage|Wings|Aero engines|Gear|Weapons|Radar|More…', t.join('|'));
 await ev(() => [...document.querySelectorAll('#palette-tabs .tab')].find((b) => b.textContent === 'More…').click());
 t = await tabs();
-ok('More shows every tab, the plane ones first', t.length === 32 && t.slice(0, 7).join('|') === 'Cockpits*|Fuselage|Wings|Aero engines|Gear|Weapons|Radar' && t.includes('Command') && t.includes('Hulls') && t.includes('Frames') && t.includes('Ship hulls') && t[31] === 'Fewer', t.join('|')); // (the ships update's five tabs too)
+ok('More shows every tab, the plane ones first', t.length === 33 && t.slice(0, 7).join('|') === 'Cockpits*|Fuselage|Wings|Aero engines|Gear|Weapons|Radar' && t.includes('Command') && t.includes('Hulls') && t.includes('Frames') && t.includes('Ship hulls') && t[32] === 'Fewer', t.join('|')); // (the ships update's five tabs too, and the carriers' Flight deck)
 await ev(() => [...document.querySelectorAll('#palette-tabs .tab')].find((b) => b.textContent === 'Engines').click());
 let items = await ev(() => [...document.querySelectorAll('#palette-items .part-item')].length);
 ok('a rocket engine can still go on a plane', items > 5, items);

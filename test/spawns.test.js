@@ -157,7 +157,15 @@ t(`the air starts (${flying.length}: planes over the Faroes and Highland Ridge, 
       let lo = Infinity;
       for (let u = -hl; u <= hl; u += 4) for (let v = -hw; v <= hw; v += 2) lo = Math.min(lo, -T.heightAt(E, A(P.e + u * c - v * sn), P.z + u * sn + v * c));
       if (!(lo > d.draft + 2)) bad.push(`${s.id}#${n} ${k}: ${lo.toFixed(1)} m of water, draws ${d.draft.toFixed(1)}`);
-      for (const C of Object.values(E.carriers)) if (Math.hypot(P.e - C.e, P.z - C.z) < C.hl + d.L / 2 + 40) near.push(`${s.id}#${n} by ${C.name}`);
+      // (a ship longer than the old carriers' decks, the carriers update's Nimits and Kusnetsoff, 300 m off one abeam: her own
+      // box, length by beam along her yaw, kept 40 m off the old carrier's box, where a circle round her would reach past it)
+      const clash = (C) => { if (!(d.L > 2 * C.hl)) return Math.hypot(P.e - C.e, P.z - C.z) < C.hl + d.L / 2 + 40;
+        const cc = Math.cos(C.yaw), cs = -Math.sin(C.yaw);
+        for (let u = -d.L / 2; u <= d.L / 2; u += 5) for (const v of [-d.B / 2, 0, d.B / 2]) {
+          const dx = P.e + u * c - v * sn - C.e, dz = P.z + u * sn + v * c - C.z;
+          if (Math.abs(dx * cc + dz * cs) < C.hl + 40 && Math.abs(-dx * cs + dz * cc) < C.hw + 40) return true; }
+        return false; };
+      for (const C of Object.values(E.carriers)) if (clash(C)) near.push(`${s.id}#${n} by ${C.name}`);
     }
     if (!s.site) for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) if (Math.hypot(ps[i].e - ps[j].e, ps[i].z - ps[j].z) < 119) near.push(`${s.id} ${i}-${j} close`);
   }
@@ -178,31 +186,38 @@ t(`the air starts (${flying.length}: planes over the Faroes and Highland Ridge, 
   // abreast 120 m apart, a second row astern) deep enough under every stock ship's box there, and every zone's water (its
   // duel ring too) deeper than the deepest stock ship's draft + 2 m, sampled every 25 m; nothing of it on land
   const S = E.arenas.sound, deep = Math.max(...Object.values(dims).map((d) => d.draft)) + 2, sb = [];
-  for (const tm of [0, 1]) for (let k = 0; k < 12; k++) {
-    const P = ctx.GroundMode.placement('sound', tm, k, 'ship');
-    for (const key of SHIPS) {
+  const isCv = (key) => ctx.TEMPLATES[key].parts.some((r) => ctx.PARTS[r[0]].airGroup); // ([C5] a carrier starts in her own rows: her six spots)
+  for (const tm of [0, 1]) for (let k = 0; k < 12; k++) for (const kind of ['ship', 'carrier']) {
+    if (kind === 'carrier' && k >= 6) continue;
+    const P = ctx.GroundMode.placement('sound', tm, k, kind);
+    for (const key of SHIPS.filter((x) => isCv(x) === (kind === 'carrier'))) {
       const d = dims[key], c = Math.cos(P.yaw), sn = -Math.sin(P.yaw), hl = d.L / 2 + 10, hw = d.B / 2 + 2;
       let lo = Infinity;
       for (let u = -hl; u <= hl; u += 4) for (let v = -hw; v <= hw; v += 2) lo = Math.min(lo, -T.heightAt(E, A(P.e + u * c - v * sn), P.z + u * sn + v * c));
-      if (!(lo > d.draft + 2)) sb.push(`team ${tm} #${k} ${key}: ${lo.toFixed(1)} m`);
+      if (!(lo > d.draft + 2)) sb.push(`team ${tm} ${kind} #${k} ${key}: ${lo.toFixed(1)} m`);
     }
   }
   let zlo = Infinity;
   for (const zn of S.zones) { const r = Math.max(zn.r, zn.rDuel || 0); for (let u = -r; u <= r; u += 25) for (let v = -r; v <= r; v += 25) if (u * u + v * v <= r * r) zlo = Math.min(zlo, -T.heightAt(E, A(zn.e + u), zn.z + v)); }
-  t(`the Shetland Sound: each team's twelve starts deeper than each stock ship's draft + 2 m under her whole box, and every zone (its duel ring too) ${zlo.toFixed(1)} m deep at its shallowest, past the deepest draft + 2 m (${deep.toFixed(1)} m)`,
+  t(`the Shetland Sound: each team's twelve starts (a carrier's six) deeper than each stock ship's draft + 2 m under her whole box, and every zone (its duel ring too) ${zlo.toFixed(1)} m deep at its shallowest, past the deepest draft + 2 m (${deep.toFixed(1)} m)`,
     !sb.length && zlo > deep && S.pads.every((f) => !!wet(f.e, f.z)), sb.slice(0, 6));
-  // (review play-1) the two starts out of each other's sight at every money tier: each stock ship afloat at the West start,
-  // her top over the water (where Ship.spots and the sea radars look from and at), on a rough sea's highest crest; the
-  // tallest two see each other over the horizon √(2R·h₁) + √(2R·h₂) apart, which must fall short of the starts' 9.4 km
-  const tops = JSON.parse(R(`JSON.stringify(Object.keys(TEMPLATES).filter((k) => TEMPLATES[k].kind === 'ship').map((key) => {
-    const P = GroundMode.placement('sound', 0, 0, 'ship'), ps = partsFromDesign(templateRows(TEMPLATES[key])), v = new Vessel(ps, buildAdjacency(ps), EARTH); v.kind = 'ship'; v.rebuildGroups();
+  // (review play-1) the two starts out of each other's sight at every money tier: each stock ship afloat at her West start
+  // (GroundMode.placement: [C5] a carrier, a ship with a Hangar Deck, in her own rows 700 m astern), her top over the water
+  // (where Ship.spots and the sea radars look from and at), on a rough sea's highest crest; two of them see each other over
+  // the horizon √(2R·h₁) + √(2R·h₂) apart, which must fall short of their starts' distance (each kind's first start against
+  // the other end's) by 300 m, for every pair: the carriers' 40 m islands (the Fleet's, $300k) too
+  const tops = JSON.parse(R(`JSON.stringify(Object.keys(TEMPLATES).filter((k) => TEMPLATES[k].kind === 'ship' && Math.max(...Object.keys(NAVAL_STOCK).map(Number).filter(Number.isFinite)) >= TEMPLATES[k].parts.reduce((a, r) => a + PARTS[r[0]].cost, 0)).map((key) => {
+    const cv = TEMPLATES[key].parts.some((r) => PARTS[r[0]].airGroup), kind = cv ? 'carrier' : 'ship', P = GroundMode.placement('sound', 0, 0, kind), Q = GroundMode.placement('sound', 1, 0, kind);
+    const ps = partsFromDesign(templateRows(TEMPLATES[key])), v = new Vessel(ps, buildAdjacency(ps), EARTH); v.kind = 'ship'; v.rebuildGroups();
     v.placeOnSurface(EARTH, siteAngle(EARTH, P.e), VEHICLE_KINDS.ship.launchRot, P.z, P.yaw); Ship.launch(v, P);
     const c = v.com, w = v.toWorld(c.x, v.bounds.maxY, c.z || 0);
-    return [key, +(Math.hypot(w.x, w.y, w.z) - EARTH.radius).toFixed(2)]; }))`));
-  const crest = JSON.parse(R(`JSON.stringify(SHIP.WAVES.reduce((a, w) => a + w[0], 0) * SHIP.SEA.rough.a)`)), hmax = Math.max(...tops.map((x) => x[1])) + crest;
-  const sees = 2 * Math.sqrt(2 * E.radius * hmax), apart = Math.hypot(S.pads[0].e - S.pads[1].e, S.pads[0].z - S.pads[1].z);
-  t(`the Shetland Sound: its starts ${(apart / 1000).toFixed(1)} km apart, out of sight of each other for every stock ship (the tallest, ${tops.reduce((m, x) => (x[1] > m[1] ? x : m))[0]}, on a rough crest: ${(sees / 1000).toFixed(2)} km over the horizon), so no start is shot at from the other`,
-    tops.length >= 8 && sees < apart - 300, tops);
+    return [key, +(Math.hypot(w.x, w.y, w.z) - EARTH.radius).toFixed(2), kind, [P.e, P.z], [Q.e, Q.z]]; }))`));
+  const crest = JSON.parse(R(`JSON.stringify(SHIP.WAVES.reduce((a, w) => a + w[0], 0) * SHIP.SEA.rough.a)`)), hz = (h) => Math.sqrt(2 * E.radius * (h + crest));
+  const pairs = [];
+  for (const a of tops) for (const b of tops) { const sees = hz(a[1]) + hz(b[1]), apart = Math.hypot(a[3][0] - b[4][0], a[3][1] - b[4][1]); pairs.push([a[0], b[0], +(sees / 1000).toFixed(2), +(apart / 1000).toFixed(2)]); }
+  const worst = pairs.reduce((m, x) => (x[3] - x[2] < m[3] - m[2] ? x : m)), apart0 = Math.hypot(S.pads[0].e - S.pads[1].e, S.pads[0].z - S.pads[1].z);
+  t(`the Shetland Sound: its pads ${(apart0 / 1000).toFixed(1)} km apart, every stock ship out of sight of every other at the other end (the nearest call: the ${worst[0]} and the ${worst[1]}, ${worst[2]} km over the horizon on a rough crest, ${worst[3]} km apart), so no start is shot at from the other`,
+    tops.length >= 10 && tops.some((x) => x[2] === 'carrier') && pairs.every((x) => x[2] * 1000 < x[3] * 1000 - 300), { worst, tops: tops.map((x) => x.slice(0, 3)) });
 }
 
 // ---------------------------------------------------------------- the props round them

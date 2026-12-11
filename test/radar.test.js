@@ -202,8 +202,8 @@ const own = R(`__JETS.map(([k, ni, set, x, y]) => {
 })`);
 const badB6 = own.filter((o, i) => o.n !== 1 || o.type !== JETS[i][2] || !o.last || !o.host || !o.inside || !o.free || !o.joined || o.dx > 0.03 || o.dy > 0.03 || !o.z || o.rot !== 0 || !o.tap);
 t('B6 each of the twelve radar jets carries one set, its era\'s, as its last row: hosted by its nose (att), inside it 4 cm clear, clashing with nothing, joined to the tree, within 1 cm of where a tap in the builder puts it (three nudged a few mm so the gun fingerprint\'s last digit holds), within 3 cm of the probe\'s spot', !badB6.length, badB6);
-t('...the other templates carry no radar part (Spectre, Striker, Hornet, Viper, the bomber, warbirds, airliners, helicopters, cars, rockets, Armour), and RAIDER none either',
-  R(`Object.keys(TEMPLATES).filter((k) => TEMPLATES[k].parts.some((r) => PARTS[r[0]].radarSet)).sort().join()`) === JETS.map((j) => j[0]).sort().join() && R(`RAIDER.length === 11 && !RAIDER.some((r) => PARTS[r[0]].radarSet)`));
+t('...the other templates carry no radar part (Spectre, Striker, Hornet, Viper, the bomber, warbirds, airliners, helicopters, cars, rockets, Armour; the carriers\' Sugoi-33 and FS-35C keep the set of the jet they are built on), and RAIDER none either',
+  R(`Object.keys(TEMPLATES).filter((k) => TEMPLATES[k].parts.some((r) => PARTS[r[0]].radarSet)).sort().join()`) === JETS.map((j) => j[0]).concat(['sugoi33', 'fs35c']).sort().join() && R(`RAIDER.length === 11 && !RAIDER.some((r) => PARTS[r[0]].radarSet)`));
 t('...every set\'s tier is at most its template\'s, and each template blurb that names its radar names the right one (Sugoi-35: PESA; Spectre: none)', R(`__JETS.every(([k, , set]) => PARTS[set].tier <= TEMPLATES[k].tier)`)
   && /a PESA radar/.test(ctx.TEMPLATES.sugoi35.blurb) && !/bigger radar/.test(ctx.TEMPLATES.sugoi35.blurb) && /No radar: it stays silent\.$/.test(ctx.TEMPLATES.spectre.blurb));
 // prices: each nose dropped by its set, so every radar jet costs what it did (worked by hand from the spec's table, §9.2)

@@ -162,6 +162,13 @@ const tex = () => ev(() => Render3D.info().memory.textures);
 const spawn = () => ev(() => { const v = Flight.active, w = Vessel.restore(JSON.parse(JSON.stringify(v.serialize()))); w.x += 12; Flight.vessels.push(w); window.__w = w; });
 const drop = () => ev(() => { Flight.vessels = Flight.vessels.filter((v) => v !== window.__w); });
 await spawn(); await frames(3); await drop(); await frames(3);
+// (the flight's own background jobs, such as High's sharp cloud atlas, upload their textures a second or so in: counted
+// once the count has held for a second of flight, at least 3 s in)
+for (let n = -1, t = -1, i = 0; i < 400; i++) {
+  const c = await ev(() => ({ n: Render3D.info().memory.textures, t: Flight.time }));
+  if (c.n !== n) { n = c.n; t = c.t; } else if (c.t > 3 && c.t - t > 1) break;
+  await frames(5);
+}
 const t0 = await tex();
 for (let i = 0; i < 50; i++) { await spawn(); await frames(2); await drop(); await frames(2); }
 const t1 = await tex();

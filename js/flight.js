@@ -111,6 +111,7 @@ const Flight = {
     }
     if (v.kind === 'ship') v.sas = 'hold'; // (the ships update: the helm holds her heading when the rudder is let go; Ships: hold toggles hand steering)
     if (v.docks.length) v.droneChoice = Drone.cleanChoice(design.drone); // (the drone its bays carry: a stock one, or a saved design)
+    if (v.sh && v.sh.cv && typeof Carrier !== 'undefined') v.airChoice = Carrier.cleanAir(design.air, v.parts); // [C2] (the aircraft her Hangar Decks carry)
     if (v.aimed.length) Aim.limits(v); // (how far its turrets turn and its guns dip: worked out now, not on the first frame it aims)
     // each kind starts at its own site: the pad, the runway or the helipad
     const K = VEHICLE_KINDS[v.kind];
@@ -258,7 +259,8 @@ const Flight = {
       target: this.target ? this.target.id : null, scale: a && a !== this.active && a._scale != null ? a._scale : this.scale,
       vessels: keep.map((v) => v.serialize()),
     };
-    return keep.some((v) => v.drone || (v.docks && v.docks.length)) && typeof Drone !== 'undefined' ? Drone.forSave(out, this, keep) : out; // (a bay: its lid saved shut too)
+    const o2 = keep.some((v) => v.drone || (v.docks && v.docks.length)) && typeof Drone !== 'undefined' ? Drone.forSave(out, this, keep) : out; // (a bay: its lid saved shut too)
+    return keep.some((v) => v.sh && v.sh.cv) && typeof Carrier !== 'undefined' ? Carrier.forSave(o2, this, keep) : o2; // [C2] (a carrier's plane up: back in its hangar)
   },
   save() {
     if (this.mp || !this.running || this.ended || !this.active || !this.active.parts.length || this.active.dead) return; // (dead: crashed in one piece, death.js)
@@ -277,6 +279,7 @@ const Flight = {
     for (const v of vessels) for (const p of v.parts) maxId = Math.max(maxId, p.id);
     _partSeq = Math.max(_partSeq, maxId + 1);
     for (const v of vessels) if (v.docks.length && typeof Drone !== 'undefined') v.droneChoice = Drone.cleanChoice(d.design && d.design.drone); // (the drone its bays carry)
+    for (const v of vessels) if (v.sh && v.sh.cv && typeof Carrier !== 'undefined') v.airChoice = Carrier.cleanAir(d.design && d.design.air, v.parts); // [C2] (her air wing)
     const active = vessels[clamp(d.active, 0, vessels.length - 1)] || vessels[0];
     this.design = d.design;
     this.resetState(vessels, active, d.time || 0);
@@ -461,6 +464,7 @@ const Flight = {
       return true;
     }
     if (K('sView')) { this.setBridge(!this.bridge); return true; }
+    if (v.sh && v.sh.cv && (K('sCap') || K('sStrike') || K('sRecall')) && typeof Carrier !== 'undefined') { Carrier.order(this, v, K('sCap') ? 'cap' : K('sStrike') ? 'strike' : 'recall'); Sound.click(); this.updateHUD(true); return true; } // [C3] (a carrier's air wing: CAP, a strike, recall; any other ship's 8, 9 and 0 as before)
     if (!sh || this.inert(v)) return false;
     if (K('sHold')) {
       v.sas = v.sas === 'manual' ? 'hold' : 'manual'; sh.hold = null;
@@ -620,19 +624,22 @@ const Flight = {
     // a tap on our bay's drone, or from it on its tank: as the drone key does it (Level takes it, never with its link
     // lost; back to the tank, or a LAST FLIGHT's end: P4-BAY-1)
     if (!force && typeof Drone !== 'undefined' && v.kind === 'drone' && v.carrier && v.carrier.drone === v) { Drone.take(this, v); return; }
-    if (!force && typeof Drone !== 'undefined' && this.active && this.active.carrier === v) { Drone.back(this); return; }
+    if (!force && this.active && this.active.carrier === v) { if (this.active.kind === 'drone') { if (typeof Drone !== 'undefined') Drone.back(this); } else if (typeof Carrier !== 'undefined') Carrier.back(this); return; } // ([C2] from a carrier's plane: back to her, carrier.js)
+    if (!force && v.kind !== 'drone' && v.carrier && v.carrier.air === v && typeof Carrier !== 'undefined') { Carrier.take(this, v); return; } // [C2] (a tap on her plane: as U)
     if (this.mp && this.mp.mode === 'pvp' && !force) return; // one craft, one life
-    const was = this.active, bay = !!(v.carrier || v.parked || (was && (was.carrier || was.drone))); // (an old craft: never)
+    const was = this.active, bay = !!(v.carrier || v.parked || (was && (was.carrier || was.drone || was.air))); // (an old craft: never; [C2] air: a carrier's plane up)
     if (bay && was) {
       was._scale = this.scale;
       was.ctl.v = was.ctl.h = was.ctl.r = 0;
       if (was.kind === 'drone') was.ctl.z = 0;
       if (was.drone === v) { was.brake = true; was.parked = true; was.throttle = 0; } // (the tank: parked)
       else if (was.carrier && was.dl) { if (was.dl.mode !== 'home' && was.dl.mode !== 'land') was.dl.mode = 'hold'; was.dl.holdAt = null; } // (the drone: it holds)
+      else if (was.carrier && was.kind !== 'drone' && typeof Carrier !== 'undefined') Carrier.leave(this, was); // [C2] (her plane: in the air it marshals round her)
     }
     this.active = v;
     this.destroyed = false;
     if (bay) { v.parked = false; if (v._scale != null) this.scale = v._scale; }
+    if (bay && (v._cvPark || v._marshal) && typeof Carrier !== 'undefined') { Carrier.unpark(v); Carrier.takeBack(v); } // [C2] (her own helm back; her plane its own mode)
     this.setFpv(bay && v.kind === 'drone' && Settings.get('droneView') !== 'chase', true); this.droneLift = 0; // (the big update: out of a drone's camera, or into its own)
     this.syncAwake();
     this.prediction = null;
@@ -746,7 +753,8 @@ const Flight = {
   // end screen (this one's, a room's, the Practice Battle's) waits through afterFall: an aircraft's comes 1.2 s after
   // its crash, at most 10 s after the death; a tap on the strip brings it at once.
   onDestroyed() {
-    if (this.active && this.active.carrier && typeof Drone !== 'undefined' && Drone.lost(this, this.active, 'down')) return; // (a drone from a bay: back to its tank, drone.js)
+    if (this.active && this.active.carrier && this.active.kind === 'drone' && typeof Drone !== 'undefined' && Drone.lost(this, this.active, 'down')) return; // (a drone from a bay: back to its tank, drone.js)
+    if (this.active && this.active.carrier && this.active.kind !== 'drone' && typeof Carrier !== 'undefined' && Carrier.lost(this, this.active)) return; // [C2] (a carrier's plane: back on her, carrier.js)
     if (this.destroyed) return;
     this.destroyed = true;
     const v = this.active;
@@ -969,7 +977,7 @@ const Flight = {
   canRecover() {
     const v = this.active;
     return !this.mp && !GroundAI.battle && !(typeof Ship !== 'undefined' && Ship.battle) && v && v.parts.length && !v.dead && (v.landed || v.splashed || (v.hydro && v.afloat && isSea(v.kind))) && v.body === EARTH && v.speed() < 1.2 && this.time > 3 // (a Practice Battle's vehicles are free: nothing to recover)
-      && !v.carrier && !(v.drone && !v.drone.dead); // (the big update: not a drone from a bay, nor its tank while it flies; the ships update: a ship stopped afloat)
+      && !v.carrier && !(v.drone && !v.drone.dead) && !(v.air && !v.air.dead); // ([C2] nor a carrier while her plane flies; the big update: not a drone from a bay, nor its tank while it flies; the ships update: a ship stopped afloat)
   },
 
   recover() {
@@ -1077,7 +1085,7 @@ const Flight = {
       <div>${K('camera')}<span>Reset the camera (drag to look around); in Aim, hold to look round, tap to put the circle on the nose</span></div>
       <div>${f('fire', 'weapon')}<span>Fire (hold) / change weapon · ${K('cm')} flares and chaff</span></div>
       <div>${f('radarNext', 'radarPower')}<span>Radar: the next target (Shift: back) / on or off · touch: tap a target, or tap RDR; hold RDR for on/off</span></div>
-      ${this.mp ? `<div>${K('catapult')}<span>Carrier catapult: launch</span></div><div>${f('chat', 'score')}<span>Chat · scoreboard (hold)</span></div>` : ''}
+      ${this.mp ? `${this.carrierLine() || `<div>${K('catapult')}<span>Carrier catapult: launch</span></div>`}<div>${f('chat', 'score')}<span>Chat · scoreboard (hold)</span></div>` : this.carrierLine()}
       <div><span class="tap">Tap a part</span><span>Toggle an engine, fire a separator, open a parachute</span></div>
     </div>`;
   },
@@ -1138,7 +1146,7 @@ const Flight = {
   // aim and fire as a tank's (the Armour keys while she aims). On touch the touch line first and the keys folded away.
   shipHelp() {
     const K = (id) => Keys.kbd(id), P = (a, b) => Keys.pair(a, b), f = (...ids) => Keys.firsts(...ids), T = Controls.touch;
-    const touch = '<div><span class="tap">Touch</span><span>Left thumb: the stick is the rudder (sideways; let go and she holds her heading). The lever over it is the engine telegraph: drag it to a step, Flank at the top, Stop just under the middle, astern below; FLANK and STOP ring them at once; over it HOLD (the heading hold or hand steering), DC (damage control first on anything, flooding or fires) and CIWS (her close-in guns by themselves or holding fire). Right thumb: her guns as a tank\'s: FIRE, drag the view or slide on FIRE to aim, the binoculars for the sight, the shell chips and the weapon chip</span></div>';
+    const touch = '<div><span class="tap">Touch</span><span>Left thumb: the stick is the rudder (sideways; let go and she holds her heading). The lever over it is the engine telegraph: drag it to a step, Flank at the top, Stop just under the middle, astern below; FLANK and STOP ring them at once; over it HOLD (the heading hold or hand steering), DC (damage control first on anything, flooding or fires) and CIWS (her close-in guns by themselves or holding fire); on a carrier FLY (fly one of her aircraft) and AIR (her air wing: CAP, STRIKE, RECALL). Right thumb: her guns as a tank\'s: FIRE, drag the view or slide on FIRE to aim, the binoculars for the sight, the shell chips and the weapon chip</span></div>';
     return `${T ? `<div class="help-grid">${touch}</div><details class="help-keys"><summary>Keys, with a keyboard</summary>` : ''}<div class="help-grid">
       <div>${P('fwd', 'back')}<span>Ring the engine telegraph a step ahead / astern (hold to keep ringing): Full astern, Half, Slow, Stop, Slow ahead, Half, Full, Flank</span></div>
       <div>${P('left', 'right')}<span>Rudder to port / starboard (let go: she holds her new heading; at speed her steering gear puts it over only as far as it can take: 'limit' on the helm)</span></div>
@@ -1152,7 +1160,7 @@ const Flight = {
       <div>${K('sDc')}<span>Damage control first on: anything, flooding, fires</span></div>
       <div>${f('lock', 'spot', 'tacMap')}<span>Radar lock · spot the enemy under the crosshair · tactical map</span></div>
       <div>${K('camera')}<span>Reset the camera (drag to look around); aiming, hold to look round</span></div>
-      ${this.bayLine()}
+      ${this.bayLine()}${this.cvLine()}${this.wingLine()}
       <div>${K('map')}<span>Map view (${K('mapView')}: the globe or the solar system)</span></div>
       ${this.mp ? '' : `<div>${f('warpDown', 'warpUp')}<span>Time warp down / up</span></div>`}
       <div>${f('prevCraft', 'nextCraft')}<span>${this.mp ? 'After you are sunk: watch another player' : 'Switch between your vessels'}</span></div>
@@ -1162,6 +1170,21 @@ const Flight = {
     </div>${T ? '</details>' : ''}`;
   },
 
+  // [C2] a carrier's aircraft: in the manual always, in flight for a plane or helicopter from her deck
+  carrierLine() {
+    const v = this.running ? this.active : null, k = (id) => Keys.k(id);
+    return !this.running || (v && v.carrier && v.kind !== 'drone') ? `<div>${Keys.kbd('drone')}<span>Flown from a carrier: back to her (stopped on her deck: struck below) · on her catapult: full throttle (${k('thrFull')}), then LAUNCH (${k('catapult')}); on a ski jump, the same · land with the Tailhook down on her wires (no hook: throttle back)</span></div>` : '';
+  },
+  // [C2] a carrier's U line: in the manual's Ships list always, in flight on a carrier
+  cvLine() {
+    const c = this.running ? this.active : null;
+    return !this.running || (c && c.sh && c.sh.cv) ? `<div>${Keys.kbd('drone')}<span>A carrier: fly one of her aircraft off her deck (from a catapult, the ski jump or her helicopter deck) · ${Keys.k('drone')} again: back to her (it flies a holding circle round her)</span></div>` : '';
+  },
+  // [C3] a carrier's air wing (8, 9, 0): in the manual's Ships list always, in flight on a carrier
+  wingLine() {
+    const c = this.running ? this.active : null;
+    return !this.running || (c && c.sh && c.sh.cv) ? `<div>${Keys.firsts('sCap', 'sStrike', 'sRecall')}<span>A carrier's air wing (Sandbox, and rooms with AI aircraft on): CAP, two fighters over her that take on enemy aircraft (again: recall them) · a strike, a pair at the nearest enemy ship she can see (again: recall it) · recall everything (they land on her wires and are struck below)${Controls.touch ? ' · on touch, AIR' : ''}</span></div>` : '';
+  },
   // (the big update) the U line: in the manual always, in flight for a vehicle with a drone bay aboard
   bayLine() {
     const v = this.running ? this.active : null;
@@ -1663,6 +1686,7 @@ const Flight = {
     // other players' craft coast between snapshots, so rounds and missiles meet them where they are now
     if (this.mp) for (const v of this.vessels) if (v.remote && !v.wreck) { v.x += v.vx * h; v.y += v.vy * h; v.z += v.vz * h; }
     if (this.catapult) this.catapultStep(h);
+    if (Combat.S.cv && typeof Carrier !== 'undefined') Carrier.step(h, this); // [C2] (a carrier's wires, after every craft has moved)
     this.arrestStep(h);
     Combat.step(h, this);
     this.time += h;
@@ -1794,11 +1818,14 @@ const Flight = {
     if (!C || C.state !== 'hold' || this.destroyed || C.v !== this.active) return;
     if (this.active.throttle < 0.5 || !this.active.parts.some((p) => p.def.thrust && p.active)) { this.toast('Engines on and throttle up first (Space, then Z)'); return; }
     C.state = 'shot';
-    Sound.burst(0.5, 300, 0.6, 'lowpass'); haptic([40, 30, 90]);
+    if (C.ship && typeof Carrier !== 'undefined') Carrier.fired(this, C); // [C2] (a carrier's catapult: its cycle starts)
+    if (!(C.ship && typeof Carrier !== 'undefined' && Sound.cat)) Sound.burst(0.5, 300, 0.6, 'lowpass'); // ([C5] a carrier's has its own: Sound.cat, from Carrier.fired)
+    haptic([40, 30, 90]);
     this.updateHUD(true);
   },
   catapultStep(h) {
     const C = this.catapult, v = this.active;
+    if (C.ship) { if (typeof Carrier !== 'undefined') Carrier.catStep(this, C, h); return; } // [C2] (a carrier's catapult or ski jump: kinematic in her frame, carrier.js)
     if (C.state === 'done') return;
     if (v !== C.v || v.dead || !v.parts.length || this.destroyed) { C.state = 'done'; this.updateHUD(true); return; }
     if (C.state === 'shot') { C.u = Math.min(C.speed, C.u + C.a * h); C.s = Math.min(C.length, C.s + C.u * h); }
@@ -2046,7 +2073,7 @@ const Flight = {
       if (this.impactCam && this.clearImpact()) return; // (a drone's impact view: any key ends it)
       if (!K('sight')) this._shiftTap = false; // (Shift+Tab: a modifier, not the sight)
       if (K('fire')) this.fireTap = true;
-      if (K('drone')) { if (typeof Drone !== 'undefined') Drone.key(this); return; } // (the big update: launch a drone from a bay, or switch between it and its tank)
+      if (K('drone')) { this.bayKey(); return; } // (the big update: launch a drone from a bay, or switch between it and its tank; [C2] a carrier's aircraft)
       if (this.groundAim && this.groundKey(e)) return; // (aiming a ground vehicle: its own keys first)
       if (this.flyAim && K('camera')) { this.flyLookStart(); return; } // (a plane in Aim: C held looks round)
       const kind = this.active && this.active.kind, sas = kind === 'plane' ? PLANE_SAS_KEYS : kind === 'drone' ? DRONE_KEYS : kind === 'ship' ? NO_SAS_KEYS : SAS_KEYS; // (a ship: her own helm keys, below; never a rocket's autopilot)
@@ -2271,7 +2298,8 @@ const Flight = {
       b.addEventListener('pointerdown', (e) => { if (!this.droneLevel(this.active)) return; e.preventDefault(); b.setPointerCapture && b.setPointerCapture(e.pointerId); this.droneHeld = b; this.droneLift = z; b.classList.add('held'); });
       for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, off);
     }
-    $('#btn-drone').addEventListener('click', () => { if (typeof Drone !== 'undefined') { Drone.key(this); this.updateHUD(true); } });
+    $('#btn-drone').addEventListener('click', () => { this.bayKey(); this.updateHUD(true); });
+    $('#btn-ship').addEventListener('click', () => { this.bayKey(); this.updateHUD(true); }); // [C2] (a carrier's plane: back to her)
     document.querySelectorAll('#sas-bar [data-dact]').forEach((b) => b.addEventListener('click', () => {
       const v = this.active, a = b.dataset.dact;
       if (!v || v.kind !== 'drone') return;
@@ -2343,8 +2371,17 @@ const Flight = {
     if (Combat.countermeasures(this.active, this)) this.updateHUD(true);
   },
 
+  // U (the drone key) and the DRONE, FLY and SHIP buttons: a carrier's (a flight deck aboard, or her plane flown) or a
+  // drone bay's ([C2] the kind decides, carrier.js or drone.js)
+  bayKey() {
+    const A = this.active;
+    if (A && ((A.carrier && A.kind !== 'drone') || (A.sh && A.sh.cv)) && typeof Carrier !== 'undefined') return Carrier.key(this);
+    if (typeof Drone !== 'undefined') return Drone.key(this);
+    return false;
+  },
+
   cycleVessel(dir) {
-    if (this.active && this.active.carrier && !this.destroyed && typeof Drone !== 'undefined') { Drone.key(this); return; } // (a bay's drone: back to its tank, or dock)
+    if (this.active && this.active.carrier && !this.destroyed) { this.bayKey(); return; } // (a bay's drone: back to its tank, or dock; [C2] a carrier's plane: back to her)
     if (this.mp && (this.destroyed || this.mp.mode === 'pvp')) return; // (spectating: mpui.js)
     const list = this.vessels.filter((v) => v.control && !v.dead && !v.ai && !v.remote && !v.carrier); // (a bay's drone is U's)
     if (list.length < 2) { this.toast('No other vessels to switch to'); return; }
@@ -2657,7 +2694,7 @@ const Flight = {
         const fast = v.overMach ? `M ${v.mach.toFixed(2)}` : rocket ? fmt.speed(v.speed()) : kn ? `${Math.round(v.speed() * kn)} kn` : `${Math.round(v.speed() * 3.6).toLocaleString('en-US')} km/h`;
         return st.kind === 'g' ? `Over-g · ${v.nz.toFixed(1)} g · ease off` : `Overspeed · ${fast}${st.level > 1 ? ' · slow down' : ''}`;
       };
-      const dm = v.carrier && typeof Drone !== 'undefined' ? Drone.alertText(this) : null; // (a drone from a bay: its LAST FLIGHT, its tank hit; plan I6)
+      const dm = v.carrier ? (v.kind === 'drone' ? (typeof Drone !== 'undefined' ? Drone.alertText(this) : null) : typeof Carrier !== 'undefined' ? Carrier.alertText(this) : null) : Combat.S.cv && typeof Carrier !== 'undefined' ? Carrier.alertText(this) : null; // (a drone from a bay: its LAST FLIGHT, its tank hit; plan I6)
       const sw = !dm && v.sh && typeof Ship !== 'undefined' ? Ship.alert(v, this) : null; // [WP12] (a ship's: a torpedo, a missile her radar hears, a magazine fire, flooding, her list, a fire)
       if (dm) { msg = dm; crit = true; }
       else if (sw) { msg = sw.text; crit = sw.crit; }
@@ -2740,6 +2777,7 @@ const Flight = {
     if (rdr || this._rdr) this.radarPill(v, ws, rdr); // (an old craft: never)
     if (v.kind === 'drone' || (v.docks && v.docks.length) || (v.cuas && v.cuas.length) || this._dhud) this.droneHUD(v, gnd); // (the big update's drones, a jammer's JAM chip included: an old craft never comes here)
     $('#btn-catapult').hidden = !(this.catapult && this.catapult.state === 'hold' && !this.destroyed);
+    if ((v.sh && v.sh.cv) || (v.carrier && v.kind !== 'drone') || this._cvhud) this.carrierHUD(v); // [C2] (a carrier's FLY button, her plane's SHIP: an old craft never comes here)
     if (ws) {
       set('w-name', (ws.radar && ws.radar !== 'ok' ? '⊘ ' : '') + ws.name + (ws.n > 1 ? ' ▸' : '')); // (⊘: radar missiles with no radar to guide them)
       const fl = ws.flares || (ws.cmOnly && ws.fl) ? `✦${ws.flares}` : '', ch = ws.chaff || (ws.cmOnly && ws.ch) ? `≋${ws.chaff}` : '';
@@ -2791,6 +2829,25 @@ const Flight = {
       b.setAttribute('aria-pressed', String(up));
     }
     this._dhud = drone || dk || n > 0;
+  },
+  // [C2] A carrier's own touch buttons: on her, the DRONE button as FLY (her aircraft ready, ▸ while one is up, greyed
+  // when none is; in a room too [C5]); on her plane, SHIP (back to her; struck below when stopped on her deck).
+  // Written on a change only.
+  carrierHUD(v) {
+    const hide = (e, h) => { if (e.hidden !== h) e.hidden = h; }, set = (e, t) => { if (e.textContent !== t) e.textContent = t; };
+    const cv = !!(v.sh && v.sh.cv) && !this.destroyed, plane = !!v.carrier && v.kind !== 'drone' && !this.destroyed, b = $('#btn-drone'), s = $('#btn-ship');
+    if (cv) {
+      hide(b, false);
+      const up = !!(v.air && !v.air.dead), n = Carrier.left(v), t = up ? '▸ FLY' : 'FLY';
+      if (b.firstChild.textContent !== t) b.firstChild.textContent = t;
+      set(b.querySelector('.badge'), up ? '' : `×${n}`);
+      const off = !up && n <= 0;
+      if (b.classList.contains('off') !== off) b.classList.toggle('off', off);
+      b.setAttribute('aria-pressed', String(up));
+    } else if (this._cvhud === 'ship' && !(v.docks && v.docks.length)) hide(b, true);
+    hide(s, !plane);
+    Carrier.helm(this, v.sh && v.sh.cv && !this.destroyed ? v : null); // [C3] (the helm panel's AIR line, the AIR button and its pad: greyed in a room whose AI aircraft are off)
+    this._cvhud = cv ? 'ship' : plane ? 'plane' : null;
   },
   // The RDR pill (touch: a desktop hides it and has I and O) and what the weapon box shows for a radar: its words
   // ('RDR PD', 'RDR OFF', 'RDR OUT'), dimmed while off, red when knocked out; on a craft with a radar and nothing to

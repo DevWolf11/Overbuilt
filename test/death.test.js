@@ -14,7 +14,7 @@ const { Combat, Death, FX, TEMPLATES, PARTS, EARTH } = ctx;
 const SILLY = R('Silly.flags'), wingAero = R('wingAero');
 const t = G.checks('death: the damage model (death.js)');
 const near = (a, b, e = 1e-9) => Math.abs(a - b) <= e;
-const PLANES = Object.keys(TEMPLATES).filter((k) => TEMPLATES[k].kind === 'plane' && TEMPLATES[k].group !== 'ship'); // (not the ships update's flying boat: ships.test's)
+const PLANES = Object.keys(TEMPLATES).filter((k) => TEMPLATES[k].kind === 'plane' && TEMPLATES[k].group !== 'ship'); // (not the ships update's flying boat: ships.test's; 27 with the carriers' Sugoi-33 and FS-35C)
 const HELIS = Object.keys(TEMPLATES).filter((k) => TEMPLATES[k].kind === 'heli');
 const maxHp = (p) => Combat.maxHp(p.def);
 const dmgTo = (p, f) => (maxHp(p) * f) / (1 - (p.def.armor || 0)); // (what takes a part from full health to f of its own; armour turns the rest)
@@ -223,7 +223,7 @@ function P0() { return { name: 'someone' }; }
   const out = PLANES.map((k) => [k, fly(k, 1)]);
   const banked = out.filter(([, o]) => o.t80 != null && o.t80 <= 15).length, down = out.filter(([, o]) => o.tg != null).length;
   t(`A4 half the main wing cut, hold on and hands off: ${banked} of ${PLANES.length} plane templates bank past 80° within 15 s (at least 21), ${down} reach the ground within 35 s (at least 22)`,
-    PLANES.length === 25 && banked >= 21 && down >= 22, out.filter(([, o]) => o.t80 == null || o.t80 > 15 || o.tg == null).map(([k, o]) => `${k} ${JSON.stringify(o)}`));
+    PLANES.length === 27 && banked >= 21 && down >= 22, out.filter(([, o]) => o.t80 == null || o.t80 > 15 || o.tg == null).map(([k, o]) => `${k} ${JSON.stringify(o)}`));
   const r = fly('falcon', 1), l = fly('falcon', -1);
   t('A4 the Falcon with its right half cut rolls one way, its left half the other, as fast (peak roll rates within 5 %)', r.peak * l.peak < 0 && Math.abs(Math.abs(r.peak) / Math.abs(l.peak) - 1) < 0.05, [r.peak, l.peak]);
 }
@@ -947,7 +947,7 @@ const counter = (name) => { let n = 0; const f0 = FX[name]; FX[name] = function 
     peaks[key] = Math.round(peak);
     if (key !== 'barnstormer' && !(peak >= 60 && bank > 60)) bad.push({ key, peak, bank });
   }
-  t(`B9 half the main wing shot off, hold on, hands off: every plane template but the biplane rolls off towards the lost half at 60°/s or more within 2 s and banks past 60° within 3 s (${Object.entries(peaks).map(([k, x]) => k + ' ' + x).join(', ')})`, PLANES.length === 25 && !bad.length, bad);
+  t(`B9 half the main wing shot off, hold on, hands off: every plane template but the biplane rolls off towards the lost half at 60°/s or more within 2 s and banks past 60° within 3 s (${Object.entries(peaks).map(([k, x]) => k + ' ' + x).join(', ')})`, PLANES.length === 27 && !bad.length, bad);
 }
 
 // B10 (Phase 2 review P2-AIR-R3) the crash's fireball and crash site are on the ground where the craft hit, not at its

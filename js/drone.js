@@ -980,7 +980,7 @@ const Drone = (() => {
     if (!bay) return no(bays.some((p) => p.broken && left1(p) > 0) ? 'The rack is broken: wait for the crew' : 'The rack is empty');
     if (C.speed() > DRONE.LAUNCH.V) return no('Stop to launch');
     if (typeof App !== 'undefined' && App.use3D && !App.use3D()) return no('Drones need the 3D view');
-    if (F.mp && typeof MP !== 'undefined' && MP.extra && [...MP.extra.values()].some((E) => E && E.v && !E.v.dead)) return no('One drone at a time in a room');
+    if (F.mp && typeof MP !== 'undefined' && MP.extra && [...MP.extra].some(([c, E]) => c <= 3 && E && E.v && !E.v.dead)) return no('One drone at a time in a room'); // ([C5] our own extra: a carrier's AI aircraft (c 4-11) aside)
     const D = bay.def.dock, pick = pickDesign(F, C, bay), v = pick && build(pick.rows, pick.name);
     if (!v) return no(`No drone for the ${bay.def.name}`);
     // pose: the tank's (the drone's +x along the tank's forward), its lowest point 0.4 m over the bay's top, moving as
@@ -1367,7 +1367,7 @@ const Drone = (() => {
     // then comes down: the room hears it (MP.dropExtra once; P4-MP-1)
     if (F.mp && typeof MP !== 'undefined' && MP.extra && MP.extra.size) for (const E of [...MP.extra.values()]) {
       const d = E && E.v;
-      if (d && d !== F.active && (d.dead || d.down || d.hulk != null || !d.control || !d.parts.length)) mpDrop(F, d, 'down', whoDid(d, F));
+      if (d && d.kind === 'drone' && d !== F.active && (d.dead || d.down || d.hulk != null || !d.control || !d.parts.length)) mpDrop(F, d, 'down', whoDid(d, F));
     }
     // the LAST FLIGHT: the poll, and its end
     const C = A && A.carrier;

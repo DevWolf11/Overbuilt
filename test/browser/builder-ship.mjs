@@ -56,7 +56,7 @@ await page.locator('#kind-select [data-kind="ship"]').tap();
 await frames(page, 2);
 r = await ev(() => ({ kind: Builder.kind, parts: Builder.parts.length, tab: Builder.category, name: Builder.name, tabs: [...document.querySelectorAll('#palette-tabs .tab')].map((t) => t.textContent), sym: Builder.symmetry, symKey: Builder.symKey('ship') }));
 ok('Ship from the Hopper: a new, empty Ship design on the Ship hulls tab, symmetry on (its own setting)', r.kind === 'ship' && r.parts === 0 && r.tab === 'shHull' && r.name === 'Ship' && r.sym && r.symKey === 'rss.symmetryShip', JSON.stringify(r));
-ok('the five Ship tabs, then More', ['Ship hulls', 'Superstructure', 'Propulsion', 'Naval weapons', 'Ship kit'].every((t, i) => r.tabs[i] === t) && /More/.test(r.tabs[5] || ''), r.tabs.join('|'));
+ok('the six Ship tabs (the carriers\' Flight deck the sixth), then More', ['Ship hulls', 'Superstructure', 'Propulsion', 'Naval weapons', 'Ship kit', 'Flight deck'].every((t, i) => r.tabs[i] === t) && /More/.test(r.tabs[6] || ''), r.tabs.join('|'));
 r = await stats(page);
 ok('an empty ship: no hull, no bridge, ship rows (no thrust, T/W, Δv or stages), can\'t launch', /No hull: she can't float/.test(r.warn) && /Add a bridge/.test(r.warn) && !/stage 1/.test(r.warn) && !r.launch
   && r.rows.join() === '#s-disp-row,#s-draught-row,#s-stab-row,#s-top-row', JSON.stringify(r));
@@ -323,7 +323,7 @@ for (const [W, H, touch] of [[390, 844, true], [1280, 720, false]]) {
     const cards = list ? [...list.querySelectorAll('.template')].map((b) => b.querySelector('.template-blurb').textContent) : [];
     return { hs, i, cards };
   });
-  ok(`${tag}: the hangar while building a ship: Ships is the first stock group, each card saying her class ("Patrol boat · …")`, r.hs.filter((h) => !/Your designs/.test(h))[0] === 'Ships' && r.cards.length >= 1 && r.cards.every((c) => /^(Boat|Patrol boat|Escort|Destroyer|Flying boat) · /.test(c)), JSON.stringify(r));
+  ok(`${tag}: the hangar while building a ship: Ships is the first stock group, each card saying her class ("Patrol boat · …")`, r.hs.filter((h) => !/Your designs/.test(h))[0] === 'Ships' && r.cards.length >= 1 && r.cards.every((c) => /^(Boat|Patrol boat|Escort|Destroyer|Carrier|Flying boat) · /.test(c)), JSON.stringify(r));
   await frames(pg, 2);
   await pg.screenshot({ path: SHOTS + `ship-wp7-${tag}-hangar.png` });
   await pg.evaluate(() => UI.closeModal());
@@ -355,6 +355,23 @@ for (const [W, H, touch] of [[390, 844, true], [1280, 720, false]]) {
   await pg.screenshot({ path: SHOTS + `ship-wp9-${tag}-decoy.png` });
   const bad = got.filter((r) => !r.placed || !r.joined || r.clash || r.inHouse === false);
   ok(`${tag}: (WP9) all fifteen naval weapons placed by taps on the Arley's bare hull (the four guns each into a gun house on a ring of its own), joined, nothing clashing`, !miss.length && !bad.length, JSON.stringify({ miss, bad }));
+  await pg.close();
+}
+
+// ---- 7. [review hud-1] a carrier's Hangar Decks keep their own aircraft when another is deleted: the Nimits' first (her
+// FS-35Cs) deleted, her second keeps its Strikers (airChoice is by the hangars' order); the design and its code say so
+{
+  const pg = await open(1280, 720, false);
+  const r = await pg.evaluate(() => {
+    App.toBuild(); Builder.loadTemplate('nimits');
+    const hs = Builder.hangars(), before = hs.map((p) => Builder.hangarAir(p).name);
+    Builder.selected = hs[0]; Builder.deleteSelected();
+    const after = Builder.hangars().map((p) => Builder.hangarAir(p).name), ser = Builder.serialize().air, code = Builder.parseCode(Builder.designCode(Builder.serialize()));
+    Builder.selected = Builder.hangars()[0]; Builder.deleteSelected();
+    return { before, after, ser, code: code && code.air, none: Builder.airChoice };
+  });
+  ok('(C1 review) the Nimits\' first Hangar Deck deleted: the other keeps its Strikers (the design and its code carry them alone); both gone, no pick left over for the next one',
+    r.before.join() === 'FS-35C,Striker' && r.after.join() === 'Striker' && JSON.stringify(r.ser) === '[{"key":"striker"}]' && JSON.stringify(r.code) === '[{"key":"striker"}]' && r.none === null, JSON.stringify(r));
   await pg.close();
 }
 

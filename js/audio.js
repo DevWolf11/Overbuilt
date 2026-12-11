@@ -95,6 +95,38 @@ const Sound = {
   },
   ignite() { this.burst(0.5, 500, 0.9); this.burst(0.15, 2000, 0.3, 'highpass'); },
   separate() { this.burst(0.25, 900, 0.9, 'bandpass'); },
+  // [C5] A carrier's catapult shot: the shuttle's thump and the steam's hiss as it runs (2.2 s), or a ski jump's roar off
+  // the ramp (jump); and a trap: the hook's thud on her deck and the wire paying out with a falling whine. Further off
+  // (dist, m: her AI aircraft's, heard within 1.5 km) quieter and later (340 m/s).
+  _far(dist, fn) {
+    const d = Math.max(0, +dist || 0);
+    if (!this.ctx || d > 1500) return;
+    const fall = 1 / (1 + d / 200), late = d / 340, ctx = this.ctx, t = ctx.currentTime + late;
+    const noise = (dur, type, f0, f1, vol, at = 0) => {
+      const src = ctx.createBufferSource(); src.buffer = this.noise;
+      const f = ctx.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(f0, t + at); f.frequency.exponentialRampToValueAtTime(f1, t + at + dur);
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t + at); g.gain.linearRampToValueAtTime(vol * fall, t + at + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + at + dur);
+      src.connect(f); f.connect(g); g.connect(this.master); src.start(t + at, Math.random()); src.stop(t + at + dur + 0.05);
+    };
+    const thump = (f0, f1, dur, vol, at = 0) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(f0, t + at); o.frequency.exponentialRampToValueAtTime(f1, t + at + dur);
+      g.gain.setValueAtTime(0.0001, t + at); g.gain.linearRampToValueAtTime(vol * fall + 0.01, t + at + 0.01); g.gain.exponentialRampToValueAtTime(0.001, t + at + dur);
+      o.connect(g); g.connect(this.master); o.start(t + at); o.stop(t + at + dur + 0.05);
+    };
+    this.oneOff(late + fn(noise, thump));
+  },
+  cat(dist = 0, jump = false) {
+    this._far(dist, (noise, thump) => {
+      if (jump) { noise(1.6, 'lowpass', 700, 160, 0.7); thump(70, 40, 0.5, 0.4); return 1.6; }
+      thump(55, 30, 0.45, 0.9); noise(2.2, 'bandpass', 2600, 700, 0.45); noise(0.4, 'lowpass', 600, 120, 0.8); return 2.2;
+    });
+  },
+  trap(dist = 0) {
+    this._far(dist, (noise, thump) => {
+      thump(70, 35, 0.35, 0.9); noise(0.25, 'lowpass', 900, 150, 0.7); noise(1.4, 'bandpass', 1400, 300, 0.25, 0.08); return 1.5;
+    });
+  },
   explode() { this.burst(1.6, 260, 1.6); this.burst(0.5, 1200, 0.5); },
   click() { this.burst(0.06, 2400, 0.25, 'highpass'); },
   // weapons: a gun's crack (deeper for a cannon), a missile's whoosh, the tick of a hit on metal
