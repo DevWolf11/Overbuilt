@@ -648,7 +648,7 @@ const Carrier = (() => {
     if (C && !F.destroyed) {
       if (!F.carrierDown && !shipUp(C, F)) lastFlight(F, C);
       if (F.carrierDown === C) {
-        if (!F.mp && safe(F, A)) saved(F, A); // ([C5] in a room the LAST FLIGHT ends with her: her plane was her extra)
+        if (safe(F, A)) { saved(F, A); if (F.mp && typeof MP !== 'undefined' && typeof MP.keepPlane === 'function') MP.keepPlane(A); } // ([rest] in a room it becomes our main craft there too: MP.keepPlane)
         else if (cvHud.lastEnd != null && t >= cvHud.lastEnd) endLastFlight(F);
       } else if (C._cvPark) shoal(F, C, t);
     }
