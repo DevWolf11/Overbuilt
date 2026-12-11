@@ -64,10 +64,11 @@ function mpPdReach(g) {
 const MP_HULL_MS = 500; // (a ship's holes and fires to everyone, when they change: twice a second at most)
 // What the host may set in the lobby, and to what (anything else is refused)
 const MP_SET_OK = {
-  format: (v, st) => hasOwn(MP_FORMATS, v) && !((st.game === 'ground' || st.game === 'naval') && v === 'ffa'), budget: [45000, 75000, 120000], build: [120, 180, 300],
+  format: (v, st) => hasOwn(MP_FORMATS, v) && !((st.game === 'ground' || st.game === 'naval') && v === 'ffa'), budget: (v, st) => [45000, 75000, 120000].includes(v) || (v === 300000 && st.game === 'naval'), build: [120, 180, 300], // ([C5] $300k: a naval battle's Fleet, the carriers)
   test: [true, false], carriers: [true, false], ff: [true, false], tod: ['day', 'dusk', 'night'], limit: [600, 900, 1500], cap: [true, false],
   game: ['air', 'ground', 'naval'], tickets: [400, 600, 900], respawn: ['free', 'lineup'], air: [true, false], aim: ['arcade', 'realistic'],
   sea: ['calm', 'moderate', 'rough'], // [WP11]
+  aiAir: [true, false], // [C5] (the carriers' AI aircraft in this room: unset, a sandbox's on and a battle's off, MP.aiAir)
 };
 const MP_WRECKS = 8, MP_WRECK_MS = 300000, MP_SINK_MS = 6000; // the most wrecks standing on the field, how long each stays (from its `down`), the last ms of it sinking into the ground
 const MP_SEA_WRECK = 30; // ([WP11] m a sunk ship's last snapshot may put her wreck from where her ghost was going down)
@@ -76,7 +77,11 @@ const mpAir = (kind) => kind === 'plane' || kind === 'heli' || kind === 'drone';
 // The craft index of a message (the big update's drones): 0 for a player's main craft (no `c`: every message of one
 // craft is as it was), 1-3 for a second one (a drone from their tank's bay); -1 for anything else, which is refused
 // (NaN, 0.5, '1', 4, 1e9, {}, null)
-const mpC = (m) => (m.c === undefined ? 0 : Number.isInteger(m.c) && m.c >= 1 && m.c <= 3 ? m.c : -1);
+// ([C5] the carriers: 1-3 also their own plane or helicopter off their carrier's deck, one at a time with a drone; 4-11 their
+// carrier's AI aircraft, at most CARRIER.MP_AI up at once: MP_XAI)
+const MP_XAI = [4, 11];
+const mpC = (m) => (m.c === undefined ? 0 : Number.isInteger(m.c) && m.c >= 1 && m.c <= MP_XAI[1] ? m.c : -1);
+const MP_SNAP_FAR_MS = 500; // ([C5] an AI aircraft of ours with no other player's craft within 20 km: two snapshots a second)
 // living troops on board (a hull's built-in bay and placed troop bays, while they're whole), at most 12
 function mpTroops(v) {
   let n = 0;
@@ -148,6 +153,7 @@ const MP = {
   // (the big update's drones) our second craft in the room: c -> { v, c, msg, sent, lastParts }; at most one at a time
   extra: new Map(),
   nextC: 1,            // the craft index the next launch takes (1 -> 2 -> 3 -> 1)
+  nextAI: 4,           // [C5] the craft index our carrier's next AI aircraft takes (4 -> ... -> 11 -> 4, a free one)
   mainDown: false,     // our main craft's down is told (a tank knocked out under its flown drone: announceDown)
 
   get live() { return this.active && !!this.state; },
@@ -377,13 +383,15 @@ const MP = {
   setSetting(k, v) {
     if (!Net.isHost || !this.state) return;
     const s = this.state;
-    if (s.phase !== 'lobby' && !((k === 'cap' || k === 'sea') && s.mode === 'sandbox')) return; // (a sandbox's part limit changes any time: it is for the next craft flown; [WP11] and its sea)
+    if (s.phase !== 'lobby' && !((k === 'cap' || k === 'sea' || k === 'aiAir') && s.mode === 'sandbox')) return; // (a sandbox's part limit changes any time: it is for the next craft flown; [WP11] and its sea)
     if (!this.settingOk(k, v, s.settings) || (k === 'game' && s.mode !== 'pvp')) return; // (each key to its own values only)
     if (k === 'game' && (v === 'ground' || v === 'naval')) {
       if (v === 'ground') this.groundSettings(s.settings); else this.navalSettings(s.settings); // ([WP11] naval: the Sound's)
+      if (s.settings.budget === 300000 && v !== 'naval') s.settings.budget = 120000; // ([C5] the Fleet is a naval battle's)
       if (s.settings.format === 'ffa') { k = 'format'; v = '1v1'; } // (ground and naval battles are team games)
       else { this.push(); return; }
     }
+    if (k === 'game' && s.settings.budget === 300000) s.settings.budget = 120000; // ([C5] the Fleet is a naval battle's)
     if (k === 'format') {
       s.settings.format = v; s.format = v;
       // re-deal teams for the new format
@@ -391,6 +399,9 @@ const MP = {
     } else s.settings[k] = v;
     this.push();
   },
+  // [C5] the carriers' AI aircraft fly in this room: the host's setting, else on in a sandbox and off in a battle (unset
+  // until the host changes it, so a room's state is as it was)
+  aiAir() { const st = this.state && this.state.settings; return !!st && (st.aiAir != null ? st.aiAir === true : this.state.mode === 'sandbox'); },
   settingOk(k, v, st) { const ok = hasOwn(MP_SET_OK, k) && MP_SET_OK[k]; return !!ok && (typeof ok === 'function' ? ok(v, st) : ok.includes(v)); },
   // a ground battle's settings over these (game, tickets, respawns, air support, aim; the arena from the host's map)
   groundSettings(st) {
@@ -1033,12 +1044,14 @@ const MP = {
       if (!slot) return null;
       if (kind === 'plane' || kind === 'car') return { e: EARTH.sites.runway.east + slot * 220, z: 0, yaw: 0, soft: true };
       if (kind === 'heli' || kind === 'drone') return { e: EARTH.sites.helipad.east + (slot % 2 ? 1 : -1) * Math.ceil(slot / 2) * 35, z: 0, yaw: 0, soft: true }; // (a drone from the helipad too)
+      if (kind === 'ship') return { e: EARTH.sites.bay.east, z: (slot % 2 ? 1 : -1) * Math.ceil(slot / 2) * 450, yaw: Math.PI }; // [C5] (the bay, 450 m abreast either side in turn: two ships, a carrier among them, started inside each other; Ship.launch moves a shallow spot out to sea)
       return null; // rockets share the pad
     }
     if (this.zoned) { // a ground battle: the team's pad (gmode.js), the slot by player number among the team ([WP11] a naval battle's end of the Sound)
       const me = this.me, team = me && me.team === 1 ? 1 : 0;
       const slot = Math.max(0, this.state.players.filter((p) => p.team === team).map((p) => p.pid).sort((a, b) => a - b).indexOf(Net.me));
-      return this.padPlace(this.state.settings.arena, team, slot, kind);
+      const cv = kind === 'ship' && typeof Carrier !== 'undefined' && !!design && Array.isArray(design.parts) && design.parts.some((q) => { const t = q && (q.type || q[0]); return typeof t === 'string' && hasOwn(PARTS, t) && !!PARTS[t].airGroup; }); // [C5] (a carrier, a ship with a Hangar Deck: further astern, out of sight)
+      return this.padPlace(this.state.settings.arena, team, slot, cv ? 'carrier' : kind);
     }
     const sp = this.spawnDef(spawnId);
     const mates = this.state.players.filter((p) => (p.spawn || null) === spawnId).map((p) => p.pid).sort((a, b) => a - b);
@@ -1092,7 +1105,7 @@ const MP = {
   padPlace(arena, team, slot, kind) {
     const first = GroundMode.placement(arena, team, slot, kind);
     if (!first || first.air || kind === 'heli' || kind === 'drone') return first;
-    const at = [], now = performance.now(), A = GroundMode.arena(arena), clear = A && A.sea ? 90 : 12; // ([WP11] at sea: a ship's length clear)
+    const at = [], now = performance.now(), A = GroundMode.arena(arena), clear = A && A.sea ? (kind === 'carrier' ? 220 : 90) : 12; // ([WP11] at sea: a ship's length clear; [C5] a carrier's)
     for (const w of this.wrecks) if (w.v.body === EARTH && !w.v.dead) at.push(mpEZ(w.v.x, w.v.y, w.v.z, {}));
     for (const [, P] of this.peers) if (P.snap && P.snap.b === EARTH.id && now - (P.recv || 0) < 6000) at.push(mpEZ(P.snap.P[0], P.snap.P[1], P.snap.P[2], {}));
     if (!at.length) return first;
@@ -1181,7 +1194,7 @@ const MP = {
     }
     const ground = this.ground && !c; // (gd: the main craft's only)
     if (ground && (v.wheelsDown || v.contactTime > 0)) this.gdAt = now; // (on the ground in the last half second: it may take a zone)
-    if (last || now - S.s >= (c ? MP_SNAP_DRONE_MS : MP_SNAP_MS)) {
+    if (last || now - S.s >= (c ? (E && E.far ? MP_SNAP_FAR_MS : MP_SNAP_DRONE_MS) : MP_SNAP_MS)) { // ([C5] far: an AI aircraft of ours nobody is near)
       S.s = now;
       const r2 = (x) => Math.round(x * 100) / 100, r4 = (x) => Math.round(x * 1e4) / 1e4;
       const snap = { t: 's', th: Math.round(Net.hostNow()), b: v.body.id, P: [r2(v.x), r2(v.y), r2(v.z)], V: [r2(v.vx), r2(v.vy), r2(v.vz)],
@@ -1239,25 +1252,51 @@ const MP = {
   },
   // our main craft: the tank while its drone is flown, else the craft we fly (or nothing)
   main() { const a = Flight.active; return a && a.carrier ? a.carrier : a; },
-  // a craft of ours by its index: 0 the main one, 1-3 our drone up (its `tc`, a missile after it); anything else the main
+  // a craft of ours by its index: 0 the main one, 1-3 our drone up (its `tc`, a missile after it; [C5] or our carrier's
+  // plane, 4-11 her AI aircraft); anything else the main
   mine(c) {
-    if (Number.isInteger(c) && c >= 1 && c <= 3) { const E = this.extra.get(c); return E && !E.v.dead ? E.v : null; }
+    if (Number.isInteger(c) && c >= 1 && c <= MP_XAI[1]) { const E = this.extra.get(c); return E && !E.v.dead ? E.v : null; }
     return this.main();
   },
   // (the big update's drones) Our drone from a tank's bay goes up in the room as our second craft: its spawn with the
   // next craft index (c, 1 -> 2 -> 3), streamed beside the tank (stream) until it docks or is lost (dropExtra). One at a
   // time: an older one still listed goes first. Never in a test flight.
+  // [C5] Our carrier's plane or helicopter goes up the same way (kind its own, hg: its Hangar Deck's kind, as a drone's bay).
   sendExtra(v) {
     if (!this.shared || !v) return false;
-    this.dropExtras(true);
+    this.dropOwn();
     const c = this.nextC;
     this.nextC = (c % 3) + 1;
-    const msg = { t: 'spawn', name: v.name, kind: 'drone', parts: this.spawnRows(v), c };
-    if (v.bay && hasOwn(PARTS, v.bay.type)) msg.bay = v.bay.type; // (its bay's kind: a player who never saw our tank, or saw it go down, still builds it: P4-MP-2)
+    const air = v.kind !== 'drone' && !!v.carrier; // [C5]
+    const msg = { t: 'spawn', name: v.name, kind: air ? (v.kind === 'heli' ? 'heli' : 'plane') : 'drone', parts: this.spawnRows(v), c };
+    if (air) { if (v.bay && hasOwn(PARTS, v.bay.type)) msg.hg = v.bay.type; } // [C5] (the Hangar Deck it came from: checked against her design there)
+    else if (v.bay && hasOwn(PARTS, v.bay.type)) msg.bay = v.bay.type; // (its bay's kind: a player who never saw our tank, or saw it go down, still builds it: P4-MP-2)
     v.craft = c;
     this.extra.set(c, { v, c, msg, sent: { s: 0, pv: 0, hp: 0, hpSig: '' }, lastParts: v.parts.length });
     Net.send(msg);
     return true;
+  },
+  // [C5] Our carrier's AI aircraft goes up in the room (Carrier.launchAI, while the room's AI aircraft are on): its spawn
+  // with the next free craft index 4-11 (c), kind plane, hg its Hangar Deck's kind; streamed as our drone is (stream, its
+  // snapshots slower while nobody else is near: E.far, Carrier's mpSync) until it is struck below, lost or diverted
+  // (dropExtra). Its kills are ours (combat.js ours); its loss books nothing. Carrier keeps CARRIER.MP_AI up at most.
+  sendAI(v) {
+    if (!this.shared || !v || v.craft) return false;
+    let c = 0;
+    for (let i = 0, n = MP_XAI[1] - MP_XAI[0] + 1; i < n && !c; i++) { const k = MP_XAI[0] + ((this.nextAI - MP_XAI[0] + i) % n); if (!this.extra.has(k)) c = k; }
+    if (!c) return false;
+    this.nextAI = c >= MP_XAI[1] ? MP_XAI[0] : c + 1;
+    const msg = { t: 'spawn', name: v.name, kind: 'plane', parts: this.spawnRows(v), c };
+    if (v.bay && hasOwn(PARTS, v.bay.type)) msg.hg = v.bay.type;
+    v.craft = c;
+    this.extra.set(c, { v, c, msg, sent: { s: 0, pv: 0, hp: 0, hpSig: '' }, lastParts: v.parts.length, ai: true });
+    Net.send(msg);
+    return true;
+  },
+  // [C5] our own second craft (a bay's drone, our carrier's plane: c 1-3) gone from the room before the next goes up; our
+  // carrier's AI aircraft fly on
+  dropOwn() {
+    for (const [c] of [...this.extra]) if (c <= 3) { if (this.shared) Net.send({ t: 'despawn', c }); this.extra.delete(c); }
   },
   // Our second craft leaves the room: docked ('despawn'), or lost ('down': shot down, its warhead gone off, crashed, its
   // battery flat or nobody's), by: who did it (a peer's craft or their stand-in: credited by their pid; anything else
@@ -1443,7 +1482,8 @@ const MP = {
   // fighter in the air beside their tank). It replaces any other of theirs; nothing is priced, booked or counted.
   onExtraSpawn(m) {
     const c = mpC(m);
-    if (c <= 0 || m.kind !== 'drone' || typeof Drone === 'undefined') return;
+    if (c > 0 && (m.kind === 'plane' || m.kind === 'heli')) return this.onAirSpawn(m, c); // [C5] (an aircraft off their carrier)
+    if (c <= 0 || c > 3 || m.kind !== 'drone' || typeof Drone === 'undefined') return;
     const rows = mpSpawnRows(m.parts, DRONE.MAX_PARTS), P = this.peers.get(m.f);
     if (!rows || !rows.length || !P) return;
     // the bays it may come from: the owner's tank's, when we know it; else (a late joiner, or the tank's down seen: its
@@ -1452,9 +1492,34 @@ const MP = {
     const parts = this.partsOfRows(rows), D = parts.length ? { kind: 'drone', parts } : null;
     const free = !!this.state && this.state.mode === 'sandbox'; // (a sandbox room: a bay takes a drone of any price, as the sender's does)
     if (!D || !docks.some((k) => hasOwn(PARTS, k) && PARTS[k].dock && Drone.fits(D, PARTS[k].dock, free).ok)) return;
-    this.dropExtraGhost(m.f, 0); // (one at a time: an older one, and this one's old ghost, go)
+    for (const k of [1, 2, 3]) this.dropExtraGhost(m.f, k); // (one at a time: an older one, and this one's old ghost, go; [C5] their carrier's AI aircraft fly on)
     if (!P.x) P.x = new Map();
     const E = { c, design: { kind: 'drone', parts: rows }, ghost: null, snap: null, recv: performance.now(), asked: 0, gun: {} }; // (recv: silent 15 s from its spawn, it goes)
+    P.x.set(c, E);
+    if (Flight.running && Flight.mp && !Flight.mp.solo) this.buildGhost(m.f, E);
+  },
+  // [C5] A peer's aircraft off their carrier (spawn with c and kind plane or heli): c 1-3 the one they fly (one at a time,
+  // with their drone), c 4-11 one of her AI aircraft (a plane; only while this room's AI aircraft are on, and at most
+  // CARRIER.MP_AI of theirs up at once). Taken only from a player whose ship has a Hangar Deck it fits (Carrier.fits: the
+  // hangar's kinds, span, length and weight; a cockpit, no ship part, CARRIER.MAX_PARTS at most), the hangar named (hg)
+  // when we never saw their ship or saw her go down. Nothing is priced, booked or counted.
+  onAirSpawn(m, c) {
+    if (typeof Carrier === 'undefined' || typeof CARRIER === 'undefined') return;
+    const ai = c >= MP_XAI[0];
+    if (ai && (m.kind !== 'plane' || !this.aiAir())) return;
+    const rows = mpSpawnRows(m.parts, CARRIER.MAX_PARTS), P = this.peers.get(m.f);
+    if (!rows || !rows.length || !P) return;
+    if (P.design && Array.isArray(P.design.parts)) P.hangars = P.design.parts.map((r) => r[1]).filter((k) => hasOwn(PARTS, k) && PARTS[k].airGroup); // (kept past her down: her LAST FLIGHT's plane and her orphans still come from one)
+    const hangars = P.design && Array.isArray(P.design.parts) ? P.hangars : (P.hangars || []).concat(typeof m.hg === 'string' && hasOwn(PARTS, m.hg) && PARTS[m.hg].airGroup ? [m.hg] : []);
+    const parts = this.partsOfRows(rows), D = parts.length ? { kind: m.kind, parts } : null;
+    if (!D || !hangars.some((k) => Carrier.fits(D, PARTS[k].airGroup, true).ok)) return;
+    if (!P.x) P.x = new Map();
+    if (ai) {
+      const up = [...P.x.values()].filter((E) => E.c >= MP_XAI[0] && E.c !== c).length;
+      if (up >= CARRIER.MP_AI) return; // (a forged fifth: refused)
+      this.dropExtraGhost(m.f, c);
+    } else for (const k of [1, 2, 3]) this.dropExtraGhost(m.f, k);
+    const E = { c, design: { kind: m.kind, parts: rows }, ghost: null, snap: null, recv: performance.now(), asked: 0, gun: {}, ai };
     P.x.set(c, E);
     if (Flight.running && Flight.mp && !Flight.mp.solo) this.buildGhost(m.f, E);
   },
@@ -1467,7 +1532,7 @@ const MP = {
     v.sas = 'off';
     for (const p of v.parts) if (p.def.weapon) p.ammo = p.def.weapon.ammo; // (kept in step by the owner's part states)
     v.hiddenUntilSnap = true;
-    if (E) { v.craft = E.c; v.name = `${this.nameOf(pid)}'s drone`; } // (text only: never innerHTML)
+    if (E) { v.craft = E.c; v.name = `${this.nameOf(pid)}'s ${E.ai ? 'AI ' : ''}${R.design.kind === 'drone' ? 'drone' : R.design.kind === 'heli' ? 'helicopter' : 'plane'}`; } // (text only: never innerHTML; [C5] their carrier's aircraft)
     if (v.sh && typeof Ship !== 'undefined') Ship.ghost(v, R.design.parts); // [WP11] (a ship: afloat when her snapshots say so; her draft when a torpedo first needs it, once a design)
     R.ghost = v;
     if (R.snap) this.poseGhost(R, 0, true);
@@ -1830,13 +1895,14 @@ const MP = {
     if (fall) { this.toFall(m.f, g, m, at, E); P.x.delete(c); }
     else {
       if (g && Flight.running && at && !g.hiddenUntilSnap) {
-        FX.explosion(g.body, at, { x: g.vx * 0.3, y: g.vy * 0.3, z: g.vz * 0.3 }, m.x === 1 ? 3 : 1.2, airDensity(g.body, g.altitude()) > 0.01);
+        FX.explosion(g.body, at, { x: g.vx * 0.3, y: g.vy * 0.3, z: g.vz * 0.3 }, E.design && E.design.kind !== 'drone' ? 4 : m.x === 1 ? 3 : 1.2, airDensity(g.body, g.altitude()) > 0.01); // ([C5] an aircraft's: a fighter's blast)
         if (typeof Flight.dist === 'function' && Flight.dist(Flight.absPos(g), Flight.camAbs) < 1500) Sound.explode();
       }
       this.dropExtraGhost(m.f, c);
     }
     if (m.by === Net.me) {
-      UI.toast(`${this.nameOf(m.f)}'s drone down!`, 'kill'); Sound.chime();
+      const k = E.design && E.design.kind; // [C5] (their carrier's aircraft: its own words)
+      UI.toast(`${this.nameOf(m.f)}'s ${E.ai ? 'AI ' : ''}${k === 'plane' ? 'plane' : k === 'heli' ? 'helicopter' : 'drone'} ${k === 'drone' ? 'down' : 'shot down'}!`, 'kill'); Sound.chime();
       if (typeof Death !== 'undefined') Death.feedback('SHOT DOWN', Flight);
     }
   },
@@ -1910,7 +1976,7 @@ const MP = {
     const by = (P && P.ghost) || { remote: m.f, name: this.nameOf(m.f) };
     const list = Array.isArray(m.list) ? m.list.slice(0, 64) : [[m.part, m.dmg]];
     // a part may have broken off into a piece of debris since: look in every craft of ours
-    const mine = Flight.vessels.filter((x) => !x.remote && !x.ai && !x.wreck && !x.foreign); // (not our old hulk, nor pieces of someone else's)
+    const mine = Flight.vessels.filter((x) => !x.remote && (!x.ai || (x.ai.wing && x.craft)) && !x.wreck && !x.foreign); // (not our old hulk, nor pieces of someone else's; [C5] our carrier's AI aircraft in the room are ours)
     // first: the hit may be the one that brings us down. (A drone from a bay that we fly: the craft each row hits, below.)
     if (!v.carrier) { v.lastHitBy = by; v.lastHitAt = Flight.time; }
     const find = (id) => { for (const x of mine) { const part = x.parts.find((p) => p.id === id); if (part) return [part, x]; } return [null, null]; };
@@ -1919,11 +1985,12 @@ const MP = {
     let carrierHit = false;
     if (v.carrier || v.kind === 'drone' || (v.docks && v.docks.length) || this.extra.size) for (const row of list) {
       const owner = Array.isArray(row) ? find(row[0])[1] : null;
-      if (!owner || owner === v || !(owner.kind === 'drone' || (owner.docks && owner.docks.length))) continue;
+      if (!owner || owner === v || !(owner.kind === 'drone' || (owner.docks && owner.docks.length) || owner.carrier || (owner.sh && owner.sh.cv))) continue; // ([C5] our carrier's aircraft, and her)
       owner.lastHitBy = by; owner.lastHitAt = Flight.time;
       if (owner === v.carrier) carrierHit = true;
     }
-    if (carrierHit && typeof Drone !== 'undefined' && Drone.alarm) Drone.alarm(Flight);
+    if (carrierHit && v.kind === 'drone' && typeof Drone !== 'undefined' && Drone.alarm) Drone.alarm(Flight);
+    else if (carrierHit && typeof Carrier !== 'undefined' && Carrier.alarm) Carrier.alarm(Flight); // [C5] (our carrier hit while her plane flies)
     if (m.h === 1) Armour.hot = true; // (a shaped charge, APHE or HE: our ammunition cooks off more easily)
     let first = true, hitV = false;
     if ((m.ho !== undefined || m.fi !== undefined || m.kb !== undefined) && typeof Ship !== 'undefined') Ship.netHit(m, mine, by, Flight); // [WP11] (a ship: the holes and fires it made, our own parts only: Ship.cleanHoles)

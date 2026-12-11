@@ -7449,6 +7449,7 @@ void main() {
       const stamp = ++this.stamp;
       this.sparts = parts; // [WP16a] (a ship part first seen here takes its context from these)
       this.cmd = v.cmd || null; // (the controls, for vectoring nozzles: none in the builder)
+      this.gearUp = !!v.gearUp; // ([C5] a tailhook stows with the gear: update)
       gvState(this, v, this.builder ? api.tgOf : null);
       let rotor = 0;
       for (let i = 0; i < parts.length; i++) {
@@ -7523,6 +7524,7 @@ void main() {
         }
       }
       if (d.wheel && d.wheel.retract) rig.root.visible = !p.retracted;
+      if (d.hook) rig.root.visible = this.builder || !this.gearUp; // ([C5] a tailhook: down with the gear for her wires, stowed in the fuselage with it up)
       if (rig.gv) gvAnim(this, rig, dt, time);
       for (let n = 0; n < rig.plumes.length; n++) {
         const P = rig.plumes[n], k = p.firing > 0 ? Math.min(1, p.firing) : 0, ab = p.ab || 0;

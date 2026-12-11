@@ -208,8 +208,9 @@ const Combat = (() => {
   function targetCentre(e) { const u = 1 / (len(e.pos.x, e.pos.y, e.pos.z) || 1), k = e.def.h / 2; return { x: e.pos.x * (1 + k * u), y: e.pos.y * (1 + k * u), z: e.pos.z * (1 + k * u) }; }
 
   // ---------------------------------------------------------------- explosions
-  // ours: our craft and its pieces (not someone else's, not AI, not a site on the range)
-  const ours = (o) => !!o && !!o.parts && !o.remote && !o.ai;
+  // ours: our craft and its pieces (not someone else's, not AI, not a site on the range). [C5] And in a room our carrier's
+  // AI aircraft (ai.wing, sent as our extra: o.craft): their rounds, missiles and blasts are ours to tell and to credit
+  const ours = (o) => !!o && !!o.parts && !o.remote && (!o.ai || (!!o.ai.wing && !!o.craft));
   // An explosion's sight and sound only (also one someone else set off: netBoom).
   function boomFX(b, at, blast, quiet, sim) {
     const air = airDensity(b, Math.hypot(at.x, at.y, at.z) - b.radius) > 0.01;
@@ -753,7 +754,7 @@ const Combat = (() => {
       if (p.def.cuas && p.gunOn) { Drone.netFire(g, p, h, F); continue; } // (the big update: an anti-drone gun or laser at work, for show)
       const w = p.def.weapon;
       if (!w || !(p.ammo > 0)) continue;
-      if (w.kind === 'gun' && P.gun && P.gun[p.type]) fireGun(g, p, h, foe, F, true);
+      if (w.kind === 'gun' && (g.craft >= 4 ? p.gunOn : P.gun && P.gun[p.type])) fireGun(g, p, h, foe, F, true); // ([C5] their carrier's AI aircraft (c 4-11): each gun as its owner's part state says, not their gun key)
       else if (w.kind === 'turret' && p.gunOn) turretFire(g, p, h, F, foe, true);
       else if (w.kind === 'agun' && p.gunOn) Aim.netFire(g, p, h, F, foe); // (an aimed automatic gun, along its aim as we see it)
     }

@@ -1043,6 +1043,9 @@ body.ctl-edit #btn-ship { outline: 1px dashed rgba(255, 181, 71, 0.75); outline-
 .home-btn.naval:not(.primary):disabled .hb-name { color: rgba(156, 205, 243, 0.6); }
 .home-btn.naval:not(.primary):disabled .hb-sub { color: #9ccdf3; }
 .mp-set .mp-money { grid-template-columns: repeat(3, 1fr); }
+.mp-set .mp-money.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } /* ([C5] a naval battle's four classes: the Fleet; minmax: inside a phone's row) */
+.mp-money.n4 .kind-btn { min-width: 0; letter-spacing: 0.03em; }
+.mp-money.n4 .kind-btn small { font-size: 8px; letter-spacing: 0.02em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mp-money .kind-btn { flex-direction: column; gap: 0; line-height: 1.15; }
 .mp-money .kind-btn small { font-size: 9px; letter-spacing: 0.06em; color: var(--muted); }
 .mp-money .kind-btn[aria-checked="true"] small { color: var(--amber); }

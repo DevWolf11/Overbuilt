@@ -34,6 +34,7 @@ const NAVAL_STOCK = Object.freeze({
   45000: Object.freeze(['cyclon', 'osca', 'zodiak']),
   75000: Object.freeze(['vizby', 'pegazus', 'osca']),
   120000: Object.freeze(['arley', 'olivar', 'vizby']),
+  300000: Object.freeze(['nimits', 'kusnetsoff', 'arley']), // [C5] the Fleet: the carriers, with their air wings
   fallback: 'cyclon',
 });
 
@@ -63,7 +64,7 @@ const GroundMode = (() => {
   // that names its own `kinds`, one of those: the Sound's ships, gd then meaning afloat)
   const capturer = (u, GK) => !!u && (u.team === 0 || u.team === 1) && !!u.gd && fin(u.e) && fin(u.z) && fin(u.speed) &&
     Math.abs(u.speed) < CAP_SPEED && (GK ? GK.has(u.kind) : u.kind === 'tank' || u.kind === 'car');
-  const SEA = { abreast: 120, astern: 250, row: 6, alt: 300, heli: 60 }; // [WP11] a sea arena's starts: ships abreast 120 m apart across the pad, six to a row, the next row 250 m astern; helicopters and drones 300 m up, 60 m apart abreast
+  const SEA = { abreast: 120, astern: 250, row: 6, alt: 300, heli: 60, cv: { back: 700, abreast: 250, astern: 450, row: 3 } }; // [WP11] a sea arena's starts: ships abreast 120 m apart across the pad, six to a row, the next row 250 m astern; helicopters and drones 300 m up, 60 m apart abreast; [C5] carriers (kind 'carrier': a ship with a Hangar Deck) in rows of their own, three abreast 250 m apart from 700 m astern of the pad, the next row 450 m further
   const kindsOf = new Map(); // [WP11] (an arena's own capturer kinds, as a Set)
   const inZone = (e, z, zone) => {
     if (!zone || !fin(e) || !fin(z)) return false;
@@ -94,6 +95,7 @@ const GroundMode = (() => {
       const k = fin(+slot) && +slot > 0 ? Math.floor(Math.min(+slot, 1e6)) : 0;
       if (A.sea && kind !== 'plane') { // [WP11] a sea arena: ships abreast across the pad, a second row astern past six (then again); helicopters and drones in the air over the start
         if (kind === 'heli' || kind === 'drone') { const o = at(f, 0, abreast(k % 8) * SEA.heli); o.air = { alt: SEA.alt, speed: 0 }; return o; }
+        if (kind === 'carrier') { const c = SEA.cv, n = k % (2 * c.row); return at(f, -c.back - Math.floor(n / c.row) * c.astern, abreast(n % c.row) * c.abreast); } // [C5] (a carrier's 40 m island: seen 10.3 km over the horizon, so further back than the ships' 9.4 km apart)
         const n = k % (2 * SEA.row);
         return at(f, -Math.floor(n / SEA.row) * SEA.astern, abreast(n % SEA.row) * SEA.abreast);
       }

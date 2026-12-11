@@ -1819,7 +1819,8 @@ const Flight = {
     if (this.active.throttle < 0.5 || !this.active.parts.some((p) => p.def.thrust && p.active)) { this.toast('Engines on and throttle up first (Space, then Z)'); return; }
     C.state = 'shot';
     if (C.ship && typeof Carrier !== 'undefined') Carrier.fired(this, C); // [C2] (a carrier's catapult: its cycle starts)
-    Sound.burst(0.5, 300, 0.6, 'lowpass'); haptic([40, 30, 90]);
+    if (!(C.ship && typeof Carrier !== 'undefined' && Sound.cat)) Sound.burst(0.5, 300, 0.6, 'lowpass'); // ([C5] a carrier's has its own: Sound.cat, from Carrier.fired)
+    haptic([40, 30, 90]);
     this.updateHUD(true);
   },
   catapultStep(h) {
@@ -2830,11 +2831,11 @@ const Flight = {
     this._dhud = drone || dk || n > 0;
   },
   // [C2] A carrier's own touch buttons: on her, the DRONE button as FLY (her aircraft ready, ▸ while one is up, greyed
-  // when none is; not in a room yet: C5); on her plane, SHIP (back to her; struck below when stopped on her deck).
+  // when none is; in a room too [C5]); on her plane, SHIP (back to her; struck below when stopped on her deck).
   // Written on a change only.
   carrierHUD(v) {
     const hide = (e, h) => { if (e.hidden !== h) e.hidden = h; }, set = (e, t) => { if (e.textContent !== t) e.textContent = t; };
-    const cv = !!(v.sh && v.sh.cv) && !this.destroyed && !this.mp, plane = !!v.carrier && v.kind !== 'drone' && !this.destroyed, b = $('#btn-drone'), s = $('#btn-ship');
+    const cv = !!(v.sh && v.sh.cv) && !this.destroyed, plane = !!v.carrier && v.kind !== 'drone' && !this.destroyed, b = $('#btn-drone'), s = $('#btn-ship');
     if (cv) {
       hide(b, false);
       const up = !!(v.air && !v.air.dead), n = Carrier.left(v), t = up ? '▸ FLY' : 'FLY';
@@ -2845,7 +2846,7 @@ const Flight = {
       b.setAttribute('aria-pressed', String(up));
     } else if (this._cvhud === 'ship' && !(v.docks && v.docks.length)) hide(b, true);
     hide(s, !plane);
-    Carrier.helm(this, v.sh && v.sh.cv && !this.destroyed ? v : null); // [C3] (the helm panel's AIR line, the AIR button and its pad: in a room too, greyed)
+    Carrier.helm(this, v.sh && v.sh.cv && !this.destroyed ? v : null); // [C3] (the helm panel's AIR line, the AIR button and its pad: greyed in a room whose AI aircraft are off)
     this._cvhud = cv ? 'ship' : plane ? 'plane' : null;
   },
   // The RDR pill (touch: a desktop hides it and has I and O) and what the weapon box shows for a radar: its words

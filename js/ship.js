@@ -3825,7 +3825,7 @@ const Ship = (() => {
   }
   function foe(a, o) {
     if (!a || !o || a === o || o.dead || o.isDebris || o.fate || o.hulk != null || a.carrier === o || o.carrier === a) return false;
-    if (o.remote) return !a.ai && typeof MP !== 'undefined' && typeof Net !== 'undefined' && !!MP.enemy && MP.enemy(Net.me, o.remote);
+    if (o.remote) return (!a.ai || (!!a.ai.wing && !!a.carrier && !a.carrier.ai && !a.carrier.remote)) && typeof MP !== 'undefined' && typeof Net !== 'undefined' && !!MP.enemy && MP.enemy(Net.me, o.remote); // ([C5] our carrier's AI aircraft fight the room's enemies too)
     if (a.remote) return false;
     if (!a.ai && !o.ai) return true; // (a stand-in target: two local craft, neither the computer's)
     return teamOf(a) !== teamOf(o);
@@ -7234,10 +7234,10 @@ const Ship = (() => {
   // else (nothing clear: everything crowding the pad) the pad's first
   // ([WP10b] finish2: and her way ahead open, no hull lying stopped on it within NBATTLE.wayL m (a hulk of her side going
   // down off the pad had been right on the way out of one); out of sight first, then the open way, then the least seen)
-  function startSpot(F, B, team, top, anyway, reach = NB.reach) {
+  function startSpot(F, B, team, top, anyway, reach = NB.reach, kind = 'ship') { // ([C5] kind 'carrier': her own rows, further astern)
     let best = null, bs = null;
     for (let i = 0; i < 24; i++) {
-      const P = GroundMode.placement(B.arena, team, i % 12, 'ship');
+      const P = GroundMode.placement(B.arena, team, i % 12, kind);
       if (!P) continue;
       if (i >= 12) { P.e -= Math.cos(P.yaw || 0) * NB.back2; P.z -= Math.sin(P.yaw || 0) * NB.back2; }
       if (!spotClear(F, P.e, P.z, NB.clear, reach)) continue;
@@ -7245,7 +7245,13 @@ const Ship = (() => {
       if (m > 0 && w) return P;
       if (!bs || (m > 0) > bs[0] || ((m > 0) === bs[0] && (w > bs[1] || (w === bs[1] && m > bs[2])))) { bs = [m > 0, w, m]; best = P; }
     }
-    return anyway ? best || GroundMode.placement(B.arena, team, 0, 'ship') : null;
+    return anyway ? best || GroundMode.placement(B.arena, team, 0, kind) : null;
+  }
+  // [C5] where a ship starts in a sea arena: 'carrier' for one with a Hangar Deck (GroundMode.placement's own rows), else
+  // 'ship'. d: a design ({ key } or { parts }) or a stock key
+  function placeKind(d) {
+    const T = typeof d === 'string' ? aiTpl(d) : d && d.key && typeof TEMPLATES !== 'undefined' && hasOwn(TEMPLATES, d.key) ? aiTpl(d.key) : null, rows = T ? T.rows : d && d.parts;
+    return typeof Carrier !== 'undefined' && Array.isArray(rows) && rows.some((q) => { const t = q && (q.type || q[0]); return typeof t === 'string' && hasOwn(PARTS, t) && !!PARTS[t].airGroup; }) ? 'carrier' : 'ship';
   }
   // [WP10b] finish2: no hull lying stopped (given up, adrift, holding, at Stop: avoidShips' `still`) within NBATTLE.wayL m
   // ahead of start P on its heading, within her reach, its own and NBATTLE.gap m of her track
@@ -7280,7 +7286,7 @@ const Ship = (() => {
     v.ai.nb = B; v.ai.side = team; v.ai.order = ++B.born; v.spawnAt = clockOf(F); B.all.add(v);
     return v;
   }
-  // Ship.practice(opts): a Naval Practice battle on this device. opts: { money: 45000 | 75000 | 120000, design (the
+  // Ship.practice(opts): a Naval Practice battle on this device. opts: { money: 45000 | 75000 | 120000 | 300000 ([C5] the Fleet), design (the
   // player's; default the blueprint's), seed, F (default Flight) }. False: not now (a room; no map, so no Sound)
   function practice(opts = {}) {
     const F = opts.F || (typeof Flight !== 'undefined' ? Flight : null), ui = typeof UI !== 'undefined';
@@ -7297,11 +7303,11 @@ const Ship = (() => {
     AIS.rnd = typeof mulberry32 === 'function' ? mulberry32(opts.seed != null ? +opts.seed : 9090 + ((Date.now() / 1000) | 0)) : Math.random;
     const B = (AIS.B = { F, arena, obj: GroundMode.init(arena, { tickets: NB.tickets, format: '3v3' }, [3, 3]), money: cash, team: 0, t: 0, kos: 0, caps: 0, lost: 0, over: null, result: null,
       design: D.design, cost: 0, kind: D.design.kind, respawnAt: 0, tickT: 0, ordT: NB.orders, dead: [], oobAt: -Infinity, launching: false, panelT: null, endT: null, born: 0, all: new Set(), meAt: -Infinity }); // (all: every craft it put out)
-    bLaunch(F, B, D.design, GroundMode.placement(arena, B.team, 0, 'ship'), true);
+    bLaunch(F, B, D.design, GroundMode.placement(arena, B.team, 0, placeKind(D.design)), true); // ([C5] a carrier: her own rows)
     if (D.why) say(F, `${D.why}: you take the ${D.design.name}`, 'warn');
     const fit = stockOf(cash).filter((k) => { const T = aiTpl(k); return !!T && shipFits({ kind: T.kind, parts: T.rows }, cash); }), stock = (fit.length ? fit : stockOf(cash)).slice(0, 3), at = (i) => stock[i % stock.length]; // ([WP10b review] the money holds for the computer's ships too: at $45k the tier's $57,200 Osca, never yours to take, stays out)
-    for (let i = 1; i <= 2; i++) bSpawn(F, B, at(i), B.team, GroundMode.placement(arena, B.team, i, 'ship'), i);
-    for (let i = 0; i < 3; i++) bSpawn(F, B, at(i), 1 - B.team, GroundMode.placement(arena, 1 - B.team, i, 'ship'), i);
+    for (let i = 1; i <= 2; i++) bSpawn(F, B, at(i), B.team, GroundMode.placement(arena, B.team, i, placeKind(at(i))), i);
+    for (let i = 0; i < 3; i++) bSpawn(F, B, at(i), 1 - B.team, GroundMode.placement(arena, 1 - B.team, i, placeKind(at(i))), i);
     orders(F, B);
     say(F, `Naval practice in the ${GroundMode.arena(arena).name}: hold the zones at sea · ${NB.tickets} tickets a side`, 'info');
     if (typeof App !== 'undefined' && App.use3D && !App.use3D()) say(F, 'Naval battles need the 3D view: this device can’t show it', 'warn');
@@ -7446,7 +7452,7 @@ const Ship = (() => {
     for (let i = B.dead.length; i--;) {
       const d = B.dead[i];
       if (now < d.at || B.over || !(B.obj.tk[d.team] > 0)) continue;
-      const P = startSpot(F, B, d.team, topFor({ key: d.key }), now - d.due >= NB.wait, reachFor({ key: d.key }));
+      const P = startSpot(F, B, d.team, topFor({ key: d.key }), now - d.due >= NB.wait, reachFor({ key: d.key }), placeKind(d.key));
       if (!P) { d.at = now + 5; continue; }
       B.dead.splice(i, 1);
       const v = bSpawn(F, B, d.key, d.team, P, 0);
@@ -7499,7 +7505,7 @@ const Ship = (() => {
     if (!B || B.F !== F || B.over || !F.destroyed || clockOf(F) < B.respawnAt - 0.3 || !(B.obj.tk[B.team] > 0)) return false;
     const D = navalDesign(B.money, d || B.design);
     if (typeof UI !== 'undefined' && UI.modalOpen) UI.closeModal();
-    bLaunch(F, B, D.design, startSpot(F, B, B.team, topFor(D.design), true, reachFor(D.design)));
+    bLaunch(F, B, D.design, startSpot(F, B, B.team, topFor(D.design), true, reachFor(D.design), placeKind(D.design)));
     say(F, `Back in the fight: ${D.design.name || 'your ship'}`, 'info');
     AIS.barKey = ''; bar(F);
     return true;
@@ -7514,7 +7520,7 @@ const Ship = (() => {
     const n = GroundMode.death(B.obj, B.team, B.cost, false);
     B.lost++;
     say(F, `Back to your start (−${n} tickets)`, 'warn');
-    bLaunch(F, B, B.design, startSpot(F, B, B.team, topFor(B.design), true, reachFor(B.design)));
+    bLaunch(F, B, B.design, startSpot(F, B, B.team, topFor(B.design), true, reachFor(B.design), placeKind(B.design)));
     AIS.barKey = ''; bar(F);
     return true;
   }

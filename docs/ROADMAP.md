@@ -8,6 +8,9 @@ Things the owner wants in later updates, not the current one. Newest at the bott
 ## Multiplayer
 - **Friends.** Add friends, see who's online, invite them to a room or join theirs.
 
+## Ships and carriers
+- **Carriers, the rest (left out of the carriers update).** A deck crew and arresting wires that pay out on a trap (the cable is drawn still); a landing elsewhere during a room's LAST FLIGHT keeping the plane (`Carrier.saved` is solo only); AI aircraft in air and ground battles (the room setting is offered only in sandbox and naval rooms); the computer's carriers in rooms (only players' own wings fly there).
+
 ## Weapons
 - **Realistic missile rework.** Heat seekers deadlier at short range (hard to shake close in, easy to decoy far out), radar missiles the long-range weapon (they lose to notching and chaff close in); ranges, seekers and countermeasures tuned as real ones behave.
 

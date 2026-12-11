@@ -4,7 +4,7 @@
 // the builder's numbers: what fits a Hangar Deck, a wing's role, a design's air wing cleaned, an aircraft built from its
 // rows) [C1]; deck ops (launch, catapult and ski-jump runs, the trap, marshal, stow, lost, last flight, saves) [C2]; ai
 // (CAP, strike, recall, the kinematic recovery) [C3]; hud (the helm panel's AIR line, the landing aid, alerts) [C4]; mp
-// (empty: mp.js carries the messages) [C5].
+// (her aircraft in a room: the flown plane and her AI air wing as the owner's extra craft; mp.js carries the messages) [C5].
 // Shut for old designs: every hook opens only for v.sh.cv (Ship.groups calls groups() only for a ship with a flight deck
 // part), a part with def.airGroup, catapult, arrest, skiJump, acLift, hook or deck.fly, Combat.S.cv, ai.wing, or a plane
 // extra's c. No top-level DOM or THREE: it loads headless (test/lib/game.js; G.load({ carrier: false }) leaves it out).
@@ -305,7 +305,7 @@ const Carrier = (() => {
   }
   // LAUNCH (L, the button) on a ship's run: Flight.launchCatapult has checked the engines and throttle; the catapult's
   // stroke is timed from now (its cycle), a thump and a buzz
-  function fired(F, K) { if (K && K.ship) { K.p.catAt = F.time || 0; K.t1 = F.time || 0; } }
+  function fired(F, K) { if (K && K.ship) { K.p.catAt = F.time || 0; K.t1 = F.time || 0; if (typeof Sound !== 'undefined' && Sound.cat) Sound.cat(0, K.jump); } } // ([C5] the catapult's thump and hiss, the ski jump's roar: audio.js)
 
   // ---- U: the key, launch, take, back, stow
   // The aircraft key (U) and the ship's FLY / a plane's SHIP button: from her, take her plane again or launch the next;
@@ -340,7 +340,7 @@ const Carrier = (() => {
     const cv = cvOf(C);
     if (!cv) return no('No flight deck aboard');
     if (!shipUp(C, F)) return no('She is going down: no launch');
-    if (F.mp) return no('Flying from her deck comes to rooms later');
+    if (F.mp && mpOwnUp()) return no('One aircraft at a time in a room'); // [C5] (shared with the drones: MP's own extra, c 1-3)
     if (!cv.bays.length) return no('No Hangar Deck aboard: nothing to fly');
     if (flies(C.air) && F.vessels.includes(C.air)) return take(F, C.air);
     const t = F.time || 0;
@@ -375,6 +375,7 @@ const Carrier = (() => {
     if (typeof Sound !== 'undefined' && Sound.separate) Sound.separate();
     if (typeof haptic === 'function') haptic(20);
     say(F, K ? `${v.name} ${K.jump ? 'at the ski jump' : 'on the catapult'}: full throttle (${keyName('thrFull')}), then LAUNCH (${keyName('catapult')}) · ${keyName('drone')}: back to her` : `${v.name} on her deck · ${keyName('drone')}: back to her`);
+    if (F.mp && typeof MP !== 'undefined' && typeof MP.sendExtra === 'function') MP.sendExtra(v); // [C5] (the room sees it on her deck: our extra, c 1-3, as a bay's drone)
     if (F.updateHUD) F.updateHUD(true);
     return true;
   }
@@ -423,6 +424,7 @@ const Carrier = (() => {
     const C = a.carrier, cv = cvOf(C);
     const was = F.active === a;
     a.dead = true;
+    mpDrop(F, a, 'despawn'); // [C5] (struck below: gone from the room quietly)
     const i = F.vessels.indexOf(a);
     if (i >= 0) F.vessels.splice(i, 1);
     if (a.lash) Ship.unlash(a);
@@ -508,7 +510,7 @@ const Carrier = (() => {
       const dir = qunrot(C.q, _rv.x, _rv.y, _rv.z); dir.y = 0; norm3(dir); // (its own way over her deck, in her part axes, along her deck)
       v.trap = { S: C, w, n, dir, x0: v3(L.x, L.y, L.z), run: (d.arrest.run || 95) * (hook ? 0.8 : 1), amax: (d.arrest.amax || CARRIER.TRAP.amax) * G0C, u: sp, u0: sp, t: 0, full: 0, at: F.time || 0, hook };
       cvHud.msg = `WIRE ${n}`; cvHud.msgAt = F.time || 0; cvHud.v = v;
-      if (v === F.active) { say(F, `WIRE ${n}${hook ? '' : ' (no hook: throttle back)'}`); if (typeof Sound !== 'undefined' && Sound.burst) Sound.burst(0.3, 160, 0.5, 'lowpass'); if (typeof haptic === 'function') haptic([30, 20, 60]); }
+      if (v === F.active) { say(F, `WIRE ${n}${hook ? '' : ' (no hook: throttle back)'}`); if (typeof Sound !== 'undefined' && Sound.trap) Sound.trap(0); if (typeof haptic === 'function') haptic([30, 20, 60]); } // ([C5] the hook's thud and the cable paying out: audio.js)
       return;
     }
     // a bolter: fast over her deck forward of the wires, or through them without being caught
@@ -547,6 +549,7 @@ const Carrier = (() => {
     const C = a && a.carrier;
     if (!F || !C || F.active !== a || a.kind === 'drone') return false;
     if (F.carrierDown || !shipUp(C, F)) { if (!F.carrierDown) lastFlight(F, C); return endLastFlight(F); }
+    mpDrop(F, a, 'down', whoDid(a, F)); // [C5] (the room sees it go down: nothing booked)
     if (C.air === a) C.air = null;
     if (F.catapult && F.catapult.v === a) F.catapult.state = 'done';
     F.crashedAt = null;
@@ -572,6 +575,7 @@ const Carrier = (() => {
     const C = F && F.carrierDown;
     if (!C) return false;
     const a = F.active && F.active.carrier === C ? F.active : C.air;
+    if (a) mpDrop(F, a, 'down', whoDid(a, F)); // [C5] (shot down or still flying: the room hears it once)
     if (C.air === a) C.air = null;
     if (F.active !== C) F.switchTo(C, true, true);
     if (F.active !== C) { // (a ship with no controls left: by hand, as the drones' LAST FLIGHT)
@@ -618,11 +622,12 @@ const Carrier = (() => {
     for (const C of F.vessels) if (cvOf(C) && !C.remote) clock(C, t);
     for (const a of F.vessels) if (a._marshal && a !== A && !a.dead) marshal(F, a, dt);
     aiFrame(F, dt); // [C3] (her AI air wing: the orders' queue, and each of her aircraft flown)
+    if (F.mp) mpSync(F, t); // [C5] (her aircraft in the room: their guns for show, what is gone dropped)
     const C = A && A.carrier && A.kind !== 'drone' ? A.carrier : null;
     if (C && !F.destroyed) {
       if (!F.carrierDown && !shipUp(C, F)) lastFlight(F, C);
       if (F.carrierDown === C) {
-        if ((A.landed && A.speed() < 1.5) || (A.lash && A.lash.s !== C && !A.lash.s.fate)) saved(F, A);
+        if (!F.mp && ((A.landed && A.speed() < 1.5) || (A.lash && A.lash.s !== C && !A.lash.s.fate))) saved(F, A); // ([C5] in a room the LAST FLIGHT ends with her: her plane was her extra)
         else if (cvHud.lastEnd != null && t >= cvHud.lastEnd) endLastFlight(F);
       } else if (C._cvPark) shoal(F, C, t);
     }
@@ -731,6 +736,9 @@ const Carrier = (() => {
   const wingUp = (W) => (W ? W.wing.filter((a) => !a.dead && a.ai && !a.ai.gone) : []);
   const hd3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
   const roomOn = (F) => !!(F && F.mp);
+  // [C5] her AI aircraft may fly here: alone, or in a room whose host has AI aircraft on (MP.aiAir: a sandbox's default,
+  // a battle's lobby setting); in a room each player runs their own carriers' and sends them as their extra craft
+  const aiOff = (F) => roomOn(F) && !(typeof MP !== 'undefined' && typeof MP.aiAir === 'function' && MP.aiAir());
   // [C4] the computer's carrier on the other side (an AI ship not ours); and what of hers the player is told: only the
   // player's own carrier's words (an ally's or the enemy's carrier's go unsaid; the enemy's strikes have their own warning)
   const foeCv = (C) => !!C && !!C.ai && !C.ai.ally;
@@ -766,7 +774,7 @@ const Carrier = (() => {
     if (!F || !C || F.destroyed) return false;
     const cv = cvOf(C);
     if (!cv) return false;
-    if (roomOn(F)) return no('Her AI aircraft come to rooms later: in a room, fly them yourself (U)');
+    if (aiOff(F)) return no('AI aircraft are off in this room: fly hers yourself (U)'); // [C5] (the host's setting)
     if (!shipUp(C, F)) return no('She is going down: no flying');
     if (!cv.bays.length) return no('No Hangar Deck aboard: no air wing');
     const W = wingOf(C), t = F.time || 0, up = wingUp(W);
@@ -834,7 +842,7 @@ const Carrier = (() => {
     const W = C.cvAI, seen = typeof Ship.surface === 'function' ? Ship.surface(C, F) : [];
     let best = null, bd = AIK().strikeR;
     for (const o of F.vessels) {
-      if (o === C || !o.sh || !o.afloat || o.dead || o.fate || o.remote || !Ship.foe(C, o)) continue;
+      if (o === C || !o.sh || !o.afloat || o.dead || o.fate || (o.remote && !roomOn(F)) || o.wreck || !Ship.foe(C, o)) continue; // ([C5] in a room: an enemy player's ship too)
       const d = hd3(C, o);
       if (d >= bd) continue;
       if (seen.some((c) => c.ref === o) || (W && wingUp(W).some((a) => a.ai.op !== 'cat' && hd3(a, o) < AIK().eyes)) || (C.ai && ((C.ai.seen && C.ai.tgt === o) || (W && W.cue === o)))) { bd = d; best = o; } // ([C4] a computer's carrier: also what her lookouts see and the range controller's call)
@@ -845,9 +853,10 @@ const Carrier = (() => {
   function airThreat(F, C, a) {
     let best = null, bd = Infinity;
     const H = foeCv(C); // ([C4] an enemy carrier's CAP: the player's own aircraft and ours (no bandits on our side), not only the AI's bandits)
+    const flying = (o) => o.kind !== 'drone' && isAirKind(o.kind) && !o.isDebris && o.hulk == null && !o.afloat && !(o.sh && o.sh.cv) && o.altitude() > 20;
     for (const o of F.vessels) {
-      if (o === a || o.dead || !o.control || o.landed || o.remote || (o.ai && o.ai.down) || !Ship.foe(C, o)) continue;
-      if (H ? o.kind === 'drone' || !isAirKind(o.kind) || o.isDebris || o.hulk != null || o.afloat || (o.sh && o.sh.cv) || !(o.altitude() > 20) : !o.ai || !Combat.isFighter(o)) continue;
+      if (o === a || o.dead || !o.control || o.landed || (o.remote && !roomOn(F)) || (o.ai && o.ai.down) || !Ship.foe(C, o)) continue;
+      if (o.remote || H ? !flying(o) : !o.ai || !Combat.isFighter(o)) continue; // ([C5] in a room: an enemy player's aircraft, their own or their carrier's, as an enemy carrier's CAP sees ours)
       if (hd3(C, o) > AIK().engage) continue;
       const d = hd3(a, o);
       if (d < bd) { bd = d; best = o; }
@@ -858,6 +867,7 @@ const Carrier = (() => {
   // or the ski jump (launcher: busy for you too), its engines at full power, the shot after AI.spool s. true: launched
   function launchAI(F, C, want) {
     const t = F.time || 0, b = bayFor(C, want, t), W = wingOf(C);
+    if (roomOn(F) && mpAIUp(F) >= CARRIER.MP_AI) { if (!W.said.cap4 || t - W.said.cap4 > 30) { W.said.cap4 = t; sayC(F, C, `${CARRIER.MP_AI} AI aircraft up: the most a player may have in a room`); } return false; } // [C5] (every carrier of ours together)
     if (!b.bay) { if (!W.said[want] || t - W.said[want] > 30) { W.said[want] = t; sayC(F, C, `${want === 'cap' ? 'CAP' : 'Strike'}: ${b.why}`); } return false; }
     const v = build(b.k.rows, b.k.name, 'plane');
     if (!v) return false;
@@ -873,6 +883,7 @@ const Carrier = (() => {
     b.bay.acN = ready(b.bay) - 1;
     catStep(runF(F, v), K, 0);
     F.vessels.push(v); W.wing.push(v); W.runs.push(K);
+    if (roomOn(F) && typeof MP !== 'undefined' && typeof MP.sendAI === 'function') MP.sendAI(v); // [C5] (the room sees it on her catapult: our extra, c 4-11)
     return true;
   }
   // each up aircraft's own slot (0, 1, ...: the lowest free): its own height and circle on station and in the marshal's
@@ -888,7 +899,7 @@ const Carrier = (() => {
       if (!W || C.remote) continue;
       for (let i = W.runs.length; i--;) {
         const K = W.runs[i], v = K.v;
-        if (K.state === 'hold' && !v.dead) { v.throttle = 1; if ((F.time || 0) - K.t0 >= AIK().spool) { K.state = 'shot'; K.p.catAt = K.t1 = F.time || 0; } }
+        if (K.state === 'hold' && !v.dead) { v.throttle = 1; if ((F.time || 0) - K.t0 >= AIK().spool) { K.state = 'shot'; K.p.catAt = K.t1 = F.time || 0; hear(F, v, (d) => Sound.cat(d, K.jump)); } } // ([C5] heard within 1.5 km)
         if (K.state !== 'done') catStep(runF(F, v), K, h);
         if (K.state === 'done') { W.runs.splice(i, 1); if (v.ai && v.ai.op === 'cat' && !v.dead) { v.ai.op = 'climb'; v.ai.t = 0; } }
       }
@@ -1053,7 +1064,8 @@ const Carrier = (() => {
       if (!W || C.remote) continue;
       W.wing = W.wing.filter((a) => !a.dead || (a.ai && !a.ai.gone && !a.ai.landed && lostOne(F, a)));
       if (!shipUp(C, F)) { if (W.cap || W.strike || W.wing.length) { W.cap = W.strike = false; W.left = 0; orphan(F, C); } continue; }
-      if (roomOn(F)) continue;
+      if (aiOff(F)) { if (W.cap || W.strike || W.left || wingUp(W).length) standDown(F, C, W); continue; } // [C5] (a room's AI aircraft turned off: all home, those far off gone)
+      if (roomOn(F) && C.ai) continue; // (a computer's carrier: none in a room)
       const up = wingUp(W), on = (r) => up.filter((a) => a.ai.role === r && a.ai.op !== 'rtb' && a.ai.op !== 'final' && a.ai.op !== 'deck').length;
       if (W.cap && on('cap') < AIK().n) launchAI(F, C, 'cap');
       else if (W.strike && W.left > 0 && launchAI(F, C, 'strike')) W.left--;
@@ -1065,6 +1077,21 @@ const Carrier = (() => {
     // (the time warp held at 1× while her aircraft fly: their stick is a frame's, and the launches and the glide are hers)
     if (any && F.warpIdx > 0 && typeof F.setWarp === 'function') { F.setWarp(0); if (t - cvHud.warpAt > 10) { cvHud.warpAt = t; say(F, 'Time warp held at 1× while her aircraft are up'); } }
   }
+  // [C5] the room's AI aircraft turned off (the host's setting, mid-sandbox): her orders stood down, everything of hers up
+  // called home (struck below on the catapult; within AI.engage of her it lands on as ever, further off it is struck
+  // below at once: gone from the room), told once
+  function standDown(F, C, W) {
+    const had = W.cap || W.strike || wingUp(W).length > 0;
+    W.cap = W.strike = false; W.left = 0;
+    let n = 0;
+    for (const a of wingUp(W)) {
+      if (a.ai.op === 'orphan' || a.ai.landed) continue;
+      if (a.ai.op === 'final' || a.ai.op === 'deck') continue; // (on her glide or her wires already: it lands)
+      if (hd3(a, C) > AIK().engage) { a.kin = false; a.ai.rail = null; land(F, a, true); n++; continue; }
+      if (toHome(F, a)) n++;
+    }
+    if (had && (!W.offSaid || (F.time || 0) - W.offSaid > 10)) { W.offSaid = F.time || 0; sayC(F, C, `AI aircraft are off in this room${n ? `: ${n} of hers coming home` : ''}`, 'warn'); }
+  }
   // her aircraft lost (shot down, crashed, its pilot out): a hulk that falls (death.js), one fewer in her hangar; told
   // once. false: gone from her wing
   function lostOne(F, a) {
@@ -1072,6 +1099,7 @@ const Carrier = (() => {
     if (A.gone) return false;
     A.gone = true; a.kin = false; A.rail = null; a.aiFire = false;
     if (!A.down && !a.dead && typeof Combat !== 'undefined') Combat.aiDown(a, F);
+    mpDrop(F, a, 'down', whoDid(a, F)); // [C5] (the room sees it go down: no death, kill or ticket)
     const C = a.carrier;
     sayC(F, C, `${C ? `${C.name}'s ` : ''}${a.name} lost`, 'warn'); // ([C4] an enemy's: "Bandit shot down!" is Combat.aiDown's)
     return false;
@@ -1083,7 +1111,7 @@ const Carrier = (() => {
     if (!a.control || A.down || !a.parts.length || a.hulk != null) { lostOne(F, a); return; }
     if (A.op === 'cat') { a.ctl.v = a.ctl.h = a.ctl.r = 0; a.aiFire = false; return; }
     if (A.op === 'final' || A.op === 'deck') { a.ctl.v = a.ctl.h = a.ctl.r = 0; a.aiFire = false; return; }
-    if (A.op === 'orphan') { if (t - A.orphAt > AIK().divert) { A.landed = true; a.dead = true; } else { orbit(a, F, dt, A.at, 4000, 1500, 170); } return; }
+    if (A.op === 'orphan') { if (t - A.orphAt > AIK().divert) { A.landed = true; a.dead = true; mpDrop(F, a, 'despawn'); } else { orbit(a, F, dt, A.at, 4000, 1500, 170); } return; }
     if (!C || !shipUp(C, F)) { orphan(F, C); return; }
     const alt = a.altitude();
     if (alt > 120) { gear(a, false); if (a.hasFlaps && alt > 250) a.flaps = 0; }
@@ -1149,7 +1177,7 @@ const Carrier = (() => {
     const A = a.ai, K = AIK(), Lf = laneFrame(C), tg = Math.tan((K.glide * Math.PI) / 180);
     a.aiFire = false;
     if (!Lf) { // (no wires left to take it: it ditches alongside her, the pilot picked up)
-      if (hd3(a, C) < 1500) { A.landed = true; a.kin = false; a.dead = true; if (typeof FX !== 'undefined' && FX.splash) FX.splash(a.body, { x: a.x, y: a.y, z: a.z }, upOf(a, v3()), 8); sayC(F, C, `${a.name}: no wires working on the ${C.name}: ditched alongside her, the pilot picked up`, 'warn'); return; }
+      if (hd3(a, C) < 1500) { A.landed = true; a.kin = false; a.dead = true; mpDrop(F, a, 'despawn'); if (typeof FX !== 'undefined' && FX.splash) FX.splash(a.body, { x: a.x, y: a.y, z: a.z }, upOf(a, v3()), 8); sayC(F, C, `${a.name}: no wires working on the ${C.name}: ditched alongside her, the pilot picked up`, 'warn'); return; }
       steer(a, F, dt, C, 400, 180); return;
     }
     const D = W3(C, Lf.T.x, Lf.T.y, Lf.T.z, v3()), deck = Math.hypot(D.x, D.y, D.z) - a.body.radius; // (her deck's height over the sea at her wires)
@@ -1204,7 +1232,7 @@ const Carrier = (() => {
     if (A.op === 'final') {
       R.u += (K.v - R.u) * Math.min(1, h / 3);
       R.s -= R.u * h;
-      if (R.s <= 0) { R.s = 0; A.op = 'deck'; R.wireN = 3; R.u0 = R.u; if (mine(C) && (a === F.active || hd3(a, F.active || a) < 3000)) { cvHud.msg = `${a.name}: WIRE 3`; cvHud.msgAt = F.time || 0; cvHud.v = F.active; } }
+      if (R.s <= 0) { R.s = 0; A.op = 'deck'; R.wireN = 3; R.u0 = R.u; hear(F, a, (d) => Sound.trap(d)); /* ([C5] heard within 1.5 km) */ if (mine(C) && (a === F.active || hd3(a, F.active || a) < 3000)) { cvHud.msg = `${a.name}: WIRE 3`; cvHud.msgAt = F.time || 0; cvHud.v = F.active; } }
       const k = R.s / R.s0;
       _rp.x = T.x - ln.x * R.s + R.off.x * k; _rp.y = T.y - ln.y * R.s + R.s * tg + R.hS + R.off.y * k; _rp.z = T.z - ln.z * R.s + R.off.z * k;
       vz = -R.u * tg;
@@ -1292,7 +1320,7 @@ const Carrier = (() => {
     if (E.line && txt !== E.key) { E.key = txt; E.line.textContent = txt; E.line.hidden = !txt; }
     if (!E.btn) return;
     if (!on) cvHud.pad = false;
-    const W = on ? v.cvAI : null, up = on ? wingUp(W).length : 0, room = roomOn(F);
+    const W = on ? v.cvAI : null, up = on ? wingUp(W).length : 0, room = aiOff(F); // ([C5] greyed only while the room's AI aircraft are off)
     const pk = on ? `${up}|${cvHud.pad}|${!!(W && W.cap)}|${!!(W && W.strike)}|${room}` : '';
     if (pk === E.pkey) return;
     E.pkey = pk;
@@ -1307,7 +1335,47 @@ const Carrier = (() => {
     for (const b of [E.cap, E.stk, E.rec]) if (b.classList.contains('off') !== room) b.classList.toggle('off', room);
   }
   const padOpen = () => !!cvHud.pad;
-  // ==== mp ==== (mp.js carries the messages) [C5]
+  // ==== mp ==== [C5] (mp.js carries the messages)
+  // In a room (plan §6) her flown plane is the player's own extra craft (c 1-3, as a bay's drone: MP.sendExtra), and each
+  // of her AI aircraft one more (c 4-11: MP.sendAI), at most CARRIER.MP_AI up for a player at once, every carrier of theirs
+  // together, while the room's AI aircraft are on (MP.aiAir). The owner runs them (this file, as alone) and their messages
+  // carry `c` last, so every one-craft message is as it was; peers draw ghosts (mp.js onExtraSpawn: only from a player whose
+  // ship has a Hangar Deck the aircraft fits). Hits on them come back through MP.sendHit and land here (mp.js onHit); their
+  // kills are ours (Combat.byMe, combat.js ours: their shots and hits go out as ours); their losses book no death, kill or
+  // ticket (a `down` with c). Gone from her (struck below, ditched, diverted): despawn {c}; lost: down {c}, once (mpDrop).
+  // whoever brought one down: the credited killer, else the last hitter within 20 s (as the drones')
+  function whoDid(a, F) { return a.doomBy || (a.lastHitBy && a.lastHitBy !== a && ((F && F.time) || 0) - (a.lastHitAt ?? -99) < 20 ? a.lastHitBy : null); }
+  // one of ours leaves the room (MP.dropExtra: once; nothing for a craft never sent)
+  function mpDrop(F, a, how, by) { if (F && F.mp && a && a.craft && typeof MP !== 'undefined' && typeof MP.dropExtra === 'function') MP.dropExtra(a, how, by); }
+  // our own extra up (a bay's drone or her plane: c 1-3): one at a time in a room
+  function mpOwnUp() { return typeof MP !== 'undefined' && !!MP.extra && [...MP.extra].some(([c, E]) => c >= 1 && c <= 3 && E && E.v && !E.v.dead); }
+  // our AI aircraft up, every carrier of ours together (CARRIER.MP_AI at most in a room)
+  function mpAIUp(F) { let n = 0; for (const a of F.vessels) if (a.ai && a.ai.wing && !a.remote && !a.dead && !a.ai.gone && !a.ai.landed && a.carrier && !a.carrier.ai) n++; return n; }
+  // a sound of hers within 1.5 km of the player's craft (her AI aircraft's catapult shots and traps)
+  function hear(F, v, fn) {
+    if (typeof Sound === 'undefined' || !Sound.cat || !v) return;
+    const A = F && F.active, d = A && A.body === v.body ? hd3(v, A) : Infinity;
+    if (d < 1500) fn(d);
+  }
+  // each frame in a room (Carrier.frame): her AI aircraft's guns for show (pv's gunOn: peers fire them while it is set),
+  // anything of ours a carrier sent that is no longer in play dropped (her plane shot down while it marshalled; one gone
+  // some other way), and each AI extra's snapshots slowed (MP_SNAP_FAR_MS) while no other player's craft is within
+  // 20 km of it, twice a second
+  function mpSync(F, t) {
+    if (typeof MP === 'undefined' || !MP.extra || !MP.extra.size) return;
+    const look = t - (cvHud.mpAt ?? -1e9) >= 0.5;
+    if (look) cvHud.mpAt = t;
+    const peers = look && typeof MP.ghosts === 'function' ? MP.ghosts() : null;
+    for (const E of [...MP.extra.values()]) {
+      const a = E && E.v;
+      if (!a || a.kind === 'drone' || !a.carrier) continue; // (a bay's drone: drone.js's)
+      const lost = a.down || a.hulk != null || !a.control || !a.parts.length || (a.ai && a.ai.gone);
+      if (lost) { mpDrop(F, a, 'down', whoDid(a, F)); if (a.carrier.air === a && a !== F.active) a.carrier.air = null; continue; }
+      if (a.dead || !F.vessels.includes(a)) { mpDrop(F, a, 'despawn'); continue; }
+      if (a.ai && a.ai.wing) for (const p of a.parts) if (p.def.weapon && p.def.weapon.kind === 'gun') p.gunOn = !!a.aiFire && !(p.ammo <= 0);
+      if (peers && a.ai && a.ai.wing) E.far = !peers.some((g) => g.body === a.body && hd3(g, a) < 20000);
+    }
+  }
 
   return {
     groups, isCvDef, measure, fits, role, cleanPick, cleanAir, rowsOf, wing, build, // core [C1]
@@ -1316,6 +1384,7 @@ const Carrier = (() => {
     order, airText, strikeTarget, airThreat, wingOf, bayFor, // ai [C3]
     aiThink, flyOps, // [C4] (the computer's carriers: ship.js's think and helm)
     helm, padOpen, // hud [C3]
+    mpAIUp, mpSync, // mp [C5]
     get hud() { return cvHud; },
   };
 })();

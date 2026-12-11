@@ -2,7 +2,7 @@
 // loops, the 600-part cap), onSpawn and buildGhost on what survives, an owner -> ghost round trip of a jumbo with
 // moved pods and paint (adjacency, mass, centre of mass, inertia, hull equal), snapshots carrying com.z, the carrier
 // size check (measure) against test/baseline/mp-measure.json, the part cap (and the room's part limit off), and battleDesign;
-// then ground battles, deaths and wrecks in rooms, drones, and naval battles (two players, baseline mp-naval).
+// then ground battles, deaths and wrecks in rooms, drones, naval battles (two players, baseline mp-naval), and the carriers' aircraft in rooms (lib/carriermp.js).
 //   node test/mp.test.js [--update]
 const G = require('./lib/game.js'), { check } = require('./lib/baseline.js');
 const N = G.load({ mp: true, earth: false });
@@ -414,7 +414,7 @@ async function groundBattle() {
     const vm = require('vm'), fs = require('fs'), path = require('path');
     const NC = vm.createContext({ console, performance, setTimeout, clearTimeout, setInterval, clearInterval, addEventListener() {}, document: { hidden: false, addEventListener() {} } });
     vm.runInContext(fs.readFileSync(path.join(G.ROOT, 'js/net.js'), 'utf8') + '\nthis.Net = Net; this.V = NET_VERSION;', NC);
-    t('ground: obj, spot, fallen and wrecks are host-only (a player\'s are never passed on), crush is anyone\'s; NET_VERSION 14 (7: the ground update; 8: the props; 9: every shot and craft meets them, and what falls is shared; 10: the part limit a room setting; 11: the big update: aircraft shot apart and falling, wrecks on every screen, radar parts, rdr and mp.a, drones beside their tanks: c, tc, extras; 12: the spawn points update: no causeway, levelled pads and props at the spawn points; 13: the drones\' second balance and lock-on; 14: the ships update: ships, ho/fi/kb on hits, mkill, stor, down.sea, naval battles, sea and st; mkill is anyone\'s)', NC.Net._t.HOST_ONLY.has('obj') && NC.Net._t.HOST_ONLY.has('spot') && NC.Net._t.HOST_ONLY.has('fallen') && NC.Net._t.HOST_ONLY.has('wrecks') && !NC.Net._t.HOST_ONLY.has('crush') && !NC.Net._t.HOST_ONLY.has('seen') && !NC.Net._t.HOST_ONLY.has('rdr') && !NC.Net._t.HOST_ONLY.has('mkill') && NC.V === 14);
+    t('ground: obj, spot, fallen and wrecks are host-only (a player\'s are never passed on), crush is anyone\'s; NET_VERSION 15 (7: the ground update; 8: the props; 9: every shot and craft meets them, and what falls is shared; 10: the part limit a room setting; 11: the big update: aircraft shot apart and falling, wrecks on every screen, radar parts, rdr and mp.a, drones beside their tanks: c, tc, extras; 12: the spawn points update: no causeway, levelled pads and props at the spawn points; 13: the drones\' second balance and lock-on; 14: the ships update: ships, ho/fi/kb on hits, mkill, stor, down.sea, naval battles, sea and st; 15: the carriers update: a carrier\'s plane and her AI aircraft as extras, c 1-11, hg, aiAir, the Fleet; mkill is anyone\'s)', NC.Net._t.HOST_ONLY.has('obj') && NC.Net._t.HOST_ONLY.has('spot') && NC.Net._t.HOST_ONLY.has('fallen') && NC.Net._t.HOST_ONLY.has('wrecks') && !NC.Net._t.HOST_ONLY.has('crush') && !NC.Net._t.HOST_ONLY.has('seen') && !NC.Net._t.HOST_ONLY.has('rdr') && !NC.Net._t.HOST_ONLY.has('mkill') && NC.V === 15);
   }
   // the lineup: a slot only when unused, the respawn time come and tickets left; each spawn uses its slot
   X(`MP.state.settings.respawn = 'lineup'; const p2 = MP.player(2); p2.slots = 1; p2.slot = 0; p2.respawnAt = __T + 5000;
@@ -797,7 +797,7 @@ async function roomDrones() {
     var gX = { remote: 2, craft: 1 }; MP.sendMissile({ b: EARTH, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, dx: 0, dy: 1, dz: 0, target: gX, owner: d }, { seek: 'air' }); var ms = sent('msl')[0][0];`);
   t('flares from our drone carry c 1 (our tank\'s none); a missile from our drone at their drone carries tc 1 and c 1, last', X(`cms.length === 2 && cms[0].c === 1 && !('c' in cms[1]) && ms.tg === 2 && ms.tc === 1 && ms.c === 1 && Object.keys(ms).slice(-2).join() === 'tc,c'`), X('[cms, ms]'));
   X(`var rep = []; Combat.netMissile = (g, m, tgt) => rep.push(tgt); emit({ t: 'msl', f: 2, id: 9, b: 'earth', P: [0, 0, 0], V: [0, 0, 0], D: [0, 1, 0], tg: 1, tc: 1 }); emit({ t: 'msl', f: 2, id: 10, b: 'earth', P: [0, 0, 0], V: [0, 0, 0], D: [0, 1, 0], tg: 1 });
-    emit({ t: 'msl', f: 2, id: 11, b: 'earth', P: [0, 0, 0], V: [0, 0, 0], D: [0, 1, 0], tg: 1, tc: 7 });`);
+    emit({ t: 'msl', f: 2, id: 11, b: 'earth', P: [0, 0, 0], V: [0, 0, 0], D: [0, 1, 0], tg: 1, tc: 12 }); // ([C5] 4-11 are a carrier's AI aircraft now: 12 is forged)`);
   t('a peer\'s missile with tc 1 is after our drone; without tc (or a forged one) after our tank', X(`rep.length === 3 && rep[0] === d && rep[1] === me && rep[2] === me`), X('rep.map((v) => v && v.name)'));
   // -- our drone goes: docked (despawn c), down (by, P, c last), once
   X(`Net.out = []; MP.dropExtra(d, 'despawn'); MP.dropExtra(d, 'down', gB); var dk = Net.out.map(([m]) => JSON.stringify(m));
@@ -1083,6 +1083,7 @@ async function roomNaval() {
   await groundDrones();
   await roomDronesReview();
   await roomNaval();
+  await require('./lib/carriermp.js')(G, ROOM, t); // [C5] (the carriers in rooms: a peer's AI jets and plane, two players with her CAP)
   // ---- the air battle and the sandbox, step by step, exactly as before the ground update (test/lib/mptrace.js:
   // state, messages, toasts, flights and their options, the builder's battle settings, at every step)
   t('an air battle and a sandbox go exactly as before (every state, message, toast and flight: baseline mp-air)', !check('mp-air', await require('./lib/mptrace.js')(G)));

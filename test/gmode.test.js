@@ -400,6 +400,11 @@ placementChecks(ctx, 'highland', 'Highland Ridge');
     ships[0].every((P) => P.yaw === 0) && ships[1].every((P) => P.yaw === Math.PI) && near(dist(ships[0][0], ships[1][0]), 9400, 1e-6) && Math.min(...pairs) >= 120 - 1e-9
     && ships[0].slice(0, 6).every((P) => P.e === 15100) && ships[0].slice(6).every((P) => P.e === 15100 - 250) && ships[1].slice(6).every((P) => P.e === 24500 + 250)
     && J(GM.placement('sound', 0, 12, 'ship')) === J(ships[0][0]), ships[0].map((P) => [P.e, P.z]));
+  const cvs = [0, 1].map((tm) => Array.from({ length: 6 }, (_, k) => GM.placement('sound', tm, k, 'carrier')));
+  t('naval: [C5] carriers (a ship with a Hangar Deck) start in rows of their own, three abreast 250 m apart from 700 m astern of the pad, the next three 450 m further (their 40 m islands out of the other end\'s sight: 10.8 km apart); the 7th again at the first',
+    cvs[0].slice(0, 3).every((P) => P.e === 15100 - 700 && P.yaw === 0) && cvs[0].slice(3).every((P) => P.e === 15100 - 1150) && cvs[1].slice(0, 3).every((P) => P.e === 24500 + 700 && P.yaw === Math.PI)
+    && J(cvs[0].slice(0, 3).map((P) => P.z - 4600)) === J([0, 250, -250]) && near(dist(cvs[0][0], cvs[1][0]), 10800, 1e-6) && J(GM.placement('sound', 0, 6, 'carrier')) === J(cvs[0][0])
+    && J(GM.placement('highland', 0, 0, 'carrier')) === J(GM.placement('highland', 0, 0, 'tank')), cvs[0].map((P) => [P.e, P.z]));
   const h = GM.placement('sound', 0, 1, 'heli'), d = GM.placement('sound', 1, 0, 'drone'), pl = GM.placement('sound', 1, 0, 'plane');
   t('naval: helicopters and drones start 300 m up over their side\'s start (hovering), planes from the Sound\'s air starts at 1 km',
     h.air && h.air.alt === 300 && h.air.speed === 0 && near(dist(h, S.pads[0]), 60, 1e-6) && d.air && d.air.alt === 300 && dist(d, S.pads[1]) < 1e-6 && pl.air.alt === 1000 && near(pl.e, 25200, 1e-9));
@@ -412,8 +417,9 @@ placementChecks(ctx, 'highland', 'Highland Ridge');
   t('naval: ...and on Highland Ridge (and the Runway) a ship takes nothing, a tank as ever ("boat" still never)', rate(ship(0), 'highland') === 0 && rate(ship(0), 'runway') === 0 && rate(unit(0, null), 'highland') < 0 && rate(unit(0, null, { kind: 'boat' }), 'highland') === 0);
   const r = until(o, 'A', [ship(0, Z(o, 'A')), ship(0, Z(o, 'A'))], 0);
   t('naval: the same rules at sea: two ships take a neutral zone in 13.5 s (1.5×: 13.3 s, at the host\'s 4 Hz)', r.s === 13.5 && Z(o, 'A').own === 0 && J(r.ev) === J([{ k: 'cap', zone: 'A', team: 0, by: [0, 1] }]), r);
-  t('naval: navalStock: the money\'s ships best first, ending with the patrol boat (NAVAL_STOCK\'s table)',
+  t('naval: navalStock: the money\'s ships best first, ending with the patrol boat (NAVAL_STOCK\'s table; [C5] $300k the Fleet: the carriers)',
     J(GM.navalStock(45000)) === J(['cyclon', 'osca', 'zodiak', 'cyclon']) && J(GM.navalStock(75000)) === J(['vizby', 'pegazus', 'osca', 'cyclon']) && J(GM.navalStock(120000)) === J(['arley', 'olivar', 'vizby', 'cyclon'])
-    && J(GM.navalStock(1)) === J(GM.navalStock(45000)) && J(GM.navalStock('x')) === J(GM.navalStock(45000)) && GM.navalStock(120000).every((k) => ctx.TEMPLATES[k] && ctx.TEMPLATES[k].kind === 'ship'));
+    && J(GM.navalStock(1)) === J(GM.navalStock(45000)) && J(GM.navalStock('x')) === J(GM.navalStock(45000)) && GM.navalStock(120000).every((k) => ctx.TEMPLATES[k] && ctx.TEMPLATES[k].kind === 'ship')
+    && J(GM.navalStock(300000)) === J(['nimits', 'kusnetsoff', 'arley', 'cyclon']) && J(GM.navalStock(1e9)) === J(GM.navalStock(300000)) && J(GM.navalStock(299999)) === J(GM.navalStock(120000))); // ([C5] the Fleet)
 }
 t.done();

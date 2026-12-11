@@ -288,7 +288,7 @@ const ally = RB(`(() => { Math.random = mulberry32(7); const [F, C] = cvWorld();
 t('her aircraft are her side\'s: never a bandit (Combat.isFighter), never her foe (her CIWS and SAMs: Ship.foe, Ship.airFoes) nor she theirs; a hostile ship\'s foe; their kills ours (Combat.byMe); their missiles not an enemy\'s', !ally.fighter && !ally.foeHer && !ally.foeHers && ally.enemyFoe && !ally.airFoes && ally.byMe && ally.fire === false, ally);
 const room = RB(`(() => { const [F, C] = cvWorld(); F.mp = { room: true }; const r = [Carrier.order(F, C, 'cap'), Carrier.order(F, C, 'strike'), Carrier.order(F, C, 'recall')]; const log = F.log.slice(-1)[0]; F.mp = null;
   return { r, log, cap: !!(C.cvAI && C.cvAI.cap) }; })()`);
-t('in a room the orders refuse ("Her AI aircraft come to rooms later"): nothing launched', room.r.every((x) => x === false) && /rooms later/.test(room.log) && !room.cap, room);
+t('in a room whose AI aircraft are off (no host setting yet: MP.aiAir off) the orders refuse ("AI aircraft are off in this room"): nothing launched', room.r.every((x) => x === false) && /off in this room/.test(room.log) && !room.cap, room);
 const sv = RB(`(() => { Math.random = mulberry32(8); const [F, C] = cvWorld(); Carrier.order(F, C, 'cap'); go(F, 40); const n = Carrier.aboard(C), up = upOf3(C).length;
   const save = JSON.parse(JSON.stringify(Flight.serialize.call(F))); const rows = save.vessels.flatMap((o) => o.parts || []).filter((q) => q && q.type === 'hangarDeck');
   return { n, up, back: rows.reduce((s, q) => s + (q.acN ?? 6), 0), vessels: save.vessels.length }; })()`);
