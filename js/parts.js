@@ -68,6 +68,9 @@ function isAirKind(kind) { return AIR_KINDS.has(kind); }
 // what a craft *is* (a surface contact, never an air target; zones at sea; the helm keys and HUD; knots)
 const SEA_KINDS = new Set(['ship']);
 function isSea(kind) { return SEA_KINDS.has(kind); }
+// The menus' four modes (the UI redesign): each kind of craft belongs to one, and its colour means the same everywhere
+// (css/style.css reads it through data-m: the builder's kind tiles, How to fly's sections, a lobby player's avatar)
+const MODE_OF = { rocket: 'space', plane: 'air', heli: 'air', drone: 'air', car: 'ground', tank: 'ground', ship: 'sea' };
 // A vessel's running gear (v.gear) when it has none: every old design.
 const NO_GEAR = Object.freeze([]);
 

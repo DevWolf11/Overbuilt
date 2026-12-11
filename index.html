@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Overbuilt</title>
 <meta name="description" content="Build rockets, planes, helicopters, cars and tanks from parts, then take them anywhere: across the real Earth, into orbit and on to Mars, or into battle against other players in the air and on the ground. Free in your browser on PC, phone and tablet.">
-<meta name="theme-color" content="#05070d">
+<meta name="theme-color" content="#11130e">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&family=Big+Shoulders+Stencil+Display:wght@700;800;900&family=Chakra+Petch:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -22,84 +22,138 @@
 <canvas id="view" aria-label="Game view"></canvas>
 
 <!-- ============================== HOME ============================== -->
-<div id="home" class="ui home">
-  <div class="home-inner">
-    <div class="home-title">
-      <span class="home-kicker">Build anything · take it anywhere</span>
-      <h1>Overbuilt</h1>
-      <p class="home-tag">Build rockets, planes, helicopters, cars and tanks from parts, then see what they can do: cross the real Earth, reach orbit, land on the Moon and Mars, or take on other players in the air and on the ground.</p>
-    </div>
-    <div id="home-main" class="home-main">
-      <button id="home-resume" class="home-btn resume" hidden><span class="hb-name">Resume flight</span><span id="home-resume-sub" class="hb-sub"></span></button>
-      <button id="home-build" class="home-btn primary"><span class="hb-name">Enter the hangar</span><span class="hb-sub">Build and launch a rocket, plane, car, helicopter or tank</span></button>
-      <button id="home-mp" class="home-btn mp-btn"><span class="hb-name">Multiplayer</span><span class="hb-sub">Fly with friends: a shared sandbox, or build-and-fight battles</span></button>
-      <div class="home-row">
-        <button id="home-dv" class="btn">Δv map</button>
-        <button id="home-help" class="btn">How to fly</button>
-        <button id="home-settings" class="btn">Settings</button>
+<!-- (the UI redesign: a toy-box lid of a home. No canvas runs behind it: #view is hidden here (style.css), so an idle home
+     draws nothing. Stickers are the game's own stock craft, baked by test/tools/menu-stickers.*) -->
+<div id="home" class="ui home menu-bg">
+  <div class="home-wrap">
+    <section class="home-left">
+      <div class="home-brand">
+        <button id="home-new" class="home-news slap" style="--d:.05s" title="What's new: opens How to fly on it"><span class="tag hot">New</span><span class="kicker" id="home-new-title">The carriers update</span><span class="more">See what's new ▸</span></button>
+        <h1 class="logo slap" style="--d:0s">Over<br>built</h1>
+        <p class="home-tag slap" style="--d:.1s">Bolt together <b>anything</b><span class="long">: planes, tanks, ships, rockets</span>. Then fly it, drive it, sail it, launch it<span class="long">, or blow it up with friends</span>.</p>
       </div>
-    </div>
+      <div id="home-main" class="home-main">
+        <button id="home-resume" class="chunk resume slap" style="--d:.15s" hidden><span class="thumb"></span><span class="hb-text">Resume flight<span class="sub" id="home-resume-sub"></span></span><span class="tag ink live">Paused</span></button>
+        <button id="home-build" class="chunk yellow hero-btn slap" style="--d:.2s"><span class="glyph" data-icon="wrench"></span><span class="hb-text">Build<span class="sub hb-sub">Planes, tanks, ships<span class="long">: 7 kinds</span>, <span id="home-nparts">456</span> parts</span></span><span class="go" data-icon="play"></span></button>
+        <button id="home-mp" class="chunk hot hero-btn slap" style="--d:.25s"><span class="glyph" data-icon="users"></span><span class="hb-text">Play online<span class="sub">Sandbox, air, ground and sea battles</span></span><span class="go" data-icon="play"></span></button>
+        <div class="home-solo slap" style="--d:.3s">
+          <span class="kicker kick">Solo, no room needed</span>
+          <button id="home-practice" class="chunk ghost small" style="--k:var(--ground-a)"><span class="ic" data-icon="tank"></span><span>Tank practice<small>vs AI</small></span></button>
+          <button id="home-practice-naval" class="chunk ghost small" style="--k:var(--sea-a)"><span class="ic" data-icon="ship"></span><span>Naval practice<small class="hb-sub">vs AI</small></span></button>
+          <button id="home-stock" class="chunk ghost small" style="--k:var(--sand)"><span class="ic" data-icon="hammer"></span><span>Stock craft<small><span id="home-ntemplates">71</span> to fly</small></span></button>
+        </div>
+        <div class="home-minor slap" style="--d:.34s">
+          <button id="home-dv" class="chunk ghost small" data-icon="fold">Δv map</button>
+          <button id="home-help" class="chunk ghost small" data-icon="help">How to fly</button>
+          <button id="home-settings" class="chunk ghost small" data-icon="gear">Settings</button>
+          <button id="home-fs" class="chunk ghost small icon" data-icon="full" aria-label="Fullscreen" title="Fullscreen"></button>
+        </div>
+      </div>
+      <div class="home-foot">Free in your browser · PC, phone and tablet</div>
+    </section>
+    <section class="home-board-wrap">
+      <div class="board-h slap" style="--d:.26s"><span class="h-m">What do you want to build?</span><span class="muted">Tap one: the hangar opens on it</span></div>
+      <div class="home-board" aria-label="Start building">
+        <img class="sticker chaos slap" style="--d:.55s" src="assets/menu/st-bumble.webp" alt="">
+        <button class="mode air slap" data-go="air" style="--d:.3s"><span class="art"><img class="sticker" src="assets/menu/st-fs16.webp" alt=""></span><span class="name">Air</span><span class="what">Planes · Helis · Drones</span><span class="arrow" data-icon="play"></span></button>
+        <button class="mode ground slap" data-go="ground" style="--d:.36s"><span class="art"><img class="sticker" src="assets/menu/st-ma1.webp" alt=""></span><span class="name">Ground</span><span class="what">Cars · Tanks · SAMs</span><span class="arrow" data-icon="play"></span></button>
+        <button class="mode sea slap" data-go="sea" style="--d:.42s"><span class="art"><img class="sticker" src="assets/menu/st-olivar.webp" alt=""></span><span class="name">Sea</span><span class="what">Boats to carriers</span><span class="arrow" data-icon="play"></span></button>
+        <button class="mode space slap" data-go="space" style="--d:.48s"><span class="art"><img class="sticker" src="assets/menu/st-ares.webp" alt=""></span><span class="name">Space</span><span class="what">Rockets · Moon · Mars</span><span class="arrow" data-icon="play"></span></button>
+        <button id="home-newtag" class="tag hot newtag slap" style="--d:.7s" aria-label="New: the carriers update">New · Carriers ▸</button>
+      </div>
+    </section>
   </div>
 </div>
 
 <!-- ============================== MULTIPLAYER ============================== -->
-<div id="mp-ui" class="ui mp" hidden>
+<!-- (#mp-ui[data-game]: in a room, the game it plays (air, ground, naval, sandbox) colours the lobby: --m) -->
+<div id="mp-ui" class="ui mp menu-bg" hidden>
   <div class="mp-inner">
     <header class="mp-head">
-      <button id="mp-back" class="btn icon-only" data-icon="home" aria-label="Leave multiplayer" title="Leave"></button>
-      <div class="mp-title"><span id="mp-kicker" class="home-kicker">Multiplayer</span><h2 id="mp-heading">Play together</h2></div>
-      <div id="mp-code-box" class="mp-code-box" hidden>
-        <span class="mp-code-label">Room code</span>
-        <button id="mp-code" class="mp-code" title="Copy the room code">·····</button>
+      <button id="mp-back" class="chunk ghost icon slap" data-icon="back" aria-label="Leave multiplayer" title="Leave"></button>
+      <div class="mp-title slap" style="--d:.04s"><span id="mp-kicker" class="kicker">Multiplayer</span><h2 id="mp-heading">Play online</h2></div>
+      <div class="mp-head-r">
+        <div id="mp-net" class="toast net" role="status" hidden></div>
+        <div id="mp-code-box" class="ticket slap" style="--d:.1s" title="Copy the room code" hidden>
+          <span class="l"><b class="mp-code-label">Room code</b><span>Tap to copy</span></span>
+          <button id="mp-code" class="code" title="Copy the room code">·····</button>
+          <span class="cp" data-icon="copy"></span>
+        </div>
       </div>
     </header>
 
     <section id="mp-connect" class="mp-connect">
-      <div class="mp-field">
-        <label for="mp-name">Your name</label>
-        <input id="mp-name" class="mp-input" maxlength="18" autocomplete="nickname" spellcheck="false">
-      </div>
-      <div class="mp-field">
-        <span>Connect</span>
-        <div id="mp-transport" class="kind-select mp-seg" role="radiogroup" aria-label="How to connect">
-          <button class="kind-btn" role="radio" data-tr="p2p" title="Over the internet, browser to browser"><span>Online</span></button>
-          <button class="kind-btn" role="radio" data-tr="local" title="Other tabs of this browser, on this device"><span>This device</span></button>
+      <aside class="pilot slap" style="--d:.08s">
+        <div class="pilot-h"><span id="mp-dot" class="sdot"></span>Your pilot</div>
+        <div class="field"><label class="label" for="mp-name">Your name</label>
+          <input id="mp-name" class="input" maxlength="18" autocomplete="nickname" spellcheck="false"></div>
+        <div class="field"><span class="label">Connect</span>
+          <div id="mp-transport" class="seg" role="radiogroup" aria-label="How to connect">
+            <button role="radio" data-tr="p2p" title="Over the internet, browser to browser" data-icon="wifi"><span>Online</span></button>
+            <button role="radio" data-tr="local" title="Other tabs of this browser, on this device" data-icon="laptop"><span>This device</span></button>
+          </div>
         </div>
-        <button id="mp-test" class="btn small mp-test" title="Check whether online play can get through this network">Test this network</button>
-      </div>
-      <div class="mp-create">
-        <button id="mp-create-sandbox" class="home-btn"><span class="hb-name">Create sandbox</span><span class="hb-sub">Free play on the islands with up to four friends. Every part, no rules, no limits.</span></button>
-        <button id="mp-create-pvp" class="home-btn primary"><span class="hb-name">Create air battle</span><span class="hb-sub">1v1, 2v2, 3v3 or free-for-all. Limited money, a timed build, then one life each: last team flying wins.</span></button>
-        <button id="mp-create-ground" class="home-btn primary ground"><span class="hb-name">Create ground battle</span><span class="hb-sub">Tanks, SPAA and armoured cars, 1v1 to 3v3. Build a vehicle, then hold the zones on Highland Ridge: respawn while your team has tickets.</span></button>
-        <button id="mp-practice" class="home-btn ground"><span class="hb-name">Practice battle (vs AI)</span><span class="hb-sub">The ground battle on your own: you and two AI allies against three AI vehicles. No room needed.</span></button>
-        <button id="mp-create-naval" class="home-btn primary naval"><span class="hb-name">Create naval battle</span><span class="hb-sub">Warships, 1v1 to 3v3, in the Shetland Sound. Build a ship, then hold three zones at sea: respawn while your team has tickets.</span></button>
-        <button id="mp-practice-naval" class="home-btn naval"><span class="hb-name">Naval practice (vs AI)</span><span class="hb-sub">The naval battle on your own: you and two AI ships against three, holding three zones at sea in the Shetland Sound.</span></button>
-      </div>
-      <div class="mp-field">
-        <label for="mp-join-code">Join a room</label>
-        <div class="mp-join">
-          <input id="mp-join-code" class="mp-input mp-code-input" maxlength="8" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false">
-          <button id="mp-join" class="btn primary">Join</button>
+        <button id="mp-test" class="chunk ghost small mp-test" data-icon="pulse" title="Check whether online play can get through this network"><span class="t">Test this network</span></button>
+        <div class="divider"></div>
+        <div class="field joinbox"><label class="label" for="mp-join-code">Got a room code?</label>
+          <div class="mp-join">
+            <input id="mp-join-code" class="input code-input" maxlength="8" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false">
+            <button id="mp-join" class="chunk yellow"><span class="t">Join</span></button>
+          </div>
         </div>
-      </div>
-      <p id="mp-status" class="mp-status" role="status"></p>
+        <p id="mp-status" class="mp-status" role="status"></p>
+      </aside>
+      <section class="modes">
+        <button id="mp-create-sandbox" class="card sandbox slap" style="--d:.12s">
+          <span class="txt"><span class="t hb-name">Sandbox</span><span class="d hb-sub">Free play on the islands with up to four friends. Every part, no rules, no limits.</span><span class="tags"><span class="tag mk">Create room ▸</span><span class="tag">Up to 5 players</span></span></span>
+          <span class="art"><img class="sticker" src="assets/menu/st-camel.webp" alt=""><img class="sticker" src="assets/menu/st-dragonfly.webp" alt=""><img class="sticker" src="assets/menu/st-buggy.webp" alt=""></span>
+          <span class="go" data-icon="play"></span>
+        </button>
+        <button id="mp-create-pvp" class="card air slap" style="--d:.16s">
+          <span class="art"><img class="sticker" src="assets/menu/st-sugoi57.webp" alt=""></span><span class="art wing2"><img class="sticker" src="assets/menu/st-fs16.webp" alt=""></span>
+          <span class="tags"><span class="tag mk">Create room ▸</span><span class="tag">1v1 – 3v3 · FFA</span></span>
+          <span class="t hb-name">Air battle</span>
+          <span class="d hb-sub">Limited money, a timed build, then one life each: last team flying wins.</span>
+        </button>
+        <button id="mp-create-ground" class="card ground slap" style="--d:.2s">
+          <span class="art"><img class="sticker" src="assets/menu/st-ma1.webp" alt=""></span>
+          <span class="tags"><span class="tag mk">Create room ▸</span><span class="tag">Highland Ridge</span></span>
+          <span class="t hb-name">Ground battle</span>
+          <span class="d hb-sub">Tanks, SPAA and armoured cars, 1v1 to 3v3. Hold the zones; respawn while your team has tickets.</span>
+        </button>
+        <button id="mp-create-naval" class="card sea slap" style="--d:.24s">
+          <span class="art"><img class="sticker" src="assets/menu/st-olivar.webp" alt=""></span>
+          <span class="tags"><span class="tag mk">Create room ▸</span><span class="tag">Shetland Sound</span></span>
+          <span class="t hb-name">Naval battle</span>
+          <span class="d hb-sub">Warships up to carriers, 1v1 to 3v3, in the Shetland Sound. Hold three zones at sea; respawn while your team has tickets.</span>
+        </button>
+        <button id="mp-practice" class="practice ground slap" style="--d:.28s"><span class="t hb-name">Practice battle</span><span class="d hb-sub">You and two AI allies vs three AI tanks. No room needed.</span><span class="ai">VS AI</span></button>
+        <button id="mp-practice-naval" class="practice sea slap" style="--d:.3s"><span class="t hb-name">Naval practice</span><span class="d hb-sub">You and two AI ships vs three, in the Shetland Sound.</span><span class="ai">VS AI</span></button>
+      </section>
     </section>
 
     <section id="mp-lobby" class="mp-lobby" hidden>
+      <section id="mp-band" class="lobby-band slap" style="--d:.12s" aria-label="The match"></section>
+      <nav id="mp-tabs" class="lobby-tabs" role="tablist" aria-label="Lobby">
+        <button role="tab" data-tab="players" data-icon="users">Players <span class="badge" hidden></span></button>
+        <button role="tab" data-tab="match" data-icon="gear">Match</button>
+        <button role="tab" data-tab="chat" data-icon="chat">Chat <span class="badge" hidden></span></button>
+      </nav>
       <div class="mp-grid">
-        <div class="panel mp-card"><h3 class="summary-h">Players</h3><div id="mp-teams" class="mp-teams"></div></div>
-        <div class="panel mp-card"><h3 class="summary-h" id="mp-settings-h">Match</h3><div id="mp-settings" class="mp-settings"></div></div>
-        <div class="panel mp-card mp-chat">
-          <h3 class="summary-h">Chat</h3>
+        <div class="panel mp-card slap" data-tab="players" style="--d:.18s"><div class="ph"><h3 class="summary-h">Players</h3><span id="mp-players-n" class="muted"></span></div><div id="mp-teams" class="mp-teams pb"></div></div>
+        <div class="panel mp-card slap" data-tab="match" style="--d:.22s"><div class="ph"><h3 class="summary-h" id="mp-settings-h">Match</h3><span id="mp-settings-who" class="muted"></span></div><div id="mp-settings" class="mp-settings pb"></div></div>
+        <div class="panel mp-card mp-chat slap" data-tab="chat" style="--d:.26s">
+          <div class="ph"><h3 class="summary-h">Chat</h3><span class="muted">this room</span></div>
           <div id="mp-chat-log" class="mp-chat-log" aria-live="polite"></div>
-          <form id="mp-chat-form" class="mp-chat-form"><input id="mp-chat-input" class="mp-input" maxlength="140" placeholder="Say something…" autocomplete="off"><button class="btn small">Send</button></form>
+          <form id="mp-chat-form" class="mp-chat-form"><input id="mp-chat-input" class="input" maxlength="140" placeholder="Say something…" autocomplete="off"><button class="chunk yellow icon" data-icon="send" aria-label="Send" title="Send"></button></form>
         </div>
       </div>
       <footer class="mp-foot">
-        <span id="mp-foot-note" class="muted small"></span>
-        <button id="mp-ready" class="btn">Ready</button>
-        <button id="mp-start" class="btn primary">Start battle</button>
-        <button id="mp-hangar" class="btn primary">Enter the hangar</button>
+        <span id="mp-foot-note" class="note"></span>
+        <span class="sp"></span>
+        <button id="mp-ready" class="chunk ghost" data-icon="check"><span class="t">Ready</span></button>
+        <button id="mp-start" class="chunk hot" data-icon="bolt">Start battle!</button>
+        <button id="mp-hangar" class="chunk yellow" data-icon="wrench">Enter the hangar</button>
       </footer>
     </section>
   </div>
@@ -118,20 +172,22 @@
       <button id="btn-redo" class="btn icon-only" data-icon="redo" aria-label="Redo"></button>
       <button id="btn-clear" class="btn" data-icon="trash" aria-label="Clear the rocket"><span class="long">Clear</span></button>
       <button id="btn-start" class="btn start-btn" data-icon="map" aria-label="Start" title="Pick where this craft starts" hidden><span class="start-text"></span></button>
+      <button id="btn-more" class="btn icon-only more-btn" data-icon="dots" aria-label="More" aria-expanded="false" aria-controls="more-pop" title="More"></button>
       <button id="btn-launch" class="btn primary launch">Launch</button>
     </div>
   </header>
+  <div id="more-pop" class="more-pop" role="menu" aria-label="More" hidden></div>
 
   <section id="stats" class="panel stats" aria-label="Rocket stats">
     <div class="s-head"><button id="s-name" class="s-name" title="Rename or save a copy">Rocket</button><button id="btn-save" class="btn small save-btn" data-icon="save"><span class="save-text">Save</span></button><button id="btn-start-p" class="btn small start-btn in-panel" data-icon="map" aria-label="Start" title="Pick where this craft starts" hidden><span class="start-text"></span></button><button id="btn-stats" class="stats-toggle" aria-expanded="true" aria-controls="stats" aria-label="Show less" title="Show less"></button></div>
     <div id="kind-select" class="kind-select" role="radiogroup" aria-label="Vehicle type">
-      <button class="kind-btn" role="radio" data-kind="rocket" data-icon="rocket" title="Rocket: launches from the pad"><span>Rocket</span></button>
-      <button class="kind-btn" role="radio" data-kind="plane" data-icon="plane" title="Plane: built nose-right, takes off from the runway"><span>Plane</span></button>
-      <button class="kind-btn" role="radio" data-kind="car" data-icon="car" title="Car: drives from the runway"><span>Car</span></button>
-      <button class="kind-btn" role="radio" data-kind="heli" data-icon="heli" title="Helicopter: lifts off from the helipad"><span>Heli</span></button>
-      <button class="kind-btn" role="radio" data-kind="tank" data-icon="tank" title="Armour: tanks and armoured vehicles, built nose-right"><span>Armour</span></button>
-      <button class="kind-btn" role="radio" data-kind="drone" data-icon="drone" title="Drone: quadcopters and winged munitions, built nose-right, lift off from the helipad"><span>Drone</span></button>
-      <button class="kind-btn" role="radio" data-kind="ship" data-icon="ship" title="Ship: boats and warships, built bow-right from hull segments, launch on the water"><span>Ship</span></button>
+      <button class="kind-btn" role="radio" data-kind="rocket" data-m="space" data-icon="rocket" title="Rocket: launches from the pad"><span>Rocket</span></button>
+      <button class="kind-btn" role="radio" data-kind="plane" data-m="air" data-icon="plane" title="Plane: built nose-right, takes off from the runway"><span>Plane</span></button>
+      <button class="kind-btn" role="radio" data-kind="car" data-m="ground" data-icon="car" title="Car: drives from the runway"><span>Car</span></button>
+      <button class="kind-btn" role="radio" data-kind="heli" data-m="air" data-icon="heli" title="Helicopter: lifts off from the helipad"><span>Heli</span></button>
+      <button class="kind-btn" role="radio" data-kind="tank" data-m="ground" data-icon="tank" title="Armour: tanks and armoured vehicles, built nose-right"><span>Armour</span></button>
+      <button class="kind-btn" role="radio" data-kind="drone" data-m="air" data-icon="drone" title="Drone: quadcopters and winged munitions, built nose-right, lift off from the helipad"><span>Drone</span></button>
+      <button class="kind-btn" role="radio" data-kind="ship" data-m="sea" data-icon="ship" title="Ship: boats and warships, built bow-right from hull segments, launch on the water"><span>Ship</span></button>
     </div>
     <dl class="stat-grid">
       <div id="s-mass-row"><dt>Mass</dt><dd id="s-mass">0 t</dd></div>
