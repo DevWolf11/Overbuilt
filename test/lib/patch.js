@@ -34,8 +34,10 @@ function lib(ctx) {
     return h;
   }
   // render3d's paveGround, line for line: the corners of the triangles over a runway lowered as little as keeps their
-  // surface under its paving. get(k), set(k, h): vertex k = j nc + i's height.
+  // surface under its paving (over their floors), the sea beside them raised to keep the coast. get(k), set(k, h): vertex k = j nc + i's height.
   let paveNodes = null;
+  const PAVE_SHORE = 0.3; // (the height under which a corner is left alone: the sea is drawn at 0 m)
+  const PAVE_NB = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]]; // (a vertex's six edges: its cells split from the +a corner to the +z one)
   function* paveGround(G, nc, nr, get, set) {
     const rw = EARTH.runway, F = EARTH.airfields;
     if (!paveNodes) { // (the space centre's strips' vertices along the track: 10 m in the numbered ends, about 20 m between)
@@ -111,29 +113,98 @@ function lib(ctx) {
     // the corners' heights, by their own index here (H), and each limit's corners by it (KI)
     const KI = new Int32Array(n * 3);
     for (let q = 0; q < n * 3; q++) { let x = loc.get(KV[q]); if (x === undefined) { x = ids.length; loc.set(KV[q], x); ids.push(KV[q]); } KI[q] = x; }
-    const H = new Float64Array(ids.length), lam = new Float64Array(n), W2 = new Float64Array(n);
-    for (let x = 0; x < ids.length; x++) H[x] = get(ids[x]);
-    for (let c = 0; c < n; c++) W2[c] = KW[c * 3] ** 2 + KW[c * 3 + 1] ** 2 + KW[c * 3 + 2] ** 2;
+    const H = new Float64Array(ids.length), H0 = new Float64Array(ids.length), L0 = new Float64Array(ids.length).fill(Infinity), mu = new Float64Array(ids.length);
+    const lam = new Float64Array(n), W2 = new Float64Array(n);
+    for (let x = 0; x < ids.length; x++) H0[x] = H[x] = get(ids[x]);
+    for (let c = 0; c < n; c++) { W2[c] = KW[c * 3] ** 2 + KW[c * 3 + 1] ** 2 + KW[c * 3 + 2] ** 2; for (let q = 0; q < 3; q++) L0[KI[c * 3 + q]] = Math.min(L0[KI[c * 3 + q]], KT[c]); }
+    // Each corner's floor: one at or under the paving of every limit it is in stays where it is (a shore vertex at
+    // +1 m with the rest: sharing a limit's lowering among all its corners had drawn land beside the runways under the
+    // sea's 0 m surface), one over it goes no lower than the lowest of those pavings, and none under PAVE_SHORE (the
+    // pavings are all 20 m up or more).
+    for (let x = 0; x < ids.length; x++) L0[x] = Math.min(H0[x], Math.max(PAVE_SHORE, L0[x]));
     const over = (c) => H[KI[c * 3]] * KW[c * 3] + H[KI[c * 3 + 1]] * KW[c * 3 + 1] + H[KI[c * 3 + 2]] * KW[c * 3 + 2] - KT[c];
-    // the least lowering (in the sum of squares) that meets every limit: Hildreth's method, each limit in turn taking
-    // back what it had asked of its corners and asking again what it needs now (lam: what each asks, by its weights).
-    // The lowering is all but settled within ten rounds (what follows shuffles the asks among limits that agree), so 16 at most.
+    // the least lowering (in the sum of squares) that meets every limit over the floors: Hildreth's method, each limit
+    // in turn taking back what it had asked of its corners and asking again what it needs now (lam: what each asks, by
+    // its weights), then each of its corners' floors the same (mu: what each gives back). The lowering is all but
+    // settled within ten rounds (what follows shuffles the asks among limits that agree), so 16 at most.
     for (let it = 0; it < 16; it++) {
       let most = 0;
       for (let c = 0; c < n; c++) {
         const l = Math.max(0, lam[c] + over(c) / W2[c]), d = l - lam[c];
         if (d === 0) continue;
         lam[c] = l; most = Math.max(most, Math.abs(d));
-        for (let q = 0; q < 3; q++) H[KI[c * 3 + q]] -= d * KW[c * 3 + q];
+        for (let q = 0; q < 3; q++) {
+          const x = KI[c * 3 + q], m = Math.max(0, mu[x] + L0[x] - (H[x] -= d * KW[c * 3 + q]));
+          H[x] += m - mu[x]; mu[x] = m;
+        }
       }
       if (most < 0.001) break;
       if (it % 4 === 3) yield;
     }
-    for (let c = 0; c < n; c++) { // what is left over (lowering only ever helps every other limit)
-      const x = over(c);
-      if (x > 0) for (let q = 0; q < 3; q++) if (KW[c * 3 + q] > 1e-9) H[KI[c * 3 + q]] -= x;
+    // What is left over (lowering only ever helps every other limit) comes from the corners still over their floors.
+    // Every limit is met so: its corners all on their floors stand at their own heights or the lowest paving they are
+    // in, both at or under its level. (Only a paving under PAVE_SHORE would take its corners over it under their floors.)
+    for (let c = 0; c < n; c++) {
+      let x = over(c);
+      for (let r = 0; r < 3 && x > 1e-9; r++) {
+        let sw = 0;
+        for (let q = 0; q < 3; q++) if (KW[c * 3 + q] > 1e-9 && H[KI[c * 3 + q]] > L0[KI[c * 3 + q]]) sw += KW[c * 3 + q];
+        if (!sw) break;
+        for (let q = 0; q < 3; q++) {
+          const y = KI[c * 3 + q], w = KW[c * 3 + q];
+          if (w <= 1e-9 || H[y] <= L0[y]) continue;
+          const d = Math.min(x / sw, H[y] - L0[y]);
+          H[y] -= d; x -= d * w;
+        }
+      }
+      if (x > 1e-9) for (let q = 0; q < 3; q++) if (KW[c * 3 + q] > 1e-9 && H0[KI[c * 3 + q]] > KT[c]) H[KI[c * 3 + q]] -= x; // (never here, as above)
     }
-    for (let x = 0; x < ids.length; x++) if (H[x] < get(ids[x])) set(ids[x], H[x]);
+    // The shore kept. A corner lowered beside a vertex in the sea (under PAVE_SHORE, which the floors never move) would
+    // move the coast drawn along their edge inland: a runway runs 500 m from the sea, and a cell reaching from 57 m
+    // ground over its strip to -20 m sea a few hundred metres off drew a band of the land beside it as sea (27 m wide
+    // along kilometres of coast). So the sea vertex rises (staying under 0) until the point on that edge that stood at
+    // PAVE_SHORE stands at 0 or over again, as far as the limits it is in allow (their paving first) and the sea beside
+    // it (below). Then no land drawn becomes sea: in any triangle, what stood at PAVE_SHORE or more lies between its corners there (on their floors,
+    // at PAVE_SHORE or more) and the points on its edges that stood at PAVE_SHORE (each at 0 or over now: its land end
+    // lowered and its sea end raised to match, or either end unmoved or raised).
+    const up = new Map(), lims = new Map();
+    for (let x = 0; x < ids.length; x++) {
+      if (!(H[x] < H0[x])) continue;
+      const i = ids[x] % nc, j = (ids[x] - i) / nc;
+      for (const [di, dj] of PAVE_NB) {
+        const ii = i + di, jj = j + dj;
+        if (ii < 0 || jj < 0 || ii >= nc || jj >= nr) continue;
+        const k = jj * nc + ii, hb = get(k);
+        if (hb >= PAVE_SHORE) continue;
+        const t = (PAVE_SHORE - H0[x]) / (hb - H0[x]), need = (-(1 - t) * H[x]) / t; // (t: where along the edge from x it stood at PAVE_SHORE)
+        if (need > (up.has(k) ? up.get(k) : hb)) up.set(k, need);
+      }
+    }
+    if (up.size) for (let c = 0; c < n; c++) for (let q = 0; q < 3; q++) { const k = ids[KI[c * 3 + q]]; if (up.has(k)) { if (!lims.has(k)) lims.set(k, []); lims.get(k).push(c, q); } }
+    for (const [k, need] of up) {
+      // and no higher than keeps the sea drawn beside it sea: along each edge to land, the point that stood at 0 stays
+      // at PAVE_SHORE or under (raised for the land alone, a sea vertex drew slivers of land up to 8 m out of the sea
+      // where it also met land left as it was, past a strip's end). Where the two disagree (a coarse cell far off: the
+      // land beside it can't keep its coast both ways) it goes halfway, the coast moving a little each way (each 4 m
+      // at most, where all for the land had raised the sea up to 8 m and all for the sea sunk the land up to 7 m).
+      const x = loc.get(k), hb = get(k), i = k % nc, j = (k - i) / nc;
+      let h = need, cap = Infinity;
+      for (const [di, dj] of PAVE_NB) {
+        const ii = i + di, jj = j + dj;
+        if (ii < 0 || jj < 0 || ii >= nc || jj >= nr) continue;
+        const ky = jj * nc + ii, hy = get(ky), y = loc.get(ky);
+        if (!(hy > 0)) continue;
+        const s = -hb / (hy - hb); // (where along the edge from k it stood at 0)
+        cap = Math.min(cap, (PAVE_SHORE - s * (y === undefined ? hy : H[y])) / (1 - s));
+      }
+      if (cap < h) h = Math.max(hb, (h + cap) / 2);
+      if (x === undefined) { if (h > hb) set(k, h); continue; }
+      let d = h - H[x];
+      const L = lims.get(k);
+      for (let p = 0; p < L.length; p += 2) { const w = KW[L[p] * 3 + L[p + 1]]; if (w > 1e-9) d = Math.min(d, -over(L[p]) / w); }
+      if (d > 0) H[x] += d;
+    }
+    for (let x = 0; x < ids.length; x++) if (H[x] !== H0[x]) set(ids[x], H[x]);
   }
   const bs = (a, v) => { let lo = 0, hi = a.length - 2; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (a[m] <= v) lo = m; else hi = m - 1; } return lo; };
   const cellOf = (a, i) => (a[Math.min(i + 1, a.length - 1)] - a[Math.max(i - 1, 0)]) / 2;
