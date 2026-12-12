@@ -218,9 +218,11 @@ const App = {
   },
   // (its words for the kind being built: Armour's parts go on a hull or a turret, not a wing)
   hint3D() {
-    const hint = $('#build-3d-hint'), kind = typeof Builder !== 'undefined' ? Builder.kind : null, on = kind === 'tank' ? 'the hull or a turret' : 'any wing or body';
-    // (the big update) a drone is built by taps: the frame first, then its motors go on its arms
-    const how = kind === 'drone' ? 'tap a frame, then the parts: motors go on its arms (symmetry places them in pairs)' : `drop parts onto ${on}: they attach where you drop them`;
+    const hint = $('#build-3d-hint'), kind = typeof Builder !== 'undefined' ? Builder.kind : null, on = kind === 'tank' ? 'the hull or a turret' : kind === 'ship' ? 'her hull, deck or a turret' : 'any wing or body';
+    // (the big update) a drone is built by taps: the frame first, then its motors go on its arms; Armour and ships: on top,
+    // to the middle while Centre is on
+    const centre = kind === 'tank' || kind === 'ship' ? (Builder.snapC ? ' (on top, to its middle: Centre off to put them anywhere)' : ' (Centre off: on top too)') : '';
+    const how = kind === 'drone' ? 'tap a frame, then the parts: motors go on its arms (symmetry places them in pairs)' : `drop parts onto ${on}: they attach where you drop them${centre}`;
     const t = isTouch
       ? `3D · ${how} · drag to turn · tap a part, then drag it to move · pinch to zoom`
       : `3D · ${how} · drag empty space to turn · right-drag to pan · ${Keys.k('bIn')} ${Keys.k('bOut')} in and out`;

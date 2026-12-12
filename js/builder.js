@@ -868,6 +868,7 @@ const Builder = {
     this.pointers = new Map();
     this.symmetry = store.get('rss.symmetry', true);
     this.grid = store.get('rss.grid', false); // 2D only: snap to a quarter-metre grid
+    this.snapC = store.get('rss.snapCentre', true) !== false; // Armour and ships: a part put on top of another goes to its middle (Centre); off, where it is put
     this.xray = store.get('rss.xray', true); // armour see-through (X), while there is something inside to see
     this.xrayAir = store.get('rss.xrayAir', false) === true; // an aircraft's noses see-through, where they hold a radar set
     this.armourView = false; // the plates coloured by thickness (2D)
@@ -927,6 +928,7 @@ const Builder = {
     this.kind = kind;
     if (turned) this.category = KIND_TAB[kind] || this.category;
     this.renderKind();
+    if (turned && typeof App !== 'undefined' && App.hint3D) App.hint3D(); // (the 3D hint's words are the kind's, a hangar design's too)
     this.linkMirrors();
     this.selected = null;
     if (!keepHistory) { this.history = []; this.future = []; }
@@ -1157,7 +1159,66 @@ const Builder = {
   onLine(q) { return !q.def.twinZ && Math.abs(q.x) < 0.01 && Math.abs(partZc(q)) < 0.01; },
   // Does h still hold q: touching it, mounted through it, or for a wing, hanging on (or sitting on) its real
   // section out at q's depth, swept back, tapered and lifted as the 3D wing is.
-  holds(h, q) { return partsTouch(q, h) || partsMounted(q, h) || (!!h.def.wing && this.wingHolds(h, q)) || (!partsMix(q, h) && partsOverlap(q, h, 0, 0) && shapesClash(q, h, -0.12)); }, // (or within 12 cm of its shape: set against a curved hull, then nudged along it)
+  holds(h, q) { return partsTouch(q, h) || partsMounted(q, h) || (!!h.def.wing && this.wingHolds(h, q)) || (!partsMix(q, h) && partsOverlap(q, h, 0, 0) && shapesClash(q, h, -0.12)) || this.rests(h, q); }, // (or within 12 cm of its shape: set against a curved hull, then nudged along it)
+  // Does q sit against h's own shape (not just its box): moved 3 cm towards it, up, down, fore, aft or across, it would
+  // cut into it. (shapesClash measures a cut across the part's axis, so a ring resting on a gently rising sheer deck,
+  // 2 mm above it, is metres away by that measure: only a nudge finds it.)
+  rests(h, q, d = 0.03) {
+    if (partsMix(q, h)) return false;
+    q = this.boxAcross(q, h);
+    for (const a of ['y', 'x', 'z']) for (const s of [-1, 1]) {
+      const t = a === 'z' ? { ...q, z: partZ(q) + s * d } : { ...q, [a]: q[a] + s * d };
+      if (partsOverlap(t, h, 0.002, 0.002) && shapesClash(t, h, 0.002)) return true;
+    }
+    return false;
+  },
+  // A part turned across h (a gun lying along a deck, h standing up) meets h's shape as its own box turned as h is:
+  // the shape tests leave parts lying across each other to their boxes, which would hold it up at h's box's top.
+  boxAcross(q, h) {
+    const k = (q.rot || 0) & 1, kh = (h.rot || 0) & 1;
+    if (k === kh || q.def.twinZ) return q;
+    const { w, h: ht } = partDims(q), dp = partDepth(q), key = `box|${kh}|${w}|${ht}|${dp}`, B = this._boxDefs || (this._boxDefs = new Map());
+    if (!B.has(key)) B.set(key, { type: key, body3d: 'box', w: kh ? ht : w, h: kh ? w : ht, depth: dp });
+    return { def: B.get(key), type: key, x: q.x, y: q.y, z: partZ(q), rot: kh };
+  },
+  // Centre off: a part put on top of (dir -1) or under (dir 1) a host at its box's face slides down (up) onto the shapes
+  // below it, and hangs on the part it comes to rest on, the host if it can; null when it rests on nothing (never a
+  // part floating over a sheer deck at its box's top).
+  // It keeps the host while it still touches or sits on it there. It never hangs on a part that turns (a gun, a turret's
+  // part, a ring's top) unless the drop was aimed at that part or the host turns with it: hung on a gun barrel and
+  // joined to the hull it sits beside, it would jam the turret. Resting only on such a part, or where it would jam a
+  // turret anyway (against a turret's overhang and the hull), the drop is refused.
+  settle(pr, host, dir, others) {
+    const R = partRect(host), P = partRect(pr), col = others.filter((o) => { const S = partRect(o); return spanOverlap(S.l, S.r, P.l, P.r) > 0 && (dir < 0 ? S.b < P.t : S.t > P.b); }); // (only what lies under it)
+    const bx = this.boxAcross(pr, host), sb = this.snug(bx, 'y', dir, R.t - R.b, col), sq = sb ? { ...pr, y: sb.y } : pr; // (a part lying across the deck goes down as its box)
+    const under = col.filter((o) => o !== host && this.rests(o, sq));
+    if (!under.length && !this.rests(host, sq)) return null; // (it came to rest on nothing)
+    const turn = this.turnOf(host), on = this.holds(host, sq) ? host : under.find((o) => this.turnOf(o) === turn || !this.turns(o));
+    return on && !this.jams(sq, on, others) ? { pr: sq, host: on } : null;
+  },
+  // Would q, hung on att, jam a turret: join one of its parts to something that doesn't turn with it (a ring beside a
+  // turret, against its overhang and the hull; a ring under a carrier's flight deck)? The groups as Aim works them out,
+  // with q joined where it touches.
+  jams(q, att, others) {
+    if (!this.adj || !(this.kind === 'tank' || this.kind === 'ship')) return false;
+    const own = !!q.def.ring && !(q.rot & 3), tgOf = this.tgOf || new Map();
+    if (!own && !tgOf.size) return false;
+    const near = others.filter((o) => partsTouch(q, o) || partsMounted(q, o) || pylonLink(q, o));
+    if (att && !near.includes(att)) near.push(att);
+    if (!own && !near.some((o) => o.def.ring || tgOf.has(o.id))) return false; // (nothing that turns, nor a ring itself: it can't)
+    const adj = this.adj, P = { ...q, id: '\u0000q', att: att ? att.id : null }, ids = new Set(near.map((o) => o.id));
+    const A = { get: (id) => (id === P.id ? ids : ids.has(id) ? new Set([...(adj.get(id) || []), P.id]) : adj.get(id)) };
+    const n = (ps, a) => Aim.groupsOfParts(ps, a).filter((g) => g.jam).length;
+    return n(others.concat([P]), A) > n(others, adj);
+  },
+  // What a part hung on o turns with: o's turret (the innermost group it is in; a ring: the group on its top), else null
+  // (the hull); an aimed part with no turret is its own (it lifts and dips).
+  turnOf(o) {
+    if (o.def.ring && this.tg) { const g = this.tg.find((g) => g.ring === o); if (g) return g; }
+    const g = this.tgOf && this.tgOf.get(o.id);
+    return g || (o.def.aim ? o : null);
+  },
+  turns(o) { return this.turnOf(o) != null; },
   wingHolds(w, q) {
     const A = typeof Parts3D !== 'undefined' && Parts3D.wingAt;
     if (!A || (w.rot || 0) !== 0 || w.def.shape === 'biplane') return partsMounted2D(q, w);
@@ -1230,6 +1291,25 @@ const Builder = {
   },
   // What a part put against host hangs on: the host, unless it just stacks on the centre line.
   attFor(host, stack) { return host && !(stack && this.onLine(host)) ? host : null; },
+  // Centre (Armour and ships): on, a part put on top of another goes to its middle, as ever; off, it goes where it is put
+  // (several guns side by side on one hull segment, kit off the centre line), hanging on what it is put on. A tap on
+  // the tray still puts a part where it belongs.
+  freePlace() { return !this.snapC && (this.kind === 'tank' || this.kind === 'ship'); },
+  setSnapCentre(on) {
+    this.snapC = !!on;
+    store.set('rss.snapCentre', this.snapC);
+    this.renderSnapC();
+    this.renderDepth();
+    this.redraw();
+    if (typeof App !== 'undefined' && App.hint3D) App.hint3D(); // (the 3D hint says which)
+    UI.toast(this.snapC ? 'Centre on: a part put on top of another goes to its middle' : 'Centre off: parts go where you put them on a hull, deck or turret (still to the middle when put near it)');
+  },
+  renderSnapC() {
+    const b = $('#btn-snapc');
+    if (!b) return;
+    b.hidden = !(this.kind === 'tank' || this.kind === 'ship');
+    b.setAttribute('aria-pressed', String(this.snapC));
+  },
 
   // A part put against the box of what it goes by (pr, free there) slides in towards it along x or z (dir ±1)
   // until it meets a shape, so on a round or tapering hull it sits on the surface rather than out at the corner
@@ -1255,7 +1335,10 @@ const Builder = {
     const g = (v) => Math.round(v * k) / k;
     if (radius == null) radius = Math.max(1.4 * u, 26 * (this.mpp || 1 / this.cam.scale));
     // against o it goes at o's depth (the near one of a pair); a pair keeps its own spread
-    const zAt = (o) => (zLocked(def) ? 0 : def.twinZ ? (o.def.twinZ ? partZ(o) : z0) : partZ(o));
+    // (Centre off: it keeps its own depth while that is over o, else it goes to o's: a gun from the tray onto a ring off the centre line)
+    const free = this.freePlace(), over = (o) => partZs(o).some((oz) => Math.abs(cleanZ(z0, def) - oz) <= partDepth(o) / 2 - 0.05);
+    let own = false; // (a second look keeps its own depth on whatever lies under it there)
+    const zAt = (o) => (zLocked(def) ? 0 : def.twinZ ? (o.def.twinZ ? partZ(o) : z0) : free && (own || over(o)) ? cleanZ(z0, def) : partZ(o));
     let best = null, bestD = radius;
     const consider = (x, y, o, stack) => {
       const d = Math.hypot(x - want.x, y - want.y);
@@ -1289,7 +1372,7 @@ const Builder = {
       const host = z != null && others.find((o) => (o.def.wing && !isSurface(def) ? this.wingHolds(o, pr) : partsMounted(pr, o)) && (!def.pod || isSurface(o.def)));
       if (host) return { x: gx, y: gy, z, host, att: host, attached: true, ok: true };
     }
-    for (const o of others) {
+    const around = (o) => {
       const R = partRect(o);
       consider(o.x, R.t + h / 2, o, true);
       consider(o.x, R.b - h / 2, o, true);
@@ -1299,10 +1382,35 @@ const Builder = {
       consider(R.r + w / 2, R.b + h / 2, o); consider(R.l - w / 2, R.b + h / 2, o);
       // on top of or under `o`, wherever along it the pointer is, as long as the two still overlap
       if (Math.abs(g(want.x) - o.x) < (w + R.r - R.l) / 2 - 0.1 * u) { consider(g(want.x), R.t + h / 2, o, true); consider(g(want.x), R.b - h / 2, o, true); }
+    };
+    for (const o of others) around(o);
+    const fits = (b) => free && b.stack && !isSurface(def) && !isSurface(b.host.def); // (Centre off: on top of or under it, down onto its shape, resting on something)
+    const down = (b) => { const R = partRect(b.host); return this.settle({ def, type, x: b.x, y: b.y, z: b.z, rot }, b.host, b.y > (R.b + R.t) / 2 ? -1 : 1, others); };
+    let st = null;
+    const b0 = best, tried = new Set();
+    // (one that settles on nothing, or only where it would jam a turret: the next nearest spot on another part, beside one
+    // only where it really meets it)
+    const meets = (b) => { const q = snugged(b); return partsTouch({ def, type, x: q.x, y: q.y, z: q.z, rot }, q.host) ? q : null; };
+    while (best && fits(best) && !(st = down(best)) && tried.size < 4) {
+      tried.add(best.host); best = null; bestD = radius;
+      for (const o of others) if (!tried.has(o)) around(o);
+      if (best && !fits(best)) best = meets(best);
     }
+    if (!st && best && fits(best)) best = null;
+    if (free && !best && (!b0 || fits(b0)) && !zLocked(def) && !def.twinZ && !isSurface(def) && z0 !== partDefaultZ(def)) {
+      // (Centre off, a part with a depth of its own (one being moved) that went nowhere at its host's: on what lies under
+      // it at its own depth, if anything, as it was placed before parts settled)
+      bestD = radius; own = true;
+      for (const o of others) around(o);
+      if (best && fits(best)) { st = down(best); if (!st) best = null; }
+      else if (best) best = meets(best); // (beside a part it really meets there, it goes there as before)
+    }
+    if (!best && b0 && fits(b0)) best = b0; // (red where it was put)
     if (best) {
+      if (st) return { x: st.pr.x, y: st.pr.y, z: st.pr.z, host: st.host, att: st.host, attached: true, ok: true };
       best = snugged(best);
-      return { x: best.x, y: best.y, z: best.z, host: best.host, att: this.attFor(best.host, best.stack), attached: true, ok: true };
+      if (fits(best) || (free && this.jams({ def, type, x: best.x, y: best.y, z: best.z, rot }, best.host, others))) return { x: best.x, y: best.y, z: best.z, host: null, att: null, attached: false, ok: false }; // (Centre off: nor beside a turret, against it and the hull, jamming it)
+      return { x: best.x, y: best.y, z: best.z, host: best.host, att: free ? best.host : this.attFor(best.host, best.stack), attached: true, ok: true };
     }
     const z = this.zFit(type, gx, gy, rot, z0, others);
     // a flush part (an internal gun, a gear leg) dropped into a body is set into it, so it hangs on that body
@@ -1324,8 +1432,12 @@ const Builder = {
     const { w, h } = partDims({ def, rot }), hd = partDepth({ def }) / 2, R = partRect(host), surf = isSurface(host.def), hhd = partDepth(host) / 2;
     const hz = host.def.twinZ ? (hit.z < 0 ? -1 : 1) * partZ(host) : partZ(host); // the copy of a pair that was hit
     const ax = Math.abs(hit.nx), ay = Math.abs(hit.ny), az = Math.abs(hit.nz), u = this.unit(), q = (v) => Math.round(v * (u < 1 ? 200 : 100)) / (u < 1 ? 200 : 100); // (a drone: to 5 mm)
-    let x = hit.x, y = hit.y, z = hit.z, stack = false, slide = null;
-    if (ay >= ax && ay >= az && !surf) { x = host.x; z = hz; y = hit.ny > 0 ? R.t + h / 2 : R.b - h / 2; stack = true; } // its end: stack on it
+    let x = hit.x, y = hit.y, z = hit.z, stack = false, slide = null, settle = 0;
+    const free = this.freePlace(), mid = (v, c, half) => (Math.abs(v - c) < Math.min(0.3 * u, 0.15 * half) ? c : v); // (free: within 15% of the middle, still to the middle)
+    if (ay >= ax && ay >= az && !surf && free && !isSurface(def)) { // (Centre off: on its top or underneath, where the pointer is; down onto its shape, not its box)
+      x = mid(hit.x, host.x, R.r - R.l); z = mid(hit.z, hz, 2 * hhd); y = hit.ny > 0 ? R.t + h / 2 : R.b - h / 2;
+      settle = hit.ny > 0 ? -1 : 1;
+    } else if (ay >= ax && ay >= az && !surf) { x = host.x; z = hz; y = hit.ny > 0 ? R.t + h / 2 : R.b - h / 2; stack = true; } // its end: stack on it
     else if (ax >= az) { // under or over it (pods and stores always hang underneath, off their pylons)
       if (surf && def.pod && hit.nx < 0) x = this.underside(host, hit.z) + w / 2;
       else if (surf) x = hit.x + Math.sign(hit.nx) * w / 2;
@@ -1339,6 +1451,11 @@ const Builder = {
     if (!def.twinZ && Math.abs(z) < 0.08 * u) z = 0; // onto the centre line
     z = cleanZ(z, def);
     let pr = { def, type, x, y, z, rot }, ok = !others.some((o) => partsClash(pr, o));
+    if (ok && settle) { // down onto the deck's shape, not its box, resting on the host (or what stands on it there); else nowhere
+      const st = this.settle(pr, host, settle, others);
+      if (!st) return { x: pr.x, y: pr.y, z: pr.z, host, att: null, attached: false, ok: false };
+      return { x: st.pr.x, y: st.pr.y, z: st.pr.z, host: st.host, att: st.host, attached: true, ok: true };
+    }
     if (ok && slide) { // in until it meets the hull's shape, not its box
       const sq = this.snug(pr, slide[0], slide[1], slide[2], others);
       if (sq && (slide[0] !== 'z' || cleanZ(sq.z, def) === sq.z)) pr = sq;
@@ -2640,6 +2757,7 @@ const Builder = {
     for (const id of ['#s-disp-row', '#s-draught-row', '#s-stab-row']) $(id).hidden = !ship;
     $('#s-mass-row').hidden = ship;
     $('#stats').classList.toggle('ship', ship);
+    this.renderSnapC();
     if (ship) this.renderShipStats(s.ship);
     if (tank) {
       const G = s.ground || {}, ps0 = this.parts.filter((p) => this.attached.has(p.id)), hpt = G.gear ? G.gear.hpt : this.hptOf(ps0);
@@ -3177,7 +3295,7 @@ const Builder = {
   },
   // The depth row: where the part sits across the blueprint (a pair: how far out each one is).
   renderDepth(live) {
-    const p = this.selected, row = $('#pi-depth'), core = p && p.def.gv && /^(hull|ring|roof)$/.test(p.def.place) && Math.abs(partZ(p)) < 0.005; // (a tank's hull, ring or turret on the centre line: room for its armour instead)
+    const p = this.selected, row = $('#pi-depth'), core = p && p.def.gv && /^(hull|ring|roof)$/.test(p.def.place) && (p.def.place === 'hull' || !this.freePlace()) && Math.abs(partZ(p)) < 0.005; // (a tank's hull, ring or turret on the centre line: room for its armour instead; with Centre off a ring or turret can be moved across)
     if (!p || this.multi || zLocked(p.def) || core || innerRadar(p.def)) { row.hidden = true; return; } // (a radar set: its depth is its host's)
     row.hidden = false;
     const d = p.def, z = partZ(p), wings = this.parts.filter((q) => q.def.wing).map((q) => q.def.wing.span / 2 + 1);
@@ -3655,6 +3773,7 @@ const Builder = {
     $('#btn-fit').addEventListener('click', () => this.fitView());
     $('#btn-grid').setAttribute('aria-pressed', String(!!this.grid));
     $('#btn-grid').addEventListener('click', () => this.setGrid(!this.grid));
+    $('#btn-snapc').addEventListener('click', () => this.setSnapCentre(!this.snapC));
     // depth: the slider moves the part live and counts as one step to undo when it's let go
     const zIn = $('#pi-z'), zStep = (k) => this.nudgeZ(k * this.unit() * (this.gridOn() ? 0.25 : 0.1));
     zIn.addEventListener('input', () => this.setDepth(+zIn.value, true));

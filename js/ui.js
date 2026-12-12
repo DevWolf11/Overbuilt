@@ -202,6 +202,7 @@ const ICONS = {
   ship: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 13.5h19l-3 4.5H5.5z"/><path d="M8 13.5V10h6l1.5 3.5M11 10V5.5M9.5 7h3"/><path d="M2 21c2 0 2-1.2 4-1.2s2 1.2 4 1.2 2-1.2 4-1.2 2 1.2 4 1.2 2-1.2 4-1.2"/></svg>',
   sym: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18" stroke-dasharray="2 2.5"/><path d="M9 7L3 17h6zM15 7l6 10h-6z"/></svg>',
   center: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>',
+  snapc: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="1"/><circle cx="12" cy="12" r="1.8"/><path d="M5.5 12h3.5M15 12h3.5M7.5 10l1.8 2-1.8 2M16.5 10l-1.8 2 1.8 2"/></svg>', // (the builder's Centre: parts to the middle of what they go on)
   grid: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/></svg>',
   xray: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2" stroke-dasharray="3 2.2"/><circle cx="9" cy="11" r="2.2"/><path d="M6 15.5a3 3 0 0 1 6 0M15 9h3v6h-3z"/></svg>',
   plates: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M8 10h8M8 14h8"/></svg>',
