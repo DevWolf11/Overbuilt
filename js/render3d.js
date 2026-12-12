@@ -2217,10 +2217,10 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
         hs[k] = height(c, G, i, j, cn[k], true); dk[k] = Terrain.dark(); // (not the arenas' berms: they have their own mesh)
         if (c.mapped) { wl[k] = EW.level; wp[k] = EW.pres; lk[k] = EW.lake; rdw[k] = EW.road; rvw[k] = EW.river; }
         if (b === EARTH && Terrain.fieldAt && Terrain.fieldAt(G.ea[i], G.z[j], FQP).w > 0) hs[k] = fieldGround(FQP, G.ea[i], G.z[j], Math.max(G.dx[i], G.dz[j]), hs[k]);
-        if (b === EARTH) hs[k] = paveGround(G.ea[i], G.z[j], Math.max(G.dx[i], G.dz[j]), G.th[i], hs[k]);
       }
       yield;
     }
+    if (b === EARTH) yield* paveGround(G, nc, nr, (k) => hs[k], (k, h) => { hs[k] = h; }); // (every runway's paving over the ground drawn round it)
     // positions in the frame at a0 (origin on the sea-level sphere, x east, y up, z depth)
     const pos = patch.mesh.geometry.attributes.position.array, nor = patch.mesh.geometry.attributes.normal.array;
     const uv = patch.mesh.geometry.attributes.uv.array, colr = patch.mesh.geometry.attributes.color.array;
@@ -2370,25 +2370,118 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
     }
     return h;
   }
-  // Every runway's paving kept over the coarse ground round it (render only; for every vertex of the patch, at build).
-  // The space centre's runway and the roads along the track (initSpaceCentre's strips, 4-5 cm over the track's own
-  // profile, th) had no clamp at all: a coarse cell reaching across them from the higher ground either side of the
-  // levelled track (cells of 100-400 m with the plane a few km off) drew the grass up to 20 m over the strip and hid all
-  // or half of it, most from the side. An airfield's runway had fieldGround's, but only where fieldAt says a point is on
-  // the field: a cell from past its ends tilted up over its last few hundred metres by up to 5 m. Within a cell or so of
-  // a strip the ground is kept at or under the strip's level (the space centre's runway: the track's, never over its
-  // own level, the profile humping just short of its west end), so every triangle over it stays under it.
-  function paveGround(e, z, cell, th, h) {
-    const rw = EARTH.runway, reach = cell * 1.5 + 2, az = Math.abs(z), F = EARTH.airfields;
-    for (const k in F) {
-      const f = F[k], de = e - f.e, dz = z - f.z;
-      if (Math.abs(de) > f.hl + 22.5 + reach || Math.abs(dz) > f.hl + 22.5 + reach) continue;
-      if (Math.hypot(Math.max(Math.abs(de * f.c + dz * f.s) - f.hl, 0), Math.max(Math.abs(-de * f.s + dz * f.c) - 22.5, 0)) < reach) h = Math.min(h, f.h);
+  // Every runway's paving kept over the coarse ground drawn round it (render only; once a patch's heights are worked
+  // out, before its positions). The patch's cells grow with distance (100-400 m with the plane a few km off), and one
+  // reaching across a runway from the higher ground beside it was drawn over the strip: up to 20 m over the space
+  // centre's (initSpaceCentre's strips, 4 cm over the track's profile, which no clamp covered), all or half of it gone,
+  // most from the side; up to 5 m over an airfield's last few hundred metres (fieldGround runs only where fieldAt says a
+  // point is on the field). Only the corners of the triangles over a strip move, and only as far as it takes to bring
+  // the triangle's surface over the strip down to the paving's level: at the points where the two can be furthest apart
+  // (the corners of the part of the triangle over the strip and, on the space centre's, where it crosses a bend in the
+  // track's profile), the least lowering in all that meets every such limit, each corner by its share. A hill a cell
+  // away keeps its height: the first version of this fix lowered every vertex within a cell and a half to the strip's
+  // level and drew hills 2-3 km off 20-80 m low, popping back up as the plane came near. A generator: patchJob runs it
+  // a few rounds a slice (a thousand limits or so with the craft on a runway, under 0.2 ms a slice).
+  // get(k), set(k, h): the heights of the patch's vertex k = j nc + i (its triangles split from the +a corner to the +z one).
+  let paveNodes = null;
+  function* paveGround(G, nc, nr, get, set) {
+    const rw = EARTH.runway, F = EARTH.airfields;
+    if (!paveNodes) { // (the space centre's strips' vertices along the track: 10 m in the numbered ends, about 20 m between)
+      paveNodes = [];
+      const add = (e0, e1, step) => { const n = Math.ceil((e1 - e0) / step); for (let i = paveNodes.length ? 1 : 0; i <= n; i++) paveNodes.push(e0 + ((e1 - e0) * i) / n); };
+      add(rw.from, rw.from + 60, 10); add(rw.from + 60, rw.to - 60, 20); add(rw.to - 60, rw.to, 10);
     }
-    if (e < 12 - reach || e > EARTH.roadEnd + reach || az > 22.5 + reach) return h;
-    const dR = Math.hypot(Math.max(rw.from - e, 0, e - rw.to), Math.max(az - 22.5, 0)), dD = Math.hypot(Math.max(12 - e, 0, e - EARTH.roadEnd), Math.max(az - 6, 0));
-    if (dR < reach) return Math.min(h, th, terrainHeight(EARTH, siteAngle(EARTH, Math.min(Math.max(e, rw.from), rw.to))));
-    return dD < reach ? Math.min(h, th) : h;
+    // the strip's level along it, as few straight pieces as keep within 2 cm under it (each a limit per triangle edge
+    // it crosses: the strips' own vertices, 10-20 m apart, made thousands, and the limits converge slower the more alike)
+    const mid = (rw.from + rw.to) / 2, ph = paveNodes.map((e) => terrainHeight(EARTH, siteAngle(EARTH, e))), nu = [paveNodes[0] - mid], nh = [ph[0] - 0.02];
+    for (let i = 0, j = 2; i < ph.length - 1; j++) {
+      let ok = j < ph.length;
+      for (let q = i + 1; ok && q < j; q++) ok = ph[i] + ((ph[j] - ph[i]) * (paveNodes[q] - paveNodes[i])) / (paveNodes[j] - paveNodes[i]) - 0.02 <= ph[q];
+      if (!ok) { i = j - 1; nu.push(paveNodes[i] - mid); nh.push(ph[i] - 0.02); }
+    }
+    const strips = [{ E: mid, Z: 0, c: 1, s: 0, hl: (rw.to - rw.from) / 2, h: null }];
+    for (const k in F) strips.push({ E: F[k].e, Z: F[k].z, c: F[k].c, s: F[k].s, hl: F[k].hl, h: F[k].h });
+    const HW = 22.5, KV = [], KW = [], KT = [], loc = new Map(), ids = [], U = [0, 0, 0], V = [0, 0, 0], I = [0, 0, 0];
+    const level = (S, u) => { // the paving's level at u, less 1 mm (and the space centre's 2 cm pieces); the strips stand 4-5 cm over it
+      if (S.h !== null) return S.h - 0.001;
+      let a = 0, b = nu.length - 1;
+      if (u <= nu[0]) return nh[0] - 0.001;
+      if (u >= nu[b]) return nh[b] - 0.001;
+      while (b - a > 1) { const m = (a + b) >> 1; if (nu[m] <= u) a = m; else b = m; }
+      return nh[a] + ((nh[b] - nh[a]) * (u - nu[a])) / (nu[b] - nu[a]) - 0.001;
+    };
+    const clip = (P, ax, sg, lim) => { // P's part where sg * P[ax] <= lim
+      const O = [];
+      for (let q = 0; q < P.length; q++) {
+        const A = P[q], B = P[(q + 1) % P.length], da = sg * A[ax] - lim, db = sg * B[ax] - lim;
+        if (da <= 0) O.push(A);
+        if ((da < 0 && db > 0) || (da > 0 && db < 0)) { const t = da / (da - db); O.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); }
+      }
+      return O;
+    };
+    const limit = (S, p) => { // a limit at p: the triangle I's surface there at or under the paving's level
+      const d = (V[1] - V[2]) * (U[0] - U[2]) + (U[2] - U[1]) * (V[0] - V[2]);
+      if (Math.abs(d) < 1e-9) return;
+      const w0 = Math.max(0, ((V[1] - V[2]) * (p[0] - U[2]) + (U[2] - U[1]) * (p[1] - V[2])) / d), w1 = Math.max(0, ((V[2] - V[0]) * (p[0] - U[2]) + (U[0] - U[2]) * (p[1] - V[2])) / d);
+      const w2 = Math.max(0, 1 - w0 - w1), sw = w0 + w1 + w2; // (on an edge, rounding can leave a weight a hair under 0)
+      KV.push(I[0], I[1], I[2]); KW.push(w0 / sw, w1 / sw, w2 / sw); KT.push(level(S, p[0]));
+    };
+    for (const S of strips) {
+      const ex = S.hl * Math.abs(S.c) + HW * Math.abs(S.s), ez = S.hl * Math.abs(S.s) + HW * Math.abs(S.c);
+      for (let i = 0; i < nc - 1; i++) {
+        if (G.ea[i + 1] > S.E + ex || G.ea[i] < S.E - ex) continue; // (game east falls as i rises)
+        for (let j = 0; j < nr - 1; j++) {
+          if (G.z[j] > S.Z + ez || G.z[j + 1] < S.Z - ez) continue;
+          const k = j * nc + i;
+          for (const T of [[k, k + 1, k + nc], [k + 1, k + nc + 1, k + nc]]) {
+            for (let q = 0; q < 3; q++) {
+              const ii = T[q] % nc, jj = (T[q] - ii) / nc, de = G.ea[ii] - S.E, dz = G.z[jj] - S.Z;
+              U[q] = de * S.c + dz * S.s; V[q] = -de * S.s + dz * S.c; I[q] = T[q];
+            }
+            if (Math.min(...U) >= S.hl || Math.max(...U) <= -S.hl || Math.min(...V) >= HW || Math.max(...V) <= -HW) continue;
+            let P = [[U[0], V[0]], [U[1], V[1]], [U[2], V[2]]];
+            P = clip(clip(clip(clip(P, 0, 1, S.hl), 0, -1, S.hl), 1, 1, HW), 1, -1, HW);
+            if (!P.length) continue;
+            for (let q = 0; q < P.length; q++) {
+              limit(S, P[q]);
+              if (S.h !== null) continue;
+              const A = P[q], B = P[(q + 1) % P.length], lo = Math.min(A[0], B[0]), hi = Math.max(A[0], B[0]);
+              if (hi - lo < 1e-6) continue;
+              for (const u of nu) if (u > lo && u < hi) { const t = (u - A[0]) / (B[0] - A[0]); limit(S, [u, A[1] + (B[1] - A[1]) * t]); }
+            }
+          }
+        }
+      }
+    }
+    const n = KT.length;
+    if (!n) return;
+    yield;
+    // the corners' heights, by their own index here (H), and each limit's corners by it (KI)
+    const KI = new Int32Array(n * 3);
+    for (let q = 0; q < n * 3; q++) { let x = loc.get(KV[q]); if (x === undefined) { x = ids.length; loc.set(KV[q], x); ids.push(KV[q]); } KI[q] = x; }
+    const H = new Float64Array(ids.length), lam = new Float64Array(n), W2 = new Float64Array(n);
+    for (let x = 0; x < ids.length; x++) H[x] = get(ids[x]);
+    for (let c = 0; c < n; c++) W2[c] = KW[c * 3] ** 2 + KW[c * 3 + 1] ** 2 + KW[c * 3 + 2] ** 2;
+    const over = (c) => H[KI[c * 3]] * KW[c * 3] + H[KI[c * 3 + 1]] * KW[c * 3 + 1] + H[KI[c * 3 + 2]] * KW[c * 3 + 2] - KT[c];
+    // the least lowering (in the sum of squares) that meets every limit: Hildreth's method, each limit in turn taking
+    // back what it had asked of its corners and asking again what it needs now (lam: what each asks, by its weights).
+    // The lowering is all but settled within ten rounds (what follows shuffles the asks among limits that agree), so 16 at most.
+    for (let it = 0; it < 16; it++) {
+      let most = 0;
+      for (let c = 0; c < n; c++) {
+        const l = Math.max(0, lam[c] + over(c) / W2[c]), d = l - lam[c];
+        if (d === 0) continue;
+        lam[c] = l; most = Math.max(most, Math.abs(d));
+        for (let q = 0; q < 3; q++) H[KI[c * 3 + q]] -= d * KW[c * 3 + q];
+      }
+      if (most < 0.001) break;
+      if (it % 4 === 3) yield;
+    }
+    for (let c = 0; c < n; c++) { // what is left over (lowering only ever helps every other limit)
+      const x = over(c);
+      if (x > 0) for (let q = 0; q < 3; q++) if (KW[c * 3 + q] > 1e-9) H[KI[c * 3 + q]] -= x;
+    }
+    for (let x = 0; x < ids.length; x++) if (H[x] < get(ids[x])) set(ids[x], H[x]);
   }
   // Swap the freshly built patch in (the scenery is placed on the patch on show, so it follows).
   function swapPatch() {
