@@ -4,6 +4,8 @@
 // when dropped near it, hanging on what it went on, never into another part. The button shows only for Armour and ships,
 // remembers itself, and the 3D hint says which. Then the parts save, load and go into a code unchanged, launch, aim and
 // fire, each from its own place; in 2D a ring or turret's depth row shows with Centre off, and the slider moves it across.
+// A part put on top always rests on the shape of what it hangs on (a ship's sheer deck, a sloped turret), never up in the
+// air at its box's top: a sweep over every stock ship and Armour vehicle in 3D and 2D.
 //   node test/browser/builder-place.mjs        (screenshots: SHOTS=<dir>, default test/.cache/shots/)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -73,6 +75,23 @@ const near = await ev(() => { const s = Builder.attach('ringS', 0, { part: Build
 ok('dropped within 15% of the middle (and 30 cm), it still goes to the middle', near.x === 0 && near.z === 0, JSON.stringify(near));
 await page.waitForTimeout(800);
 await page.screenshot({ path: SHOTS + 'place-tk34.png' });
+
+// ---- 4b. her bow, aft of its middle, where the sheer deck runs 1.25 m under the bow's box: a ring dropped there sits on
+// the deck itself (it stayed up at the box's top, floating, when the step down onto the deck was refused); her hull
+// alone, so nothing of hers stands between the pointer and the deck
+await ev(() => { Builder.loadTemplate('arley'); Builder.symmetry = false; Builder.parts = Builder.parts.filter((p) => p.def.shull); Builder.cam.scale = 30; Builder.setXray(false); Builder.changed(); });
+await view(150);
+const bow = await ev(() => { const h = Builder.parts.find((p) => p.type === 'hbBowX'), R = partRect(h); return { x: h.x - 0.3 * (R.r - R.l), t: R.t }; });
+for (let i = 0; i < 6; i++) { // (the spot in the middle of the view, clear of the tray)
+  const p = await settle(bow.x, 5.9, 4), a = await ev(() => Builder.viewArea());
+  if (!p || Math.hypot(p.x - a.cx, p.y - a.cy) < 4) break;
+  await ev(([dx, dy]) => Render3D.panBy(dx, dy), [a.cx - p.x, a.cy - p.y]);
+}
+at = await settle(bow.x, 5.9, 4);
+r = at ? await drop('nRingM', at) : { at };
+r.sits = await ev(() => { const g = Builder.parts.filter((p) => p.type === 'nRingM').find((p) => p.x > 48), h = g && Builder.parts.find((q) => q.id === g.att); return g && { y: g.y, z: partZ(g), host: h && h.type, rests: !!h && Builder.rests(h, g), holds: !!h && Builder.holds(h, g) }; });
+ok('Centre off: a ring dropped on the Arley\'s bow aft of its middle rests on the sheer deck, not 1.25 m up at the box\'s top', r.added === 1 && r.sits && r.sits.host === 'hbBowX' && r.sits.rests && r.sits.holds && r.sits.y < bow.t, JSON.stringify(r));
+await ev(() => { Builder.selected = null; Builder.renderInfo(); });
 
 // ---- 5. the Arley: two gun rings side by side on her aft midsection, a 76 mm on each
 await ev(() => { Builder.loadTemplate('arley'); Builder.symmetry = true; Builder.cam.scale = 60; Builder.changed(); });
@@ -175,6 +194,45 @@ await phone.locator('#btn-snapc').tap();
 r = await phone.evaluate(() => ({ on: Builder.snapC }));
 ok('phone: a tap turns it off', !r.on, JSON.stringify(r));
 await phone.screenshot({ path: SHOTS + 'place-phone.png' });
+
+// ---- 10. no floats anywhere: with Centre off, rings, guns and mounts put on top of every hull, deck, ring and turret of
+// every stock ship and Armour vehicle, at a grid of points, in 3D (attach) and in 2D from the tray (snap), either rest on
+// the shape of what they hang on (moved 3 cm towards it they would cut into it) or are refused; never left up in the air
+// at a box's top (323 of 3,738 such before, among them the Arley's and Olivar's bows, the Cyclon's, the MA-1's turret, and in 2D
+// a gun from the tray at the centre line over a ring 5 m out)
+r = await ev(() => {
+  Builder.setSnapCentre(false);
+  const o = { n: 0, placed: 0, floats: [], kinds: new Set() }, pick = { ship: ['nRingM', 'nGun76', 'ciws'], tank: ['ringS', 'mgHeavy'] };
+  for (const id of Object.keys(TEMPLATES).filter((k) => TEMPLATES[k].kind === 'tank' || TEMPLATES[k].kind === 'ship')) {
+    Builder.loadTemplate(id); Builder.symmetry = false; o.kinds.add(Builder.kind);
+    const types = pick[Builder.kind].filter((t) => PARTS[t]), hosts = Builder.parts.filter((p) => p.def.shull || (p.def.gv && !isSurface(p.def) && /^(hull|ring|roof|deck)$/.test(p.def.place)));
+    const check = (mode, type, rot, s, h) => {
+      o.n++;
+      if (!s || !s.ok) return;
+      o.placed++;
+      const p = { def: PARTS[type], type, x: s.x, y: s.y, z: s.z, rot }, a = s.att;
+      if (!a || !Builder.rests(a, p) || !Builder.holds(a, p)) o.floats.push([id, mode, type, h.type, a && a.type, +s.x.toFixed(2), +s.y.toFixed(2), +s.z.toFixed(2)]);
+    };
+    for (const h of hosts) {
+      const R = partRect(h), hd = partDepth(h) / 2;
+      for (const type of types) {
+        const rot = Builder.defaultRot(PARTS[type]);
+        for (const fx of [-0.4, -0.15, 0.1, 0.35]) for (const fz of [-0.6, 0, 0.45]) check('3D', type, rot, Builder.attach(type, rot, { part: h, x: h.x + fx * (R.r - R.l), y: R.t, z: partZ(h) + fz * hd, nx: 0, ny: 1, nz: 0 }, Builder.parts), h);
+        for (const fx of [-0.3, 0, 0.3]) check('2D', type, rot, Builder.snap(type, { x: h.x + fx * (R.r - R.l), y: R.t + 0.3 }, [], rot), h);
+      }
+    }
+  }
+  // and the 2D case itself: a 76 mm from the tray over a ring 5 m out on the Arley goes onto the ring, at its depth
+  Builder.loadTemplate('arley'); Builder.symmetry = false;
+  const mid = Builder.parts.find((p) => p.type === 'hbMidX' && p.x === -36), s0 = Builder.attach('nRingM', 0, { part: mid, x: -36, y: partRect(mid).t, z: 5, nx: 0, ny: 1, nz: 0 }, Builder.parts);
+  Builder.addPart('nRingM', s0.x, s0.y, 0, { z: s0.z, att: s0.att, host: s0.host });
+  const ring = Builder.selected, g = Builder.snap('nGun76', { x: ring.x, y: partRect(ring).t + 0.5 }, [], Builder.defaultRot(PARTS.nGun76));
+  o.gun = { z: g.z, att: g.att && g.att.type, ok: g.ok };
+  o.kinds = [...o.kinds];
+  return o;
+});
+ok(`no floats: ${r.placed} of ${r.n} drops on every stock ship's and Armour vehicle's hulls, decks and turrets (3D and 2D) placed, each resting on what it hangs on`, r.floats.length === 0 && r.placed > 2000 && r.kinds.length === 2, JSON.stringify({ n: r.n, placed: r.placed, floats: r.floats.slice(0, 12) }));
+ok('2D: a 76 mm from the tray over a ring 5 m off the centre line goes onto the ring at its depth', r.gun.ok && r.gun.att === 'nRingM' && Math.abs(r.gun.z - 5) < 1e-6, JSON.stringify(r.gun));
 
 ok('no page errors', errs.length === 0, errs.join('\n'));
 ok.done();

@@ -1159,7 +1159,38 @@ const Builder = {
   onLine(q) { return !q.def.twinZ && Math.abs(q.x) < 0.01 && Math.abs(partZc(q)) < 0.01; },
   // Does h still hold q: touching it, mounted through it, or for a wing, hanging on (or sitting on) its real
   // section out at q's depth, swept back, tapered and lifted as the 3D wing is.
-  holds(h, q) { return partsTouch(q, h) || partsMounted(q, h) || (!!h.def.wing && this.wingHolds(h, q)) || (!partsMix(q, h) && partsOverlap(q, h, 0, 0) && shapesClash(q, h, -0.12)); }, // (or within 12 cm of its shape: set against a curved hull, then nudged along it)
+  holds(h, q) { return partsTouch(q, h) || partsMounted(q, h) || (!!h.def.wing && this.wingHolds(h, q)) || (!partsMix(q, h) && partsOverlap(q, h, 0, 0) && shapesClash(q, h, -0.12)) || this.rests(h, q); }, // (or within 12 cm of its shape: set against a curved hull, then nudged along it)
+  // Does q sit against h's own shape (not just its box): moved 3 cm towards it, up, down, fore, aft or across, it would
+  // cut into it. (shapesClash measures a cut across the part's axis, so a ring resting on a gently rising sheer deck,
+  // 2 mm above it, is metres away by that measure: only a nudge finds it.)
+  rests(h, q, d = 0.03) {
+    if (partsMix(q, h)) return false;
+    q = this.boxAcross(q, h);
+    for (const a of ['y', 'x', 'z']) for (const s of [-1, 1]) {
+      const t = a === 'z' ? { ...q, z: partZ(q) + s * d } : { ...q, [a]: q[a] + s * d };
+      if (partsOverlap(t, h, 0.002, 0.002) && shapesClash(t, h, 0.002)) return true;
+    }
+    return false;
+  },
+  // A part turned across h (a gun lying along a deck, h standing up) meets h's shape as its own box turned as h is:
+  // the shape tests leave parts lying across each other to their boxes, which would hold it up at h's box's top.
+  boxAcross(q, h) {
+    const k = (q.rot || 0) & 1, kh = (h.rot || 0) & 1;
+    if (k === kh || q.def.twinZ) return q;
+    const { w, h: ht } = partDims(q), dp = partDepth(q), key = `box|${kh}|${w}|${ht}|${dp}`, B = this._boxDefs || (this._boxDefs = new Map());
+    if (!B.has(key)) B.set(key, { type: key, body3d: 'box', w: kh ? ht : w, h: kh ? w : ht, depth: dp });
+    return { def: B.get(key), type: key, x: q.x, y: q.y, z: partZ(q), rot: kh };
+  },
+  // Centre off: a part put on top of (dir -1) or under (dir 1) a host at its box's face slides down (up) onto the shapes
+  // below it, and hangs on the part it comes to rest on, the host if it can; null when it rests on nothing (never a
+  // part floating over a sheer deck at its box's top).
+  settle(pr, host, dir, others) {
+    const R = partRect(host), P = partRect(pr), col = others.filter((o) => { const S = partRect(o); return spanOverlap(S.l, S.r, P.l, P.r) > 0 && (dir < 0 ? S.b < P.t : S.t > P.b); }); // (only what lies under it)
+    const bx = this.boxAcross(pr, host), sb = this.snug(bx, 'y', dir, R.t - R.b, col), sq = sb ? { ...pr, y: sb.y } : pr; // (a part lying across the deck goes down as its box)
+    if (this.rests(host, sq)) return { pr: sq, host };
+    const on = col.find((o) => o !== host && this.rests(o, sq));
+    return on ? { pr: sq, host: on } : null;
+  },
   wingHolds(w, q) {
     const A = typeof Parts3D !== 'undefined' && Parts3D.wingAt;
     if (!A || (w.rot || 0) !== 0 || w.def.shape === 'biplane') return partsMounted2D(q, w);
@@ -1276,7 +1307,9 @@ const Builder = {
     const g = (v) => Math.round(v * k) / k;
     if (radius == null) radius = Math.max(1.4 * u, 26 * (this.mpp || 1 / this.cam.scale));
     // against o it goes at o's depth (the near one of a pair); a pair keeps its own spread
-    const free = this.freePlace(), zAt = (o) => (zLocked(def) ? 0 : def.twinZ ? (o.def.twinZ ? partZ(o) : z0) : free ? cleanZ(z0, def) : partZ(o)); // (Centre off: it keeps its own depth)
+    // (Centre off: it keeps its own depth while that is over o, else it goes to o's: a gun from the tray onto a ring off the centre line)
+    const free = this.freePlace(), over = (o) => partZs(o).some((oz) => Math.abs(cleanZ(z0, def) - oz) <= partDepth(o) / 2 - 0.05);
+    const zAt = (o) => (zLocked(def) ? 0 : def.twinZ ? (o.def.twinZ ? partZ(o) : z0) : free && over(o) ? cleanZ(z0, def) : partZ(o));
     let best = null, bestD = radius;
     const consider = (x, y, o, stack) => {
       const d = Math.hypot(x - want.x, y - want.y);
@@ -1323,6 +1356,11 @@ const Builder = {
     }
     if (best) {
       best = snugged(best);
+      if (free && best.stack && !isSurface(def) && !isSurface(best.host.def)) { // (Centre off: on top of or under it, down onto its shape, resting on something)
+        const R = partRect(best.host), st = this.settle({ def, type, x: best.x, y: best.y, z: best.z, rot }, best.host, best.y > (R.b + R.t) / 2 ? -1 : 1, others);
+        if (!st) return { x: best.x, y: best.y, z: best.z, host: null, att: null, attached: false, ok: false };
+        return { x: st.pr.x, y: st.pr.y, z: st.pr.z, host: st.host, att: st.host, attached: true, ok: true };
+      }
       return { x: best.x, y: best.y, z: best.z, host: best.host, att: free ? best.host : this.attFor(best.host, best.stack), attached: true, ok: true };
     }
     const z = this.zFit(type, gx, gy, rot, z0, others);
@@ -1345,11 +1383,11 @@ const Builder = {
     const { w, h } = partDims({ def, rot }), hd = partDepth({ def }) / 2, R = partRect(host), surf = isSurface(host.def), hhd = partDepth(host) / 2;
     const hz = host.def.twinZ ? (hit.z < 0 ? -1 : 1) * partZ(host) : partZ(host); // the copy of a pair that was hit
     const ax = Math.abs(hit.nx), ay = Math.abs(hit.ny), az = Math.abs(hit.nz), u = this.unit(), q = (v) => Math.round(v * (u < 1 ? 200 : 100)) / (u < 1 ? 200 : 100); // (a drone: to 5 mm)
-    let x = hit.x, y = hit.y, z = hit.z, stack = false, slide = null;
+    let x = hit.x, y = hit.y, z = hit.z, stack = false, slide = null, settle = 0;
     const free = this.freePlace(), mid = (v, c, half) => (Math.abs(v - c) < Math.min(0.3 * u, 0.15 * half) ? c : v); // (free: within 15% of the middle, still to the middle)
-    if (ay >= ax && ay >= az && !surf && free) { // (Centre off: on its top or underneath, where the pointer is; down onto its shape, not its box)
+    if (ay >= ax && ay >= az && !surf && free && !isSurface(def)) { // (Centre off: on its top or underneath, where the pointer is; down onto its shape, not its box)
       x = mid(hit.x, host.x, R.r - R.l); z = mid(hit.z, hz, 2 * hhd); y = hit.ny > 0 ? R.t + h / 2 : R.b - h / 2;
-      slide = ['y', hit.ny > 0 ? -1 : 1, R.t - R.b];
+      settle = hit.ny > 0 ? -1 : 1;
     } else if (ay >= ax && ay >= az && !surf) { x = host.x; z = hz; y = hit.ny > 0 ? R.t + h / 2 : R.b - h / 2; stack = true; } // its end: stack on it
     else if (ax >= az) { // under or over it (pods and stores always hang underneath, off their pylons)
       if (surf && def.pod && hit.nx < 0) x = this.underside(host, hit.z) + w / 2;
@@ -1364,9 +1402,14 @@ const Builder = {
     if (!def.twinZ && Math.abs(z) < 0.08 * u) z = 0; // onto the centre line
     z = cleanZ(z, def);
     let pr = { def, type, x, y, z, rot }, ok = !others.some((o) => partsClash(pr, o));
+    if (ok && settle) { // down onto the deck's shape, not its box, resting on the host (or what stands on it there); else nowhere
+      const st = this.settle(pr, host, settle, others);
+      if (!st) return { x: pr.x, y: pr.y, z: pr.z, host, att: null, attached: false, ok: false };
+      return { x: st.pr.x, y: st.pr.y, z: st.pr.z, host: st.host, att: st.host, attached: true, ok: true };
+    }
     if (ok && slide) { // in until it meets the hull's shape, not its box
       const sq = this.snug(pr, slide[0], slide[1], slide[2], others);
-      if (sq && (slide[0] !== 'z' || cleanZ(sq.z, def) === sq.z) && (slide[0] !== 'y' || this.holds(host, sq))) pr = sq; // (down onto a deck: only while it still sits on its host)
+      if (sq && (slide[0] !== 'z' || cleanZ(sq.z, def) === sq.z)) pr = sq;
     }
     return { x: pr.x, y: pr.y, z: pr.z, host, att: this.attFor(host, stack), attached: true, ok };
   },
