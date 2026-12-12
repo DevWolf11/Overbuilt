@@ -10,6 +10,11 @@
 //    and below; and 400 m over the open sea east of them, in clear air, from above (the sea behind the flame) and
 //    from the side; paused with the pixel ratio pinned, the flame lights up at least MIN pixels of the picture (it against the same
 //    frame with the flame's materials off; pixels that change between two frames of the same paused picture don't count).
+//  - And never where the craft is hidden (the review of that fix: a flame drawn after the clouds shone through them):
+//    another jet (a bandit) 200 and 350 m ahead inside the cloud, past the murk, lights no more than MURK_MAX px or what
+//    its body lights through the murk (none, or a few px while the murk thickens); from clear air, with the sight's zoom (4x), a bandit behind a cumulus cloud lights none of the
+//    picture (its flame is drawn before the puffs: renderOrder under 3), and one with the cloud behind it at least
+//    FRONT_MIN px (its flame after the puffs, 4.5; a flame under the puffs lit about 300).
 // ONLY=fs35,viper runs those; ALL=1 every look-alike jet (and the Viper). SHOTS=<dir> saves each view (plumes-<key>-<view>.png) and the same without the flame (-off).
 //   node test/browser/plumes.mjs
 import fs from 'node:fs';
@@ -47,6 +52,7 @@ const lit = (A, A2, B) => page.evaluate(async ([a, a2, bb]) => {
   return { n, noise };
 }, [A, A2, B].map((x) => x.toString('base64')));
 let order = null;
+const MURK_MAX = 5, FRONT_MIN = 380;
 for (const key of (process.env.ALL ? ['viper', ...LOOKALIKES] : JETS).filter((k) => !ONLY || ONLY.includes(k))) for (const [where, place, VIEWS] of PLACES) {
   await page.evaluate(([key, place]) => {
     App.toBuild(); Builder.loadTemplate(key); store.set('rss.flight', null);
@@ -83,6 +89,76 @@ for (const key of (process.env.ALL ? ['viper', ...LOOKALIKES] : JETS).filter((k)
     ok(`${key} ${where}, ${name} (${sky}): the flame lights ${r.n} px (at least ${MIN}; ${r.noise} px unsteady)`, r.n >= MIN);
   }
   await page.evaluate(() => Flight.setPaused(false));
+}
+// another jet's flame where a cloud hides it (the FS-16 flies; an AI bandit, held, at full throttle, flies with it)
+{
+  await page.evaluate(() => {
+    App.toBuild(); Builder.loadTemplate('fs16'); store.set('rss.flight', null);
+    App.showScene('flight');
+    Flight.start(Builder.serialize(), { place: { e: 0, z: 0, yaw: 0, air: { alt: 2500, speed: 220 } } });
+    document.querySelector('#flight-ui').style.visibility = 'hidden';
+  });
+  await page.waitForFunction(() => Flight.running && Flight.active && Flight.time > 0.3 && Render3D._t.clouds().vols > 0 && !Render3D._t.clouds().job, null, { timeout: 60000 });
+  // where to put them: 'murk' d m ahead (in the cloud); 'behind' and 'front' a cloud (one whose eye and jets are clear
+  // of every cloud, and whose sight line meets no other) between the eye and the bandit, or behind the bandit
+  const stage = await page.evaluate(() => {
+    const F = Flight, pl = F.active, n = pl.axis(0, 1, 0), vs = Render3D._t.cloudVols(pl.body, F.time);
+    const inn = (p, v, m) => ((p.x - v.x) / (v.r * m)) ** 2 + ((p.z - v.z) / (v.r * m)) ** 2 + ((Math.hypot(p.x, p.y) - Math.hypot(v.x, v.y)) / (v.h * m)) ** 2 < 1;
+    for (const { C } of vs.map((C) => ({ C, d: Math.hypot(C.x - pl.x, C.y - pl.y, C.z - pl.z) })).sort((a, b) => a.d - b.d)) {
+      const at = (k) => ({ x: C.x + n.x * k, y: C.y + n.y * k, z: C.z + n.z * k }), r = C.r;
+      const s = { behind: { pl: at(-(r + 250)), bd: at(r + 150) }, front: { pl: at(-(r + 450)), bd: at(-(r + 250)) } };
+      if ([s.behind.pl, s.behind.bd, s.front.pl, s.front.bd].some((p) => vs.some((v) => inn(p, v, 1.25)))) continue;
+      let other = false;
+      for (const v of vs) if (v !== C) for (let k = 0; k <= 40 && !other; k++) { const t = k / 40, a = s.front.pl, b = s.behind.bd; other = inn({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t }, v, 1.25); }
+      if (!other) return s;
+    }
+    return null;
+  });
+  ok('a cumulus cloud with clear air before and after it is found', !!stage);
+  const views = [['murk', 200], ['murk', 350], ...(stage ? [['front', stage.front], ['behind', stage.behind], ['front', stage.front], ['behind', stage.behind]] : [])];
+  const bandit = (on, what) => page.evaluate(([on, what]) => {
+    const v = Flight._bandit, vm = Render3D.meshOf(v);
+    if (what === 'flame') { for (const p of v.parts) { const rig = vm.items.get(p); if (rig && rig.plumes) for (const P of rig.plumes) for (const m of P.mats) m.visible = on; } } else vm.group.visible = on;
+    App.redraw();
+  }, [on, what]);
+  for (let i = 0; i < views.length; i++) {
+    const [name, at] = views[i];
+    await page.evaluate(([name, at]) => {
+      Flight.setPaused(false);
+      const F = Flight, pl = F.active; pl.throttle = 1;
+      let v = F._bandit;
+      if (!v) { Settings.set('targets', 'hostile'); Combat.S.fighterT = 1e9; v = F._bandit = Combat.spawnFighter(F); v.ai.hold = true; }
+      if (name === 'murk') { const n = pl.axis(0, 1, 0); F._pin = { P: { x: pl.x, y: pl.y, z: pl.z }, B: { x: pl.x + n.x * at, y: pl.y + n.y * at, z: pl.z + n.z * at } }; } else F._pin = { P: at.pl, B: at.bd };
+      Object.assign(pl, F._pin.P); Object.assign(v, F._pin.B);
+      v.q = { ...pl.q }; v.vx = pl.vx; v.vy = pl.vy; v.vz = pl.vz; v.av = { x: 0, y: 0, z: 0 }; v.throttle = 1;
+      Render3D.resetCamera();
+      if (name !== 'murk') { Render3D.orbitBy(0, -0.2 / 0.006); Render3D.setSight(true, 4); } else Render3D.setSight(false); // (along the nose, zoomed: a jet a kilometre off is a few pixels at 50°)
+    }, [name, at]);
+    await page.waitForFunction(() => Flight._bandit.parts.some((p) => p.ab > 0.9) && Render3D.meshOf(Flight._bandit), null, { timeout: 120000 }).catch(() => {});
+    await page.evaluate(() => { const F = Flight; Object.assign(F.active, F._pin.P); Object.assign(F._bandit, F._pin.B); }); // (back where staged)
+    const t0 = await page.evaluate(() => Flight.time);
+    await page.waitForFunction((t0) => Flight.time > t0 + 0.3, t0, { timeout: 120000 });
+    await page.evaluate(() => Flight.setPaused(true));
+    await settle();
+    await page.evaluate(() => { // (our own jet and its flame out of the picture, and the HUD's canvases: the target's marks over it)
+      for (const c of document.querySelectorAll('canvas')) { let gl = null; try { gl = c.getContext('webgl2') || c.getContext('webgl'); } catch (e) {} if (!gl) c.style.visibility = 'hidden'; }
+      const v = Flight.active, vm = Render3D.meshOf(v); vm.group.visible = false;
+      for (const p of v.parts) { const rig = vm.items.get(p); if (rig && rig.plumes) for (const P of rig.plumes) for (const m of P.mats) m.visible = false; }
+    });
+    const A = await frame(), A2 = await frame();
+    await bandit(false, 'flame'); const B = await frame(); await bandit(true, 'flame');
+    await bandit(false, 'body'); const C = await frame(); await bandit(true, 'body');
+    const r = await lit(A, A2, B), body = await lit(B, B, C), info = await page.evaluate(() => {
+      const F = Flight, v = F._bandit, vm = Render3D.meshOf(v), o = [];
+      for (const p of v.parts) { const rig = vm.items.get(p); if (rig && rig.plumes) for (const P of rig.plumes) P.g.traverse((m) => { if (m !== P.g && (m.isMesh || m.isSprite)) o.push(m.renderOrder); }); }
+      return { veil: !!Render3D._t.clouds().veil, d: Math.round(Math.hypot(v.x - F.active.x, v.y - F.active.y, v.z - F.active.z)), lo: Math.min(...o), hi: Math.max(...o) };
+    });
+    if (SHOTS) { fs.writeFileSync(path.join(SHOTS, `plumes-bandit-${name}-${info.d}.png`), A); fs.writeFileSync(path.join(SHOTS, `plumes-bandit-${name}-${info.d}-off.png`), B); }
+    if (name === 'murk') ok(`a bandit ${info.d} m ahead in the cloud (${info.veil ? 'the murk' : 'no murk!'}): its flame lights ${r.n} px (at most ${Math.max(MURK_MAX, body.n)}: ${MURK_MAX} or what its body lights, ${body.n}), drawn at ${info.lo}`, info.veil && r.n <= Math.max(MURK_MAX, body.n) && info.hi < 3.5);
+    else if (i >= 4 && name === 'behind') ok(`a bandit ${info.d} m off behind a cloud, from clear air: its flame lights ${r.n} px (none; its body ${body.n}), drawn at ${info.lo} (before the puffs)`, !info.veil && r.n <= 1 && info.hi < 3);
+    else if (i >= 4) ok(`a bandit ${info.d} m off with a cloud behind it: its flame lights ${r.n} px (at least ${FRONT_MIN}), drawn at ${info.lo} (after the puffs)`, !info.veil && r.n >= FRONT_MIN && info.lo > 4);
+  }
+  await page.evaluate(() => { Render3D.setSight(false); Flight.setPaused(false); for (const c of document.querySelectorAll('canvas')) c.style.visibility = ''; });
 }
 ok(`each flame's ${order && order.n} meshes are drawn after every see-through sheet (last at ${order && order.sheets}) and before the particles (${order && order.parts}): at ${order && order.lo}`,
   !!order && order.n > 0 && order.lo === order.hi && order.lo > order.sheets && order.hi < order.parts);

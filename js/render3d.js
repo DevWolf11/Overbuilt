@@ -6151,12 +6151,49 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
     if (vin) S.cloudFogC.copy(cloudLight(vin, V1, U));
     const mk = S.murk, ma = C0.inside > 0.002 ? 0.93 * smoothstep(0, 1, C0.inside) : 0;
     mk.visible = ma > 0;
-    if (ma > 0) { // (the sheet 120 m ahead, square on, a little wider than the view)
-      const hh = 120 * TANH * 1.3;
-      mk.position.copy(camera.position).addScaledVector(V2.set(0, 0, -1).applyQuaternion(camera.quaternion), 120);
+    if (ma > 0) { // (the sheet MURK_D ahead, square on, a little wider than the view)
+      const hh = MURK_D * TANH * 1.3;
+      mk.position.copy(camera.position).addScaledVector(V2.set(0, 0, -1).applyQuaternion(camera.quaternion), MURK_D);
       mk.quaternion.copy(camera.quaternion); mk.scale.set(hh * 2 * camera.aspect, hh * 2, 1);
       S.murkU.uC.value.copy(S.cloudFogC); S.murkU.uA.value = ma;
     }
+  }
+  // Is a cloud between the eye (cs: the camera, sim axes from camAbs) and a craft at (x, y, z)? Its engines' flames write
+  // no depth and are drawn after the clouds (parts3d PLUME_ORDER), so where one is, they go before them (VesselMesh.
+  // flameOrder) and the puffs and the murk cover them as they cover the craft: no flame shining through a cloud that
+  // hides its jet. Inside a cloud, the murk: anything past it (MURK_D along the view) is hidden. Else each cloud's
+  // ellipsoid (vols, updateClouds' own test) the sight line passes through, but not one the eye is in (that one is the
+  // murk's). One quadratic a cloud, only for a craft with a flame lit (a few hundred clouds: microseconds)
+  const MURK_D = 120, FH = { p: null, f: null, vs: null, a: null, r: 0 };
+  function flameHid(x, y, z, cs) {
+    if (S.murk.visible) {
+      const p = FH.p || (FH.p = tmpV()), f = FH.f || (FH.f = tmpV());
+      p.set(x, y, z).applyQuaternion(localWorld.quaternion).sub(camera.position);
+      if (p.dot(f.set(0, 0, -1).applyQuaternion(camera.quaternion)) > MURK_D) return true;
+    }
+    const vs = S.clouds.vols;
+    if (!S.cloudFrame.visible || !S.puffs.visible || !vs || !vs.length) return false;
+    if (FH.vs !== vs) { // (the field's clouds flat, with their inverse radii, once a rebuild: centre, 1/r, 1/h)
+      const A = (FH.a = new Float64Array(vs.length * 5)); FH.vs = vs; FH.r = 0;
+      for (let k = 0; k < vs.length; k++) { const v = vs[k], o = k * 5; A[o] = v[0]; A[o + 1] = v[1]; A[o + 2] = v[2]; A[o + 3] = 1 / v[3]; A[o + 4] = 1 / v[4]; FH.r = Math.max(FH.r, v[3], v[4]); }
+    }
+    const f = S.cloudFrame, th = f.rotation.z, c = Math.cos(th), s = Math.sin(th), fp = f.position, A = FH.a, R = FH.r;
+    let dx = cs.x - fp.x, dy = cs.y - fp.y;
+    const ax = c * dx + s * dy, ay = -s * dx + c * dy, az = cs.z - fp.z; // (the eye in the clouds' frame)
+    dx = x - fp.x; dy = y - fp.y;
+    const bx = c * dx + s * dy, by = -s * dx + c * dy, bz = z - fp.z, ux = bx - ax, uy = by - ay, uz = bz - az; // (the craft; the sight line)
+    const x0 = Math.min(ax, bx) - R, x1 = Math.max(ax, bx) + R, y0 = Math.min(ay, by) - R, y1 = Math.max(ay, by) + R, z0 = Math.min(az, bz) - R, z1 = Math.max(az, bz) + R;
+    for (let o = 0, n = A.length; o < n; o += 5) {
+      const cx = A[o], cy = A[o + 1], cz = A[o + 2];
+      if (cx < x0 || cx > x1 || cz < z0 || cz > z1 || cy < y0 || cy > y1) continue; // (nowhere near the sight line)
+      const ia = A[o + 3], ib = A[o + 4], px = (ax - cx) * ia, py = (ay - cy) * ib, pz = (az - cz) * ia, p2 = px * px + py * py + pz * pz;
+      if (p2 < 1) continue; // (the eye is in it: the murk's)
+      const qx = ux * ia, qy = uy * ib, qz = uz * ia, q2 = qx * qx + qy * qy + qz * qz, pq = px * qx + py * qy + pz * qz;
+      if (pq >= 0) continue; // (the sight line leaves it behind from the start)
+      const t = Math.min(1, -pq / (q2 || 1e-12));
+      if (p2 + 2 * t * pq + t * t * q2 < 1) return true;
+    }
+    return false;
   }
   // High: the sharp atlas, 256 px a cell, baked behind as a job (lazy: 1 ms a frame) once the first is up, then swapped
   // in at once, the first let go (Low keeps the first). Its own function, so the swap's one-off path leaves updateClouds'
@@ -6334,6 +6371,7 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
       } else q.k = q.kd = null;
       q.hide = e.vm.sl && v.sh && v.sh.cv && typeof Carrier !== 'undefined' ? deckSync(F, v, e) : null; // [rest] (a carrier: her wires pulled out and her deck crew, near; the static wires' part hidden while drawn here)
       e.vm.sync(v, q);
+      if (e.vm.lit && e.vm.lit.length) e.vm.flameOrder(flameHid(x, y, z, camSim)); // (a flame behind a cloud goes before it)
       if (v === F.active) glowK = engineGlow(v, e.vm, x, y, z);
     }
     for (const [v, e] of vessels) {
@@ -8309,6 +8347,13 @@ void main() {
       jobs: () => ({ n: jobs.length, lazy: jobs.map((j) => !!j.lazy), worlds: bodies.filter((e) => !e.b.star).map((e) => ({ name: e.b.name, ready: !!e.ready, lo: !!e.lo, queued: !!e.queued })) }),
       runJobs(ms) { const t = performance.now(); runJobs(ms); return performance.now() - t; },
       perf: () => ({ ...perf }),
+      // each cloud's ellipsoid in the field (vols: what the murk and flameHid test) in the body's frame, as a vessel's x, y,
+      // z (b: the body the clouds are on), with its radii; and the flame's test for a craft there (plumes.mjs)
+      cloudVols(b, t) {
+        const f = S.cloudFrame, th = f.rotation.z, c = Math.cos(th), s = Math.sin(th), bp = bodyPos(b, t), ox = f.position.x + camAbs.x - bp.x, oy = f.position.y + camAbs.y - bp.y, oz = f.position.z + camAbs.z;
+        return (S.clouds.vols || []).map((v) => ({ x: c * v[0] - s * v[1] + ox, y: s * v[0] + c * v[1] + oy, z: v[2] + oz, r: v[3], h: v[4] }));
+      },
+      flameHid: (v, t) => { const bp = bodyPos(v.body, t), cs = toSim(camera.position.x, camera.position.y, camera.position.z, CAM_B); return flameHid(bp.x + v.x - camAbs.x, bp.y + v.y - camAbs.y, v.z - camAbs.z, { x: cs.x, y: cs.y, z: cs.z }); },
       // the clouds (the clouds update): the field, the atlas, the light they are drawn in this frame, the murk's colour
       clouds() {
         const C0 = S.clouds, U = S.cloudU, A = U.uAtlas.value, v3 = (v) => [v.x, v.y, v.z];
