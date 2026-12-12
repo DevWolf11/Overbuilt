@@ -1184,13 +1184,41 @@ const Builder = {
   // Centre off: a part put on top of (dir -1) or under (dir 1) a host at its box's face slides down (up) onto the shapes
   // below it, and hangs on the part it comes to rest on, the host if it can; null when it rests on nothing (never a
   // part floating over a sheer deck at its box's top).
+  // It keeps the host while it still touches or sits on it there. It never hangs on a part that turns (a gun, a turret's
+  // part, a ring's top) unless the drop was aimed at that part or the host turns with it: hung on a gun barrel and
+  // joined to the hull it sits beside, it would jam the turret. Resting only on such a part, or where it would jam a
+  // turret anyway (against a turret's overhang and the hull), the drop is refused.
   settle(pr, host, dir, others) {
     const R = partRect(host), P = partRect(pr), col = others.filter((o) => { const S = partRect(o); return spanOverlap(S.l, S.r, P.l, P.r) > 0 && (dir < 0 ? S.b < P.t : S.t > P.b); }); // (only what lies under it)
     const bx = this.boxAcross(pr, host), sb = this.snug(bx, 'y', dir, R.t - R.b, col), sq = sb ? { ...pr, y: sb.y } : pr; // (a part lying across the deck goes down as its box)
-    if (this.rests(host, sq)) return { pr: sq, host };
-    const on = col.find((o) => o !== host && this.rests(o, sq));
-    return on ? { pr: sq, host: on } : null;
+    const under = col.filter((o) => o !== host && this.rests(o, sq));
+    if (!under.length && !this.rests(host, sq)) return null; // (it came to rest on nothing)
+    const turn = this.turnOf(host), on = this.holds(host, sq) ? host : under.find((o) => this.turnOf(o) === turn || !this.turns(o));
+    return on && !this.jams(sq, on, others) ? { pr: sq, host: on } : null;
   },
+  // Would q, hung on att, jam a turret: join one of its parts to something that doesn't turn with it (a ring beside a
+  // turret, against its overhang and the hull; a ring under a carrier's flight deck)? The groups as Aim works them out,
+  // with q joined where it touches.
+  jams(q, att, others) {
+    if (!this.adj || !(this.kind === 'tank' || this.kind === 'ship')) return false;
+    const own = !!q.def.ring && !(q.rot & 3), tgOf = this.tgOf || new Map();
+    if (!own && !tgOf.size) return false;
+    const near = others.filter((o) => partsTouch(q, o) || partsMounted(q, o) || pylonLink(q, o));
+    if (att && !near.includes(att)) near.push(att);
+    if (!own && !near.some((o) => o.def.ring || tgOf.has(o.id))) return false; // (nothing that turns, nor a ring itself: it can't)
+    const adj = this.adj, P = { ...q, id: '\u0000q', att: att ? att.id : null }, ids = new Set(near.map((o) => o.id));
+    const A = { get: (id) => (id === P.id ? ids : ids.has(id) ? new Set([...(adj.get(id) || []), P.id]) : adj.get(id)) };
+    const n = (ps, a) => Aim.groupsOfParts(ps, a).filter((g) => g.jam).length;
+    return n(others.concat([P]), A) > n(others, adj);
+  },
+  // What a part hung on o turns with: o's turret (the innermost group it is in; a ring: the group on its top), else null
+  // (the hull); an aimed part with no turret is its own (it lifts and dips).
+  turnOf(o) {
+    if (o.def.ring && this.tg) { const g = this.tg.find((g) => g.ring === o); if (g) return g; }
+    const g = this.tgOf && this.tgOf.get(o.id);
+    return g || (o.def.aim ? o : null);
+  },
+  turns(o) { return this.turnOf(o) != null; },
   wingHolds(w, q) {
     const A = typeof Parts3D !== 'undefined' && Parts3D.wingAt;
     if (!A || (w.rot || 0) !== 0 || w.def.shape === 'biplane') return partsMounted2D(q, w);
@@ -1309,7 +1337,8 @@ const Builder = {
     // against o it goes at o's depth (the near one of a pair); a pair keeps its own spread
     // (Centre off: it keeps its own depth while that is over o, else it goes to o's: a gun from the tray onto a ring off the centre line)
     const free = this.freePlace(), over = (o) => partZs(o).some((oz) => Math.abs(cleanZ(z0, def) - oz) <= partDepth(o) / 2 - 0.05);
-    const zAt = (o) => (zLocked(def) ? 0 : def.twinZ ? (o.def.twinZ ? partZ(o) : z0) : free && over(o) ? cleanZ(z0, def) : partZ(o));
+    let own = false; // (a second look keeps its own depth on whatever lies under it there)
+    const zAt = (o) => (zLocked(def) ? 0 : def.twinZ ? (o.def.twinZ ? partZ(o) : z0) : free && (own || over(o)) ? cleanZ(z0, def) : partZ(o));
     let best = null, bestD = radius;
     const consider = (x, y, o, stack) => {
       const d = Math.hypot(x - want.x, y - want.y);
@@ -1343,7 +1372,7 @@ const Builder = {
       const host = z != null && others.find((o) => (o.def.wing && !isSurface(def) ? this.wingHolds(o, pr) : partsMounted(pr, o)) && (!def.pod || isSurface(o.def)));
       if (host) return { x: gx, y: gy, z, host, att: host, attached: true, ok: true };
     }
-    for (const o of others) {
+    const around = (o) => {
       const R = partRect(o);
       consider(o.x, R.t + h / 2, o, true);
       consider(o.x, R.b - h / 2, o, true);
@@ -1353,14 +1382,34 @@ const Builder = {
       consider(R.r + w / 2, R.b + h / 2, o); consider(R.l - w / 2, R.b + h / 2, o);
       // on top of or under `o`, wherever along it the pointer is, as long as the two still overlap
       if (Math.abs(g(want.x) - o.x) < (w + R.r - R.l) / 2 - 0.1 * u) { consider(g(want.x), R.t + h / 2, o, true); consider(g(want.x), R.b - h / 2, o, true); }
+    };
+    for (const o of others) around(o);
+    const fits = (b) => free && b.stack && !isSurface(def) && !isSurface(b.host.def); // (Centre off: on top of or under it, down onto its shape, resting on something)
+    const down = (b) => { const R = partRect(b.host); return this.settle({ def, type, x: b.x, y: b.y, z: b.z, rot }, b.host, b.y > (R.b + R.t) / 2 ? -1 : 1, others); };
+    let st = null;
+    const b0 = best, tried = new Set();
+    // (one that settles on nothing, or only where it would jam a turret: the next nearest spot on another part, beside one
+    // only where it really meets it)
+    const meets = (b) => { const q = snugged(b); return partsTouch({ def, type, x: q.x, y: q.y, z: q.z, rot }, q.host) ? q : null; };
+    while (best && fits(best) && !(st = down(best)) && tried.size < 4) {
+      tried.add(best.host); best = null; bestD = radius;
+      for (const o of others) if (!tried.has(o)) around(o);
+      if (best && !fits(best)) best = meets(best);
     }
+    if (!st && best && fits(best)) best = null;
+    if (free && !best && (!b0 || fits(b0)) && !zLocked(def) && !def.twinZ && !isSurface(def) && z0 !== partDefaultZ(def)) {
+      // (Centre off, a part with a depth of its own (one being moved) that went nowhere at its host's: on what lies under
+      // it at its own depth, if anything, as it was placed before parts settled)
+      bestD = radius; own = true;
+      for (const o of others) around(o);
+      if (best && fits(best)) { st = down(best); if (!st) best = null; }
+      else if (best) best = meets(best); // (beside a part it really meets there, it goes there as before)
+    }
+    if (!best && b0 && fits(b0)) best = b0; // (red where it was put)
     if (best) {
+      if (st) return { x: st.pr.x, y: st.pr.y, z: st.pr.z, host: st.host, att: st.host, attached: true, ok: true };
       best = snugged(best);
-      if (free && best.stack && !isSurface(def) && !isSurface(best.host.def)) { // (Centre off: on top of or under it, down onto its shape, resting on something)
-        const R = partRect(best.host), st = this.settle({ def, type, x: best.x, y: best.y, z: best.z, rot }, best.host, best.y > (R.b + R.t) / 2 ? -1 : 1, others);
-        if (!st) return { x: best.x, y: best.y, z: best.z, host: null, att: null, attached: false, ok: false };
-        return { x: st.pr.x, y: st.pr.y, z: st.pr.z, host: st.host, att: st.host, attached: true, ok: true };
-      }
+      if (fits(best) || (free && this.jams({ def, type, x: best.x, y: best.y, z: best.z, rot }, best.host, others))) return { x: best.x, y: best.y, z: best.z, host: null, att: null, attached: false, ok: false }; // (Centre off: nor beside a turret, against it and the hull, jamming it)
       return { x: best.x, y: best.y, z: best.z, host: best.host, att: free ? best.host : this.attFor(best.host, best.stack), attached: true, ok: true };
     }
     const z = this.zFit(type, gx, gy, rot, z0, others);

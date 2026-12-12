@@ -199,19 +199,24 @@ await phone.screenshot({ path: SHOTS + 'place-phone.png' });
 // every stock ship and Armour vehicle, at a grid of points, in 3D (attach) and in 2D from the tray (snap), either rest on
 // the shape of what they hang on (moved 3 cm towards it they would cut into it) or are refused; never left up in the air
 // at a box's top (323 of 3,738 such before, among them the Arley's and Olivar's bows, the Cyclon's, the MA-1's turret, and in 2D
-// a gun from the tray at the centre line over a ring 5 m out)
+// a gun from the tray at the centre line over a ring 5 m out); and none of them jams a turret (a part hung on a gun barrel
+// it only lay on, joined to the hull beside it: 234 of 16,918 3D drops on Armour and ships did once)
 r = await ev(() => {
   Builder.setSnapCentre(false);
-  const o = { n: 0, placed: 0, floats: [], kinds: new Set() }, pick = { ship: ['nRingM', 'nGun76', 'ciws'], tank: ['ringS', 'mgHeavy'] };
+  const o = { n: 0, placed: 0, floats: [], jams: [], kinds: new Set() }, pick = { ship: ['nRingM', 'nGun76', 'ciws'], tank: ['ringS', 'mgHeavy'] };
   for (const id of Object.keys(TEMPLATES).filter((k) => TEMPLATES[k].kind === 'tank' || TEMPLATES[k].kind === 'ship')) {
     Builder.loadTemplate(id); Builder.symmetry = false; o.kinds.add(Builder.kind);
+    const base = Builder.parts.slice(), jam0 = Aim.groupsOfParts(base, buildAdjacency(base)).filter((g) => g.jam).length;
     const types = pick[Builder.kind].filter((t) => PARTS[t]), hosts = Builder.parts.filter((p) => p.def.shull || (p.def.gv && !isSurface(p.def) && /^(hull|ring|roof|deck)$/.test(p.def.place)));
     const check = (mode, type, rot, s, h) => {
       o.n++;
       if (!s || !s.ok) return;
       o.placed++;
       const p = { def: PARTS[type], type, x: s.x, y: s.y, z: s.z, rot }, a = s.att;
-      if (!a || !Builder.rests(a, p) || !Builder.holds(a, p)) o.floats.push([id, mode, type, h.type, a && a.type, +s.x.toFixed(2), +s.y.toFixed(2), +s.z.toFixed(2)]);
+      const row = [id, mode, type, h.type, a && a.type, +s.x.toFixed(2), +s.y.toFixed(2), +s.z.toFixed(2)];
+      if (!a || !Builder.holds(a, p) || !base.some((q) => Builder.rests(q, p))) o.floats.push(row);
+      const ps = base.concat([{ id: 'probe', ...p, att: a ? a.id : null }]);
+      if (Aim.groupsOfParts(ps, buildAdjacency(ps)).filter((g) => g.jam).length > jam0) o.jams.push(row);
     };
     for (const h of hosts) {
       const R = partRect(h), hd = partDepth(h) / 2;
@@ -232,6 +237,7 @@ r = await ev(() => {
   return o;
 });
 ok(`no floats: ${r.placed} of ${r.n} drops on every stock ship's and Armour vehicle's hulls, decks and turrets (3D and 2D) placed, each resting on what it hangs on`, r.floats.length === 0 && r.placed > 2000 && r.kinds.length === 2, JSON.stringify({ n: r.n, placed: r.placed, floats: r.floats.slice(0, 12) }));
+ok(`no jams: none of those drops jams a turret (hung on a gun or a turret's part it was only lying against, beside the hull it touches)`, r.jams.length === 0, JSON.stringify({ jams: r.jams.length, ex: r.jams.slice(0, 12) }));
 ok('2D: a 76 mm from the tray over a ring 5 m off the centre line goes onto the ring at its depth', r.gun.ok && r.gun.att === 'nRingM' && Math.abs(r.gun.z - 5) < 1e-6, JSON.stringify(r.gun));
 
 ok('no page errors', errs.length === 0, errs.join('\n'));
