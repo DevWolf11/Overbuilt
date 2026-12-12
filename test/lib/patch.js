@@ -117,11 +117,12 @@ function lib(ctx) {
     const lam = new Float64Array(n), W2 = new Float64Array(n);
     for (let x = 0; x < ids.length; x++) H0[x] = H[x] = get(ids[x]);
     for (let c = 0; c < n; c++) { W2[c] = KW[c * 3] ** 2 + KW[c * 3 + 1] ** 2 + KW[c * 3 + 2] ** 2; for (let q = 0; q < 3; q++) L0[KI[c * 3 + q]] = Math.min(L0[KI[c * 3 + q]], KT[c]); }
-    // Each corner's floor: one at or under the paving of every limit it is in stays where it is (a shore vertex at
-    // +1 m with the rest: sharing a limit's lowering among all its corners had drawn land beside the runways under the
-    // sea's 0 m surface), one over it goes no lower than the lowest of those pavings, and none under PAVE_SHORE (the
-    // pavings are all 20 m up or more).
-    for (let x = 0; x < ids.length; x++) L0[x] = Math.min(H0[x], Math.max(PAVE_SHORE, L0[x]));
+    // Each corner's floor: PAVE_SHORE, or where it stands if lower. A corner in the sea is never moved, and none is
+    // taken under the sea's 0 m surface (sharing a limit's lowering among all its corners, a shore vertex at +1 m
+    // among them, had drawn land beside the runways as sea). The floor is not the paving's own level: a corner just
+    // under it pinned there left the whole lowering to the far corner of a long, thin cell, a hillside 2 km off pulled
+    // down 40 m that swelled back up on the approach. (The pavings are all 20 m up or more, so every limit can be met.)
+    for (let x = 0; x < ids.length; x++) L0[x] = Math.min(H0[x], PAVE_SHORE);
     const over = (c) => H[KI[c * 3]] * KW[c * 3] + H[KI[c * 3 + 1]] * KW[c * 3 + 1] + H[KI[c * 3 + 2]] * KW[c * 3 + 2] - KT[c];
     // the least lowering (in the sum of squares) that meets every limit over the floors: Hildreth's method, each limit
     // in turn taking back what it had asked of its corners and asking again what it needs now (lam: what each asks, by
@@ -142,8 +143,8 @@ function lib(ctx) {
       if (it % 4 === 3) yield;
     }
     // What is left over (lowering only ever helps every other limit) comes from the corners still over their floors.
-    // Every limit is met so: its corners all on their floors stand at their own heights or the lowest paving they are
-    // in, both at or under its level. (Only a paving under PAVE_SHORE would take its corners over it under their floors.)
+    // Every limit is met so: its corners all on their floors stand at PAVE_SHORE or under, below its level. (Only a
+    // paving under PAVE_SHORE would take its corners over it under their floors.)
     for (let c = 0; c < n; c++) {
       let x = over(c);
       for (let r = 0; r < 3 && x > 1e-9; r++) {

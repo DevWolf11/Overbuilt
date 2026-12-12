@@ -7,13 +7,15 @@
 //    within a cell and a half to the strip's level, and drew hills 2-3 km off 20-80 m low, popping back up as the plane
 //    came near), and no land drawn more than 3.5 cells off is raised (the sea vertices beside lowered land, below);
 //  - the drawn ground's RMS error against the physics' heights (5 km round each strip, the strip itself left out) is
-//    within 1.5 m of what it was without the fix, on average over the views (the space centre's: 14.68 → 15.90 m;
-//    the 95159c7 version had 18.31, bf4f2a2 15.57), and no point's drawn ground lowered by more than 45 m;
+//    within 1.5 m of what it was without the fix, on average over the views (the space centre's: 14.68 → 15.47 m;
+//    the 95159c7 version had 18.31, bf4f2a2 15.57), and no point's drawn ground lowered by more than 30 m at the
+//    space centre, 12 m at an airfield (0f6c2b5, which floored a corner at the paving's level, pulled a hillside by
+//    Scotland's strip down 40.9 m and Shetland's 15.9 m; now 26.4, 8.4 and 6.8 m);
 //  - the coast drawn kept, within 2.5 cells of a strip (every 25 m): land drawn (0.3 m or more without the fix) drawn
-//    under the sea's 0 m with it, and sea drawn (under 0) drawn as land (0.3 m or more), each under 1.3 km² over a
-//    field's 128 views and 4.5 m under or up at most. bf4f2a2 lowered a limit's corners whatever stood beside them,
+//    under the sea's 0 m with it, and sea drawn (under 0) drawn as land (0.3 m or more), each under 1 km² over a
+//    field's 128 views and 6 m under or up at most. bf4f2a2 lowered a limit's corners whatever stood beside them,
 //    a shore vertex at +1 m among them, and drew 4.78 km² of the space centre's land as sea, down to 10 m under, in 69
-//    of its views; now 1.05 km² (3.9 m) and 0.74 km² of sea as land (3.8 m), where a coarse cell far off can't keep
+//    of its views; now 0.75 km² (4.4 m) and 0.53 km² of sea as land (4.8 m), where a coarse cell far off can't keep
 //    its coast both ways.
 //   node test/runways.test.js     (about 10 s)
 const G = require('./lib/game.js'), { patchAt } = require('./lib/patch.js');
@@ -63,8 +65,8 @@ for (const [nm, fe, fz, fc, fs, hl, lvl] of fields) {
   t(`${nm}: nothing lowered more than 2.5 cells off the strip (worst ${moved.toFixed(3)} m), no land drawn raised more than 3.5 off (${raised.toFixed(3)} m)`, moved < 1e-3 && raised < 1e-3, movedAt || raisedAt);
   const ws = (wet * 625) / 1e6, ds = (dry * 625) / 1e6;
   t(`${nm}: the coast drawn kept: land drawn under the sea ${ws.toFixed(2)} km² in all, at most ${wetMax.toFixed(2)} m under; sea drawn as land ${ds.toFixed(2)} km², at most ${dryMax.toFixed(2)} m up`,
-    ws < 1.3 && ds < 1.3 && wetMax < 4.5 && dryMax < 4.5, { wetAt, dryAt });
+    ws < 1 && ds < 1 && wetMax < 6 && dryMax < 6, { wetAt, dryAt });
   t(`${nm}: the RMS error against the physics' ground ${(r0 / views).toFixed(2)} → ${(r1 / views).toFixed(2)} m, within 1.5 m; lowered by ${deep.toFixed(1)} m at most`,
-    r1 / views - r0 / views < 1.5 && deep < 45, deepAt);
+    r1 / views - r0 / views < 1.5 && deep < (nm === 'the space centre' ? 30 : 12), deepAt);
 }
 t.done();
