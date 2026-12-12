@@ -96,6 +96,7 @@ const Parts3D = (() => {
   // turns the other way, as in the physics.
   const ZMIRROR = new Set(['tailRotor', 'drone', 'prop', 'wheel', 'gear', 'us5', 'awheel', 'droneMotor']); // (a drone's motors on the left turn the other way, as real ones do)
   const FLAT_DEPTH = PART_FLAT_DEPTH;
+  const PLUME_ORDER = 4.5; // (the flames' place in the transparent pass: makePlume)
   const PLUMES = {
     kero: [[255, 214, 140], [255, 140, 40], [255, 70, 20]],
     solid: [[255, 240, 190], [255, 180, 70], [255, 110, 40]],
@@ -5402,6 +5403,11 @@ void main() {
     g.position.y = nz.y;
     if (nz.x) g.position.x = nz.x; // (a nozzle off the part's centre line, or one of a pair)
     if (z) g.position.z = z;
+    // Drawn after the world's see-through sheets (render3d: water 1-1.5, the clouds' puffs 3, the murk inside a cloud
+    // 3.5, the vapour cone 4) and before the particles (5). The flame writes no depth, so a sheet drawn after it, though
+    // farther off, painted over it: a cloud or the sea behind a jet hid its afterburner (or a murk 120 m ahead, inside
+    // a cloud), seen from the side or from above. Within this order the flame's pieces still sort by distance.
+    for (const o of [outer, core, glow, ...dia]) o.renderOrder = PLUME_ORDER;
     g.visible = false;
     root.add(g);
     return { g, type, nz, glow, dia, outer: outer.material.uniforms, core: core.material.uniforms,
