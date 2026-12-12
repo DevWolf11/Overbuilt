@@ -462,7 +462,7 @@ void main() {
   vec3 c = mix(uHor, uZen, pow(clamp(el / 1.25, 0.0, 1.0), 0.62));
   c += (uHor * 0.08 + 0.01) * uGlare * exp(-max(el, 0.0) * 22.0); // (the bright haze line just over the horizon)
   vec3 hd = d - uUp * e, hs = uSun - uUp * dot(uSun, uUp);
-  float az = dot(hd, hs) / max(length(hd) * length(hs), 1e-4) * 0.5 + 0.5;
+  float az = clamp(dot(hd, hs) / max(length(hd) * length(hs), 1e-4), -1.0, 1.0) * 0.5 + 0.5; // (clamped: opposite the Sun's azimuth the cosine is -1, and a GPU's rounding below it made pow(az, 2.5) a NaN, a black line up the sky)
   c = mix(c, uSunset, uSunsetK * pow(az, 2.5) * (1.0 - smoothstep(-0.05, 0.55, el)));
   c *= mix(1.0, 0.55, smoothstep(0.0, -0.2, el));
   float s = max(dot(d, uSun), 0.0), s2 = s * s, s4 = s2 * s2, s8 = s4 * s4;
@@ -2220,6 +2220,7 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
       }
       yield;
     }
+    if (b === EARTH) yield* paveGround(G, nc, nr, (k) => hs[k], (k, h) => { hs[k] = h; }); // (every runway's paving over the ground drawn round it)
     // positions in the frame at a0 (origin on the sea-level sphere, x east, y up, z depth)
     const pos = patch.mesh.geometry.attributes.position.array, nor = patch.mesh.geometry.attributes.normal.array;
     const uv = patch.mesh.geometry.attributes.uv.array, colr = patch.mesh.geometry.attributes.color.array;
@@ -2368,6 +2369,192 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
       if (Math.hypot(Math.max(u0 - u, 0, u - u1), Math.max(v0 - v, 0, v - v1)) < reach) return h - (1 - q.w) * (1.2 * smoothstep(12, 24, cell) + 4 * smoothstep(48, 96, cell));
     }
     return h;
+  }
+  // Every runway's paving kept over the coarse ground drawn round it (render only; once a patch's heights are worked
+  // out, before its positions). The patch's cells grow with distance (100-400 m with the plane a few km off), and one
+  // reaching across a runway from the higher ground beside it was drawn over the strip: up to 20 m over the space
+  // centre's (initSpaceCentre's strips, 4 cm over the track's profile, which no clamp covered), all or half of it gone,
+  // most from the side; up to 5 m over an airfield's last few hundred metres (fieldGround runs only where fieldAt says a
+  // point is on the field). Only the corners of the triangles over a strip move, and only as far as it takes to bring
+  // the triangle's surface over the strip down to the paving's level: at the points where the two can be furthest apart
+  // (the corners of the part of the triangle over the strip and, on the space centre's, where it crosses a bend in the
+  // track's profile), the least lowering in all that meets every such limit, each corner by its share, none under its
+  // floor (the coast: below). A hill a cell away keeps its height: the first version of this fix lowered every vertex
+  // within a cell and a half to the strip's level and drew hills 2-3 km off 20-80 m low, popping back up as the plane
+  // came near. The sea beside a lowered corner rises to keep the coast where it was drawn. A generator: patchJob runs it
+  // a few rounds a slice (a thousand limits or so with the craft on a runway, up to 1.5 ms a slice on High at the strip's very end, 0.2-0.9 ms elsewhere).
+  // get(k), set(k, h): the heights of the patch's vertex k = j nc + i (its triangles split from the +a corner to the +z one).
+  let paveNodes = null;
+  const PAVE_SHORE = 0.3; // (the height under which a corner is left alone: the sea is drawn at 0 m)
+  const PAVE_NB = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]]; // (a vertex's six edges: its cells split from the +a corner to the +z one)
+  function* paveGround(G, nc, nr, get, set) {
+    const rw = EARTH.runway, F = EARTH.airfields;
+    if (!paveNodes) { // (the space centre's strips' vertices along the track: 10 m in the numbered ends, about 20 m between)
+      paveNodes = [];
+      const add = (e0, e1, step) => { const n = Math.ceil((e1 - e0) / step); for (let i = paveNodes.length ? 1 : 0; i <= n; i++) paveNodes.push(e0 + ((e1 - e0) * i) / n); };
+      add(rw.from, rw.from + 60, 10); add(rw.from + 60, rw.to - 60, 20); add(rw.to - 60, rw.to, 10);
+    }
+    // the strip's level along it, as few straight pieces as keep within 2 cm under it (each a limit per triangle edge
+    // it crosses: the strips' own vertices, 10-20 m apart, made thousands, and the limits converge slower the more alike)
+    const mid = (rw.from + rw.to) / 2, ph = paveNodes.map((e) => terrainHeight(EARTH, siteAngle(EARTH, e))), nu = [paveNodes[0] - mid], nh = [ph[0] - 0.02];
+    for (let i = 0, j = 2; i < ph.length - 1; j++) {
+      let ok = j < ph.length;
+      for (let q = i + 1; ok && q < j; q++) ok = ph[i] + ((ph[j] - ph[i]) * (paveNodes[q] - paveNodes[i])) / (paveNodes[j] - paveNodes[i]) - 0.02 <= ph[q];
+      if (!ok) { i = j - 1; nu.push(paveNodes[i] - mid); nh.push(ph[i] - 0.02); }
+    }
+    const strips = [{ E: mid, Z: 0, c: 1, s: 0, hl: (rw.to - rw.from) / 2, h: null }];
+    for (const k in F) strips.push({ E: F[k].e, Z: F[k].z, c: F[k].c, s: F[k].s, hl: F[k].hl, h: F[k].h });
+    const HW = 22.5, KV = [], KW = [], KT = [], loc = new Map(), ids = [], U = [0, 0, 0], V = [0, 0, 0], I = [0, 0, 0];
+    const level = (S, u) => { // the paving's level at u, less 1 mm (and the space centre's 2 cm pieces); the strips stand 4-5 cm over it
+      if (S.h !== null) return S.h - 0.001;
+      let a = 0, b = nu.length - 1;
+      if (u <= nu[0]) return nh[0] - 0.001;
+      if (u >= nu[b]) return nh[b] - 0.001;
+      while (b - a > 1) { const m = (a + b) >> 1; if (nu[m] <= u) a = m; else b = m; }
+      return nh[a] + ((nh[b] - nh[a]) * (u - nu[a])) / (nu[b] - nu[a]) - 0.001;
+    };
+    const clip = (P, ax, sg, lim) => { // P's part where sg * P[ax] <= lim
+      const O = [];
+      for (let q = 0; q < P.length; q++) {
+        const A = P[q], B = P[(q + 1) % P.length], da = sg * A[ax] - lim, db = sg * B[ax] - lim;
+        if (da <= 0) O.push(A);
+        if ((da < 0 && db > 0) || (da > 0 && db < 0)) { const t = da / (da - db); O.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); }
+      }
+      return O;
+    };
+    const limit = (S, p) => { // a limit at p: the triangle I's surface there at or under the paving's level
+      const d = (V[1] - V[2]) * (U[0] - U[2]) + (U[2] - U[1]) * (V[0] - V[2]);
+      if (Math.abs(d) < 1e-9) return;
+      const w0 = Math.max(0, ((V[1] - V[2]) * (p[0] - U[2]) + (U[2] - U[1]) * (p[1] - V[2])) / d), w1 = Math.max(0, ((V[2] - V[0]) * (p[0] - U[2]) + (U[0] - U[2]) * (p[1] - V[2])) / d);
+      const w2 = Math.max(0, 1 - w0 - w1), sw = w0 + w1 + w2; // (on an edge, rounding can leave a weight a hair under 0)
+      KV.push(I[0], I[1], I[2]); KW.push(w0 / sw, w1 / sw, w2 / sw); KT.push(level(S, p[0]));
+    };
+    for (const S of strips) {
+      const ex = S.hl * Math.abs(S.c) + HW * Math.abs(S.s), ez = S.hl * Math.abs(S.s) + HW * Math.abs(S.c);
+      for (let i = 0; i < nc - 1; i++) {
+        if (G.ea[i + 1] > S.E + ex || G.ea[i] < S.E - ex) continue; // (game east falls as i rises)
+        for (let j = 0; j < nr - 1; j++) {
+          if (G.z[j] > S.Z + ez || G.z[j + 1] < S.Z - ez) continue;
+          const k = j * nc + i;
+          for (const T of [[k, k + 1, k + nc], [k + 1, k + nc + 1, k + nc]]) {
+            for (let q = 0; q < 3; q++) {
+              const ii = T[q] % nc, jj = (T[q] - ii) / nc, de = G.ea[ii] - S.E, dz = G.z[jj] - S.Z;
+              U[q] = de * S.c + dz * S.s; V[q] = -de * S.s + dz * S.c; I[q] = T[q];
+            }
+            if (Math.min(...U) >= S.hl || Math.max(...U) <= -S.hl || Math.min(...V) >= HW || Math.max(...V) <= -HW) continue;
+            let P = [[U[0], V[0]], [U[1], V[1]], [U[2], V[2]]];
+            P = clip(clip(clip(clip(P, 0, 1, S.hl), 0, -1, S.hl), 1, 1, HW), 1, -1, HW);
+            if (!P.length) continue;
+            for (let q = 0; q < P.length; q++) {
+              limit(S, P[q]);
+              if (S.h !== null) continue;
+              const A = P[q], B = P[(q + 1) % P.length], lo = Math.min(A[0], B[0]), hi = Math.max(A[0], B[0]);
+              if (hi - lo < 1e-6) continue;
+              for (const u of nu) if (u > lo && u < hi) { const t = (u - A[0]) / (B[0] - A[0]); limit(S, [u, A[1] + (B[1] - A[1]) * t]); }
+            }
+          }
+        }
+      }
+    }
+    const n = KT.length;
+    if (!n) return;
+    yield;
+    // the corners' heights, by their own index here (H), and each limit's corners by it (KI)
+    const KI = new Int32Array(n * 3);
+    for (let q = 0; q < n * 3; q++) { let x = loc.get(KV[q]); if (x === undefined) { x = ids.length; loc.set(KV[q], x); ids.push(KV[q]); } KI[q] = x; }
+    const H = new Float64Array(ids.length), H0 = new Float64Array(ids.length), L0 = new Float64Array(ids.length).fill(Infinity), mu = new Float64Array(ids.length);
+    const lam = new Float64Array(n), W2 = new Float64Array(n);
+    for (let x = 0; x < ids.length; x++) H0[x] = H[x] = get(ids[x]);
+    for (let c = 0; c < n; c++) { W2[c] = KW[c * 3] ** 2 + KW[c * 3 + 1] ** 2 + KW[c * 3 + 2] ** 2; for (let q = 0; q < 3; q++) L0[KI[c * 3 + q]] = Math.min(L0[KI[c * 3 + q]], KT[c]); }
+    // Each corner's floor: PAVE_SHORE, or where it stands if lower. A corner in the sea is never moved, and none is
+    // taken under the sea's 0 m surface (sharing a limit's lowering among all its corners, a shore vertex at +1 m
+    // among them, had drawn land beside the runways as sea). The floor is not the paving's own level: a corner just
+    // under it pinned there left the whole lowering to the far corner of a long, thin cell, a hillside 2 km off pulled
+    // down 40 m that swelled back up on the approach. (The pavings are all 20 m up or more, so every limit can be met.)
+    for (let x = 0; x < ids.length; x++) L0[x] = Math.min(H0[x], PAVE_SHORE);
+    const over = (c) => H[KI[c * 3]] * KW[c * 3] + H[KI[c * 3 + 1]] * KW[c * 3 + 1] + H[KI[c * 3 + 2]] * KW[c * 3 + 2] - KT[c];
+    // the least lowering (in the sum of squares) that meets every limit over the floors: Hildreth's method, each limit
+    // in turn taking back what it had asked of its corners and asking again what it needs now (lam: what each asks, by
+    // its weights), then each of its corners' floors the same (mu: what each gives back). The lowering is all but
+    // settled within ten rounds (what follows shuffles the asks among limits that agree), so 16 at most.
+    for (let it = 0; it < 16; it++) {
+      let most = 0;
+      for (let c = 0; c < n; c++) {
+        const l = Math.max(0, lam[c] + over(c) / W2[c]), d = l - lam[c];
+        if (d === 0) continue;
+        lam[c] = l; most = Math.max(most, Math.abs(d));
+        for (let q = 0; q < 3; q++) {
+          const x = KI[c * 3 + q], m = Math.max(0, mu[x] + L0[x] - (H[x] -= d * KW[c * 3 + q]));
+          H[x] += m - mu[x]; mu[x] = m;
+        }
+      }
+      if (most < 0.001) break;
+      if (it % 4 === 3) yield;
+    }
+    // What is left over (lowering only ever helps every other limit) comes from the corners still over their floors.
+    // Every limit is met so: its corners all on their floors stand at PAVE_SHORE or under, below its level. (Only a
+    // paving under PAVE_SHORE would take its corners over it under their floors.)
+    for (let c = 0; c < n; c++) {
+      let x = over(c);
+      for (let r = 0; r < 3 && x > 1e-9; r++) {
+        let sw = 0;
+        for (let q = 0; q < 3; q++) if (KW[c * 3 + q] > 1e-9 && H[KI[c * 3 + q]] > L0[KI[c * 3 + q]]) sw += KW[c * 3 + q];
+        if (!sw) break;
+        for (let q = 0; q < 3; q++) {
+          const y = KI[c * 3 + q], w = KW[c * 3 + q];
+          if (w <= 1e-9 || H[y] <= L0[y]) continue;
+          const d = Math.min(x / sw, H[y] - L0[y]);
+          H[y] -= d; x -= d * w;
+        }
+      }
+      if (x > 1e-9) for (let q = 0; q < 3; q++) if (KW[c * 3 + q] > 1e-9 && H0[KI[c * 3 + q]] > KT[c]) H[KI[c * 3 + q]] -= x; // (never here, as above)
+    }
+    // The shore kept. A corner lowered beside a vertex in the sea (under PAVE_SHORE, which the floors never move) would
+    // move the coast drawn along their edge inland: a runway runs 500 m from the sea, and a cell reaching from 57 m
+    // ground over its strip to -20 m sea a few hundred metres off drew a band of the land beside it as sea (27 m wide
+    // along kilometres of coast). So the sea vertex rises (staying under 0) until the point on that edge that stood at
+    // PAVE_SHORE stands at 0 or over again, as far as the limits it is in allow (their paving first) and the sea beside
+    // it (below). Then no land drawn becomes sea: in any triangle, what stood at PAVE_SHORE or more lies between its corners there (on their floors,
+    // at PAVE_SHORE or more) and the points on its edges that stood at PAVE_SHORE (each at 0 or over now: its land end
+    // lowered and its sea end raised to match, or either end unmoved or raised).
+    const up = new Map(), lims = new Map();
+    for (let x = 0; x < ids.length; x++) {
+      if (!(H[x] < H0[x])) continue;
+      const i = ids[x] % nc, j = (ids[x] - i) / nc;
+      for (const [di, dj] of PAVE_NB) {
+        const ii = i + di, jj = j + dj;
+        if (ii < 0 || jj < 0 || ii >= nc || jj >= nr) continue;
+        const k = jj * nc + ii, hb = get(k);
+        if (hb >= PAVE_SHORE) continue;
+        const t = (PAVE_SHORE - H0[x]) / (hb - H0[x]), need = (-(1 - t) * H[x]) / t; // (t: where along the edge from x it stood at PAVE_SHORE)
+        if (need > (up.has(k) ? up.get(k) : hb)) up.set(k, need);
+      }
+    }
+    if (up.size) for (let c = 0; c < n; c++) for (let q = 0; q < 3; q++) { const k = ids[KI[c * 3 + q]]; if (up.has(k)) { if (!lims.has(k)) lims.set(k, []); lims.get(k).push(c, q); } }
+    for (const [k, need] of up) {
+      // and no higher than keeps the sea drawn beside it sea: along each edge to land, the point that stood at 0 stays
+      // at PAVE_SHORE or under (raised for the land alone, a sea vertex drew slivers of land up to 8 m out of the sea
+      // where it also met land left as it was, past a strip's end). Where the two disagree (a coarse cell far off: the
+      // land beside it can't keep its coast both ways) it goes halfway, the coast moving a little each way (each 4 m
+      // at most, where all for the land had raised the sea up to 8 m and all for the sea sunk the land up to 7 m).
+      const x = loc.get(k), hb = get(k), i = k % nc, j = (k - i) / nc;
+      let h = need, cap = Infinity;
+      for (const [di, dj] of PAVE_NB) {
+        const ii = i + di, jj = j + dj;
+        if (ii < 0 || jj < 0 || ii >= nc || jj >= nr) continue;
+        const ky = jj * nc + ii, hy = get(ky), y = loc.get(ky);
+        if (!(hy > 0)) continue;
+        const s = -hb / (hy - hb); // (where along the edge from k it stood at 0)
+        cap = Math.min(cap, (PAVE_SHORE - s * (y === undefined ? hy : H[y])) / (1 - s));
+      }
+      if (cap < h) h = Math.max(hb, (h + cap) / 2);
+      if (x === undefined) { if (h > hb) set(k, h); continue; }
+      let d = h - H[x];
+      const L = lims.get(k);
+      for (let p = 0; p < L.length; p += 2) { const w = KW[L[p] * 3 + L[p + 1]]; if (w > 1e-9) d = Math.min(d, -over(L[p]) / w); }
+      if (d > 0) H[x] += d;
+    }
+    for (let x = 0; x < ids.length; x++) if (H[x] !== H0[x]) set(ids[x], H[x]);
   }
   // Swap the freshly built patch in (the scenery is placed on the patch on show, so it follows).
   function swapPatch() {
@@ -4274,7 +4461,8 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
       if (!cumulusCell(i, q, c) || (c.extra && !Settings.high)) continue; // (Low: the old cells only)
       const wdt = c.wdt, ht = c.ht, rx = wdt * 0.62, ry = ht / 2, ang = (i * step) / R, zc = c.zc * step, kind = c.kind;
       at(ang, zc, c.base + ry, C3);
-      vols.push([C3[0], C3[1], C3[2], rx * 0.92, ry * 1.05, rx, ry]); // (to fly through: the murk; its radii for the murk's light)
+      const vol = [C3[0], C3[1], C3[2], rx * 0.92, ry * 1.05, rx, ry, k, k]; // (to fly through: the murk; its radii for the murk's light; its puffs' rows, from .. to: flameVis)
+      vols.push(vol);
       const g = (j, s) => (q === 0 ? hash1(i * 7 + j, s) : hashI(i * 7 + j, q, s));
       // (what of it is laid out goes by how near the field's middle its nearest puff can be: its middle's distance less its
       // half width)
@@ -4314,6 +4502,7 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
         list[o + 12] = ry / rx; list[o + 13] = det ? Q.lod[1] : second ? Q.far2 : stay ? 0 : Q.mid; list[o + 14] = rx; list[o + 15] = ht;
         k++;
       }
+      vol[8] = k;
     }
     Object.assign(out, { b, a0, z0, list, n: k, vols, sortAt: -9, sortP: null });
   }
@@ -4507,7 +4696,9 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
     }, true, true);
     const rh = (e) => EARTH.padHeight + 0.04 + (terrainHeight(EARTH, siteAngle(EARTH, e)) - EARTH.padHeight);
     const rw = EARTH.runway;
-    strip(rw.from + 60, rw.to - 60, 20, -22.5, 22.5, rh, 60, stdMat({ map: rwTex, roughness: 0.9 }));
+    // (pulled forward in depth as the airfields' paving is, depthBias: a strip a pixel or two high far off is drawn edge
+    // pixels, whose depth the log depth buffer takes at their centre, off the strip, so the ground under it won there)
+    strip(rw.from + 60, rw.to - 60, 20, -22.5, 22.5, rh, 60, depthBias(stdMat({ map: rwTex, roughness: 0.9 })));
     // (turn: the number's turn; the airfields pass -PI/2, which reads the right way up on the approach)
     const endTex = (num, flip, turn = Math.PI / 2) => canvasTex(512, 384, (cx) => { // 60 m long end section with piano keys and the number
       asphalt(cx, 512, 384);
@@ -4519,14 +4710,14 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
       cx.fillRect(440, 186, 72, 12);
       cx.restore();
     });
-    strip(rw.from, rw.from + 60, 10, -22.5, 22.5, rh, 60, stdMat({ map: endTex('12', false), roughness: 0.9 }));
-    strip(rw.to - 60, rw.to, 10, -22.5, 22.5, rh, 60, stdMat({ map: endTex('30', true), roughness: 0.9 }));
+    strip(rw.from, rw.from + 60, 10, -22.5, 22.5, rh, 60, depthBias(stdMat({ map: endTex('12', false), roughness: 0.9 })));
+    strip(rw.to - 60, rw.to, 10, -22.5, 22.5, rh, 60, depthBias(stdMat({ map: endTex('30', true), roughness: 0.9 })));
     const rdTex = canvasTex(256, 128, (cx) => { // 24 m along, 12 m across
       asphalt(cx, 256, 128);
       cx.fillStyle = '#e9ebe6'; cx.fillRect(0, 6, 256, 4); cx.fillRect(0, 118, 256, 4);
       cx.fillStyle = '#ffc93c'; cx.fillRect(0, 62, 128, 4);
     }, true, true);
-    const roadMat = stdMat({ map: rdTex, roughness: 0.9 }), gh = (e) => terrainHeight(EARTH, siteAngle(EARTH, e)) + 0.05;
+    const roadMat = depthBias(stdMat({ map: rdTex, roughness: 0.9 })), gh = (e) => terrainHeight(EARTH, siteAngle(EARTH, e)) + 0.05;
     strip(rw.to, EARTH.roadEnd, 20, -6, 6, gh, 24, roadMat); // (down the headland to the slipway, into the sea)
     strip(12, EARTH.sites.helipad.east - 11, 8, -4, 4, gh, 24, roadMat);
     strip(EARTH.sites.helipad.east + 11, rw.from, 10, -4, 4, gh, 24, roadMat);
@@ -6115,7 +6306,7 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
     S.cloudFrame.worldToLocal(V1);
     // (re-sorted only once the camera has moved a metre among them: a new list has no sortP)
     if (clock - C0.sortAt > 0.2 && !(C0.sortP && V1.distanceToSquared(C0.sortP) < 1)) { C0.sortAt = clock; sortPuffs(V1); (C0.sortP || (C0.sortP = tmpV())).copy(V1); }
-    S.puffs.visible = S.puffs.geometry.instanceCount > 0;
+    S.puffs.visible = S.puffs.geometry.instanceCount > 0 && api.bench.puffs;
     // the light: the Sun's (its colour and strength on the ground, CLOUD_VS takes it through the cloud), the sky's (its
     // irradiance as the sky light has it, skyCoeffs: the env cube's own formula), the haze's
     const U = S.cloudU, Q = CLOUD_Q[Settings.high ? 1 : 0], sk = S.skyL && S.skyL.obUp.value;
@@ -6151,12 +6342,106 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
     if (vin) S.cloudFogC.copy(cloudLight(vin, V1, U));
     const mk = S.murk, ma = C0.inside > 0.002 ? 0.93 * smoothstep(0, 1, C0.inside) : 0;
     mk.visible = ma > 0;
-    if (ma > 0) { // (the sheet 120 m ahead, square on, a little wider than the view)
-      const hh = 120 * TANH * 1.3;
-      mk.position.copy(camera.position).addScaledVector(V2.set(0, 0, -1).applyQuaternion(camera.quaternion), 120);
+    if (ma > 0) { // (the sheet MURK_D ahead, square on, a little wider than the view)
+      const hh = MURK_D * TANH * 1.3;
+      mk.position.copy(camera.position).addScaledVector(V2.set(0, 0, -1).applyQuaternion(camera.quaternion), MURK_D);
       mk.quaternion.copy(camera.quaternion); mk.scale.set(hh * 2 * camera.aspect, hh * 2, 1);
       S.murkU.uC.value.copy(S.cloudFogC); S.murkU.uA.value = ma;
     }
+  }
+  // How much of a craft at (x, y, z) the clouds let the eye (cs: the camera, sim axes from camAbs) see, 0..1, as they
+  // hide its body. Its engines' flames write no depth and are drawn after the clouds (parts3d PLUME_ORDER), so they
+  // would shine through a cloud that hides the jet; VesselMesh.flameOrder takes this: under FLAME_HID the flames go
+  // before the puffs and the murk, which then cover them as they cover the craft; above it they stay after them,
+  // dimmed by as much as the body is (an additive flame: its light times this). Two things hide a craft:
+  // - inside a cloud, the murk: a craft past it (MURK_D along the view) is seen through the sheet, by 1 - its alpha
+  //   (as thin as 1 % at a cloud's edge and while it clears after one: then the flame stays bright, as the jet does);
+  // - else the puffs as drawn, not the cloud's fly-through ellipsoid (vols), whose top is mostly clear sky over the
+  //   puffs' domes and whose base and sides the puffs overrun: for each cloud whose box the sight line crosses and
+  //   whose ellipsoid, FV_OUT wider, it passes through (not one the eye is in: the murk's), each of its puffs (vol[7] ..
+  //   vol[8]: its rows in the list) whose quad lies between the eye and the craft, worked out as CLOUD_VS and CLOUD_FS
+  //   draw it from this eye: its size, squash, height over its base and opacity by how steeply it is seen (looked down
+  //   on, its core spreads and its base cut slides to its foot; looked up at, it flattens and sinks onto its base, its
+  //   turrets gone), by how far along the ground (its reach, the far growth and spread, the field's edge) and by the
+  //   clouds' fade (uK.w); its quad square on to the view, upright as seen and tilted and flipped as drawn; where the
+  //   sight line pierces it, its heap's alpha read from the atlas itself (fuller far off, as the pixel has it), times
+  //   its opacity, thinned out right by the eye and cut at its base. A mirrored puff (its cell's sign) is skipped: its
+  //   quad winds the other way and the material culls it, so it is never drawn. Their covers multiply. Checked
+  //   against the body's own pixels with the puffs drawn and not (sight lines level and 25-50 degrees up and down
+  //   through clouds 450-1,800 m long: handbook §1.3).
+  // Only for a craft with a flame lit: a box check a cloud, a few puffs for the clouds by the line (microseconds)
+  const MURK_D = 120, FLAME_HID = 0.6, FV_OUT = 2, FH = { p: null, f: null, vs: null, a: null, r: 0, w: { x: 0, y: 0, z: 0 } };
+  function flameVis(x, y, z, cs) {
+    let g = 1;
+    const p = FH.p || (FH.p = tmpV()), fw = (FH.f || (FH.f = tmpV())).set(0, 0, -1).applyQuaternion(camera.quaternion); // (the view's axis)
+    if (S.murk.visible) {
+      p.set(x, y, z).applyQuaternion(localWorld.quaternion).sub(camera.position);
+      if (p.dot(fw) > MURK_D) g = 1 - S.murkU.uA.value;
+    }
+    const vs = S.clouds.vols, L = S.clouds.list, U = S.cloudU, kw = U.uK.value.w;
+    if (!S.cloudFrame.visible || !S.puffs.visible || !vs || !vs.length || !L || g < 0.01 || kw < 0.003) return g;
+    if (FH.vs !== vs) { // (the field's clouds flat, with their inverse radii, once a rebuild: centre, 1/r, 1/h, its puffs' rows)
+      const A = (FH.a = new Float64Array(vs.length * 8)); FH.vs = vs; FH.r = 0;
+      for (let k = 0; k < vs.length; k++) {
+        const v = vs[k], o = k * 8;
+        A[o] = v[0]; A[o + 1] = v[1]; A[o + 2] = v[2]; A[o + 3] = 1 / v[3]; A[o + 4] = 1 / v[4]; A[o + 5] = v[7]; A[o + 6] = v[8];
+        FH.r = Math.max(FH.r, v[3] * FV_OUT, v[4] * FV_OUT);
+      }
+    }
+    const f = S.cloudFrame, th = f.rotation.z, c = Math.cos(th), s = Math.sin(th), fp = f.position, A = FH.a, R = FH.r;
+    let dx = cs.x - fp.x, dy = cs.y - fp.y;
+    const ax = c * dx + s * dy, ay = -s * dx + c * dy, az = cs.z - fp.z; // (the eye in the clouds' frame)
+    dx = x - fp.x; dy = y - fp.y;
+    const bx = c * dx + s * dy, by = -s * dx + c * dy, bz = z - fp.z, ux = bx - ax, uy = by - ay, uz = bz - az, u2 = ux * ux + uy * uy + uz * uz || 1e-12; // (the craft; the sight line)
+    const W = toSim(fw.x, fw.y, fw.z, FH.w), fx = c * W.x + s * W.y, fy = -s * W.x + c * W.y, fz = W.z, uf = ux * fx + uy * fy + uz * fz; // (the view's axis in the clouds' frame; the craft's depth)
+    if (uf <= 0) return g;
+    // the quads' up as seen (the clouds' up square to the view: CLOUD_VS's ey before its tilt) and across (its tilt's other axis)
+    let Ex = -fy * fx, Ey = 1 - fy * fy, Ez = -fy * fz, El = Math.hypot(Ex, Ey, Ez);
+    if (El < 1e-4) { Ex = 1; Ey = 0; Ez = 0; El = 1; } // (straight up or down: any)
+    Ex /= El; Ey /= El; Ez /= El;
+    const Rx = Ey * fz - Ez * fy, Ry = Ez * fx - Ex * fz, Rz = Ex * fy - Ey * fx;
+    const lod = U.uLod.value, mid = U.uMid.value, fG = U.uFar.value.x, fS = U.uFar.value.y, AT = U.uAtlas.value && U.uAtlas.value.image, AD = AT && AT.data;
+    if (!AD) return g;
+    const AW = AT.width, AN = AW / 4; // (the puffs' atlas as baked: 4 x 4 cells of AN texels)
+    const x0 = Math.min(ax, bx) - R, x1 = Math.max(ax, bx) + R, y0 = Math.min(ay, by) - R, y1 = Math.max(ay, by) + R, z0 = Math.min(az, bz) - R, z1 = Math.max(az, bz) + R;
+    for (let o = 0, n = A.length; o < n; o += 8) {
+      const cx = A[o], cy = A[o + 1], cz = A[o + 2];
+      if (cx < x0 || cx > x1 || cz < z0 || cz > z1 || cy < y0 || cy > y1 || A[o + 5] >= A[o + 6]) continue; // (nowhere near the sight line, or none of it laid out)
+      const ia = A[o + 3], ib = A[o + 4], px = (ax - cx) * ia, py = (ay - cy) * ib, pz = (az - cz) * ia, p2 = px * px + py * py + pz * pz;
+      if (p2 < 1) continue; // (the eye is in it: the murk's)
+      const qx = ux * ia, qy = uy * ib, qz = uz * ia, q2 = qx * qx + qy * qy + qz * qz, pq = px * qx + py * qy + pz * qz, t = Math.max(0, Math.min(1, -pq / (q2 || 1e-12)));
+      if (p2 + 2 * t * pq + t * t * q2 >= FV_OUT * FV_OUT) continue; // (the line misses the room its puffs take, its ellipsoid FV_OUT wider)
+      for (let k = A[o + 5], k1 = A[o + 6]; k < k1; k++) {
+        const r = k * 16;
+        if (L[r + 5] < 0) continue; // (a mirrored puff: its quad winds the other way and the puffs' material culls back faces, so it is never drawn)
+        const ex = L[r] - ax, ey = L[r + 1] - ay, ez = L[r + 2] - az, sw = L[r + 3], h0 = L[r + 11], tq = (ex * ux + ey * uy + ez * uz) / u2;
+        const mx = ex - ux * tq, my = ey - uy * tq, mz = ez - uz * tq, bnd = 2.4 * sw + 0.6 * h0 + fS * L[r + 14]; // (the most it can grow and move: the line misses it by more)
+        if (mx * mx + my * my + mz * mz >= bnd * bnd) continue;
+        // as CLOUD_VS has it from here (its names)
+        const d = Math.sqrt(ex * ex + ey * ey + ez * ez) || 1e-6, el = ey / d, dh = Math.sqrt(ex * ex + ez * ez), aEy = L[r + 13], det = aEy > 0 && aEy <= lod.y + 1 ? 1 : 0;
+        const lup = smoothstep(0.55, 0.95, el), ld = smoothstep(0.1, 0.5, -el), edge = smoothstep(lod.z, lod.w, dh), go = Math.max(aEy > 0 ? smoothstep(aEy * 0.75, aEy, dh) : 0, det * lup);
+        const op = L[r + 7] * kw * (1 - smoothstep(0.1, 0.55, go)) * (1 - smoothstep(0.2, 0.75, edge));
+        if (op < 0.003) continue; // (gone)
+        const far = smoothstep(2500, 7000, dh) * (1 - det);
+        const sz = sw * (aEy > 0 && aEy <= mid.x ? 1 - 0.6 * go : 1 + 0.2 * smoothstep(lod.x, lod.y, dh) + mid.y * smoothstep(mid.x * 0.75, mid.x, dh) + (aEy > 0 ? -0.6 * go : mid.w * smoothstep(mid.z * 0.75, mid.z, dh)))
+          * (1 + 0.2 * lup * (1 - det) + ld * (0.45 - 0.15 * det) + fG * far) * (1 - 0.6 * edge), sq = L[r + 6] * (1 - 0.25 * lup), sp = L[r + 14] * fS * far;
+        const cx2 = ex + L[r + 8] * sp, cy2 = ey - h0 * 0.6 * lup, cz2 = ez + L[r + 10] * sp, zc = cx2 * fx + cy2 * fy + cz2 * fz; // (its middle as drawn: down onto its base from below, apart far off; its depth)
+        if (zc <= 0 || zc >= uf) continue; // (its quad behind the eye, or past the craft)
+        const tt = zc / uf, wx = ux * tt - cx2, wy = uy * tt - cy2, wz = uz * tt - cz2; // (where the sight line pierces its quad, from its middle)
+        const we = wx * Ex + wy * Ey + wz * Ez, wr = wx * Rx + wy * Ry + wz * Rz, ct = Math.cos(L[r + 4]), st = Math.sin(L[r + 4]), cl = L[r + 5];
+        const qx = ((cl < 0 ? -1 : 1) * (st * we - ct * wr)) / sz, qy = (ct * we + st * wr) / (sz * sq); // (its quad's own coordinates there, -0.5 .. 0.5: across, as its tilt and flip have it, and up)
+        if (qx <= -0.5 || qx >= 0.5 || qy <= -0.5 || qy >= 0.5) continue;
+        const lk = smoothstep(0.35, 0.9, el), hv = uy * tt - ey + h0 + sz * sq * (0.25 * lk + 0.35 * smoothstep(0.15, 0.5, -el)); // (the pixel's height over its base, the cut slid under as seen from above or below)
+        if (hv <= 0) continue;
+        const cell = Math.floor(Math.abs(cl)), ta = AD[(((cell >> 2) * AN + Math.floor((qy + 0.5) * AN)) * AW + (cell & 3) * AN + Math.floor((qx + 0.5) * AN)) * 4 + 3] / 255; // (its heap's alpha in the atlas there)
+        if (ta <= 0) continue;
+        const a = (ta + (Math.sqrt(ta) - ta) * (0.5 + 0.5 * far)) * op * smoothstep(sz * 0.6, sz * 2, zc) * smoothstep(0, Math.max(12, sz * 0.08, d * 0.004) + sz * sq * 0.2 * lk, hv); // (as the pixel has it: fuller far off, thinned right by the eye, cut at its base)
+        if (a < 0.006) continue;
+        g *= 1 - a;
+        if (g < 0.01) return 0;
+      }
+    }
+    return g;
   }
   // High: the sharp atlas, 256 px a cell, baked behind as a job (lazy: 1 ms a frame) once the first is up, then swapped
   // in at once, the first let go (Low keeps the first). Its own function, so the swap's one-off path leaves updateClouds'
@@ -6334,6 +6619,7 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
       } else q.k = q.kd = null;
       q.hide = e.vm.sl && v.sh && v.sh.cv && typeof Carrier !== 'undefined' ? deckSync(F, v, e) : null; // [rest] (a carrier: her wires pulled out and her deck crew, near; the static wires' part hidden while drawn here)
       e.vm.sync(v, q);
+      if (e.vm.lit && e.vm.lit.length) e.vm.flameOrder(api.bench.flameAll ? 1 : flameVis(x, y, z, camSim), FLAME_HID); // (a flame behind a cloud goes before it, or dims as its jet does)
       if (v === F.active) glowK = engineGlow(v, e.vm, x, y, z);
     }
     for (const [v, e] of vessels) {
@@ -8261,6 +8547,8 @@ void main() {
       seaAll: false, // [WP15] (every block of the sea's sheet drawn and every vertex of it worked out, even those no triangle brings on screen, on the sea's program: tests, the picture must be the same)
       oldSea: false, // [WP15] (the ocean and the veils drawn without the sea's looks, OB_SEA: their cost and picture in the same page; benchWater)
       swellFlat: false, // [WP15] (the swell's grid with its heights flat and its shading on: drawn as the ocean round it, edge and all)
+      flameAll: false, // (every flame drawn as if its craft were in plain view, flameVis 1: plumes.mjs, the flame the clouds would have left alone)
+      puffs: true, // (false: the cumulus puffs not drawn, flameVis then 1: plumes.mjs, a craft's body as the same view shows it without them)
     },
     shadowAll: false, // tests: the city buildings cast their own shadows whole (the shadow stand-ins' byte-identity check)
     propsCastOff: false, // measuring only: the props cast no shadow
@@ -8309,6 +8597,14 @@ void main() {
       jobs: () => ({ n: jobs.length, lazy: jobs.map((j) => !!j.lazy), worlds: bodies.filter((e) => !e.b.star).map((e) => ({ name: e.b.name, ready: !!e.ready, lo: !!e.lo, queued: !!e.queued })) }),
       runJobs(ms) { const t = performance.now(); runJobs(ms); return performance.now() - t; },
       perf: () => ({ ...perf }),
+      // each cloud's ellipsoid in the field (vols: what the murk tests, and flameVis first) in the body's frame, as a
+      // vessel's x, y, z (b: the body the clouds are on), with its radii; and how much of a craft there the clouds let
+      // the eye see, as its flames take it (flameVis: plumes.mjs)
+      cloudVols(b, t) {
+        const f = S.cloudFrame, th = f.rotation.z, c = Math.cos(th), s = Math.sin(th), bp = bodyPos(b, t), ox = f.position.x + camAbs.x - bp.x, oy = f.position.y + camAbs.y - bp.y, oz = f.position.z + camAbs.z;
+        return (S.clouds.vols || []).map((v) => ({ x: c * v[0] - s * v[1] + ox, y: s * v[0] + c * v[1] + oy, z: v[2] + oz, r: v[3], h: v[4] }));
+      },
+      flameVis: (v, t) => { const bp = bodyPos(v.body, t), cs = toSim(camera.position.x, camera.position.y, camera.position.z, CAM_B); return flameVis(bp.x + v.x - camAbs.x, bp.y + v.y - camAbs.y, v.z - camAbs.z, { x: cs.x, y: cs.y, z: cs.z }); },
       // the clouds (the clouds update): the field, the atlas, the light they are drawn in this frame, the murk's colour
       clouds() {
         const C0 = S.clouds, U = S.cloudU, A = U.uAtlas.value, v3 = (v) => [v.x, v.y, v.z];
