@@ -4461,7 +4461,8 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
       if (!cumulusCell(i, q, c) || (c.extra && !Settings.high)) continue; // (Low: the old cells only)
       const wdt = c.wdt, ht = c.ht, rx = wdt * 0.62, ry = ht / 2, ang = (i * step) / R, zc = c.zc * step, kind = c.kind;
       at(ang, zc, c.base + ry, C3);
-      vols.push([C3[0], C3[1], C3[2], rx * 0.92, ry * 1.05, rx, ry]); // (to fly through: the murk; its radii for the murk's light)
+      const vol = [C3[0], C3[1], C3[2], rx * 0.92, ry * 1.05, rx, ry, k, k]; // (to fly through: the murk; its radii for the murk's light; its puffs' rows, from .. to: flameVis)
+      vols.push(vol);
       const g = (j, s) => (q === 0 ? hash1(i * 7 + j, s) : hashI(i * 7 + j, q, s));
       // (what of it is laid out goes by how near the field's middle its nearest puff can be: its middle's distance less its
       // half width)
@@ -4501,6 +4502,7 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
         list[o + 12] = ry / rx; list[o + 13] = det ? Q.lod[1] : second ? Q.far2 : stay ? 0 : Q.mid; list[o + 14] = rx; list[o + 15] = ht;
         k++;
       }
+      vol[8] = k;
     }
     Object.assign(out, { b, a0, z0, list, n: k, vols, sortAt: -9, sortP: null });
   }
@@ -6304,7 +6306,7 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
     S.cloudFrame.worldToLocal(V1);
     // (re-sorted only once the camera has moved a metre among them: a new list has no sortP)
     if (clock - C0.sortAt > 0.2 && !(C0.sortP && V1.distanceToSquared(C0.sortP) < 1)) { C0.sortAt = clock; sortPuffs(V1); (C0.sortP || (C0.sortP = tmpV())).copy(V1); }
-    S.puffs.visible = S.puffs.geometry.instanceCount > 0;
+    S.puffs.visible = S.puffs.geometry.instanceCount > 0 && api.bench.puffs;
     // the light: the Sun's (its colour and strength on the ground, CLOUD_VS takes it through the cloud), the sky's (its
     // irradiance as the sky light has it, skyCoeffs: the env cube's own formula), the haze's
     const U = S.cloudU, Q = CLOUD_Q[Settings.high ? 1 : 0], sk = S.skyL && S.skyL.obUp.value;
@@ -6340,12 +6342,106 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
     if (vin) S.cloudFogC.copy(cloudLight(vin, V1, U));
     const mk = S.murk, ma = C0.inside > 0.002 ? 0.93 * smoothstep(0, 1, C0.inside) : 0;
     mk.visible = ma > 0;
-    if (ma > 0) { // (the sheet 120 m ahead, square on, a little wider than the view)
-      const hh = 120 * TANH * 1.3;
-      mk.position.copy(camera.position).addScaledVector(V2.set(0, 0, -1).applyQuaternion(camera.quaternion), 120);
+    if (ma > 0) { // (the sheet MURK_D ahead, square on, a little wider than the view)
+      const hh = MURK_D * TANH * 1.3;
+      mk.position.copy(camera.position).addScaledVector(V2.set(0, 0, -1).applyQuaternion(camera.quaternion), MURK_D);
       mk.quaternion.copy(camera.quaternion); mk.scale.set(hh * 2 * camera.aspect, hh * 2, 1);
       S.murkU.uC.value.copy(S.cloudFogC); S.murkU.uA.value = ma;
     }
+  }
+  // How much of a craft at (x, y, z) the clouds let the eye (cs: the camera, sim axes from camAbs) see, 0..1, as they
+  // hide its body. Its engines' flames write no depth and are drawn after the clouds (parts3d PLUME_ORDER), so they
+  // would shine through a cloud that hides the jet; VesselMesh.flameOrder takes this: under FLAME_HID the flames go
+  // before the puffs and the murk, which then cover them as they cover the craft; above it they stay after them,
+  // dimmed by as much as the body is (an additive flame: its light times this). Two things hide a craft:
+  // - inside a cloud, the murk: a craft past it (MURK_D along the view) is seen through the sheet, by 1 - its alpha
+  //   (as thin as 1 % at a cloud's edge and while it clears after one: then the flame stays bright, as the jet does);
+  // - else the puffs as drawn, not the cloud's fly-through ellipsoid (vols), whose top is mostly clear sky over the
+  //   puffs' domes and whose base and sides the puffs overrun: for each cloud whose box the sight line crosses and
+  //   whose ellipsoid, FV_OUT wider, it passes through (not one the eye is in: the murk's), each of its puffs (vol[7] ..
+  //   vol[8]: its rows in the list) whose quad lies between the eye and the craft, worked out as CLOUD_VS and CLOUD_FS
+  //   draw it from this eye: its size, squash, height over its base and opacity by how steeply it is seen (looked down
+  //   on, its core spreads and its base cut slides to its foot; looked up at, it flattens and sinks onto its base, its
+  //   turrets gone), by how far along the ground (its reach, the far growth and spread, the field's edge) and by the
+  //   clouds' fade (uK.w); its quad square on to the view, upright as seen and tilted and flipped as drawn; where the
+  //   sight line pierces it, its heap's alpha read from the atlas itself (fuller far off, as the pixel has it), times
+  //   its opacity, thinned out right by the eye and cut at its base. A mirrored puff (its cell's sign) is skipped: its
+  //   quad winds the other way and the material culls it, so it is never drawn. Their covers multiply. Checked
+  //   against the body's own pixels with the puffs drawn and not (sight lines level and 25-50 degrees up and down
+  //   through clouds 450-1,800 m long: handbook §1.3).
+  // Only for a craft with a flame lit: a box check a cloud, a few puffs for the clouds by the line (microseconds)
+  const MURK_D = 120, FLAME_HID = 0.6, FV_OUT = 2, FH = { p: null, f: null, vs: null, a: null, r: 0, w: { x: 0, y: 0, z: 0 } };
+  function flameVis(x, y, z, cs) {
+    let g = 1;
+    const p = FH.p || (FH.p = tmpV()), fw = (FH.f || (FH.f = tmpV())).set(0, 0, -1).applyQuaternion(camera.quaternion); // (the view's axis)
+    if (S.murk.visible) {
+      p.set(x, y, z).applyQuaternion(localWorld.quaternion).sub(camera.position);
+      if (p.dot(fw) > MURK_D) g = 1 - S.murkU.uA.value;
+    }
+    const vs = S.clouds.vols, L = S.clouds.list, U = S.cloudU, kw = U.uK.value.w;
+    if (!S.cloudFrame.visible || !S.puffs.visible || !vs || !vs.length || !L || g < 0.01 || kw < 0.003) return g;
+    if (FH.vs !== vs) { // (the field's clouds flat, with their inverse radii, once a rebuild: centre, 1/r, 1/h, its puffs' rows)
+      const A = (FH.a = new Float64Array(vs.length * 8)); FH.vs = vs; FH.r = 0;
+      for (let k = 0; k < vs.length; k++) {
+        const v = vs[k], o = k * 8;
+        A[o] = v[0]; A[o + 1] = v[1]; A[o + 2] = v[2]; A[o + 3] = 1 / v[3]; A[o + 4] = 1 / v[4]; A[o + 5] = v[7]; A[o + 6] = v[8];
+        FH.r = Math.max(FH.r, v[3] * FV_OUT, v[4] * FV_OUT);
+      }
+    }
+    const f = S.cloudFrame, th = f.rotation.z, c = Math.cos(th), s = Math.sin(th), fp = f.position, A = FH.a, R = FH.r;
+    let dx = cs.x - fp.x, dy = cs.y - fp.y;
+    const ax = c * dx + s * dy, ay = -s * dx + c * dy, az = cs.z - fp.z; // (the eye in the clouds' frame)
+    dx = x - fp.x; dy = y - fp.y;
+    const bx = c * dx + s * dy, by = -s * dx + c * dy, bz = z - fp.z, ux = bx - ax, uy = by - ay, uz = bz - az, u2 = ux * ux + uy * uy + uz * uz || 1e-12; // (the craft; the sight line)
+    const W = toSim(fw.x, fw.y, fw.z, FH.w), fx = c * W.x + s * W.y, fy = -s * W.x + c * W.y, fz = W.z, uf = ux * fx + uy * fy + uz * fz; // (the view's axis in the clouds' frame; the craft's depth)
+    if (uf <= 0) return g;
+    // the quads' up as seen (the clouds' up square to the view: CLOUD_VS's ey before its tilt) and across (its tilt's other axis)
+    let Ex = -fy * fx, Ey = 1 - fy * fy, Ez = -fy * fz, El = Math.hypot(Ex, Ey, Ez);
+    if (El < 1e-4) { Ex = 1; Ey = 0; Ez = 0; El = 1; } // (straight up or down: any)
+    Ex /= El; Ey /= El; Ez /= El;
+    const Rx = Ey * fz - Ez * fy, Ry = Ez * fx - Ex * fz, Rz = Ex * fy - Ey * fx;
+    const lod = U.uLod.value, mid = U.uMid.value, fG = U.uFar.value.x, fS = U.uFar.value.y, AT = U.uAtlas.value && U.uAtlas.value.image, AD = AT && AT.data;
+    if (!AD) return g;
+    const AW = AT.width, AN = AW / 4; // (the puffs' atlas as baked: 4 x 4 cells of AN texels)
+    const x0 = Math.min(ax, bx) - R, x1 = Math.max(ax, bx) + R, y0 = Math.min(ay, by) - R, y1 = Math.max(ay, by) + R, z0 = Math.min(az, bz) - R, z1 = Math.max(az, bz) + R;
+    for (let o = 0, n = A.length; o < n; o += 8) {
+      const cx = A[o], cy = A[o + 1], cz = A[o + 2];
+      if (cx < x0 || cx > x1 || cz < z0 || cz > z1 || cy < y0 || cy > y1 || A[o + 5] >= A[o + 6]) continue; // (nowhere near the sight line, or none of it laid out)
+      const ia = A[o + 3], ib = A[o + 4], px = (ax - cx) * ia, py = (ay - cy) * ib, pz = (az - cz) * ia, p2 = px * px + py * py + pz * pz;
+      if (p2 < 1) continue; // (the eye is in it: the murk's)
+      const qx = ux * ia, qy = uy * ib, qz = uz * ia, q2 = qx * qx + qy * qy + qz * qz, pq = px * qx + py * qy + pz * qz, t = Math.max(0, Math.min(1, -pq / (q2 || 1e-12)));
+      if (p2 + 2 * t * pq + t * t * q2 >= FV_OUT * FV_OUT) continue; // (the line misses the room its puffs take, its ellipsoid FV_OUT wider)
+      for (let k = A[o + 5], k1 = A[o + 6]; k < k1; k++) {
+        const r = k * 16;
+        if (L[r + 5] < 0) continue; // (a mirrored puff: its quad winds the other way and the puffs' material culls back faces, so it is never drawn)
+        const ex = L[r] - ax, ey = L[r + 1] - ay, ez = L[r + 2] - az, sw = L[r + 3], h0 = L[r + 11], tq = (ex * ux + ey * uy + ez * uz) / u2;
+        const mx = ex - ux * tq, my = ey - uy * tq, mz = ez - uz * tq, bnd = 2.4 * sw + 0.6 * h0 + fS * L[r + 14]; // (the most it can grow and move: the line misses it by more)
+        if (mx * mx + my * my + mz * mz >= bnd * bnd) continue;
+        // as CLOUD_VS has it from here (its names)
+        const d = Math.sqrt(ex * ex + ey * ey + ez * ez) || 1e-6, el = ey / d, dh = Math.sqrt(ex * ex + ez * ez), aEy = L[r + 13], det = aEy > 0 && aEy <= lod.y + 1 ? 1 : 0;
+        const lup = smoothstep(0.55, 0.95, el), ld = smoothstep(0.1, 0.5, -el), edge = smoothstep(lod.z, lod.w, dh), go = Math.max(aEy > 0 ? smoothstep(aEy * 0.75, aEy, dh) : 0, det * lup);
+        const op = L[r + 7] * kw * (1 - smoothstep(0.1, 0.55, go)) * (1 - smoothstep(0.2, 0.75, edge));
+        if (op < 0.003) continue; // (gone)
+        const far = smoothstep(2500, 7000, dh) * (1 - det);
+        const sz = sw * (aEy > 0 && aEy <= mid.x ? 1 - 0.6 * go : 1 + 0.2 * smoothstep(lod.x, lod.y, dh) + mid.y * smoothstep(mid.x * 0.75, mid.x, dh) + (aEy > 0 ? -0.6 * go : mid.w * smoothstep(mid.z * 0.75, mid.z, dh)))
+          * (1 + 0.2 * lup * (1 - det) + ld * (0.45 - 0.15 * det) + fG * far) * (1 - 0.6 * edge), sq = L[r + 6] * (1 - 0.25 * lup), sp = L[r + 14] * fS * far;
+        const cx2 = ex + L[r + 8] * sp, cy2 = ey - h0 * 0.6 * lup, cz2 = ez + L[r + 10] * sp, zc = cx2 * fx + cy2 * fy + cz2 * fz; // (its middle as drawn: down onto its base from below, apart far off; its depth)
+        if (zc <= 0 || zc >= uf) continue; // (its quad behind the eye, or past the craft)
+        const tt = zc / uf, wx = ux * tt - cx2, wy = uy * tt - cy2, wz = uz * tt - cz2; // (where the sight line pierces its quad, from its middle)
+        const we = wx * Ex + wy * Ey + wz * Ez, wr = wx * Rx + wy * Ry + wz * Rz, ct = Math.cos(L[r + 4]), st = Math.sin(L[r + 4]), cl = L[r + 5];
+        const qx = ((cl < 0 ? -1 : 1) * (st * we - ct * wr)) / sz, qy = (ct * we + st * wr) / (sz * sq); // (its quad's own coordinates there, -0.5 .. 0.5: across, as its tilt and flip have it, and up)
+        if (qx <= -0.5 || qx >= 0.5 || qy <= -0.5 || qy >= 0.5) continue;
+        const lk = smoothstep(0.35, 0.9, el), hv = uy * tt - ey + h0 + sz * sq * (0.25 * lk + 0.35 * smoothstep(0.15, 0.5, -el)); // (the pixel's height over its base, the cut slid under as seen from above or below)
+        if (hv <= 0) continue;
+        const cell = Math.floor(Math.abs(cl)), ta = AD[(((cell >> 2) * AN + Math.floor((qy + 0.5) * AN)) * AW + (cell & 3) * AN + Math.floor((qx + 0.5) * AN)) * 4 + 3] / 255; // (its heap's alpha in the atlas there)
+        if (ta <= 0) continue;
+        const a = (ta + (Math.sqrt(ta) - ta) * (0.5 + 0.5 * far)) * op * smoothstep(sz * 0.6, sz * 2, zc) * smoothstep(0, Math.max(12, sz * 0.08, d * 0.004) + sz * sq * 0.2 * lk, hv); // (as the pixel has it: fuller far off, thinned right by the eye, cut at its base)
+        if (a < 0.006) continue;
+        g *= 1 - a;
+        if (g < 0.01) return 0;
+      }
+    }
+    return g;
   }
   // High: the sharp atlas, 256 px a cell, baked behind as a job (lazy: 1 ms a frame) once the first is up, then swapped
   // in at once, the first let go (Low keeps the first). Its own function, so the swap's one-off path leaves updateClouds'
@@ -6523,6 +6619,7 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
       } else q.k = q.kd = null;
       q.hide = e.vm.sl && v.sh && v.sh.cv && typeof Carrier !== 'undefined' ? deckSync(F, v, e) : null; // [rest] (a carrier: her wires pulled out and her deck crew, near; the static wires' part hidden while drawn here)
       e.vm.sync(v, q);
+      if (e.vm.lit && e.vm.lit.length) e.vm.flameOrder(api.bench.flameAll ? 1 : flameVis(x, y, z, camSim), FLAME_HID); // (a flame behind a cloud goes before it, or dims as its jet does)
       if (v === F.active) glowK = engineGlow(v, e.vm, x, y, z);
     }
     for (const [v, e] of vessels) {
@@ -8450,6 +8547,8 @@ void main() {
       seaAll: false, // [WP15] (every block of the sea's sheet drawn and every vertex of it worked out, even those no triangle brings on screen, on the sea's program: tests, the picture must be the same)
       oldSea: false, // [WP15] (the ocean and the veils drawn without the sea's looks, OB_SEA: their cost and picture in the same page; benchWater)
       swellFlat: false, // [WP15] (the swell's grid with its heights flat and its shading on: drawn as the ocean round it, edge and all)
+      flameAll: false, // (every flame drawn as if its craft were in plain view, flameVis 1: plumes.mjs, the flame the clouds would have left alone)
+      puffs: true, // (false: the cumulus puffs not drawn, flameVis then 1: plumes.mjs, a craft's body as the same view shows it without them)
     },
     shadowAll: false, // tests: the city buildings cast their own shadows whole (the shadow stand-ins' byte-identity check)
     propsCastOff: false, // measuring only: the props cast no shadow
@@ -8498,6 +8597,14 @@ void main() {
       jobs: () => ({ n: jobs.length, lazy: jobs.map((j) => !!j.lazy), worlds: bodies.filter((e) => !e.b.star).map((e) => ({ name: e.b.name, ready: !!e.ready, lo: !!e.lo, queued: !!e.queued })) }),
       runJobs(ms) { const t = performance.now(); runJobs(ms); return performance.now() - t; },
       perf: () => ({ ...perf }),
+      // each cloud's ellipsoid in the field (vols: what the murk tests, and flameVis first) in the body's frame, as a
+      // vessel's x, y, z (b: the body the clouds are on), with its radii; and how much of a craft there the clouds let
+      // the eye see, as its flames take it (flameVis: plumes.mjs)
+      cloudVols(b, t) {
+        const f = S.cloudFrame, th = f.rotation.z, c = Math.cos(th), s = Math.sin(th), bp = bodyPos(b, t), ox = f.position.x + camAbs.x - bp.x, oy = f.position.y + camAbs.y - bp.y, oz = f.position.z + camAbs.z;
+        return (S.clouds.vols || []).map((v) => ({ x: c * v[0] - s * v[1] + ox, y: s * v[0] + c * v[1] + oy, z: v[2] + oz, r: v[3], h: v[4] }));
+      },
+      flameVis: (v, t) => { const bp = bodyPos(v.body, t), cs = toSim(camera.position.x, camera.position.y, camera.position.z, CAM_B); return flameVis(bp.x + v.x - camAbs.x, bp.y + v.y - camAbs.y, v.z - camAbs.z, { x: cs.x, y: cs.y, z: cs.z }); },
       // the clouds (the clouds update): the field, the atlas, the light they are drawn in this frame, the murk's colour
       clouds() {
         const C0 = S.clouds, U = S.cloudU, A = U.uAtlas.value, v3 = (v) => [v.x, v.y, v.z];
