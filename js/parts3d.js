@@ -6966,6 +6966,42 @@ void main() {
     S.dirty = true;
   }
   // what every mesh of hers draws this frame
+  // [rest] parts hidden for now (VesselMesh.sync's o.hide: a carrier's Arresting Wires while render3d draws them pulled
+  // out): their triangles in every layer made degenerate as a lost part's are (slCollapse), but kept (it.hid: the
+  // index's own values) and put back once the part is no longer hidden; a layer built afresh meanwhile is hidden in its
+  // turn. Nothing hidden: nothing looked at, every picture as it was
+  function slHide(vm) {
+    const S = vm.sl, H = vm.hid;
+    let n = 0;
+    for (const k of ['body', 'glass', 'fine', 'wet']) {
+      const L = S[k];
+      if (L) for (const it of L.meshes) {
+        const I = it.mesh.geometry.index;
+        if (!I || !it.parts) continue;
+        if (it.hid) for (const [part, keep] of [...it.hid]) {
+          if (H && H.has(part)) continue;
+          it.hid.delete(part);
+          const rs = it.parts.get(part);
+          if (!rs) continue; // (lost meanwhile: collapsed for good)
+          let j = 0;
+          for (const [s, c] of rs) { I.array.set(keep.subarray(j, j + c), s); j += c; I.addUpdateRange(s, c); }
+          I.needsUpdate = true;
+        }
+        if (H) for (const part of H) {
+          if (it.hid && it.hid.has(part)) continue;
+          const rs = it.parts.get(part);
+          if (!rs) continue;
+          const keep = new I.array.constructor(rs.reduce((a, r) => a + r[1], 0));
+          let j = 0;
+          for (const [s, c] of rs) { keep.set(I.array.subarray(s, s + c), j); j += c; for (let q = s; q < s + c; q += 3) { const v0 = I.array[q]; I.array[q + 1] = v0; I.array[q + 2] = v0; } I.addUpdateRange(s, c); }
+          I.needsUpdate = true;
+          (it.hid || (it.hid = new Map())).set(part, keep);
+        }
+        if (it.hid) n += it.hid.size;
+      }
+    }
+    S.hidN = n;
+  }
   function slApply(vm, v) {
     const S = vm.sl, t = S.tier, on = SL.on && !S.broken, farOn = t === 3 && !!S.far;
     // the label patches: on by their stroke, only where the near loft draws
@@ -6989,7 +7025,8 @@ void main() {
       it.mesh.visible = on && c > 0;
     }
     if (SL.tint || S.tinted != null) slTint(vm, SL.tint ? t : -1);
-    const sig = t + '|' + on + '|' + [...showTail].map((p) => p.id).join(',') + '|' + (S.fine ? S.fine.meshes.map((it) => +it.on).join('') : '') + '|' + (vm.baked ? 1 : 0);
+    if (vm.hid || S.hidN) slHide(vm); // [rest] (a carrier's wires drawn pulled out by render3d: their own triangles out of her layers meanwhile)
+    const sig = t + '|' + on + '|' + [...showTail].map((p) => p.id).join(',') + '|' + (S.fine ? S.fine.meshes.map((it) => +it.on).join('') : '') + '|' + (vm.baked ? 1 : 0) + (vm.hid && vm.hid.size ? '|h' + [...vm.hid].map((p) => p.id).join(',') : '');
     if (!S.dirty && sig === S.sig) return;
     S.dirty = false; S.sig = sig;
     for (const it of S.far ? S.far.meshes : []) it.mesh.visible = farOn;
@@ -7029,7 +7066,7 @@ void main() {
     const thr = t <= 1 ? 1 : 2, wantM = TIER_WANT[Math.min(t, 2)]; // (at T3 a rig keeps its T2 state, hidden by its root: the bake walks it so)
     for (const rig of vm.list) {
       const ship = !!rig.ship, hideRoot = farOn || (t === 2 && ship && under.has(rig.part));
-      rig.root.visible = !hideRoot;
+      rig.root.visible = !hideRoot && !(vm.hid && vm.hid.has(rig.part)); // ([rest] a part render3d draws in its place for now)
       rig.root.userData.tierHidden = hideRoot;
       if (rig.dress) { rig.dress.visible = !hideRoot; rig.dress.userData.tierHidden = hideRoot; }
       if (rig.twin) rig.twin.visible = !hideRoot;
@@ -7439,6 +7476,7 @@ void main() {
     }
 
     sync(v, o) {
+      this.hid = (o && o.hide) || null; // [rest] (parts render3d draws in their place for now: slHide)
       if (this.sl) { this.sparts = v.parts; slSync(this, v, o || {}); if (this.farOnly) return; } // [WP16a a2] (her tier, her layers' jobs; a far-only stub draws nothing else)
       if (this.baked) { // (while baked nothing is drawn afresh: the mesh is the wreck as it stood)
         if (v.wreck && v.parts.length === this.bakeN) { bakeMat(); if (this.sl) slApply(this); return; }

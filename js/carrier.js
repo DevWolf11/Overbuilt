@@ -17,6 +17,7 @@ const CARRIER = {
   TURN: 45,                                            // s to repair, refuel and rearm an aircraft back in its hangar
   MARSHAL: { alt: 1500, R: 5000 },                     // a plane left in the air orbits her this high and this far out
   LAST: 60,                                            // s to land anywhere once your carrier is going down under you
+  KEPT: 240,                                           // [rest] in a room, s of the wall clock her LAST FLIGHT lasts at most (LAST is the sim's: a slow phone or an app switch stretches it); the host believes a kept plane up to KEPT + 15 s after her down
   MAX_PARTS: 150,                                      // the most parts an aircraft from a Hangar Deck may have
   MAX_HANGARS: 16,                                     // the most Hangar Decks a design's air wing names (a forged code's longer list is cut)
   AID: { R: 4000, glide: 3.5 },                        // the landing aid: shown within R m astern of her wires, the glide slope (°) to her third wire
@@ -575,11 +576,13 @@ const Carrier = (() => {
     if (!A || A.carrier !== C || F.carrierDown) return;
     F.carrierDown = C;
     cvHud.lastEnd = (F.time || 0) + CARRIER.LAST;
+    cvHud.lastWall = F.mp ? wallNow() : null; // [rest] (a room's: the host times a kept plane by its clock, CARRIER.KEPT)
     if (F.mp && typeof MP !== 'undefined' && typeof MP.announceDown === 'function') MP.announceDown(C);
     if (typeof haptic === 'function') haptic([80, 50, 140]);
     say(F, `The ${C.name} is going down! ${CARRIER.LAST} s to land anywhere`, 'warn');
     if (F.updateHUD) F.updateHUD(true);
   }
+  function wallNow() { return typeof performance !== 'undefined' ? performance.now() : Date.now(); }
   // the LAST FLIGHT ends (its time out, the plane lost, or U): back to her and her end, today's way
   function endLastFlight(F) {
     const C = F && F.carrierDown;
@@ -612,7 +615,7 @@ const Carrier = (() => {
   // landed safe in a LAST FLIGHT: the plane is yours, no carrier's any more
   function saved(F, a) {
     const C = F.carrierDown;
-    F.carrierDown = null; cvHud.lastEnd = null;
+    F.carrierDown = null; cvHud.lastEnd = null; cvHud.lastWall = null;
     if (C && C.air === a) C.air = null;
     a.carrier = null; a.bay = null;
     say(F, `Down safe: the ${a.name} is yours now`, 'achievement');
@@ -637,7 +640,7 @@ const Carrier = (() => {
   }
 
   // ---- the frame (Combat.frame, when Combat.S.cv): turnarounds, her plane's marshal, her going down, the shoal stop
-  const cvHud = { msg: '', msgAt: -1e9, v: null, hitAt: -1e9, lastEnd: null, shoalAt: -1e9, warpAt: -1e9, pad: false }; // ([C3] warpAt: the warp's hold told; pad: the AIR pad open)
+  const cvHud = { msg: '', msgAt: -1e9, v: null, hitAt: -1e9, lastEnd: null, lastWall: null, shoalAt: -1e9, warpAt: -1e9, pad: false }; // ([C3] warpAt: the warp's hold told; pad: the AIR pad open)
   function frame(F, dt) {
     const t = F.time || 0, A = F.active;
     for (const C of F.vessels) if (cvOf(C) && !C.remote) clock(C, t);
@@ -648,8 +651,8 @@ const Carrier = (() => {
     if (C && !F.destroyed) {
       if (!F.carrierDown && !shipUp(C, F)) lastFlight(F, C);
       if (F.carrierDown === C) {
-        if (!F.mp && safe(F, A)) saved(F, A); // ([C5] in a room the LAST FLIGHT ends with her: her plane was her extra)
-        else if (cvHud.lastEnd != null && t >= cvHud.lastEnd) endLastFlight(F);
+        if (safe(F, A)) { saved(F, A); if (F.mp && typeof MP !== 'undefined' && typeof MP.keepPlane === 'function') MP.keepPlane(A); } // ([rest] in a room it becomes our main craft there too: MP.keepPlane)
+        else if ((cvHud.lastEnd != null && t >= cvHud.lastEnd) || (cvHud.lastWall != null && wallNow() - cvHud.lastWall >= CARRIER.KEPT * 1000)) endLastFlight(F); // ([rest] a room's also ends on the wall clock: never a landing its host would refuse)
       } else if (C._cvPark) shoal(F, C, t);
     }
   }
@@ -1357,6 +1360,93 @@ const Carrier = (() => {
     for (const b of [E.cap, E.stk, E.rec]) if (b.classList.contains('off') !== room) b.classList.toggle('off', room);
   }
   const padOpen = () => !!cvHud.pad;
+  // ---- [rest] her deck's life, for render3d (a carrier near the camera, drawn at her T0 and T1 only): read only, it
+  // writes nothing of the simulation's. out = { pulls, crew }:
+  //   pulls  [{ w (an Arresting Wires part), n (its cable, 1..), H (the hook, her part space) }]: a cable pulled out by a
+  //          plane on it (yours on her wire, held or rolling out; one of her AI aircraft on the rails' deck leg). render3d
+  //          draws it as a V from its deck sheaves to the hook, and pays it back in once nothing holds it
+  //   crew   [{ x, y, z (her part space, on her deck), fx, fz (the way they face, unit), col ('yellow' the shooter, 'green'
+  //          the catapult and wire crews, 'brown' plane captains, 'white' the landing safety officers, 'blue' handlers,
+  //          'purple' fuel, 'red' ordnance), pose ('stand' | 'crouch' | 'tension': the run-up signal, an arm circling
+  //          overhead | 'launch': the catapult officer's launch signal, down on one knee pointing along the track) }]
+  // Her crew is on deck only while she works aircraft: a catapult's run (its shooter, two hook-up men, a plane captain), a
+  // plane parked or held on her (a plane captain and a chock man beside it), and while she has any up or on her deck the
+  // landing safety officers on the port edge aft of her wires, the wire crew to starboard of them and handlers by her
+  // island. Each stands where her flight deck is (deckAt): one that would stand off it is left out.
+  const _dl = { pulls: [], crew: [] }, _dt = {}, _dw = v3();
+  function deckAt(cv, C, x, z) { // (the top of her fly deck at part-space x, z: its slabs, sponsons and lifts; NaN off it)
+    let top = NaN;
+    for (const p of cv.decks) {
+      if (p.def.skiJump || !onDeck(C, p)) continue;
+      const r = partRect(p), h = (p.def.depth || p.def.w) / 2, pz = partZ(p);
+      if (x >= r.l + 0.8 && x <= r.r - 0.8 && Math.abs(z - pz) <= h - 0.8 && !(r.t <= top)) top = r.t;
+    }
+    return top;
+  }
+  function hookPt(a, C) { // (where a plane's hook is: its Tailhook's aft end, else 4 m aft of its centre; her part space)
+    let hk = a._hookP;
+    if (hk === undefined || (hk && !a.parts.includes(hk))) hk = a._hookP = a.parts.find((p) => p.def.hook) || null;
+    const P = hk ? partPt(hk, 0, -hk.def.h / 2) : { x: a.com.x, y: a.com.y - 4 }, z = hk ? partZ(hk) : a.com.z || 0;
+    const W = a.toWorld(P.x, P.y, z);
+    return L3(C, W, v3());
+  }
+  function deckLife(F, C, out) {
+    const o = out || _dl, cv = cvOf(C);
+    o.pulls.length = 0; o.crew.length = 0;
+    if (!F || !F.vessels || !cv || C.dead || C.fate || C.wreck || C.sunk != null) return o;
+    const t = F.time || 0, W = C.cvAI;
+    let ops = flies(C.air) || wingUp(W).length > 0;
+    const put = (x, z, fx, fz, col, pose) => { const y = deckAt(cv, C, x, z); if (Number.isFinite(y)) { const l = Math.hypot(fx, fz) || 1; o.crew.push({ x, y, z, fx: fx / l, fz: fz / l, col, pose }); return true; } return false; };
+    // the wires: a plane on one, its cable pulled out to its hook
+    for (const a of F.vessels) {
+      if (a.dead || a.remote || a.kind !== 'plane') continue;
+      if (a.trap && a.trap.S === C && onDeck(C, a.trap.w)) { o.pulls.push({ w: a.trap.w, n: a.trap.n, H: hookPt(a, C) }); ops = true; }
+      else if (a.ai && a.ai.wing && a.carrier === C && a.ai.op === 'deck' && a.ai.rail && onDeck(C, a.ai.rail.Lf.w)) o.pulls.push({ w: a.ai.rail.Lf.w, n: a.ai.rail.wireN || 3, H: hookPt(a, C) });
+    }
+    // a catapult's run: the shooter abeam of the plane's nose on the deck's open side, the hook-up men by its nose gear
+    // (stepping clear once it fires), a plane captain behind the wing
+    const runs = [];
+    if (F.catapult && F.catapult.ship === C && F.catapult.state !== 'done') runs.push(F.catapult);
+    if (W) for (const K of W.runs) if (K.state !== 'done') runs.push(K);
+    const cats = cv.cats.filter((p) => onDeck(C, p)), mz = cats.length ? cats.reduce((s, p) => s + partZ(p), 0) / cats.length : 0;
+    for (const K of runs) {
+      ops = true;
+      const T = trackAt(K, 0, _dt), P = T.P, f = T.f, s0 = Math.sign(partZ(K.p) - mz) || 1, fz = 0;
+      const fire = K.state === 'shot', ready = fire || (K.v && K.v.throttle >= 0.9);
+      let side = s0;
+      if (!put(P.x + f.x * 14, P.z + side * 11, -side * 0.3 + f.x * 0.2, -side, 'yellow', ready ? 'launch' : 'tension')) { side = -s0; put(P.x + f.x * 14, P.z + side * 11, f.x * 0.2, -side, 'yellow', ready ? 'launch' : 'tension'); }
+      for (const k of [-1, 1]) put(P.x + f.x * (fire ? -2 : 3), P.z + k * (fire ? 9 : 4), -k * 0.2, -k, 'green', fire ? 'stand' : 'crouch');
+      put(P.x - f.x * 9, P.z - side * 9, f.x, fz, 'brown', 'stand');
+    }
+    // parked: a plane lashed to her, or held still by her wire
+    for (const a of F.vessels) {
+      if (a.dead || a.remote || !isAirKind(a.kind) || a.kind === 'drone' || a === C) continue;
+      if (!((a.lash && a.lash.s === C) || (a.trap && a.trap.S === C && a.trap.u === 0)) || runs.some((K) => K.v === a)) continue; // (one on her catapult has its own crew)
+      ops = true;
+      const L = L3(C, a, _dw), r = Math.min(9, Math.max(4, (a.reach || 6) * 0.6));
+      put(L.x + 2, L.z + r, 0, -1, 'brown', 'stand');
+      put(L.x - 2, L.z - r, 0, 1, 'blue', 'crouch');
+    }
+    if (!ops) return o;
+    // the landing area: the safety officers on her port edge aft of the wires, facing aft up the glide; the wire crew
+    // to starboard of the wires, facing them
+    for (const w of cv.wires) {
+      if (!onDeck(C, w)) continue;
+      const xs = cvWires(w.def), Z = (w.def.depth || w.def.w) / 2, z0 = partZ(w), fw = Math.sign(C.sh.ax.x) || 1; // (her bow's way along part x)
+      const xa = xs.map((x) => partPt(w, x, 0).x).reduce((m, x) => (fw > 0 ? Math.min(m, x) : Math.max(m, x)), fw > 0 ? Infinity : -Infinity); // (her aftmost wire)
+      for (const k of [0, 1]) for (const dx of [-2, 6, 14]) if (put(xa - fw * (dx + k * 1.2), z0 - Z + 2 + k * 1.5, -fw, 0.3, 'white', 'stand')) break; // (on her port edge aft of the wires, 13 m off her lane's middle: clear of a landing plane's wingtip)
+      const m = partPt(w, xs[Math.min(1, xs.length - 1)], 0);
+      for (const k of [0, 1]) put(m.x + k * 3, z0 + Z + 2 + k * 1.5, 0, -1, 'green', k ? 'crouch' : 'stand');
+      break;
+    }
+    // handlers by her island, on its port side, facing the deck
+    const I = cv.island;
+    if (I && onDeck(C, I)) {
+      const ix = I.x, iz = partZ(I) - ((I.def.depth || I.def.w) / 2 + 3);
+      [['blue', -9], ['purple', -3], ['red', 4], ['blue', 10]].forEach(([c, dx], k) => put(ix + dx, iz - (k % 2) * 2, Math.sin(t * 0.1 + k) * 0.3, -1, c, k === 2 ? 'crouch' : 'stand'));
+    }
+    return o;
+  }
   // ==== mp ==== [C5] (mp.js carries the messages)
   // In a room (plan §6) her flown plane is the player's own extra craft (c 1-3, as a bay's drone: MP.sendExtra), and each
   // of her AI aircraft one more (c 4-11: MP.sendAI), at most CARRIER.MP_AI up for a player at once, every carrier of theirs
@@ -1406,6 +1496,7 @@ const Carrier = (() => {
     order, airText, strikeTarget, airThreat, wingOf, bayFor, // ai [C3]
     aiThink, flyOps, // [C4] (the computer's carriers: ship.js's think and helm)
     helm, padOpen, // hud [C3]
+    deckLife, // [rest] (render3d: her wires pulled out, her deck crew)
     mpAIUp, mpSync, // mp [C5]
     get hud() { return cvHud; },
   };

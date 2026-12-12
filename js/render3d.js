@@ -6332,12 +6332,13 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
         q.k = k; q.kd = k * pr; q.pxk = pxk * pr;
         q.cam.x = c.x + v.com.x; q.cam.y = c.y + v.com.y; q.cam.z = c.z + (v.com.z || 0);
       } else q.k = q.kd = null;
+      q.hide = e.vm.sl && v.sh && v.sh.cv && typeof Carrier !== 'undefined' ? deckSync(F, v, e) : null; // [rest] (a carrier: her wires pulled out and her deck crew, near; the static wires' part hidden while drawn here)
       e.vm.sync(v, q);
       if (v === F.active) glowK = engineGlow(v, e.vm, x, y, z);
     }
     for (const [v, e] of vessels) {
       if (e.seen !== frameNo && sinkGhost(F, v, e, camSim)) continue; // (an aircraft that crashed into the water, drawn sinking)
-      if (e.seen !== frameNo) { unveil(e); localWorld.remove(e.root); e.vm.dispose(); vessels.delete(v); }
+      if (e.seen !== frameNo) { unveil(e); localWorld.remove(e.root); if (e.deck) { e.deck.mesh.geometry.dispose(); e.deck = null; } e.vm.dispose(); vessels.delete(v); } // ([rest] a carrier's deck life: its own buffers, its material the shared S.deckMat)
     }
     if (shipL) { const t = Parts3D.shipTick(); if (t > 0) note('shipJobs', t); } // [WP16a a2] (the ship layers' jobs: at most 3 ms of JS a frame, every ship's together)
     sinkSlots(F);
@@ -6345,6 +6346,117 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
     if (!glowK) S.engine.intensity = 0;
     sheath(F);
     syncDecals(F, dt);
+  }
+  // ------------------------------------------------------------------ a carrier's deck life (the carriers, the rest)
+  // Her arresting cables pulled out into a V by a plane's hook and paid back in, and her deck crew (Carrier.deckLife: the
+  // simulation's state, read only), as one mesh in her part space (a child of her group: it pitches and rolls with her) of
+  // low boxes in vertex colours, in a material whose program the ship models already compile (shipVC's: no new program,
+  // no texture). Only at her tiers T0 and T1 (her ship layer's: k ≥ 2 px a metre) and only while there is something to
+  // draw; else hidden, built from nothing and costing nothing (an old ship never comes here: v.sh.cv). While a cable of
+  // an Arresting Wires part is out (or paying back in, DECK.back s), that part's own triangles leave her layers and its rig
+  // (the returned set: VesselMesh.sync's o.hide, parts3d slHide) and this mesh draws the whole part: its posts, its
+  // cables at rest and the one pulled, so nothing is drawn twice. One draw and one shadow draw while shown.
+  const DECK = { back: 2.5, boxes: 256, cable: 0.09, h: 1.78, man: 8 }; // (boxes: room for four catapult runs' crew, the rest of the deck's and a pulled wire's part; man: the most a figure takes)
+  const DECK_C = {}, _dlo = { pulls: [], crew: [] };
+  function deckCol(hex) { if (!DECK_C[hex]) { const c = new THREE.Color(hex); DECK_C[hex] = [c.r, c.g, c.b]; } return DECK_C[hex]; } // (three's Color takes sRGB hex to linear: as vertex colours are read)
+  const JERSEY = { yellow: '#e8c21c', green: '#3c8a3a', brown: '#6b4a2b', white: '#e8ebee', blue: '#2f5fb8', purple: '#6b3d9a', red: '#c0352b' };
+  function deckMesh(e) {
+    if (e.deck) return e.deck;
+    const N = DECK.boxes * 24, g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(N * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(N * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    const I = new Uint16Array(DECK.boxes * 36);
+    for (let b = 0; b < DECK.boxes; b++) for (let f = 0; f < 6; f++) { const o = b * 36 + f * 6, v = b * 24 + f * 4; I.set([v, v + 1, v + 2, v, v + 2, v + 3], o); }
+    g.setIndex(new THREE.BufferAttribute(I, 1));
+    if (!S.deckMat) S.deckMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.18, envMapIntensity: 0.8, envMap: api.envMap }); // (parts3d's shipVC: its program, its finish)
+    if (S.deckMat.envMap !== api.envMap) { S.deckMat.envMap = api.envMap; S.deckMat.needsUpdate = true; }
+    const m = new THREE.Mesh(g, S.deckMat);
+    m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; m.raycast = () => {}; m.visible = false;
+    e.vm.group.add(m);
+    return (e.deck = { mesh: m, n: 0, mem: new Map() });
+  }
+  // one box into the mesh: centre c, its three axes a, b, d (unit, right-handed) and half sizes, colour
+  const _bq = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  function deckBox(D, c, a, b, d, ha, hb, hd, col) {
+    if (D.n >= DECK.boxes) return;
+    const A = D.mesh.geometry.attributes, P = A.position.array, Nn = A.normal.array, C = A.color.array, o = D.n * 24, X = [a, b, d], h = [ha, hb, hd];
+    for (let f = 0; f < 6; f++) {
+      const i = f >> 1, k = f & 1 ? -1 : 1, j = (i + 1) % 3, l = (i + 2) % 3, n = X[i];
+      for (let q = 0; q < 4; q++) {
+        const [u, w] = _bq[k > 0 ? q : 3 - q], at = (m) => c[m] + n[m] * k * h[i] + X[j][m] * u * h[j] + X[l][m] * w * h[l], z = (o + f * 4 + q) * 3;
+        P[z] = at(0); P[z + 1] = at(1); P[z + 2] = at(2); Nn[z] = n[0] * k; Nn[z + 1] = n[1] * k; Nn[z + 2] = n[2] * k; C[z] = col[0]; C[z + 1] = col[1]; C[z + 2] = col[2];
+      }
+    }
+    D.n++;
+  }
+  // a rod from p to q (a cable), square in section, w across
+  const _rodU = [0, 1, 0];
+  function deckRod(D, p, q, w, col) {
+    const dx = q[0] - p[0], dy = q[1] - p[1], dz = q[2] - p[2], L = Math.hypot(dx, dy, dz);
+    if (L < 1e-3) return;
+    const a = [dx / L, dy / L, dz / L], up = Math.abs(a[1]) > 0.9 ? [1, 0, 0] : _rodU;
+    let b = [up[1] * a[2] - up[2] * a[1], up[2] * a[0] - up[0] * a[2], up[0] * a[1] - up[1] * a[0]];
+    const bl = Math.hypot(...b); b = b.map((x) => x / bl);
+    const d = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    deckBox(D, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2], a, b, d, L / 2, w / 2, w / 2, col);
+  }
+  // a deck crewman standing at (x, y, z) facing (fx, fz), in pose (Carrier.deckLife's), his jersey col; t: the clock
+  function deckMan(D, M, t, k) {
+    const f = [M.fx, 0, M.fz], r = [-M.fz, 0, M.fx], u = [0, 1, 0], J = deckCol(JERSEY[M.col] || JERSEY.blue), pants = deckCol('#2a2d33'), skin = deckCol('#c79a7a');
+    const crouch = M.pose === 'crouch' || M.pose === 'launch', s = DECK.h / 1.78, hip = (crouch ? 0.55 : 0.92) * s;
+    const at = (fw, rt, up) => [M.x + f[0] * fw + r[0] * rt, M.y + up, M.z + f[2] * fw + r[2] * rt];
+    for (const sd of [-1, 1]) { // legs (crouched: one knee down)
+      if (crouch && sd > 0) { deckBox(D, at(-0.2, sd * 0.12, 0.13 * s), f, u, r, 0.28 * s, 0.13 * s, 0.08 * s, pants); deckBox(D, at(0.02, sd * 0.12, 0.38 * s), f, u, r, 0.08 * s, 0.2 * s, 0.08 * s, pants); }
+      else deckBox(D, at(crouch ? 0.15 : 0, sd * 0.12, hip / 2), f, u, r, 0.09 * s, hip / 2, 0.08 * s, pants);
+    }
+    deckBox(D, at(0, 0, hip + 0.3 * s), f, u, r, 0.13 * s, 0.3 * s, 0.22 * s, J); // (the jersey)
+    deckBox(D, at(0, 0, hip + 0.72 * s), f, u, r, 0.12 * s, 0.13 * s, 0.11 * s, J); // (the cranial helmet, in his colour)
+    deckBox(D, at(0.1, 0, hip + 0.68 * s), f, u, r, 0.03 * s, 0.07 * s, 0.08 * s, skin);
+    const sh = hip + 0.55 * s;
+    for (const sd of [-1, 1]) { // arms: hanging, or (the right) the signal
+      let a = [0, -1, 0], len = 0.6 * s;
+      if (sd > 0 && M.pose === 'tension') { const w = t * 7 + k; a = [0.25 * Math.cos(w), 1, 0.25 * Math.sin(w)]; } // (run up: two fingers circling overhead)
+      else if (sd > 0 && M.pose === 'launch') { a = [1, -0.05, 0]; len = 0.7 * s; } // (launch: pointing along the track)
+      const al = Math.hypot(...a), wv = [(f[0] * a[0] + r[0] * a[2]) / al, a[1] / al, (f[2] * a[0] + r[2] * a[2]) / al];
+      const p0 = at(0, sd * 0.29 * s, sh), p1 = [p0[0] + wv[0] * len, p0[1] + wv[1] * len, p0[2] + wv[2] * len];
+      deckRod(D, p0, p1, 0.1 * s, J);
+    }
+  }
+  // her deck life this frame (syncVessels, before her own sync): the parts hidden for it, or null
+  function deckSync(F, v, e) {
+    const sl = e.vm.sl, near = sl && sl.tier != null && sl.tier <= 1 && !e.vm.baked && !v.fate && !v.wreck;
+    const L = near ? Carrier.deckLife(F, v, _dlo) : null, t = F.time || 0, D = e.deck;
+    if (!near || (!L.pulls.length && !L.crew.length && !(D && D.mem.size))) { if (D) { D.mesh.visible = false; D.mem.clear(); } return null; }
+    const G = deckMesh(e);
+    G.n = 0;
+    // the cables: each pulled one remembered (its hook), paid back in over DECK.back s once nothing holds it
+    for (const P of L.pulls) G.mem.set(P.w.id + ':' + P.n, { w: P.w, n: P.n, H: [P.H.x, P.H.y, P.H.z], t: t, on: true });
+    for (const [k, m] of G.mem) { if (!L.pulls.some((P) => P.w.id + ':' + P.n === k)) { if (m.on) { m.on = false; m.t = t; } if (t - m.t > DECK.back || !v.parts.includes(m.w) || m.w.broken) G.mem.delete(k); } }
+    const hide = G.mem.size ? new Set() : null, steel = deckCol('#3a3f45'), post = deckCol('#e8ebee');
+    for (const m of G.mem.values()) {
+      const w = m.w;
+      if (hide.has(w)) continue;
+      hide.add(w);
+      const d = w.def, Y = d.h / 2, Z = (d.depth || d.w) / 2, z0 = partZ(w), xs = cvWires(d);
+      xs.forEach((u, i) => {
+        const a = partPt(w, u, Y - 0.05), A = [a.x, a.y, z0 - Z + 0.6], B = [a.x, a.y, z0 + Z - 0.6];
+        const b0 = partPt(w, u, -Y), b1 = partPt(w, u, Y - 0.14);
+        for (const s2 of [-1, 1]) deckBox(G, [(b0.x + b1.x) / 2, (b0.y + b1.y) / 2, z0 + s2 * (Z - 0.6)], [1, 0, 0], [0, 1, 0], [0, 0, 1], 0.15, Math.abs(b1.y - b0.y) / 2, 0.15, post); // (its posts, as the model has them)
+        let pull = null;
+        for (const q of G.mem.values()) if (q.w === w && q.n === i + 1) pull = q;
+        if (!pull) { deckRod(G, A, B, DECK.cable, steel); return; }
+        const mid = [(A[0] + B[0]) / 2, A[1], (A[2] + B[2]) / 2], H = [pull.H[0], A[1] + 0.05, pull.H[2]];
+        const k = pull.on ? 1 : 1 - Math.min(1, (t - pull.t) / DECK.back), e2 = k * k * (3 - 2 * k), Hk = [mid[0] + (H[0] - mid[0]) * e2, A[1] + 0.02, mid[2] + (H[2] - mid[2]) * e2];
+        deckRod(G, A, Hk, DECK.cable, steel); deckRod(G, Hk, B, DECK.cable, steel);
+      });
+    }
+    L.crew.forEach((M, k) => { if (G.n + DECK.man <= DECK.boxes) deckMan(G, M, t, k); }); // (whole figures only: past the buffer, a man is left out, never cut in half)
+    const g = G.mesh.geometry, A2 = g.attributes;
+    g.setDrawRange(0, G.n * 36);
+    for (const a of [A2.position, A2.normal, A2.color]) { a.clearUpdateRanges ? a.clearUpdateRanges() : null; a.addUpdateRange ? a.addUpdateRange(0, G.n * 72) : null; a.needsUpdate = true; }
+    G.mesh.visible = G.n > 0;
+    return hide;
   }
   // Measuring the water (bench.ground false: the ground hidden, what is under the water seen; bench.water false: the water
   // hidden; bench.oldWater: the water drawn with its shader as it was before its depth, for the cost of it alone). A test

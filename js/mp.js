@@ -220,6 +220,7 @@ const MP = {
     this.wrecks = []; this.battleCost.clear(); this.battleKind.clear(); this.spots.clear(); this.pings.length = 0;
     this.myDesign = null; this.spawnId = null; this.feedSeen = 0; this.seenPhase = null; this.seenRound = null; this.seenEpoch = null; this.crushRate = new Map();
     this.torps = new Map(); this.seaSink = null; this.mkillAt = new Map(); this.nextTorp = 1; // [WP11]
+    this.downAt = null; // [rest] (the host's: when each player's craft went down, keptOk)
     this.ownClock(); // [WP11] (the sea clock: the host's from its first snapshot that carries one)
     if (typeof Props !== 'undefined') { Props.reset(); Props.sync(true); } // (the room's props: everything stood up, and what falls is shared)
     this.borrow();
@@ -299,7 +300,7 @@ const MP = {
     Net.on('chat', (m) => MPUI.chat(m.f, m.text));
     // the shared world
     Net.on('spawn', (m) => this.onSpawn(m));
-    Net.on('despawn', (m) => { if (m.c !== undefined) { const c = mpC(m); if (c > 0) this.dropExtraGhost(m.f, c); return; } this.dropGhost(m.f, false); this.peer(m.f).design = null; }); // (c: their drone docked)
+    Net.on('despawn', (m) => { if (m.c !== undefined) { const c = mpC(m); if (c > 0) { this.airLeft(m.f, c); this.dropExtraGhost(m.f, c); } return; } this.dropGhost(m.f, false); this.peer(m.f).design = null; }); // (c: their drone docked)
     Net.on('s', (m) => this.onSnap(m));
     Net.on('want', (m) => { const c = mpC(m); if (c >= 0) this.resendSpawn(m.f, c); }); // someone sees our craft (c: our drone) but missed its spawn (joined later)
     Net.on('pv', (m) => this.onPartVis(m));
@@ -1117,25 +1118,82 @@ const MP = {
   },
 
   // ------------------------------------------------------------------ the shared world: our craft
-  sendSpawn() {
+  // kept: [rest] our carrier's plane, down safe elsewhere in her LAST FLIGHT (keepPlane): `kept` on its spawn, so the
+  // host counts us flying again with no lineup slot or sortie spent (only then: every other spawn as ever)
+  sendSpawn(kept) {
     const v = Flight.active;
     if (!v) return;
     this.lastParts = v.parts.length;
     this.sent = { s: 0, pv: 0, hp: 0, hpSig: '' };
     this.spawnMsg = { t: 'spawn', name: v.name, kind: v.kind, parts: this.spawnRows(v) };
+    if (kept) this.spawnMsg.kept = 1;
     Net.send(this.spawnMsg);
-    if (Net.isHost && this.zoned) this.priceSpawn(Net.me, mpSpawnRows(this.spawnMsg.parts, this.maxParts()), v.kind);
+    if (Net.isHost && this.zoned) this.priceSpawn(Net.me, mpSpawnRows(this.spawnMsg.parts, this.maxParts()), v.kind, !!kept);
+    if (kept && Net.isHost && this.state) { const p = this.player(Net.me); if (p) { p.flying = true; if (this.zoned) p.alive = true; this.push(); } }
+  },
+  // [rest] Our carrier's plane (or helicopter), down safe somewhere else in her LAST FLIGHT (Carrier.saved): it becomes
+  // our main craft in the room. Its extra goes (despawn {c}) and it is spawned again as our craft, `kept` (sendSpawn);
+  // her down stays told and booked (the tickets she cost), her sinking is no longer sent (everyone else puts her under
+  // as our new craft appears: onSpawn's sinkDone), and from now on the plane is streamed, hit, downed and booked as any
+  // main craft (its own tickets, priced by the host from its spawn rows).
+  keepPlane(v) {
+    if (!this.shared || !v || v !== Flight.active || v.carrier) return false;
+    if (v.craft) { this.dropExtra(v, 'despawn'); v.craft = 0; }
+    this.keptShip();
+    this.mainDown = false; this.downBy = 0; this.seaSink = null; this.hulk = null;
+    if (this.torps && this.torps.size) this.torps.clear(); // (her torpedoes are no longer told)
+    this.sendSpawn(true);
+    this.setMine('flying', true); if (this.pvp) this.setMine('kind', v.kind);
+    return true;
+  },
+  // [rest] keepPlane's: her, still going down on our screen, as everyone else will have her once the kept plane appears.
+  // Her last snapshot said she was a wreck (sk 2: a wreck on every screen): one of the room's wrecks here too, as at a
+  // respawn (afterUpdate's line, which stops reading her once the plane is our main craft). Else they put her under
+  // (onSpawn's sinkDone, no wreck): so do we (death.js's plunge where the water is, then she is gone), so she never
+  // settles on a shallow bed as a wreck nobody else has.
+  keptShip() {
+    const Z = this.seaSink, g = Z && Z.v;
+    if (!g || g.dead || !g.parts.length) return;
+    if (Z.done) { if (!Z.kept) { Z.kept = true; this.addWreck(g, Net.me); } return; }
+    const D = typeof Death !== 'undefined' ? Death : null;
+    if (D && D.sea && g.body && Flight.running) {
+      const c = g.toWorld(g.com.x, g.com.y, g.com.z || 0), L = Terrain.locate(g.body, c.x, c.y, c.z, {});
+      if (Terrain.waterAt(g.body, L.a, L.z)) { g.vx = g.vy = g.vz = 0; D.sea(g, Flight, L, c); }
+    }
+    g.dead = true; g.wreck = false; // (frozen on her bed here a moment before her last snapshot said so: under all the same, drawn going)
+    if (Flight.vessels) Flight.vessels = Flight.vessels.filter((q) => q !== g);
+  },
+  // host, [rest]: a spawn marked kept is taken as one only from a player whose ship went down within her LAST FLIGHT's
+  // time on the wall clock (CARRIER.KEPT: a room's LAST FLIGHT ends on it too, however slowly the sim ran there, and 15 s
+  // for the landing to reach us), who had their own aircraft off her up before she went down and not lost or put away
+  // since (P.air: so it is that plane, never a new one), no bigger than it was, that fits one of her Hangar Decks, and
+  // who isn't flying: else it is any other spawn, priced as one. Believed once (P.air spent).
+  keptOk(pid, hangars, rows, kind) {
+    const p = this.player(pid), at = this.downAt && this.downAt.get(pid), P = this.peers.get(pid), A = P && P.air;
+    if (!p || p.flying || at == null || typeof Carrier === 'undefined' || typeof CARRIER === 'undefined' || !Array.isArray(hangars) || !hangars.length) return false;
+    if (Net.hostNow() - at > (CARRIER.KEPT + 15) * 1000 || (kind !== 'plane' && kind !== 'heli')) return false;
+    if (!A || A.up > at || (A.gone != null && A.gone < at) || A.kind !== kind || !Array.isArray(rows) || rows.length > A.n) return false;
+    const parts = this.partsOfRows(rows), D = parts.length ? { kind, parts } : null;
+    const ok = !!D && hangars.some((k) => hasOwn(PARTS, k) && PARTS[k].airGroup && Carrier.fits(D, PARTS[k].airGroup, true).ok);
+    if (ok) P.air = null;
+    return ok;
+  },
+  // host, [rest]: a player's own aircraft off their carrier (c 1-3) put away (despawn c): when, for keptOk (a record that
+  // outlives the ghost's, which goes after 15 s of silence)
+  airLeft(pid, c) {
+    const P = Net.isHost ? this.peers.get(pid) : null;
+    if (P && P.air && P.air.c === c && P.air.gone == null) P.air.gone = Net.hostNow();
   },
   // host, a ground battle: what a player's new craft costs, from the spawn rows as everyone builds it (their armour
   // too); it prices the tickets they lose with it (never their own word). A lineup slot is used; an aircraft spends a
   // sortie point.
-  priceSpawn(pid, rows, kind) {
+  priceSpawn(pid, rows, kind, kept) {
     const s = this.state, p = this.player(pid);
     if (!s || !p || !rows || s.phase !== 'battle') return false;
     const cost = designCost(rows.map((r) => ({ type: r[1], mm: r[9] })));
     this.battleCost.set(pid, cost); this.battleKind.set(pid, kind);
     p.cost = cost;
-    if (p.flying) return true; // (the same craft's spawn again, for someone who missed it: no new slot or sortie)
+    if (p.flying || kept) return true; // (the same craft's spawn again, for someone who missed it: no new slot or sortie; [rest] nor a carrier's plane kept from her LAST FLIGHT)
     if (s.settings.respawn === 'lineup') p.slots = (p.slots || 0) | (1 << (p.slot || 0));
     if (mpAir(kind)) p.sorties = Math.max(0, (p.sorties || 0) - 1);
     return true;
@@ -1432,6 +1490,7 @@ const MP = {
     const s = this.state, p = this.player(pid);
     if (!s || !p || !p.flying) return;
     p.flying = false;
+    if (Net.isHost) (this.downAt || (this.downAt = new Map())).set(pid, Net.hostNow()); // ([rest] when: a carrier's plane kept from her LAST FLIGHT must come within it, keptOk)
     const ground = this.zoned && s.phase === 'battle' && s.obj;
     if (s.phase === 'battle' && !ground) p.alive = false;
     p.deaths++;
@@ -1464,17 +1523,20 @@ const MP = {
     const parts = mpSpawnRows(m.parts, this.maxParts());
     if (!parts) return;
     const P = this.peer(m.f);
+    const hg = m.kept === 1 && Net.isHost ? (P.design && Array.isArray(P.design.parts) ? P.design.parts.map((r) => r[1]).filter((k) => hasOwn(PARTS, k) && PARTS[k].airGroup) : P.hangars) : null; // ([rest] her Hangar Decks, before her design goes)
     if (P.sink) this.sinkDone(m.f, P, false); // [WP11] (their old ship, still going down: under now)
     this.dropGhost(m.f, false);
     P.design = { kind: typeof m.kind === 'string' && hasOwn(VEHICLE_KINDS, m.kind) ? m.kind : 'plane', parts, name: shipName(m.name) }; // (never the raw message) [WP16a] (name: her design's, as her transom carries it: shipName's capitals, digits, spaces and hyphens, 14 at most; geometry only, never HTML)
     P.bays = parts.map((r) => r[1]).filter((k) => hasOwn(PARTS, k) && PARTS[k].dock); // (kept past its down: its LAST FLIGHT's drone still comes from one)
+    P.hangars = parts.map((r) => r[1]).filter((k) => hasOwn(PARTS, k) && PARTS[k].airGroup); // ([rest] the same for a carrier's Hangar Decks: her LAST FLIGHT's plane, and her orphans, still come from one; and a kept plane, keptOk)
     P.snap = null;
     P.fresh = true; // (a new craft: a wreck its first snapshot puts it on top of starts sinking, as on its owner's screen)
     P.radarOff = false; // (a new craft starts with its radar on: its owner says otherwise with 'rdr')
     if (Flight.running && Flight.mp && !Flight.mp.solo) this.buildGhost(m.f);
     if (Net.isHost && this.state) {
-      const p = this.player(m.f), priced = this.zoned && this.priceSpawn(m.f, parts, P.design.kind); // (a ground battle: priced here; [WP11] a naval one too)
-      if (p && (!p.flying || priced)) { p.flying = true; this.push(); }
+      const p = this.player(m.f), kept = !!hg && this.keptOk(m.f, hg, parts, P.design.kind); // ([rest] a carrier's plane kept from her LAST FLIGHT)
+      const priced = this.zoned && this.priceSpawn(m.f, parts, P.design.kind, kept); // (a ground battle: priced here; [WP11] a naval one too)
+      if (p && (!p.flying || priced)) { p.flying = true; if (kept && this.zoned) p.alive = true; this.push(); }
     }
   },
   // A peer's drone from their tank's bay (spawn with c), their second craft: taken only as a drone (40 parts at most) that
@@ -1492,7 +1554,7 @@ const MP = {
     const parts = this.partsOfRows(rows), D = parts.length ? { kind: 'drone', parts } : null;
     const free = !!this.state && this.state.mode === 'sandbox'; // (a sandbox room: a bay takes a drone of any price, as the sender's does)
     if (!D || !docks.some((k) => hasOwn(PARTS, k) && PARTS[k].dock && Drone.fits(D, PARTS[k].dock, free).ok)) return;
-    for (const k of [1, 2, 3]) this.dropExtraGhost(m.f, k); // (one at a time: an older one, and this one's old ghost, go; [C5] their carrier's AI aircraft fly on)
+    for (const k of [1, 2, 3]) { this.airLeft(m.f, k); this.dropExtraGhost(m.f, k); } // (one at a time: an older one, and this one's old ghost, go; [C5] their carrier's AI aircraft fly on)
     if (!P.x) P.x = new Map();
     const E = { c, design: { kind: 'drone', parts: rows }, ghost: null, snap: null, recv: performance.now(), asked: 0, gun: {} }; // (recv: silent 15 s from its spawn, it goes)
     P.x.set(c, E);
@@ -1521,6 +1583,7 @@ const MP = {
     } else for (const k of [1, 2, 3]) this.dropExtraGhost(m.f, k);
     const E = { c, design: { kind: m.kind, parts: rows }, ghost: null, snap: null, recv: performance.now(), asked: 0, gun: {}, ai };
     P.x.set(c, E);
+    if (!ai && Net.isHost) P.air = { c, kind: m.kind, n: rows.length, up: Net.hostNow(), gone: null }; // [rest] (their own aircraft up: what a kept spawn must be, keptOk)
     if (Flight.running && Flight.mp && !Flight.mp.solo) this.buildGhost(m.f, E);
   },
   // R: a record with a design and a snapshot (the peer's own for their main craft; E for their drone)
@@ -1889,6 +1952,7 @@ const MP = {
   // the SHOT DOWN banner (no kill counted).
   onExtraDown(m) {
     const c = mpC(m), P = this.peers.get(m.f), E = c > 0 && P && P.x ? P.x.get(c) : null;
+    if (P && P.air && P.air.c === c) P.air = null; // [rest] (their aircraft lost: never kept, keptOk)
     if (!E) return;
     const g = E.ghost, at = mpNums(m.P, 3) ? { x: m.P[0], y: m.P[1], z: m.P[2] } : null;
     const fall = mpNums(m.fall, 3) && Math.hypot(m.fall[0], m.fall[1], m.fall[2]) <= 2000 && g && Flight.running && !g.dead && g.parts.length && !g.hiddenUntilSnap ? g : null;

@@ -428,6 +428,24 @@ t(`[review] U pressed mid-stroke (${dk4.stroke.st}) is refused ("Launching"): th
   dk4.stroke.st === 'shot' && dk4.stroke.r === false && dk4.stroke.active && !dk4.stroke.marshal && dk4.stroke.said && dk4.stroke.clear > 0 && dk4.stroke.alt > 50 && !dk4.stroke.dead, dk4.stroke);
 t(`...U while her wire still pays out (${dk4.trap.u != null ? dk4.trap.u.toFixed(0) : '-'} m/s) is refused ("On the wire"), never put on marshal; stopped, U strikes it below and turns it round`,
   dk4.trap.u > 5 && dk4.trap.r === false && dk4.trap.act && !dk4.trap.mar && dk4.trap.said && dk4.trap.r2 === true && dk4.trap.stowed && dk4.trap.turning === 1, dk4.trap);
+// [rest] review kept-2: a room's LAST FLIGHT also ends on the wall clock (CARRIER.KEPT s), as its host times a kept plane;
+// alone, only the sim's 60 s count (a slow phone, or the app put away, keeps it going)
+const dk5 = RB(`(() => { const out = {}, now0 = performance.now;
+  for (const room of [true, false]) {
+    const F = world(), C = F.start('nimits'); go(F, 3); Carrier.key(F); const v = F.active, K = F.catapult; go(F, 1); v.throttle = 1; Flight.launchCatapult.call(F); go(F, 8);
+    let W = 0; performance.now = () => W;
+    try {
+      if (room) F.mp = { solo: false }; F.onDestroyed = () => { F.ended = true; }; // (the end's own path a room's: MP, which this harness hasn't)
+      Ship.doom(C, F, 'sunk', null); go(F, 1);
+      const on = F.carrierDown === C && F.active === v;
+      W += (CARRIER.KEPT - 1) * 1000; go(F, 0.5); const still = F.carrierDown === C && F.active === v;
+      W += 2000; go(F, 0.5);
+      out[room ? 'room' : 'solo'] = { on, still, t: +(F.time).toFixed(1), over: !!F.ended && F.active === C };
+    } finally { performance.now = now0; F.mp = null; }
+  }
+  return out; })()`);
+t(`[review] in a room her LAST FLIGHT ends once CARRIER.KEPT (${RB('CARRIER.KEPT')} s) of the wall clock have gone, however few of the sim's 60 s ran (the host's window for a kept plane: never a landing it would refuse); alone it goes on`,
+  dk5.room.on && dk5.room.still && dk5.room.over && dk5.solo.on && dk5.solo.still && !dk5.solo.over && RB('CARRIER.KEPT') > RB('CARRIER.LAST') * 3, dk5);
 const dk7 = RB(`(() => { const F = world(), C = F.start('nimits'); go(F, 3); C.sas = 'manual'; Carrier.key(F); const v = F.active; go(F, 1); v.throttle = 1; Flight.launchCatapult.call(F); go(F, 6);
   const save = JSON.parse(JSON.stringify(Flight.serialize.call(F))); return [save.vessels[0].sas, C.sas]; })()`);
 t('[review] a save while her plane flies keeps her own helm mode (hand steering), not the HOLD her flying forced', dk7[0] === 'manual' && dk7[1] === 'hold', dk7);
@@ -460,6 +478,31 @@ t(`...her wires broken under a CAP jet rolling out: that jet alone struck below,
   aw.wire.hit && !aw.wire.orphan && !aw.wire.said && aw.wire.ops.length >= 2 && aw.wire.all === aw.wire.ab0, aw.wire);
 t(`...her strike's Hangar Deck broken: its two Strikers struck below into the other deck only as its own CAP still up leaves room (${aw.over.b0} of its ${aw.over.n} in all)`,
   aw.over.cap === 2 && aw.over.stk === 2 && aw.over.b0 <= aw.over.n, aw.over);
+
+// [rest] her deck's life (Carrier.deckLife, what render3d draws): the wire a plane caught pulled out to its hook and paying
+// out along the roll-out, let go once it stops; the catapult crew's signals; the AI's recoveries pull a wire too
+const dl = RB(`(() => { const F = world(), C = F.start('nimits'); go(F, 5); steam(C, 15); go(F, 3);
+  const v = approach(F, C, 'fs35c', 60, 3.5, 70, 1, true); F.active = v; const out = { H: [], after: null, crew: '', hookOk: true };
+  go(F, 14, (F, f) => { const L = Carrier.deckLife(F, C), p = L.pulls[0];
+    if (p) { out.n = p.n; out.trapN = v.trap && v.trap.n; const L0 = Ship.localOf(C, p.H, v3()); out.H.push(+(p.H.x - (p.w.x + cvWires(p.w.def)[p.n - 1] * (p.w.flip ? -1 : 1))).toFixed(1)); if (!(Number.isFinite(p.H.y) && Math.abs(p.H.z - partZ(p.w)) < 12)) out.hookOk = false; out.crew = L.crew.map((m) => m.col).join(','); }
+    if (v.trap && v.trap.u === 0) v.throttle = 0; if (!v.trap && out.H.length && out.after == null) out.after = L.pulls.length; });
+  const L = Carrier.deckLife(F, C); out.parked = L.crew.filter((m) => m.col === 'brown').length; out.lashed = !!v.lash; out.pulls = L.pulls.length;
+  return out; })()`);
+const dlMax = Math.max(...dl.H), dlRise = dl.H.every((h, i) => !i || h >= dl.H[i - 1] - 0.05);
+t(`a trap pulls the wire it caught out to the hook (WIRE ${dl.n}, the trap's own), paying out ${dlMax.toFixed(0)} m along her deck as the plane rolls (never back), let go once the plane stops and is lashed (${dl.pulls} pulled after); her landing crew (LSOs in white, wire crew in green) out meanwhile, a plane captain by the parked plane after`,
+  dl.n === dl.trapN && dl.H.length > 20 && dlMax > 40 && dlMax < 110 && dlRise && dl.hookOk && dl.after === 0 && dl.pulls === 0 && dl.lashed && /white/.test(dl.crew) && /green/.test(dl.crew) && dl.parked >= 1, dl);
+const dc = RB(`(() => { const F = world(), C = F.start('nimits'); go(F, 3); const out = {}, crew = () => Carrier.deckLife(F, C).crew.map((m) => m.col + ':' + m.pose);
+  Carrier.key(F); const a = F.active; go(F, 1); out.hold = crew(); a.throttle = 1; go(F, 0.2); out.full = crew(); Flight.launchCatapult.call(F); go(F, 0.5); out.shot = crew(); go(F, 6); out.gone = crew();
+  const A = world(), S = A.start('arley'); go(A, 1); out.arley = JSON.stringify(Carrier.deckLife(A, S));
+  return out; })()`);
+t(`the catapult's crew: the shooter in yellow tensioning the plane on her catapult, then the launch signal at full power and as it goes; the hook-up men in green crouched at the bar, stood clear once it is shot; one brown plane captain (${dc.hold.length}, ${dc.full.length}, ${dc.shot.length} figures); an old ship has no deck life at all (${dc.arley})`,
+  dc.hold[0] === 'yellow:tension' && dc.full[0] === 'yellow:launch' && dc.shot[0] === 'yellow:launch' && dc.hold.filter((c) => c === 'green:crouch').length >= 2 && dc.shot.slice(1, 3).every((c) => c === 'green:stand')
+  && dc.hold.filter((c) => c.startsWith('brown')).length === 1 && !dc.gone.includes('yellow:launch') && dc.arley === '{"pulls":[],"crew":[]}', dc);
+const dai = RB(`(() => { Math.random = mulberry32(31); const [F, C] = cvWorld(); Carrier.order(F, C, 'cap'); go(F, 60);
+  const j = upOf3(C).find((a) => a.ai.role === 'cap'); j.ai.op = 'rtb'; let deck = 0, pulled = 0;
+  go(F, 300, () => { if (j.ai.op === 'deck' && j.ai.rail) { deck++; if (Carrier.deckLife(F, C).pulls.length) pulled++; } else if (deck) return false; });
+  return { deck, pulled }; })()`);
+t(`her own air wing's recoveries pull a wire too (pulled ${dai.pulled} of the ${dai.deck} frames a CAP jet rolled out on her wires, to its stop)`, dai.deck > 30 && dai.pulled === dai.deck, dai);
 
 RB(`var CVC = 0; for (const k of Object.keys(Carrier)) if (typeof Carrier[k] === 'function') { const f = Carrier[k]; Carrier[k] = function (...a) { CVC++; return f.apply(this, a); }; }`);
 const gate = (c) => G.run(c, `(() => { Math.random = mulberry32(77); const F = world(), C = F.start('arley'); let cv = 0; if (typeof CVC !== 'undefined') CVC = 0; go(F, 3); steam(C, 20); C.ctl.h = 1; go(F, 20, () => { if (Combat.S.cv) cv++; });

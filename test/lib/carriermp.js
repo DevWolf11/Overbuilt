@@ -8,6 +8,12 @@
 //    client seeing her AI jets launched and flying where they fly on the host's screen; the client's hit on one landing on
 //    the host's real jet; the jet shot down there going down here with nothing booked; the host's own plane off her deck
 //    (U) seen leaving it; the AI aircraft turned off by the host mid-sandbox: hers stood down.
+// 3. [rest] a LAST FLIGHT's plane kept in a room: (a) the host's book-keeping in a naval battle (a peer's `spawn` marked
+//    kept after their carrier's down: flying and alive again, no sortie or lineup slot spent, its own tickets when it
+//    goes down; kept refused late, from a ship with no Hangar Deck, for a plane too big for hers, while flying); (b) two
+//    players: the host's carrier sunk under her plane, the plane down safe elsewhere becomes the host's main craft on both
+//    screens (despawn c 1, spawn kept with no c; the client's ghost of her gone under, the plane their main ghost) and its
+//    loss is booked as any craft's (a down with no c, a death).
 module.exports = async function carrierRooms(G, ROOM, t) {
   const CV = `
     Math.random = mulberry32(5150); Ship.seed(2027);
@@ -194,5 +200,94 @@ module.exports = async function carrierRooms(G, ROOM, t) {
     const errs = [A(`JSON.stringify((Flight.log || []).filter((m) => /Error|undefined/.test(m)))`), B(`JSON.stringify((Flight.log || []).filter((m) => /Error|undefined/.test(m)))`)];
     t('...and nothing in either game\'s log reads as an error', errs.every((e) => e === '[]'), errs);
     log.length = 0;
+  }
+  // ================================================================ 3a. [rest] a kept plane's book-keeping (the host, a naval battle)
+  {
+    const Q = G.load({ mp: true, combat: true, earth: false }), X = (c) => G.run(Q, c);
+    X(ROOM); await X(`MP.host('pvp', 'local', { game: 'naval' })`); X(CV);
+    X(`MP.addPlayer(2, 'Bea'); MP.setSetting('test', false); __design = { name: 'Arley', kind: 'ship', parts: templateRows(TEMPLATES.arley) }; MP.startMatch(); flush(); __T += 200000; MP.tick(); flush();
+      var bea = MP.player(2), team = bea.team, jet = renum(rowsOf('fs35c'), 5000), tk = () => MP.state.obj.tk[team];
+      emit({ t: 'spawn', f: 2, name: 'Nimits', kind: 'ship', parts: rowsOf('nimits') }); var sFly = bea.flying;
+      __T += 1000; emit({ t: 'spawn', f: 2, name: 'FS-35C', kind: 'plane', parts: jet, c: 1 }); // (her plane off her deck: her extra)
+      var t0 = tk(); __T += 1000; emit({ t: 'down', f: 2, by: 0, P: [0, 0, 0] }); var shipPaid = t0 - tk(), d1 = bea.deaths;
+      bea.sorties = 5; var slots0 = bea.slots || 0; bea.alive = false;
+      __T += 200000; emit({ t: 'despawn', f: 2, c: 1 }); emit({ t: 'spawn', f: 2, name: 'FS-35C', kind: 'plane', parts: jet, kept: 1 }); // (200 s on the host's clock: a slow phone's 60 sim s, or the app put away a while: review kept-2)
+      var kept = { flying: bea.flying, alive: bea.alive, sorties: bea.sorties, slots: (bea.slots || 0) === slots0, kind: MP.battleKind.get(2), ghost: MP.peers.get(2).design && MP.peers.get(2).design.kind };
+      var t1 = tk(); emit({ t: 'down', f: 2, by: 0, P: [0, 0, 0] }); var jetPaid = t1 - tk(), d2 = bea.deaths, cost = designCost(partsFromDesign(templateRows(TEMPLATES.fs35c)));`);
+    const k = JSON.parse(X(`JSON.stringify({ phase: MP.phase, sFly, shipPaid, d1, kept, jetPaid, d2, cost, want: GroundMode.death({ tk: [1e6, 1e6] }, 0, cost, true) })`));
+    t(`a kept plane in a naval battle (host): her Nimits down costs ${k.shipPaid} tickets; her FS-35C, up off her before she went down, spawned kept 200 s of the host's clock later (within CARRIER.KEPT + 15) flies (alive again, no sortie (${k.kept.sorties} of 5) or lineup slot spent) and its own down costs ${k.jetPaid} tickets (an aircraft's: 1.5 × (30 + $${k.cost} / 2,500)), a death each`,
+      k.phase === 'battle' && k.sFly && k.shipPaid > 0 && k.d1 === 1 && k.kept.flying && k.kept.alive && k.kept.sorties === 5 && k.kept.slots && k.kept.kind === 'plane' && k.kept.ghost === 'plane' && k.jetPaid > 0 && k.jetPaid !== k.shipPaid && k.d2 === 2, k);
+    // forged or late: refused as kept (keptOk), priced as any spawn
+    X(`emit({ t: 'spawn', f: 2, name: 'Nimits', kind: 'ship', parts: rowsOf('nimits') }); __T += 1000; emit({ t: 'spawn', f: 2, name: 'FS-35C', kind: 'plane', parts: jet, c: 2 }); __T += 1000; emit({ t: 'down', f: 2, by: 0, P: [0, 0, 0] });
+      var ok = MP.keptOk(2, ['hangarDeck'], mpSpawnRows(jet, 600), 'plane'), big = MP.keptOk(2, ['hangarDeck'], mpSpawnRows(renum(rowsOf('jumbo'), 7000), 600), 'plane'), none = MP.keptOk(2, [], mpSpawnRows(jet, 600), 'plane'), asShip = MP.keptOk(2, ['hangarDeck'], mpSpawnRows(jet, 600), 'ship');
+      var spent = MP.keptOk(2, ['hangarDeck'], mpSpawnRows(jet, 600), 'plane'); // (ok spent her plane's record: believed once)
+      __T += 1000; emit({ t: 'spawn', f: 2, name: 'FS-35C', kind: 'plane', parts: jet, c: 3 });
+      __T += (CARRIER.KEPT + 16) * 1000; var late = MP.keptOk(2, ['hangarDeck'], mpSpawnRows(jet, 600), 'plane');
+      bea.sorties = 5; emit({ t: 'spawn', f: 2, name: 'FS-35C', kind: 'plane', parts: jet, kept: 1 }); var lateSpent = bea.sorties, fly = MP.keptOk(2, ['hangarDeck'], mpSpawnRows(jet, 600), 'plane');
+      emit({ t: 'down', f: 2, by: 0, P: [0, 0, 0] }); emit({ t: 'spawn', f: 2, name: 'Arley', kind: 'ship', parts: rowsOf('arley') }); emit({ t: 'down', f: 2, by: 0, P: [0, 0, 0] }); bea.sorties = 5;
+      emit({ t: 'spawn', f: 2, name: 'FS-35C', kind: 'plane', parts: jet, kept: 1 }); var fromArley = bea.sorties;`);
+    const f = JSON.parse(X(`JSON.stringify({ ok, big, none, asShip, spent, late, lateSpent, fly, fromArley })`));
+    t('...kept is believed only within CARRIER.KEPT (+15 s) of her down on the host\'s clock, once, for a plane that fits her Hangar Deck, from a player not flying: late, a second time, too big, no hangar, a ship or a destroyer\'s "plane" are priced as any spawn (a sortie spent)',
+      f.ok && !f.spent && !f.big && !f.none && !f.asShip && !f.late && f.lateSpent === 4 && !f.fly && f.fromArley === 4, f);
+    // (review kept-2) kept only for the very aircraft of hers that was up when she went down: none up, it lost (a down
+    // with c), it put away before her down, a new one launched after it, or a bigger craft than it: priced as any spawn
+    const fresh = (pre, post) => X(`(() => { emit({ t: 'down', f: 2, by: 0, P: [0, 0, 0] }); emit({ t: 'spawn', f: 2, name: 'Nimits', kind: 'ship', parts: rowsOf('nimits') }); __T += 1000; ${pre}; __T += 1000; emit({ t: 'down', f: 2, by: 0, P: [0, 0, 0] }); __T += 5000; ${post};
+      bea.sorties = 5; emit({ t: 'despawn', f: 2, c: 1 }); emit({ t: 'spawn', f: 2, name: 'FS-35C', kind: 'plane', parts: jet, kept: 1 }); return bea.sorties; })()`);
+    const up = `emit({ t: 'spawn', f: 2, name: 'FS-35C', kind: 'plane', parts: jet, c: 1 })`;
+    const g = { honest: fresh(up, ''), noneUp: fresh('', ''), lost: fresh(up, `emit({ t: 'down', f: 2, c: 1, by: 0, P: [0, 0, 0] })`), putAway: fresh(`${up}; __T += 500; emit({ t: 'despawn', f: 2, c: 1 })`, ''),
+      afterDown: fresh('', up), silent: fresh(up, `__T += 20000; MP.peers.get(2).x.clear()`), bigger: fresh(`emit({ t: 'spawn', f: 2, name: 'Bird', kind: 'plane', parts: renum(rowsOf('mustang'), 9000), c: 1 })`, '') };
+    t('...and only for her aircraft that was up when she went down: honest (and after its ghost went silent) kept; none up, it lost, put away before her down, launched after it or a bigger craft than it was are priced as any spawn',
+      g.honest === 5 && g.silent === 5 && g.noneUp === 4 && g.lost === 4 && g.putAway === 4 && g.afterDown === 4 && g.bigger === 4, g);
+  }
+
+  // ================================================================ 3b. [rest] two players: the host's carrier sunk, her plane kept
+  {
+    const mk = async (host) => {
+      const Q = G.load({ mp: true, combat: true, earth: false }), X = (c) => G.run(Q, c);
+      X(ROOM); X(`Net.send = function (m, to) { m.f = Net.me; (this.out = this.out || []).push([JSON.parse(JSON.stringify(m)), to]); };`); X(CV);
+      if (host) await X(`MP.host('sandbox', 'local')`);
+      else X(`Net.isHost = false; Net.me = 2; MP.begin();`);
+      return X;
+    };
+    const A = await mk(true), B = await mk(false);
+    const pump = () => {
+      for (let k = 0; k < 4; k++) {
+        const a = JSON.parse(A(`(() => { const o = Net.out || []; Net.out = []; return JSON.stringify(o); })()`));
+        const b = JSON.parse(B(`(() => { const o = Net.out || []; Net.out = []; return JSON.stringify(o); })()`));
+        if (!a.length && !b.length) return;
+        for (const [m, to] of a) if (to == null || to === 2) { m.f = 1; B(`emit(${JSON.stringify(m)})`); }
+        for (const [m, to] of b) if (to == null || to === 1) { m.f = 2; A(`emit(${JSON.stringify(m)})`); }
+      }
+    };
+    const go = (s) => { for (let i = 0, n = Math.round(s * 60); i < n; i++) { A('frame()'); B('frame()'); pump(); if (i % 30 === 0) { A('flush()'); B('flush()'); } } };
+    A(`var __log = []; var __s0 = Net.send; Net.send = function (m, to) { __s0.call(this, m, to); if (m.t !== 's' && m.t !== 'pv' && m.t !== 'hp') { const o = JSON.parse(JSON.stringify(m)); delete o.f; if (o.parts) o.parts = o.parts.length; __log.push(o); } };`);
+    A(`emit({ t: 'join', pid: 2, name: 'Bea' }); flush();`); pump();
+    A(`__design = { name: 'Nimits', kind: 'ship', parts: templateRows(TEMPLATES.nimits), air: TEMPLATES.nimits.air }; MP.startFlight(false); flush(); var C = Flight.active;`);
+    B(`__design = { name: 'Bird', kind: 'plane', parts: templateRows(TEMPLATES.mustang) }; MP.startFlight(false); flush();`);
+    pump(); go(2);
+    A(`Carrier.key(Flight); var a = Flight.active;`); go(1); A(`a.throttle = 1; Flight.catapult.state = 'shot'; Carrier.fired(Flight, Flight.catapult);`); go(0.5);
+    // (this harness has no catapult stroke, Flight.catapultStep: off her deck by hand, 3 km ahead of her and 300 m up)
+    A(`Flight.catapult.state = 'done'; (() => { const f = C.axis(C.sh.ax.x, C.sh.ax.y, 0); a.x = C.x + f.x * 3000; a.y = C.y + f.y * 3000; a.z = C.z + f.z * 3000; up(a, 300); a.vx = C.vx + f.x * 90; a.vy = C.vy + f.y * 90; a.vz = C.vz + f.z * 90; a.landed = false; a.q = C.q; })();`); go(3);
+    A(`var n0 = __log.length, me = MP.player(1), d0 = me.deaths; Ship.doom(C, Flight, 'sunk', null);`); go(1);
+    const lf = JSON.parse(A(`JSON.stringify({ down: Flight.carrierDown === C, active: Flight.active === a, craft: a.craft, flying: me.flying, deaths: me.deaths - d0, msgs: __log.slice(n0).map((m) => m.t + (m.c != null ? ':' + m.c : '') + (m.sea ? ':sea' : '')) })`));
+    // down safe 3 km off her (stopped on the ground, as safe() reads it)
+    A(`var n1 = __log.length; a.landed = true; a.vx = a.vy = a.vz = 0; a.av = v3(); Carrier.frame(Flight, 0);`);
+    const kp = JSON.parse(A(`JSON.stringify({ carrier: !!a.carrier, cd: !!Flight.carrierDown, craft: a.craft || 0, extra: MP.extra.size, main: MP.main() === a, mainDown: MP.mainDown, flying: me.flying, msgs: __log.slice(n1).map((m) => [m.t, m.c, m.kept, m.kind, Object.keys(m).join()]), safe: (Flight.log || []).some((x) => /Down safe/.test(x)), her: { dead: !!C.dead, listed: Flight.vessels.includes(C), wreck: MP.wrecks.some((w) => w.v === C), sea: !!C.sea } })`));
+    A(`a.landed = false;`); go(2);
+    const bv = JSON.parse(B(`JSON.stringify((() => { const P = MP.peers.get(1), g = P.ghost; return { kind: g && g.kind, name: g && g.name, x: P.x ? [...P.x.keys()] : [], sink: !!P.sink, ok: !!g && Math.hypot(g.x - 0, 0) >= 0 }; })())`));
+    // its loss: a down with no c, booked as any craft's
+    A(`var n2 = __log.length; Flight.onDestroyed();`); go(1);
+    const ls = JSON.parse(A(`JSON.stringify({ msgs: __log.slice(n2).filter((m) => m.t === 'down').map((m) => Object.keys(m).join()), deaths: me.deaths - d0, flying: me.flying })`));
+    t(`a kept plane in a room (two players, sandbox): the host's Nimits sunk under her FS-35C (${lf.msgs.join(', ')}): its LAST FLIGHT, the plane still her extra c ${lf.craft}, her down booked (a death)`,
+      lf.down && lf.active && lf.craft === 1 && lf.msgs.includes('down:sea') && !lf.flying && lf.deaths === 1, lf);
+    t(`...down safe 3 km off her: "Down safe", the plane is the host's main craft (despawn c 1, then spawn kept: ${JSON.stringify(kp.msgs.map((m) => m[4]))}), flying again in the room`,
+      kp.safe && !kp.carrier && !kp.cd && !kp.craft && kp.extra === 0 && kp.main && !kp.mainDown && kp.flying && kp.msgs.length >= 2 && kp.msgs[0][0] === 'despawn' && kp.msgs[0][1] === 1 && kp.msgs.some((m) => m[0] === 'spawn' && m[2] === 1 && m[1] == null && m[3] === 'plane' && m[4] === 't,name,kind,parts,kept'), kp);
+    t('...(review kept-3) on the host\'s own screen she goes under too, as on the client\'s (no wreck of hers there for nobody else: not listed, not a room wreck)', kp.her.dead && !kp.her.listed && !kp.her.wreck, kp.her);
+    // her last snapshot already said wreck (sk 2: a wreck on every screen): a room's wreck here too, as at a respawn
+    const wk = JSON.parse(A(`JSON.stringify((() => { const g = MP.vesselOf(rowsOf('arley'), 'ship', Net.me); if (!g) return null; g.x = a.x; g.y = a.y; g.z = a.z; Flight.vessels.push(g); MP.seaSink = { v: g, t: 0, done: true, kept: false }; MP.keptShip(); MP.seaSink = null;
+      return { wreck: MP.wrecks.some((w) => w.v === g), dead: !!g.dead, again: (MP.seaSink = { v: g, t: 0, done: true, kept: true }, MP.keptShip(), MP.wrecks.filter((w) => w.v === g).length) }; })())`));
+    t('...and kept after her last snapshot said wreck: a room\'s wreck on the owner\'s screen as on everyone else\'s, once', !!wk && wk.wreck && !wk.dead && wk.again === 1, wk);
+    t(`...the client: her ghost gone under, the host's main ghost now the plane ("${bv.name}", ${bv.kind}), no second craft of theirs left`, bv.kind === 'plane' && !bv.sink && bv.x.length === 0, bv);
+    t('...its loss later: one down with no c (a main craft\'s), a second death booked, not flying', ls.msgs.length === 1 && !/,c$/.test(ls.msgs[0]) && ls.deaths === 2 && !ls.flying, ls);
   }
 };
