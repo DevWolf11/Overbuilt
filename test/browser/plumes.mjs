@@ -52,7 +52,7 @@ const lit = (A, A2, B) => page.evaluate(async ([a, a2, bb]) => {
   return { n, noise };
 }, [A, A2, B].map((x) => x.toString('base64')));
 let order = null;
-const MURK_MAX = 5, FRONT_MIN = 380;
+const MURK_MAX = 5, FRONT_MIN = 380, EDGE_K = 0.75, GRAZE_BODY = 0.6;
 for (const key of (process.env.ALL ? ['viper', ...LOOKALIKES] : JETS).filter((k) => !ONLY || ONLY.includes(k))) for (const [where, place, VIEWS] of PLACES) {
   await page.evaluate(([key, place]) => {
     App.toBuild(); Builder.loadTemplate(key); store.set('rss.flight', null);
@@ -115,7 +115,41 @@ for (const key of (process.env.ALL ? ['viper', ...LOOKALIKES] : JETS).filter((k)
     return null;
   });
   ok('a cumulus cloud with clear air before and after it is found', !!stage);
-  const views = [['murk', 200], ['murk', 350], ...(stage ? [['front', stage.front], ['behind', stage.behind], ['front', stage.front], ['behind', stage.behind]] : [])];
+  // and two places where the jet is in plain view though a cloud is near the sight line (the second review: the flame
+  // went under the clouds and a cloud behind the jet hid it): 'edge', our eye just inside a cloud's edge (the murk at a
+  // few per cent) and the bandit 420 m out in clear air; 'graze', the sight line across the top of a cumulus's
+  // fly-through ellipsoid (0.8 of its height up, its least depth 0.6-0.95 of the way out), over the puffs' domes. Each
+  // with 'clear', the same two jets as far apart, 3 km higher (no cloud near): what the flame and the body light there
+  const more = await page.evaluate(() => {
+    const F = Flight, pl = F.active, vs = Render3D._t.cloudVols(pl.body, F.time);
+    const up = (C) => { const l = Math.hypot(C.x, C.y); return { x: C.x / l, y: C.y / l, z: 0 }; };
+    const m = (p, C) => ((p.x - C.x) / C.r) ** 2 + ((p.z - C.z) / C.r) ** 2 + ((Math.hypot(p.x, p.y) - Math.hypot(C.x, C.y)) / C.h) ** 2;
+    const minOn = (a, b, C, n = 60) => { let r = 9; for (let k = 0; k <= n; k++) { const t = k / n; r = Math.min(r, m({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t }, C)); } return r; };
+    const lift = (s) => { const u = up(s.pl), k = 3000, f = (p) => ({ x: p.x + u.x * k, y: p.y + u.y * k, z: p.z }); return { pl: f(s.pl), bd: f(s.bd) }; };
+    const near = vs.map((C) => ({ C, d: Math.hypot(C.x - pl.x, C.y - pl.y, C.z - pl.z) })).filter((o) => o.d < 8000).sort((a, b) => a.d - b.d).map((o) => o.C);
+    let edge = null, graze = null;
+    for (const D of near) for (let a = 0; a < 8; a++) {
+      const U = up(D), ex = { x: -U.y, y: U.x, z: 0 }, ang = (a / 8) * 2 * Math.PI, dir = { x: ex.x * Math.cos(ang), y: ex.y * Math.cos(ang), z: Math.sin(ang) };
+      const at = (P, k) => ({ x: P.x + dir.x * k, y: P.y + dir.y * k, z: P.z + dir.z * k });
+      // (a cloud deep behind the bandit, within 1.5 km, the line to it under that cloud's middle: a flame put under the
+      // clouds is lost against it)
+      const behind = (B, X) => vs.some((V) => V !== D && V !== X && m(B, V) > 1.2 && minOn(B, at(B, 1500), V, 150) < 0.35);
+      if (!edge) {
+        const P = at(D, D.r * Math.sqrt(0.94)), B = at(P, 420);
+        if (!vs.some((V) => V !== D && (m(P, V) < 1.3 || minOn(P, B, V) < 1.3)) && m(B, D) > 1.3 && behind(B)) edge = { pl: P, bd: B };
+      }
+      if (!graze) {
+        const P = { x: D.x + U.x * 0.8 * D.h, y: D.y + U.y * 0.8 * D.h, z: D.z }, E = at(P, -0.85 * D.r), B = at(P, 0.85 * D.r), mn = minOn(E, B, D);
+        if (mn > 0.6 && mn < 0.95 && !vs.some((V) => m(E, V) < 1.1 || m(B, V) < 1.15 || (V !== D && minOn(E, B, V) < 1.3)) && behind(B)) graze = { pl: E, bd: B, mn: +mn.toFixed(2) };
+      }
+      if (edge && graze) return { edge, graze, edgeUp: lift(edge), grazeUp: lift(graze) };
+    }
+    return { edge, graze, edgeUp: edge && lift(edge), grazeUp: graze && lift(graze) };
+  });
+  ok('a cloud edge to look out of and a cumulus top to look across are found', !!(more.edge && more.graze), JSON.stringify({ edge: !!more.edge, graze: more.graze && more.graze.mn }));
+  const views = [['murk', 200], ['murk', 350], ...(stage ? [['front', stage.front], ['behind', stage.behind], ['front', stage.front], ['behind', stage.behind]] : []),
+    ...(more.edge ? [['clear', more.edgeUp], ['edge', more.edge]] : []), ...(more.graze ? [['clear', more.grazeUp], ['graze', more.graze]] : [])];
+  let ref = null;
   const bandit = (on, what) => page.evaluate(([on, what]) => {
     const v = Flight._bandit, vm = Render3D.meshOf(v);
     if (what === 'flame') { for (const p of v.parts) { const rig = vm.items.get(p); if (rig && rig.plumes) for (const P of rig.plumes) for (const m of P.mats) m.visible = on; } } else vm.group.visible = on;
@@ -129,13 +163,20 @@ for (const key of (process.env.ALL ? ['viper', ...LOOKALIKES] : JETS).filter((k)
       let v = F._bandit;
       if (!v) { Settings.set('targets', 'hostile'); Combat.S.fighterT = 1e9; v = F._bandit = Combat.spawnFighter(F); v.ai.hold = true; }
       if (name === 'murk') { const n = pl.axis(0, 1, 0); F._pin = { P: { x: pl.x, y: pl.y, z: pl.z }, B: { x: pl.x + n.x * at, y: pl.y + n.y * at, z: pl.z + n.z * at } }; } else F._pin = { P: at.pl, B: at.bd };
+      if (name === 'edge' || name === 'graze' || name === 'clear') { // (our jet turned to look along the line to the bandit)
+        let dx = at.bd.x - at.pl.x, dy = at.bd.y - at.pl.y, dz = at.bd.z - at.pl.z; const dl = Math.hypot(dx, dy, dz); dx /= dl; dy /= dl; dz /= dl;
+        const n0 = pl.axis(0, 1, 0), c = n0.x * dx + n0.y * dy + n0.z * dz, ax = n0.y * dz - n0.z * dy, ay = n0.z * dx - n0.x * dz, az = n0.x * dy - n0.y * dx, sp = Math.hypot(pl.vx, pl.vy, pl.vz);
+        if (Math.hypot(ax, ay, az) > 1e-9) pl.q = qnorm(qmul(qaxis(ax, ay, az, Math.acos(Math.max(-1, Math.min(1, c)))), pl.q));
+        pl.vx = dx * sp; pl.vy = dy * sp; pl.vz = dz * sp; pl.av = { x: 0, y: 0, z: 0 };
+      }
+      F._pin.q = { ...pl.q };
       Object.assign(pl, F._pin.P); Object.assign(v, F._pin.B);
       v.q = { ...pl.q }; v.vx = pl.vx; v.vy = pl.vy; v.vz = pl.vz; v.av = { x: 0, y: 0, z: 0 }; v.throttle = 1;
       Render3D.resetCamera();
       if (name !== 'murk') { Render3D.orbitBy(0, -0.2 / 0.006); Render3D.setSight(true, 4); } else Render3D.setSight(false); // (along the nose, zoomed: a jet a kilometre off is a few pixels at 50°)
     }, [name, at]);
     await page.waitForFunction(() => Flight._bandit.parts.some((p) => p.ab > 0.9) && Render3D.meshOf(Flight._bandit), null, { timeout: 120000 }).catch(() => {});
-    await page.evaluate(() => { const F = Flight; Object.assign(F.active, F._pin.P); Object.assign(F._bandit, F._pin.B); }); // (back where staged)
+    await page.evaluate(() => { const F = Flight; Object.assign(F.active, F._pin.P); Object.assign(F._bandit, F._pin.B); F.active.q = { ...F._pin.q }; F._bandit.q = { ...F._pin.q }; }); // (back where staged)
     const t0 = await page.evaluate(() => Flight.time);
     await page.waitForFunction((t0) => Flight.time > t0 + 0.3, t0, { timeout: 120000 });
     await page.evaluate(() => Flight.setPaused(true));
@@ -148,15 +189,31 @@ for (const key of (process.env.ALL ? ['viper', ...LOOKALIKES] : JETS).filter((k)
     const A = await frame(), A2 = await frame();
     await bandit(false, 'flame'); const B = await frame(); await bandit(true, 'flame');
     await bandit(false, 'body'); const C = await frame(); await bandit(true, 'body');
-    const r = await lit(A, A2, B), body = await lit(B, B, C), info = await page.evaluate(() => {
+    let all = null; // (edge, graze: the flame as drawn were the craft in plain view, against the same picture: what the clouds would leave)
+    if (name === 'edge' || name === 'graze') {
+      await page.evaluate(() => { Render3D.bench.flameAll = true; });
+      const X = await frame(); await bandit(false, 'flame'); const Y = await frame(); await bandit(true, 'flame');
+      await page.evaluate(() => { Render3D.bench.flameAll = false; App.redraw(); });
+      all = await lit(X, X, Y); // (the flame flickers: every pixel it lights, unsteady or not, here and below)
+    }
+    const r = await lit(A, name === 'edge' || name === 'graze' ? A : A2, B), body = await lit(B, B, C), info = await page.evaluate(() => {
       const F = Flight, v = F._bandit, vm = Render3D.meshOf(v), o = [];
       for (const p of v.parts) { const rig = vm.items.get(p); if (rig && rig.plumes) for (const P of rig.plumes) P.g.traverse((m) => { if (m !== P.g && (m.isMesh || m.isSprite)) o.push(m.renderOrder); }); }
-      return { veil: !!Render3D._t.clouds().veil, d: Math.round(Math.hypot(v.x - F.active.x, v.y - F.active.y, v.z - F.active.z)), lo: Math.min(...o), hi: Math.max(...o) };
+      const cl = Render3D._t.clouds();
+      return { veil: !!cl.veil, murk: cl.veil ? +cl.veil.a.toFixed(3) : 0, vis: Render3D._t.flameVis ? +Render3D._t.flameVis(v, F.time).toFixed(2) : null, d: Math.round(Math.hypot(v.x - F.active.x, v.y - F.active.y, v.z - F.active.z)), lo: Math.min(...o), hi: Math.max(...o) };
     });
     if (SHOTS) { fs.writeFileSync(path.join(SHOTS, `plumes-bandit-${name}-${info.d}.png`), A); fs.writeFileSync(path.join(SHOTS, `plumes-bandit-${name}-${info.d}-off.png`), B); }
     if (name === 'murk') ok(`a bandit ${info.d} m ahead in the cloud (${info.veil ? 'the murk' : 'no murk!'}): its flame lights ${r.n} px (at most ${Math.max(MURK_MAX, body.n)}: ${MURK_MAX} or what its body lights, ${body.n}), drawn at ${info.lo}`, info.veil && r.n <= Math.max(MURK_MAX, body.n) && info.hi < 3.5);
     else if (i >= 4 && name === 'behind') ok(`a bandit ${info.d} m off behind a cloud, from clear air: its flame lights ${r.n} px (none; its body ${body.n}), drawn at ${info.lo} (before the puffs)`, !info.veil && r.n <= 1 && info.hi < 3);
-    else if (i >= 4) ok(`a bandit ${info.d} m off with a cloud behind it: its flame lights ${r.n} px (at least ${FRONT_MIN}), drawn at ${info.lo} (after the puffs)`, !info.veil && r.n >= FRONT_MIN && info.lo > 4);
+    else if (name === 'front' && i >= 4) ok(`a bandit ${info.d} m off with a cloud behind it: its flame lights ${r.n} px (at least ${FRONT_MIN}), drawn at ${info.lo} (after the puffs)`, !info.veil && r.n >= FRONT_MIN && info.lo > 4);
+    else if (name === 'clear') ref = { flame: r.n, body: body.n, veil: info.veil };
+    else if (name === 'edge') ok(`a bandit ${info.d} m off in clear air, a cloud behind it, seen from just inside a cloud's edge (the murk at ${info.murk}): its flame drawn at ${info.lo} (at least 4.5: after the murk and the puffs), dimmed to ${info.vis}, lights ${r.n} px (at least ${EDGE_K} of the ${all && all.n} it lights drawn as in plain view)`,
+      info.veil && info.murk < 0.3 && info.lo > 4 && !!all && r.n >= EDGE_K * all.n);
+    else if (name === 'graze') { // (in plain view: its body lights at least GRAZE_BODY of what it lights in clear air; else hidden or half hidden)
+      const shown = !!ref && body.n >= GRAZE_BODY * ref.body;
+      ok(`a bandit ${info.d} m off seen across the top of a cumulus's ellipsoid (least depth ${more.graze.mn}), a cloud behind it: its body lights ${body.n} px (${ref && ref.body} in clear air): ${shown ? `in plain view, so its flame (drawn at ${info.lo}, flameVis ${info.vis}) lights ${r.n} px, at least ${EDGE_K} of the ${all && all.n} it lights drawn as in plain view` : `hidden, so its flame lights ${r.n} px (at most ${MURK_MAX} or what its body does)`}`,
+        !!ref && !ref.veil && !info.veil && !!all && (shown ? info.lo > 4 && r.n >= EDGE_K * all.n : r.n <= Math.max(MURK_MAX, body.n)));
+    }
   }
   await page.evaluate(() => { Render3D.setSight(false); Flight.setPaused(false); for (const c of document.querySelectorAll('canvas')) c.style.visibility = ''; });
 }

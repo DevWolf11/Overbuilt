@@ -97,8 +97,9 @@ const Parts3D = (() => {
   const ZMIRROR = new Set(['tailRotor', 'drone', 'prop', 'wheel', 'gear', 'us5', 'awheel', 'droneMotor']); // (a drone's motors on the left turn the other way, as real ones do)
   const FLAT_DEPTH = PART_FLAT_DEPTH;
   // The flames' place in the transparent pass (makePlume): PLUME_ORDER where the craft shows, after the world's see-through
-  // sheets; PLUME_HID where a cloud hides it, before the puffs and the murk, which then cover the flame as they cover its
-  // body (render3d flameHid picks one per vessel a frame: VesselMesh.flameOrder)
+  // sheets (dimmed as its body is, where a thin murk or a cloud's thin edge veils it); PLUME_HID where a cloud hides it,
+  // before the puffs and the murk, which then cover the flame as they cover its body (render3d flameVis says how much of
+  // the craft shows, per vessel a frame: VesselMesh.flameOrder)
   const PLUME_ORDER = 4.5, PLUME_HID = 2.9;
   const PLUMES = {
     kero: [[255, 214, 140], [255, 140, 40], [255, 70, 20]],
@@ -7488,11 +7489,19 @@ void main() {
       this.bakeAt = null;
     }
 
-    // Where this frame's flames go in the transparent pass: after the world's sheets (shown), or before the clouds' puffs
-    // and the murk when render3d finds a cloud between the eye and the craft (hid: flameHid). Only on a change
-    flameOrder(hid) {
-      const o = hid ? PLUME_HID : PLUME_ORDER;
-      for (let i = 0; i < this.lit.length; i++) { const P = this.lit[i]; if (P.ord !== o) { P.ord = o; for (const m of P.objs) m.renderOrder = o; } }
+    // Where this frame's flames go in the transparent pass, by how much of the craft the clouds let the eye see (vis,
+    // render3d flameVis): under hid, before the clouds' puffs and the murk, which cover them as they cover the craft;
+    // else after the world's sheets, their light times vis (an additive flame dims as the body behind a thin murk or a
+    // cloud's thin edge does). Called after sync, which sets the cones' and the glow's strength afresh each frame; the
+    // shock diamonds' (fixed) only when it changes. At vis 1 nothing is touched but the order, and that only on a change
+    flameOrder(vis, hid) {
+      const o = vis < hid ? PLUME_HID : PLUME_ORDER, k = vis < hid ? 1 : vis;
+      for (let i = 0; i < this.lit.length; i++) {
+        const P = this.lit[i];
+        if (P.ord !== o) { P.ord = o; for (const m of P.objs) m.renderOrder = o; }
+        if (k < 1) { P.outer.uK.value *= k; P.core.uK.value *= k; P.glow.material.opacity *= k; }
+        if ((P.dk || 1) !== k) { P.dk = k; for (let j = 0; j < P.dia.length; j++) P.dia[j].material.opacity = (0.55 - 0.11 * j) * k; }
+      }
     }
 
     sync(v, o) {
