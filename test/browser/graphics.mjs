@@ -48,6 +48,9 @@
 //     Sun the Sun, their light the ground's, their sky light the sky light's; warmer and dimmer at dusk; no pop: a field
 //     laid out 1.4 km off draws the same puffs as opaque; flying through one, a veil in the murk's colour over the whole
 //     view, the haze no thicker (the ground under a cloud's edge isn't greyed out)
+// 15. no black line up the sky opposite the Sun (due east or west at the Faroes): with a GPU's rounding and pow() of a
+//     negative a NaN emulated (SwiftShader has neither), the sky over a Falcon 500 m up at noon, aimed there at
+//     1920×1080, has no black pixel; with the old unclamped azimuth cosine put back, the line is there
 // The console stays clean through flight, hangar and globe.
 //   node test/browser/graphics.mjs       (SHOTS=<dir> saves screenshots there: graphics-*.png)
 import fs from 'node:fs';
@@ -762,6 +765,69 @@ for (const [w, h, dpr, tag] of [[390, 844, 2, 'phone'], [1280, 720, 1, 'desktop'
   ok(`${tag}: and with both out of sight the picture is the one without them, to the byte (shadows didn't swing)`, s6.same, s6);
   await pt.close();
   await ctx.close();
+}
+// ---- 15. no black line up the sky opposite the Sun. The Faroes lie on the game's equator and the Sun moves in its
+// plane, so the azimuth opposite the Sun is due east or west there, down the runway (towards Shetland in the
+// afternoon). There SKY_FS's azimuth cosine is exactly -1; a real GPU's divide and square root round it below -1, and
+// pow() of the azimuth then is a NaN: a 1-2 px black line from the horizon to the zenith, on a 4K screen nearly every
+// time. SwiftShader rounds exactly and its pow() ignores the sign, so the page here does what a GPU does: the cosine
+// taken 1e-7 lower and pow() of a negative a NaN (HLSL's). The sky must have no black pixel; and the same page with the
+// old unclamped line put back draws the line (so the check can see it).
+{
+  const COS = 'dot(hd, hs) / max(length(hd) * length(hs), 1e-4)', FIXED = `clamp(${COS}, -1.0, 1.0)`, POW = 'uSunsetK * pow(az, 2.5)';
+  const run = async (old) => {
+    const ctx = await b.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
+    const page = await ctx.newPage();
+    watch(page, errs, `sky${old ? ' (old)' : ''} `);
+    let found = null;
+    await page.route('**/js/render3d.js', async (route) => {
+      const r = await route.fetch();
+      let s = await r.text();
+      found = { fixed: s.includes(FIXED), pow: s.includes(POW) };
+      if (old) s = s.replace(FIXED, COS);
+      s = s.replace(COS, `(${COS} - 1e-7)`).replace(POW, 'uSunsetK * (az < 0.0 ? intBitsToFloat(0x7fc00000) : pow(az, 2.5))');
+      route.fulfill({ response: r, body: s });
+    });
+    await openGame(page, srv.url, { quality: 'low', fps: 0 });
+    await page.waitForFunction(mapIn, null, { timeout: 300000, polling: 250 });
+    const res = await page.evaluate(async (T_NOON) => {
+      window.requestAnimationFrame = () => 0; // (only the check draws from here on)
+      if (Render3D.bench) Render3D.bench.pin = true;
+      store.set('rss.flight', null);
+      const T = TEMPLATES.falcon;
+      App.showScene('flight');
+      Flight.start({ name: T.name, kind: T.kind, parts: templateRows(T) }, { place: { e: 0, z: 0, yaw: 0, air: { alt: 500, speed: 150 } } });
+      Flight.paused = true; Flight.time = T_NOON;
+      Render3D.setVisible(true); Render3D.resize(innerWidth, innerHeight, devicePixelRatio);
+      const frame = (dt) => { Flight.updateCamera(); Render3D.renderFlight(Flight, dt, true); };
+      Render3D.skipDraw = true;
+      for (let n = 0, q = 0; n < 3000; n++) { frame(1 / 60); q = Render3D.bench.busy() ? 0 : q + 1; if (n > 60 && q > 30) break; if ((n & 63) === 63) await new Promise((r) => setTimeout(r, 0)); }
+      // the camera's heading off the azimuth opposite the Sun, about the local up (rad)
+      const off = () => {
+        const v = Flight.active, r = Math.hypot(v.x, v.y, v.z), u = { x: v.x / r, y: v.y / r, z: v.z / r }, A = Flight.camAbs, C = Render3D.gfx().camAt, bp = bodyPos(v.body, Flight.time);
+        const hor = (p) => { const k = p.x * u.x + p.y * u.y + p.z * u.z; return { x: p.x - u.x * k, y: p.y - u.y * k, z: p.z - u.z * k }; };
+        const f = hor({ x: A.x - C.x, y: A.y - C.y, z: A.z - C.z }), h = hor({ x: bp.x + v.x, y: bp.y + v.y, z: 0 });
+        return Math.atan2((f.y * h.z - f.z * h.y) * u.x + (f.z * h.x - f.x * h.z) * u.y + (f.x * h.y - f.y * h.x) * u.z, f.x * h.x + f.y * h.y + f.z * h.z);
+      };
+      Render3D.orbitBy(0, -0.4 / 0.006); // (the camera under the craft, looking up the sky)
+      let o = off(), k = 1;
+      for (let i = 0; i < 10 && Math.abs(o) > 1e-6; i++) { Render3D.orbitBy((o * k) / 0.006, 0); for (let j = 0; j < 4; j++) frame(1); const o2 = off(); if (Math.abs(o2) > Math.abs(o)) k = -k; o = o2; }
+      Render3D.skipDraw = false;
+      frame(1);
+      const gl = document.getElementById('view3d').getContext('webgl2'), w = gl.drawingBufferWidth, hh = gl.drawingBufferHeight, buf = new Uint8Array(w * hh * 4);
+      gl.readPixels(0, 0, w, hh, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+      // black pixels in the top 40% of the picture (the sky over the craft), within 8 px of the middle column
+      let black = 0, sky = 0;
+      for (let y = Math.round(hh * 0.6); y < hh; y++) for (let x = (w >> 1) - 8; x < (w >> 1) + 8; x++) { const i = (y * w + x) * 4; if (buf[i] + buf[i + 1] + buf[i + 2] < 30) black++; else if (buf[i + 2] > buf[i] + 8) sky++; }
+      return { off: o, black, sky, w, h: hh };
+    }, T_NOON);
+    await ctx.close();
+    return { ...res, found };
+  };
+  const s15 = await run(false), s15o = await run(true);
+  ok('the sky shader\'s azimuth cosine is clamped (SKY_FS), and the GPU emulation finds its anchors', s15.found && s15.found.fixed && s15.found.pow, s15.found);
+  ok(`aimed opposite the Sun at noon over the Faroes (off ${s15.off.toExponential(1)} rad), a GPU's rounding draws no black line up the sky (${s15.black} black px)`, Math.abs(s15.off) < 1e-5 && s15.black === 0 && s15.sky > 1000, s15);
+  ok(`the old unclamped cosine there draws the line (${s15o.black} black px): the check sees it`, s15o.black > 20, s15o);
 }
 ok('no console errors through flight, globe and hangar', errs.length === 0, errs.slice(0, 5).join('\n'));
 ok.done();

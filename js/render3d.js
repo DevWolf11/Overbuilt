@@ -462,7 +462,7 @@ void main() {
   vec3 c = mix(uHor, uZen, pow(clamp(el / 1.25, 0.0, 1.0), 0.62));
   c += (uHor * 0.08 + 0.01) * uGlare * exp(-max(el, 0.0) * 22.0); // (the bright haze line just over the horizon)
   vec3 hd = d - uUp * e, hs = uSun - uUp * dot(uSun, uUp);
-  float az = dot(hd, hs) / max(length(hd) * length(hs), 1e-4) * 0.5 + 0.5;
+  float az = clamp(dot(hd, hs) / max(length(hd) * length(hs), 1e-4), -1.0, 1.0) * 0.5 + 0.5; // (clamped: opposite the Sun's azimuth the cosine is -1, and a GPU's rounding below it made pow(az, 2.5) a NaN, a black line up the sky)
   c = mix(c, uSunset, uSunsetK * pow(az, 2.5) * (1.0 - smoothstep(-0.05, 0.55, el)));
   c *= mix(1.0, 0.55, smoothstep(0.0, -0.2, el));
   float s = max(dot(d, uSun), 0.0), s2 = s * s, s4 = s2 * s2, s8 = s4 * s4;
