@@ -868,6 +868,7 @@ const Builder = {
     this.pointers = new Map();
     this.symmetry = store.get('rss.symmetry', true);
     this.grid = store.get('rss.grid', false); // 2D only: snap to a quarter-metre grid
+    this.snapC = store.get('rss.snapCentre', true) !== false; // Armour and ships: a part put on top of another goes to its middle (Centre); off, where it is put
     this.xray = store.get('rss.xray', true); // armour see-through (X), while there is something inside to see
     this.xrayAir = store.get('rss.xrayAir', false) === true; // an aircraft's noses see-through, where they hold a radar set
     this.armourView = false; // the plates coloured by thickness (2D)
@@ -927,6 +928,7 @@ const Builder = {
     this.kind = kind;
     if (turned) this.category = KIND_TAB[kind] || this.category;
     this.renderKind();
+    if (turned && typeof App !== 'undefined' && App.hint3D) App.hint3D(); // (the 3D hint's words are the kind's, a hangar design's too)
     this.linkMirrors();
     this.selected = null;
     if (!keepHistory) { this.history = []; this.future = []; }
@@ -1230,6 +1232,25 @@ const Builder = {
   },
   // What a part put against host hangs on: the host, unless it just stacks on the centre line.
   attFor(host, stack) { return host && !(stack && this.onLine(host)) ? host : null; },
+  // Centre (Armour and ships): on, a part put on top of another goes to its middle, as ever; off, it goes where it is put
+  // (several guns side by side on one hull segment, kit off the centre line), hanging on what it is put on. A tap on
+  // the tray still puts a part where it belongs.
+  freePlace() { return !this.snapC && (this.kind === 'tank' || this.kind === 'ship'); },
+  setSnapCentre(on) {
+    this.snapC = !!on;
+    store.set('rss.snapCentre', this.snapC);
+    this.renderSnapC();
+    this.renderDepth();
+    this.redraw();
+    if (typeof App !== 'undefined' && App.hint3D) App.hint3D(); // (the 3D hint says which)
+    UI.toast(this.snapC ? 'Centre on: a part put on top of another goes to its middle' : 'Centre off: parts go where you put them on a hull, deck or turret (still to the middle when put near it)');
+  },
+  renderSnapC() {
+    const b = $('#btn-snapc');
+    if (!b) return;
+    b.hidden = !(this.kind === 'tank' || this.kind === 'ship');
+    b.setAttribute('aria-pressed', String(this.snapC));
+  },
 
   // A part put against the box of what it goes by (pr, free there) slides in towards it along x or z (dir ±1)
   // until it meets a shape, so on a round or tapering hull it sits on the surface rather than out at the corner
@@ -1255,7 +1276,7 @@ const Builder = {
     const g = (v) => Math.round(v * k) / k;
     if (radius == null) radius = Math.max(1.4 * u, 26 * (this.mpp || 1 / this.cam.scale));
     // against o it goes at o's depth (the near one of a pair); a pair keeps its own spread
-    const zAt = (o) => (zLocked(def) ? 0 : def.twinZ ? (o.def.twinZ ? partZ(o) : z0) : partZ(o));
+    const free = this.freePlace(), zAt = (o) => (zLocked(def) ? 0 : def.twinZ ? (o.def.twinZ ? partZ(o) : z0) : free ? cleanZ(z0, def) : partZ(o)); // (Centre off: it keeps its own depth)
     let best = null, bestD = radius;
     const consider = (x, y, o, stack) => {
       const d = Math.hypot(x - want.x, y - want.y);
@@ -1302,7 +1323,7 @@ const Builder = {
     }
     if (best) {
       best = snugged(best);
-      return { x: best.x, y: best.y, z: best.z, host: best.host, att: this.attFor(best.host, best.stack), attached: true, ok: true };
+      return { x: best.x, y: best.y, z: best.z, host: best.host, att: free ? best.host : this.attFor(best.host, best.stack), attached: true, ok: true };
     }
     const z = this.zFit(type, gx, gy, rot, z0, others);
     // a flush part (an internal gun, a gear leg) dropped into a body is set into it, so it hangs on that body
@@ -1325,7 +1346,11 @@ const Builder = {
     const hz = host.def.twinZ ? (hit.z < 0 ? -1 : 1) * partZ(host) : partZ(host); // the copy of a pair that was hit
     const ax = Math.abs(hit.nx), ay = Math.abs(hit.ny), az = Math.abs(hit.nz), u = this.unit(), q = (v) => Math.round(v * (u < 1 ? 200 : 100)) / (u < 1 ? 200 : 100); // (a drone: to 5 mm)
     let x = hit.x, y = hit.y, z = hit.z, stack = false, slide = null;
-    if (ay >= ax && ay >= az && !surf) { x = host.x; z = hz; y = hit.ny > 0 ? R.t + h / 2 : R.b - h / 2; stack = true; } // its end: stack on it
+    const free = this.freePlace(), mid = (v, c, half) => (Math.abs(v - c) < Math.min(0.3 * u, 0.15 * half) ? c : v); // (free: within 15% of the middle, still to the middle)
+    if (ay >= ax && ay >= az && !surf && free) { // (Centre off: on its top or underneath, where the pointer is; down onto its shape, not its box)
+      x = mid(hit.x, host.x, R.r - R.l); z = mid(hit.z, hz, 2 * hhd); y = hit.ny > 0 ? R.t + h / 2 : R.b - h / 2;
+      slide = ['y', hit.ny > 0 ? -1 : 1, R.t - R.b];
+    } else if (ay >= ax && ay >= az && !surf) { x = host.x; z = hz; y = hit.ny > 0 ? R.t + h / 2 : R.b - h / 2; stack = true; } // its end: stack on it
     else if (ax >= az) { // under or over it (pods and stores always hang underneath, off their pylons)
       if (surf && def.pod && hit.nx < 0) x = this.underside(host, hit.z) + w / 2;
       else if (surf) x = hit.x + Math.sign(hit.nx) * w / 2;
@@ -1341,7 +1366,7 @@ const Builder = {
     let pr = { def, type, x, y, z, rot }, ok = !others.some((o) => partsClash(pr, o));
     if (ok && slide) { // in until it meets the hull's shape, not its box
       const sq = this.snug(pr, slide[0], slide[1], slide[2], others);
-      if (sq && (slide[0] !== 'z' || cleanZ(sq.z, def) === sq.z)) pr = sq;
+      if (sq && (slide[0] !== 'z' || cleanZ(sq.z, def) === sq.z) && (slide[0] !== 'y' || this.holds(host, sq))) pr = sq; // (down onto a deck: only while it still sits on its host)
     }
     return { x: pr.x, y: pr.y, z: pr.z, host, att: this.attFor(host, stack), attached: true, ok };
   },
@@ -2640,6 +2665,7 @@ const Builder = {
     for (const id of ['#s-disp-row', '#s-draught-row', '#s-stab-row']) $(id).hidden = !ship;
     $('#s-mass-row').hidden = ship;
     $('#stats').classList.toggle('ship', ship);
+    this.renderSnapC();
     if (ship) this.renderShipStats(s.ship);
     if (tank) {
       const G = s.ground || {}, ps0 = this.parts.filter((p) => this.attached.has(p.id)), hpt = G.gear ? G.gear.hpt : this.hptOf(ps0);
@@ -3177,7 +3203,7 @@ const Builder = {
   },
   // The depth row: where the part sits across the blueprint (a pair: how far out each one is).
   renderDepth(live) {
-    const p = this.selected, row = $('#pi-depth'), core = p && p.def.gv && /^(hull|ring|roof)$/.test(p.def.place) && Math.abs(partZ(p)) < 0.005; // (a tank's hull, ring or turret on the centre line: room for its armour instead)
+    const p = this.selected, row = $('#pi-depth'), core = p && p.def.gv && /^(hull|ring|roof)$/.test(p.def.place) && (p.def.place === 'hull' || !this.freePlace()) && Math.abs(partZ(p)) < 0.005; // (a tank's hull, ring or turret on the centre line: room for its armour instead; with Centre off a ring or turret can be moved across)
     if (!p || this.multi || zLocked(p.def) || core || innerRadar(p.def)) { row.hidden = true; return; } // (a radar set: its depth is its host's)
     row.hidden = false;
     const d = p.def, z = partZ(p), wings = this.parts.filter((q) => q.def.wing).map((q) => q.def.wing.span / 2 + 1);
@@ -3655,6 +3681,7 @@ const Builder = {
     $('#btn-fit').addEventListener('click', () => this.fitView());
     $('#btn-grid').setAttribute('aria-pressed', String(!!this.grid));
     $('#btn-grid').addEventListener('click', () => this.setGrid(!this.grid));
+    $('#btn-snapc').addEventListener('click', () => this.setSnapCentre(!this.snapC));
     // depth: the slider moves the part live and counts as one step to undo when it's let go
     const zIn = $('#pi-z'), zStep = (k) => this.nudgeZ(k * this.unit() * (this.gridOn() ? 0.25 : 0.1));
     zIn.addEventListener('input', () => this.setDepth(+zIn.value, true));
