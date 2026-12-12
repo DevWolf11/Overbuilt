@@ -1,7 +1,7 @@
 // render3d's terrain patch, rebuilt in Node for the tools (no GPU): patchJob's vertex grid round a focus at ground level
 // (its rows and columns, cell-size detail, float32 heights, every airfield's paving kept under: fieldGround and
-// fieldLayout), read as meshHeight reads it (bilinear) or as its triangles draw it (tri). The arena probe and the ground
-// probe measure the ground drawn against the physics' with it.
+// fieldLayout; every runway, and the space centre's roads: paveGround), read as meshHeight reads it (bilinear) or as its
+// triangles draw it (tri). The arena probe and the ground probe measure the ground drawn against the physics' with it.
 //
 //   const P = require('./patch.js').patchAt(ctx, e0, z0, high);   // P.drawn(e, z), P.tri(e, z), P.span, P.cell(r)
 function lib(ctx) {
@@ -32,6 +32,18 @@ function lib(ctx) {
     }
     return h;
   }
+  function paveGround(e, z, cell, th, h) { // render3d's: every runway (and the space centre's roads) kept over the ground
+    const rw = EARTH.runway, reach = cell * 1.5 + 2, az = Math.abs(z), F = EARTH.airfields;
+    for (const k in F) {
+      const f = F[k], de = e - f.e, dz = z - f.z;
+      if (Math.abs(de) > f.hl + 22.5 + reach || Math.abs(dz) > f.hl + 22.5 + reach) continue;
+      if (Math.hypot(Math.max(Math.abs(de * f.c + dz * f.s) - f.hl, 0), Math.max(Math.abs(-de * f.s + dz * f.c) - 22.5, 0)) < reach) h = Math.min(h, f.h);
+    }
+    if (e < 12 - reach || e > EARTH.roadEnd + reach || az > 22.5 + reach) return h;
+    const dR = Math.hypot(Math.max(rw.from - e, 0, e - rw.to), Math.max(az - 22.5, 0)), dD = Math.hypot(Math.max(12 - e, 0, e - EARTH.roadEnd), Math.max(az - 6, 0));
+    if (dR < reach) return Math.min(h, th, ctx.terrainHeight(EARTH, ctx.siteAngle(EARTH, Math.min(Math.max(e, rw.from), rw.to))));
+    return dD < reach ? Math.min(h, th) : h;
+  }
   const bs = (a, v) => { let lo = 0, hi = a.length - 2; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (a[m] <= v) lo = m; else hi = m - 1; } return lo; };
   const cellOf = (a, i) => (a[Math.min(i + 1, a.length - 1)] - a[Math.max(i - 1, 0)]) / 2;
   // The patch on show round a focus at ground level: the camera `up` m over the ground and `dist` m from the craft
@@ -50,6 +62,7 @@ function lib(ctx) {
       if (h === undefined) {
         h = Math.fround(T.height(c, Gp, i, j, Math.fround(T.contAt(c, Gp.ang[i], Gp.phi[j])), true));
         if (T.fieldAt(Gp.ea[i], Gp.z[j], FQP).w > 0) h = Math.fround(fieldGround(FQP, Gp.ea[i], Gp.z[j], Math.max(Gp.dx[i], Gp.dz[j]), h));
+        h = Math.fround(paveGround(Gp.ea[i], Gp.z[j], Math.max(Gp.dx[i], Gp.dz[j]), Gp.th[i], h));
         hs.set(k, h);
       }
       return h;
@@ -67,6 +80,6 @@ function lib(ctx) {
     };
     return { span, drawn, tri, cell: (r) => cellOf(sx, bs(sx, r)) };
   }
-  return (ctx.__patchLib = { patchAt, fieldGround, fieldLayout });
+  return (ctx.__patchLib = { patchAt, fieldGround, fieldLayout, paveGround });
 }
 module.exports = { patchAt: (ctx, ...a) => lib(ctx).patchAt(...a), lib };

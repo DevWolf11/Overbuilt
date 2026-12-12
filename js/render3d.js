@@ -2217,6 +2217,7 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
         hs[k] = height(c, G, i, j, cn[k], true); dk[k] = Terrain.dark(); // (not the arenas' berms: they have their own mesh)
         if (c.mapped) { wl[k] = EW.level; wp[k] = EW.pres; lk[k] = EW.lake; rdw[k] = EW.road; rvw[k] = EW.river; }
         if (b === EARTH && Terrain.fieldAt && Terrain.fieldAt(G.ea[i], G.z[j], FQP).w > 0) hs[k] = fieldGround(FQP, G.ea[i], G.z[j], Math.max(G.dx[i], G.dz[j]), hs[k]);
+        if (b === EARTH) hs[k] = paveGround(G.ea[i], G.z[j], Math.max(G.dx[i], G.dz[j]), G.th[i], hs[k]);
       }
       yield;
     }
@@ -2368,6 +2369,26 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
       if (Math.hypot(Math.max(u0 - u, 0, u - u1), Math.max(v0 - v, 0, v - v1)) < reach) return h - (1 - q.w) * (1.2 * smoothstep(12, 24, cell) + 4 * smoothstep(48, 96, cell));
     }
     return h;
+  }
+  // Every runway's paving kept over the coarse ground round it (render only; for every vertex of the patch, at build).
+  // The space centre's runway and the roads along the track (initSpaceCentre's strips, 4-5 cm over the track's own
+  // profile, th) had no clamp at all: a coarse cell reaching across them from the higher ground either side of the
+  // levelled track (cells of 100-400 m with the plane a few km off) drew the grass up to 20 m over the strip and hid all
+  // or half of it, most from the side. An airfield's runway had fieldGround's, but only where fieldAt says a point is on
+  // the field: a cell from past its ends tilted up over its last few hundred metres by up to 5 m. Within a cell or so of
+  // a strip the ground is kept at or under the strip's level (the space centre's runway: the track's, never over its
+  // own level, the profile humping just short of its west end), so every triangle over it stays under it.
+  function paveGround(e, z, cell, th, h) {
+    const rw = EARTH.runway, reach = cell * 1.5 + 2, az = Math.abs(z), F = EARTH.airfields;
+    for (const k in F) {
+      const f = F[k], de = e - f.e, dz = z - f.z;
+      if (Math.abs(de) > f.hl + 22.5 + reach || Math.abs(dz) > f.hl + 22.5 + reach) continue;
+      if (Math.hypot(Math.max(Math.abs(de * f.c + dz * f.s) - f.hl, 0), Math.max(Math.abs(-de * f.s + dz * f.c) - 22.5, 0)) < reach) h = Math.min(h, f.h);
+    }
+    if (e < 12 - reach || e > EARTH.roadEnd + reach || az > 22.5 + reach) return h;
+    const dR = Math.hypot(Math.max(rw.from - e, 0, e - rw.to), Math.max(az - 22.5, 0)), dD = Math.hypot(Math.max(12 - e, 0, e - EARTH.roadEnd), Math.max(az - 6, 0));
+    if (dR < reach) return Math.min(h, th, terrainHeight(EARTH, siteAngle(EARTH, Math.min(Math.max(e, rw.from), rw.to))));
+    return dD < reach ? Math.min(h, th) : h;
   }
   // Swap the freshly built patch in (the scenery is placed on the patch on show, so it follows).
   function swapPatch() {
@@ -4507,7 +4528,9 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
     }, true, true);
     const rh = (e) => EARTH.padHeight + 0.04 + (terrainHeight(EARTH, siteAngle(EARTH, e)) - EARTH.padHeight);
     const rw = EARTH.runway;
-    strip(rw.from + 60, rw.to - 60, 20, -22.5, 22.5, rh, 60, stdMat({ map: rwTex, roughness: 0.9 }));
+    // (pulled forward in depth as the airfields' paving is, depthBias: a strip a pixel or two high far off is drawn edge
+    // pixels, whose depth the log depth buffer takes at their centre, off the strip, so the ground under it won there)
+    strip(rw.from + 60, rw.to - 60, 20, -22.5, 22.5, rh, 60, depthBias(stdMat({ map: rwTex, roughness: 0.9 })));
     // (turn: the number's turn; the airfields pass -PI/2, which reads the right way up on the approach)
     const endTex = (num, flip, turn = Math.PI / 2) => canvasTex(512, 384, (cx) => { // 60 m long end section with piano keys and the number
       asphalt(cx, 512, 384);
@@ -4519,14 +4542,14 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
       cx.fillRect(440, 186, 72, 12);
       cx.restore();
     });
-    strip(rw.from, rw.from + 60, 10, -22.5, 22.5, rh, 60, stdMat({ map: endTex('12', false), roughness: 0.9 }));
-    strip(rw.to - 60, rw.to, 10, -22.5, 22.5, rh, 60, stdMat({ map: endTex('30', true), roughness: 0.9 }));
+    strip(rw.from, rw.from + 60, 10, -22.5, 22.5, rh, 60, depthBias(stdMat({ map: endTex('12', false), roughness: 0.9 })));
+    strip(rw.to - 60, rw.to, 10, -22.5, 22.5, rh, 60, depthBias(stdMat({ map: endTex('30', true), roughness: 0.9 })));
     const rdTex = canvasTex(256, 128, (cx) => { // 24 m along, 12 m across
       asphalt(cx, 256, 128);
       cx.fillStyle = '#e9ebe6'; cx.fillRect(0, 6, 256, 4); cx.fillRect(0, 118, 256, 4);
       cx.fillStyle = '#ffc93c'; cx.fillRect(0, 62, 128, 4);
     }, true, true);
-    const roadMat = stdMat({ map: rdTex, roughness: 0.9 }), gh = (e) => terrainHeight(EARTH, siteAngle(EARTH, e)) + 0.05;
+    const roadMat = depthBias(stdMat({ map: rdTex, roughness: 0.9 })), gh = (e) => terrainHeight(EARTH, siteAngle(EARTH, e)) + 0.05;
     strip(rw.to, EARTH.roadEnd, 20, -6, 6, gh, 24, roadMat); // (down the headland to the slipway, into the sea)
     strip(12, EARTH.sites.helipad.east - 11, 8, -4, 4, gh, 24, roadMat);
     strip(EARTH.sites.helipad.east + 11, rw.from, 10, -4, 4, gh, 24, roadMat);
