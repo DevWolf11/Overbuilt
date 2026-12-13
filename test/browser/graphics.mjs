@@ -47,7 +47,9 @@
 //     clear past the octagon, lumpy normals) and faded in; octagons with a middle corner, no more puffs than before; their
 //     Sun the Sun, their light the ground's, their sky light the sky light's; warmer and dimmer at dusk; no pop: a field
 //     laid out 1.4 km off draws the same puffs as opaque; flying through one, a veil in the murk's colour over the whole
-//     view, the haze no thicker (the ground under a cloud's edge isn't greyed out)
+//     view, the haze no thicker (the ground under a cloud's edge isn't greyed out); mirrored puffs drawn (1 km up, looking
+//     up at the field: every puff mirrored lights as much of the picture as none mirrored; until the fix after PR #56 a
+//     mirrored puff's quad wound clockwise and was culled: none of it drawn)
 // 15. no black line up the sky opposite the Sun (due east or west at the Faroes): with a GPU's rounding and pow() of a
 //     negative a NaN emulated (SwiftShader has neither), the sky over a Falcon 500 m up at noon, aimed there at
 //     1920×1080, has no black pixel; with the old unclamped azimuth cosine put back, the line is there
@@ -650,6 +652,27 @@ for (const [w, h, dpr, tag] of [[390, 844, 2, 'phone'], [1280, 720, 1, 'desktop'
     ok(`${tag}: by night the clouds take the Moon's light (cool and dim: ${M.sunC.map((x) => x.toFixed(3))}, along the Moon: cos ${along.toFixed(4)}), a moonless night only starlight (${D.night.map((x) => x.toFixed(4))}), and dusk runs into night without a jump (the largest step in 2000 s: ${jump.toFixed(3)} of ${R[0].toFixed(2)})`,
       M.moon && M.moon.k > 0.3 && M.sunC[2] > M.sunC[0] && M.sunC[0] < 0.5 && along > 0.9999 && D.sunC.every((x) => x < 1e-3) && D.night.every((x) => x > 0 && x < 0.02) && jump < 0.25 * R[0], { run: R.map((x) => +x.toFixed(3)), moon: M.moon }); }
   if (SHOTS) await shot('clouds');
+  // mirrored puffs are drawn: 1 km up, looking up at the field, the picture with every puff mirrored, with none and with
+  // the puffs not drawn (pixels more than 6/255 off it count as lit by the puffs)
+  const mir = await ev(async (LAND) => {
+    const tp = TEMPLATES.falcon; store.set('rss.flight', null);
+    Flight.start({ name: tp.name, kind: tp.kind, parts: templateRows(tp) }, { place: { ...LAND, air: { alt: 1000, speed: 180 } } }); Flight.paused = true; Flight.time = 70500; Props.play = false;
+    await window.__rebuild();
+    Render3D.resetCamera(); Render3D.orbitBy(0, (-0.25 - 0.2) / 0.006);
+    const gl = document.getElementById('view3d').getContext('webgl2'), px = () => {
+      for (let i = 0; i < 2; i++) { Flight.updateCamera(); Render3D.renderFlight(Flight, 0, true); } // (the re-sort, then the frame read)
+      const r = Math.random; Math.random = window.__mb(1); Flight.updateCamera(); Render3D.renderFlight(Flight, 0, true); Math.random = r;
+      const b = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4); gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, b); return b;
+    };
+    const lit = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 6) n++; return n; };
+    const n = Render3D._t.clouds().n, neg = Render3D._t.puffMirror('all'), all = px();
+    Render3D._t.puffMirror('none'); const none = px();
+    Render3D._t.puffMirror(null); const asis = px();
+    Render3D.bench.puffs = false; const off = px(); Render3D.bench.puffs = true;
+    return { n, neg, all: lit(all, off), none: lit(none, off), asis: lit(asis, off), px: off.length / 4 };
+  }, { e: 20000, z: 38000, yaw: 5.3124 });
+  ok(`${tag}: mirrored puffs are drawn (${mir.neg} of ${mir.n} laid out mirrored): every puff mirrored lights ${mir.all} px, none mirrored ${mir.none}, as laid out ${mir.asis} (a mirrored quad wound clockwise and was culled: none)`,
+    mir.neg > 0.3 * mir.n && mir.neg < 0.7 * mir.n && mir.none > 0.05 * mir.px && mir.all > 0.85 * mir.none && mir.all < 1.15 * mir.none && mir.asis > 0.85 * mir.none, mir);
 
   // the globe, then the hangar: the console stays clean
   await ev(() => { Flight.paused = false; Flight.toggleMap(); });

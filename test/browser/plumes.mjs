@@ -219,6 +219,7 @@ for (const key of (process.env.ALL ? ['viper', ...LOOKALIKES] : JETS).filter((k)
       const v = Flight.active, vm = Render3D.meshOf(v); vm.group.visible = false;
       for (const p of v.parts) { const rig = vm.items.get(p); if (rig && rig.plumes) for (const P of rig.plumes) for (const m of P.mats) m.visible = false; }
     });
+    if (name === 'steep') for (let k = 0; k < 4; k++) await frame(); // (steep: the view settled first: frames taken while it still eased after the pause moved the clouds round the bandit between the pictures compared, 60 px round it at 6x)
     const A = await frame(), A2 = await frame();
     await bandit(false, 'flame'); const B = await frame(); await bandit(true, 'flame');
     await bandit(false, 'body'); const C = await frame(); await bandit(true, 'body');

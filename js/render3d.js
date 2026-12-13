@@ -579,7 +579,10 @@ void main() {
   float lu = length(up.xy), ct = cos(aC.x), st = sin(aC.x);
   vec2 ey = lu > 1e-4 ? up.xy / lu : vec2(0.0, 1.0);
   ey = vec2(ct * ey.x - st * ey.y, st * ey.x + ct * ey.y);
-  vec2 ex = vec2(ey.y, -ey.x) * sign(aC.y), q = position.xy;
+  // (a mirrored puff, aC.y < 0: its quad's across runs the other way, and its corners with it, so each corner lands where
+  // it would unmirrored and the octagon still winds counter-clockwise (the material culls back faces) while its texture,
+  // its light and its base cut are the mirror image)
+  vec2 ex = vec2(ey.y, -ey.x) * sign(aC.y), q = position.xy * vec2(sign(aC.y), 1.0);
   // what is under the cloud's base is never drawn: a corner under it moves up its quad onto the base's soft edge (its
   // texture with it), so a core puff standing on the base is drawn as half an octagon (unless the view looks steeply up
   // or down, where the pixels' own cut does it). Looking up at a cloud the cut slides down (under) and softens, and its
@@ -4475,6 +4478,7 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
         const det = j >= nc, m = det ? j - nc : j, stay = !det && (kind === 1 ? m === 0 || (Q.stay > 1 && m === nc - 1) : m < Q.stay); // (one or two core puffs stay at any distance: a tower's foot and crown)
         const second = stay && Q.far2 && m === 1 && kind !== 1; // (High: the second core puff goes at far2)
         if ((!det && !stay && !inMid) || (second && near > Q.far2 + CLOUD_IN)) continue;
+        if (g(j, 31) < 0.5) continue; // (half the puffs laid out: the look was tuned with them, all of them made a near overcast at twice the fill)
         let along, across, hb, s, sq, cell;
         if (!det && kind === 1) { // a towering cloud's column, narrowing up
           const f = nc > 1 ? m / (nc - 1) : 0;
@@ -4497,7 +4501,7 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
         at(ang - ox / R, zc + oz, c.base + hb, P3);
         const o = k * 16;
         list[o] = P3[0]; list[o + 1] = P3[1]; list[o + 2] = P3[2]; list[o + 3] = s;
-        list[o + 4] = (g(j, 29) - 0.5) * 0.4; list[o + 5] = (cell + 0.5) * (g(j, 31) < 0.5 ? -1 : 1); list[o + 6] = sq; list[o + 7] = det ? 0.86 + 0.12 * g(j, 33) : 0.94 + 0.06 * g(j, 33);
+        list[o + 4] = (g(j, 29) - 0.5) * 0.4; list[o + 5] = (cell + 0.5) * (g(j, 53) < 0.5 ? -1 : 1); list[o + 6] = sq; list[o + 7] = det ? 0.86 + 0.12 * g(j, 33) : 0.94 + 0.06 * g(j, 33);
         list[o + 8] = (P3[0] - C3[0]) / rx; list[o + 9] = (P3[1] - C3[1]) / ry; list[o + 10] = (P3[2] - C3[2]) / rx; list[o + 11] = hb + (g(j, 51) - 0.5) * Math.min(8, ht * 0.03); // (each puff's base a little up or down: not a ruled line)
         list[o + 12] = ry / rx; list[o + 13] = det ? Q.lod[1] : second ? Q.far2 : stay ? 0 : Q.mid; list[o + 14] = rx; list[o + 15] = ht;
         k++;
@@ -6365,8 +6369,8 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
   //   turrets gone), by how far along the ground (its reach, the far growth and spread, the field's edge) and by the
   //   clouds' fade (uK.w); its quad square on to the view, upright as seen and tilted and flipped as drawn; where the
   //   sight line pierces it, its heap's alpha read from the atlas itself (fuller far off, as the pixel has it), times
-  //   its opacity, thinned out right by the eye and cut at its base. A mirrored puff (its cell's sign) is skipped: its
-  //   quad winds the other way and the material culls it, so it is never drawn. Their covers multiply. Checked
+  //   its opacity, thinned out right by the eye and cut at its base. A mirrored puff (its cell's sign) is read mirrored,
+  //   as it is drawn. Their covers multiply. Checked
   //   against the body's own pixels with the puffs drawn and not (sight lines level and 25-50 degrees up and down
   //   through clouds 450-1,800 m long: handbook §1.3).
   // Only for a craft with a flame lit: a box check a cloud, a few puffs for the clouds by the line (microseconds)
@@ -6413,7 +6417,6 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
       if (p2 + 2 * t * pq + t * t * q2 >= FV_OUT * FV_OUT) continue; // (the line misses the room its puffs take, its ellipsoid FV_OUT wider)
       for (let k = A[o + 5], k1 = A[o + 6]; k < k1; k++) {
         const r = k * 16;
-        if (L[r + 5] < 0) continue; // (a mirrored puff: its quad winds the other way and the puffs' material culls back faces, so it is never drawn)
         const ex = L[r] - ax, ey = L[r + 1] - ay, ez = L[r + 2] - az, sw = L[r + 3], h0 = L[r + 11], tq = (ex * ux + ey * uy + ez * uz) / u2;
         const mx = ex - ux * tq, my = ey - uy * tq, mz = ez - uz * tq, bnd = 2.4 * sw + 0.6 * h0 + fS * L[r + 14]; // (the most it can grow and move: the line misses it by more)
         if (mx * mx + my * my + mz * mz >= bnd * bnd) continue;
@@ -8614,6 +8617,17 @@ void main() {
           night: U.uNight.value.toArray(), nw: U.uNw.value, lightV: v3(S.cloudLV), moon: MN.v ? { v: v3(MN.v), k: MN.k } : null,
           sky: S.skyL ? S.skyL.obUp.value.map(v3) : null, sunV: S.sunV ? v3(S.sunV) : null, sunAlong: S.sunV ? V1.copy(U.uSunQ.value).transformDirection(camera.matrixWorld).dot(S.sunV) : null, // (the puffs' Sun, back in the world, against the Sun's direction: 1)
           sun: S.sun.color.toArray().map((c) => c * S.sun.intensity), inside: C0.inside, murk: S.cloudFogC.toArray(), veil: S.murk.visible ? { c: S.murkU.uC.value.toArray(), a: S.murkU.uA.value } : null, fogD: localScene.fog.density, verts: S.puffs.geometry.attributes.position.count };
+      },
+      // every puff in the field mirrored ('all'), none ('none') or as laid out (anything else), and re-sorted: a mirrored
+      // puff is drawn as an unmirrored one is (graphics.mjs). Returns how many of the field's rows are mirrored as laid out
+      puffMirror(m) {
+        const C0 = S.clouds, L = C0.list;
+        if (!L) return 0;
+        if (!C0.signs || C0.signs.list !== L) C0.signs = { list: L, s: Int8Array.from({ length: C0.n }, (_, k) => (L[k * 16 + 5] < 0 ? -1 : 1)) };
+        let neg = 0;
+        for (let k = 0; k < C0.n; k++) { const o = k * 16 + 5, v = Math.abs(L[o]), sg = C0.signs.s[k]; if (sg < 0) neg++; L[o] = m === 'all' ? -v : m === 'none' ? v : v * sg; }
+        C0.sortAt = -9; C0.sortP = null;
+        return neg;
       },
       // the atlas's texels (RGBA, its rows bottom up) in cell c (0-15), as baked
       atlasCell(c) {
