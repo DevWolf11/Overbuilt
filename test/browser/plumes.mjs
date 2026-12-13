@@ -73,6 +73,15 @@ const lit = (A, A2, B, box) => page.evaluate(async ([a, a2, bb, box]) => { // (b
   return { n, noise };
 }, [...[A, A2, B].map((x) => x.toString('base64')), box || null]);
 let order = null;
+// (the flight's flames against every other see-through thing in its scene: once, with the first jet's afterburner lit)
+const orderOf = () => page.evaluate(() => {
+    const v = Flight.active, vm = Render3D.meshOf(v), mine = new Set();
+    let scene = vm.group; while (scene.parent) scene = scene.parent;
+    for (const w of Flight.vessels) { const wm = Render3D.meshOf(w); if (wm) for (const p of w.parts) { const rig = wm.items.get(p); if (rig && rig.plumes) for (const P of rig.plumes) P.g.traverse((o) => { if (o !== P.g && (o.isMesh || o.isSprite)) mine.add(o); }); } } // (every craft's flames: a bandit's are no sheet)
+    const fl = [...mine].map((o) => o.renderOrder), sheets = [];
+    scene.traverse((o) => { if ((o.isMesh || o.isSprite || o.isPoints) && !mine.has(o) && o.material && o.material.transparent && o.renderOrder < 5) sheets.push(o.renderOrder); });
+    return { n: fl.length, lo: Math.min(...fl), hi: Math.max(...fl), sheets: Math.max(...sheets), parts: Math.min(...(() => { const a = []; scene.traverse((o) => { if (o.material && o.material.transparent && o.renderOrder >= 5) a.push(o.renderOrder); }); return a; })()) };
+});
 const MURK_MAX = 5, FRONT_MIN = 380, EDGE_K = 0.75, GRAZE_BODY = 0.6, STEEP_HID = 0.35;
 let steepN = 0;
 for (const key of (process.env.ALL ? ['viper', ...LOOKALIKES] : JETS).filter((k) => !ONLY || ONLY.includes(k))) for (const [where, place, VIEWS] of PLACES) {
@@ -89,14 +98,7 @@ for (const key of (process.env.ALL ? ['viper', ...LOOKALIKES] : JETS).filter((k)
   ok(`${key} ${where}: the afterburner lights at full throttle`, ab);
   await home(); // (paused from here on: the afterburner stays lit)
   await sharp();
-  if (!order) order = await page.evaluate(() => {
-    const v = Flight.active, vm = Render3D.meshOf(v), mine = new Set();
-    let scene = vm.group; while (scene.parent) scene = scene.parent;
-    for (const p of v.parts) { const rig = vm.items.get(p); if (rig && rig.plumes) for (const P of rig.plumes) P.g.traverse((o) => { if (o !== P.g && (o.isMesh || o.isSprite)) mine.add(o); }); }
-    const fl = [...mine].map((o) => o.renderOrder), sheets = [];
-    scene.traverse((o) => { if ((o.isMesh || o.isSprite || o.isPoints) && !mine.has(o) && o.material && o.material.transparent && o.renderOrder < 5) sheets.push(o.renderOrder); });
-    return { n: fl.length, lo: Math.min(...fl), hi: Math.max(...fl), sheets: Math.max(...sheets), parts: Math.min(...(() => { const a = []; scene.traverse((o) => { if (o.material && o.material.transparent && o.renderOrder >= 5) a.push(o.renderOrder); }); return a; })()) };
-  });
+  if (!order) order = await orderOf();
   for (const [name, yaw, pitch] of VIEWS) {
     await page.evaluate(([yaw, pitch]) => { Render3D.resetCamera(); Render3D.orbitBy(-yaw / 0.006, (pitch - 0.2) / 0.006); }, [yaw, pitch]);
     await steady();
@@ -127,6 +129,7 @@ for (const key of (process.env.ALL ? ['viper', ...LOOKALIKES] : JETS).filter((k)
   await page.evaluate(() => { const F = Flight; F.active.throttle = 1; Settings.set('targets', 'hostile'); Combat.S.fighterT = 1e9; const v = F._bandit = Combat.spawnFighter(F); v.ai.hold = true; v.throttle = 1; });
   await page.waitForFunction(() => Flight._bandit.parts.some((p) => p.ab > 0.9) && Render3D.meshOf(Flight._bandit), null, { timeout: 120000 }).catch(() => {});
   await home();
+  if (!order) order = await orderOf(); // (ONLY= naming no jet: the FS-16's)
   await sharp(); await steady();
   await page.waitForFunction(() => Render3D._t.clouds().vols > 0 && !Render3D._t.clouds().job, null, { timeout: 60000 });
   // where to put them: 'murk' d m ahead (in the cloud); 'behind' and 'front' a cloud (one whose eye and jets are clear
