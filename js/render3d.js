@@ -520,14 +520,16 @@ void main() {
   // effect's strength. CLOUD_Q by quality (Low, High): the cells looked at round the field's middle (lay, m: a cloud is
   // laid out if its nearest puff is within lod[3] + CLOUD_IN of the middle), the clouds whose
   // detail puffs are laid out (det: within this of the middle, the detail's fade plus the way the eye can go before the
-  // field is rebuilt round it), the reach of a cloud's other core puffs (mid) past those that stay (stay: 1 or 2; grow:
-  // how much they grow as the others go; far2: the second's reach, past which the first stays alone), detail puffs per mid-sized
-  // cloud (nd), and the fades from the eye (lod: the detail out from .. to, every puff out from .. to: the edge of the
-  // field, as far off as the old field's hard edge was)
+  // field is rebuilt round it), the reach of a cloud's other core puffs (mid) past those that stay (a cloud's first, a
+  // tower's foot and crown; grow: how much they grow as the others go; far2, farW: past far2 they shrink by farW, so a far
+  // cloud, always there, covers what the old half's one in two did), core and detail puffs per mid-sized cloud as the old
+  // layout had them (nc, nd: half of them are laid out), the puffs' sizes (kS: stay, other core, detail) and the fades
+  // from the eye (lod: the detail out from .. to, every puff out from .. to: the edge of the field, as far off as the old
+  // field's hard edge was)
   const CLOUD_K = [0.025, 1.2, 0.5, 0]; // (w: the fade in once the atlas is baked, updateClouds)
   const CLOUD_SUN = 1.0, CLOUD_AMB = 0.45, CLOUD_MOON = 0.3; // (the Moon: a full Moon high up lights the clouds a tenth as much as the Sun at noon)
   const CIRRUS_TILE = 26000, CIRRUS_H = 9000; // (cirrus: its streaks repeat every 26 km, 9 km up; SKY_FS, renderFlight) // (the Sun's light on the clouds over its light on the ground; the sky's irradiance to a white cloud's light, about 1 / π)
-  const CLOUD_Q = [{ lay: 13500, det: 4000, mid: 4000, stay: 2, grow: 0.1, nc: 2, nd: 1, farG: 0.5, farS: 0.8, lod: [2000, 3000, 8000, 10000] }, { lay: 18500, det: 7800, mid: 7000, far2: 10000, stay: 2, grow: 0.22, nc: 4, nd: 3, farG: 0.35, farS: 0.8, lod: [4500, 6000, 13000, 15000] }];
+  const CLOUD_Q = [{ lay: 13500, det: 4000, mid: 4000, grow: 0.1, kS: [0.86, 1, 1], nc: 2, nd: 1, farG: 0.5, farS: 0.8, lod: [2000, 3000, 8000, 10000] }, { lay: 18500, det: 7800, mid: 7000, far2: 10000, farW: -0.13, grow: 0.22, kS: [0.9, 0.94, 0.94], nc: 4, nd: 3, farG: 0.35, farS: 0.8, lod: [4500, 6000, 13000, 15000] }];
   const CLOUD_IN = 1800; // (how far past a puff's reach it is still laid out: the way the eye goes before the field is rebuilt round it, and then some)
   // Cumulus puffs (the clouds update): upright octagons facing the eye, each a puff from a 4x4 atlas (cumulusAtlas: a
   // baked normal, the puff's thickness and its density), lit as a little volume in a cloud:
@@ -544,7 +546,7 @@ void main() {
   //   the field (uLod), so nothing pops when the field is rebuilt round the eye or a cloud changes its level of detail.
   // Instance rows (16 floats, cumulusJob): aP centre (the cloud frame), width (m); aC tilt (rad), atlas cell + 0.5 (its
   // sign: mirrored), height over width, opacity; aD the offset in the cloud over its radii (x, y, z), height of the middle over the cloud's base (m); aE the
-  // cloud's height over its width, the distance it is gone by (0: it stays; the detail's and the third and fourth core
+  // cloud's height over its width, the distance it is gone by (0: it stays; the detail's and the other core
   // puffs' fade out), half width (m), height (m).
   // Their haze is the ground's (obFog, obFogCol: the same height fog, the sky's horizon colour in their direction)
   const CLOUD_VS = `${LOGV}attribute vec4 aP, aC, aD, aE;
@@ -557,8 +559,8 @@ void main() {
   // a puff that goes with distance (along the ground: as the field is laid out, so from high up the clouds below keep
   // their detail) shrinks into its cloud over the last quarter of its reach (aE.y), fading only at the very end (a fading
   // puff is a ghost; a shrinking one is a lump the cloud loses); those that go last grow as the rest go (uMid: the reach
-  // of the third and fourth core puffs and how much the first two grow as they go; the second's reach and how much the
-  // first grows as it goes)
+  // of the other core puffs and how much those that stay grow as they go; past z those that stay shrink by w: a far
+  // cloud's one puff)
   float d = length(c.xyz), el = dot(c.xyz, up) / d, dh = d * sqrt(max(1.0 - el * el, 0.0)), go = aE.y > 0.0 ? smoothstep(aE.y * 0.75, aE.y, dh) : 0.0;
   // looking straight up at a cloud (lup) its turrets are behind its base: they shrink away and its core grows over them (one body
   // with one base, not balls stacked); looking down at one (ld) its core spreads (the lumpy mass of its tops). At the
@@ -4464,25 +4466,30 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
       if (!cumulusCell(i, q, c) || (c.extra && !Settings.high)) continue; // (Low: the old cells only)
       const wdt = c.wdt, ht = c.ht, rx = wdt * 0.62, ry = ht / 2, ang = (i * step) / R, zc = c.zc * step, kind = c.kind;
       at(ang, zc, c.base + ry, C3);
-      const vol = [C3[0], C3[1], C3[2], rx * 0.92, ry * 1.05, rx, ry, k, k]; // (to fly through: the murk; its radii for the murk's light; its puffs' rows, from .. to: flameVis)
+      const vol = [C3[0], C3[1], C3[2], rx * 0.92, ry * 1.05, rx, ry, k, k, kind, 0]; // (to fly through: the murk; its radii for the murk's light; its puffs' rows, from .. to: flameVis; its kind, and 1 once its puffs are laid out: graphics.mjs)
       vols.push(vol);
       const g = (j, s) => (q === 0 ? hash1(i * 7 + j, s) : hashI(i * 7 + j, q, s));
       // (what of it is laid out goes by how near the field's middle its nearest puff can be: its middle's distance less its
       // half width)
       const near = Math.hypot(wrapAngle(ang - a0) * R, zc - z0) - rx * 0.9;
       if (near > Q.lod[3] + CLOUD_IN) continue; // (none of it can be seen before the next rebuild)
-      const nc = kind === 1 ? Math.min(2 + Math.round(ht / (wdt * 0.55)), Q.nc + 1) : Math.min(3 + (wdt > 760 ? 1 : 0), Q.nc), inMid = near <= Q.mid + CLOUD_IN; // (Q.nc: Low lays out fewer, bigger core puffs: CLOUD_VS grows them by uMid.y)
-      const nd = near <= Q.det ? Math.round(Q.nd * clamp((wdt * (ht + 150)) / 260000, 0.5, kind === 1 ? 2.2 : 1.5)) : 0;
+      // (how many: half the candidates of old, whose random half was drawn (the look was tuned with that half: all of them made a
+      // near overcast at twice the fill), each count rounded up or down by the cloud's own hash, so on average the same; every
+      // one laid out is drawn, and spread evenly through the cloud, not a random half with holes. Q.nc, nd: the old counts;
+      // Low lays out fewer, bigger core puffs: CLOUD_VS grows them by uMid.y)
+      const half = (x, u) => Math.floor(x / 2 + u), inMid = near <= Q.mid + CLOUD_IN;
+      const nc0 = kind === 1 ? Math.min(2 + Math.round(ht / (wdt * 0.55)), Q.nc + 1) : Math.min(3 + (wdt > 760 ? 1 : 0), Q.nc);
+      const nc = kind === 1 ? Math.max(2, half(nc0, g(0, 54))) : Math.max(1, half(nc0, g(0, 54))); // (a tower at least its foot and crown)
+      const nd = near <= Q.det ? half(Math.round(Q.nd * clamp((wdt * (ht + 150)) / 260000, 0.5, kind === 1 ? 2.2 : 1.5)), g(0, 55)) : 0;
       const ax = g(0, 40) * Math.PI, ca = Math.cos(ax), sa = Math.sin(ax);
       for (let j = 0; j < nc + nd && k < CLOUD_MAX; j++) {
-        const det = j >= nc, m = det ? j - nc : j, stay = !det && (kind === 1 ? m === 0 || (Q.stay > 1 && m === nc - 1) : m < Q.stay); // (one or two core puffs stay at any distance: a tower's foot and crown)
-        const second = stay && Q.far2 && m === 1 && kind !== 1; // (High: the second core puff goes at far2)
-        if ((!det && !stay && !inMid) || (second && near > Q.far2 + CLOUD_IN)) continue;
-        if (g(j, 31) < 0.5) continue; // (half the puffs laid out: the look was tuned with them, all of them made a near overcast at twice the fill)
+        const det = j >= nc, m = det ? j - nc : j, stay = !det && (m === 0 || (kind === 1 && m === nc - 1)); // (the core puffs that stay at any distance: a cloud's first, a tower's foot and crown)
+        if (!det && !stay && !inMid) continue;
         let along, across, hb, s, sq, cell;
         if (!det && kind === 1) { // a towering cloud's column, narrowing up
           const f = nc > 1 ? m / (nc - 1) : 0;
-          along = (g(j, 41) - 0.5) * 0.3 * rx; across = (g(j, 42) - 0.5) * 0.3 * rx; hb = ht * (0.12 + 0.68 * f); s = wdt * (0.82 - 0.22 * f); sq = 0.9;
+          along = (g(j, 41) - 0.5) * 0.3 * rx; across = (g(j, 42) - 0.5) * 0.3 * rx; hb = ht * (0.12 + 0.68 * f); s = wdt * (0.82 - 0.22 * f);
+          sq = clamp((0.68 * ht * 1.15) / ((nc - 1) * wdt * 0.71), 0.9, 1.3); // (taller as fewer stand in its column: one column, no gaps)
           cell = f > 0.7 ? Math.floor(g(j, 43) * 8) : 8 + Math.floor(g(j, 43) * 6);
         } else if (!det) { // the core: big billows along the cloud, low in it (its base cuts them flat)
           along = ((m + 0.5) / nc - 0.5) * (kind === 2 ? 1.5 : nc < 3 ? 1.6 : 1.25) * rx + (g(j, 41) - 0.5) * 0.25 * rx; across = (g(j, 42) - 0.5) * 0.55 * rx; // (spread along it: as much sky for as few pixels)
@@ -4490,23 +4497,23 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
           s = wdt * (kind === 2 ? 0.42 + 0.16 * g(j, 48) : 0.55 + 0.22 * g(j, 48)); sq = clamp((2 * (ht * (0.95 + 0.15 * g(j, 49)) - hb)) / s, 0.45, 1.3);
           cell = kind === 2 ? 8 + Math.floor(g(j, 43) * 8) : g(j, 52) < 0.5 ? Math.floor(g(j, 43) * 8) : 8 + Math.floor(g(j, 43) * 6); // (half cauliflower, half billows; stratocumulus's billows include the flat ones, 14-15)
         } else { // the detail: turrets on its upper side (a towering one's up its column, most at its crown)
-          const th = g(j, 46) * TAU, el = kind === 1 ? 0 : (0.15 + 0.75 * Math.sqrt(g(j, 47))) * (Math.PI / 2), rr = kind === 1 ? 0.4 : 0.15 + 0.35 * Math.cos(el); // (spread over its top, on its body: lumpy from above too, never a speck beside it)
+          const th = ((m + 0.5 + (g(j, 46) - 0.5) * 0.7) / nd) * TAU + ax, el = kind === 1 ? 0 : (0.15 + 0.75 * Math.sqrt(g(j, 47))) * (Math.PI / 2), rr = kind === 1 ? 0.4 : 0.15 + 0.35 * Math.cos(el); // (spread over its top, on its body: lumpy from above too, never a speck beside it)
           along = rr * rx * Math.cos(th); across = rr * rx * Math.sin(th);
           hb = kind === 1 ? ht * (0.25 + 0.65 * Math.sqrt(g(j, 47))) : ht * (0.22 + 0.36 * Math.sin(el)); // (set into the body, not floating over it)
           sq = 0.85 + 0.15 * g(j, 50); s = Math.max(Math.min(wdt * (0.28 + 0.18 * g(j, 48)), kind === 1 ? wdt : (2 * (ht * 1.12 - hb)) / sq), wdt * 0.34); // (never a speck: at least a third of the cloud)
           cell = Math.floor(g(j, 43) * 8);
         }
-        s *= CUMULUS_FIT[cell]; // (the quad fitted to its heap: CUMULUS_FIT)
+        s *= CUMULUS_FIT[cell] * Q.kS[det ? 2 : stay ? 0 : 1]; // (the quad fitted to its heap: CUMULUS_FIT; a little smaller than the old half's puffs, kS: spread evenly, they overlap less, so the same cover)
         const ox = along * ca - across * sa, oz = (along * sa + across * ca) * 0.85;
         at(ang - ox / R, zc + oz, c.base + hb, P3);
         const o = k * 16;
         list[o] = P3[0]; list[o + 1] = P3[1]; list[o + 2] = P3[2]; list[o + 3] = s;
         list[o + 4] = (g(j, 29) - 0.5) * 0.4; list[o + 5] = (cell + 0.5) * (g(j, 53) < 0.5 ? -1 : 1); list[o + 6] = sq; list[o + 7] = det ? 0.86 + 0.12 * g(j, 33) : 0.94 + 0.06 * g(j, 33);
         list[o + 8] = (P3[0] - C3[0]) / rx; list[o + 9] = (P3[1] - C3[1]) / ry; list[o + 10] = (P3[2] - C3[2]) / rx; list[o + 11] = hb + (g(j, 51) - 0.5) * Math.min(8, ht * 0.03); // (each puff's base a little up or down: not a ruled line)
-        list[o + 12] = ry / rx; list[o + 13] = det ? Q.lod[1] : second ? Q.far2 : stay ? 0 : Q.mid; list[o + 14] = rx; list[o + 15] = ht;
+        list[o + 12] = ry / rx; list[o + 13] = det ? Q.lod[1] : stay ? 0 : Q.mid; list[o + 14] = rx; list[o + 15] = ht;
         k++;
       }
-      vol[8] = k;
+      vol[8] = k; vol[10] = 1;
     }
     Object.assign(out, { b, a0, z0, list, n: k, vols, sortAt: -9, sortP: null });
   }
@@ -6333,7 +6340,7 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
     for (let l = 0; l < 3; l++) if (sk) U.uAmb.value[l].copy(sk[l]).multiplyScalar(CLOUD_AMB);
     U.uLod.value.set(Q.lod[0], Q.lod[1], Q.lod[2], Q.lod[3]); U.uDet.value = Settings.high ? 1 : 0; U.uFar.value.set(Q.farG, Q.farS);
     const pm = S.puffs.material, lo = !Settings.high; // (Low: the cheaper pixels, OB_LO)
-    if (('OB_LO' in pm.defines) !== lo) { if (lo) pm.defines.OB_LO = ''; else delete pm.defines.OB_LO; pm.needsUpdate = true; } U.uMid.value.set(Q.mid, Q.grow, Q.far2 || 1, Q.far2 ? 0.4 : 0);
+    if (('OB_LO' in pm.defines) !== lo) { if (lo) pm.defines.OB_LO = ''; else delete pm.defines.OB_LO; pm.needsUpdate = true; } U.uMid.value.set(Q.mid, Q.grow, Q.far2 || 1, Q.farW || 0);
     U.uFogC.value.copy(S.fogLin); U.uFogD.value = localScene.fog.density;
     // inside a cloud the world turns to murk (the fog, next frame) in the cloud's own light there: the Sun's through the
     // cloud to the eye (CLOUD_VS's law), less low in it, and the sky's
@@ -8617,6 +8624,12 @@ void main() {
           night: U.uNight.value.toArray(), nw: U.uNw.value, lightV: v3(S.cloudLV), moon: MN.v ? { v: v3(MN.v), k: MN.k } : null,
           sky: S.skyL ? S.skyL.obUp.value.map(v3) : null, sunV: S.sunV ? v3(S.sunV) : null, sunAlong: S.sunV ? V1.copy(U.uSunQ.value).transformDirection(camera.matrixWorld).dot(S.sunV) : null, // (the puffs' Sun, back in the world, against the Sun's direction: 1)
           sun: S.sun.color.toArray().map((c) => c * S.sun.intensity), inside: C0.inside, murk: S.cloudFogC.toArray(), veil: S.murk.visible ? { c: S.murkU.uC.value.toArray(), a: S.murkU.uA.value } : null, fogD: localScene.fog.density, verts: S.puffs.geometry.attributes.position.count };
+      },
+      // each cloud in the field whose puffs are laid out (graphics.mjs): its kind, its rows and how many of them stay at any
+      // distance (the distance a row is gone by, 0)
+      cloudRows() {
+        const C0 = S.clouds, L = C0.list;
+        return (C0.vols || []).filter((v) => v[10]).map((v) => { let st = 0; for (let k = v[7]; k < v[8]; k++) if (L[k * 16 + 13] === 0) st++; return { kind: v[9], rows: v[8] - v[7], stay: st }; });
       },
       // every puff in the field mirrored ('all'), none ('none') or as laid out (anything else), and re-sorted: a mirrored
       // puff is drawn as an unmirrored one is (graphics.mjs). Returns how many of the field's rows are mirrored as laid out

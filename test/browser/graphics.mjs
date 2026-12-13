@@ -49,7 +49,8 @@
 //     laid out 1.4 km off draws the same puffs as opaque; flying through one, a veil in the murk's colour over the whole
 //     view, the haze no thicker (the ground under a cloud's edge isn't greyed out); mirrored puffs drawn (1 km up, looking
 //     up at the field: every puff mirrored lights as much of the picture as none mirrored; before the cloud fix in PR #56 a
-//     mirrored puff's quad wound clockwise and was culled: none of it drawn)
+//     mirrored puff's quad wound clockwise and was culled: none of it drawn); every cloud whole (each cloud laid out has
+//     puffs, and its stay puffs, its first and a tower's foot and crown, are in the list)
 // 15. no black line up the sky opposite the Sun (due east or west at the Faroes): with a GPU's rounding and pow() of a
 //     negative a NaN emulated (SwiftShader has neither), the sky over a Falcon 500 m up at noon, aimed there at
 //     1920×1080, has no black pixel; with the old unclamped azimuth cosine put back, the line is there
@@ -673,6 +674,14 @@ for (const [w, h, dpr, tag] of [[390, 844, 2, 'phone'], [1280, 720, 1, 'desktop'
   }, { e: 20000, z: 38000, yaw: 5.3124 });
   ok(`${tag}: mirrored puffs are drawn (${mir.neg} of ${mir.n} laid out mirrored): every puff mirrored lights ${mir.all} px, none mirrored ${mir.none}, as laid out ${mir.asis} (a mirrored quad wound clockwise and was culled: none)`,
     mir.neg > 0.3 * mir.n && mir.neg < 0.7 * mir.n && mir.none > 0.05 * mir.px && mir.all > 0.85 * mir.none && mir.all < 1.15 * mir.none && mir.asis > 0.85 * mir.none, mir);
+  // every cloud whole: each cloud the field lays out has puffs, and the core puffs that stay at any distance (its first; a
+  // tower's foot and crown) are all in the list (before the fix after PR #56 a random half of each cloud's puffs was
+  // thrown away, stay puffs too: a quarter of the clouds on Low and half on High had none left at a distance)
+  const whole = await ev(() => {
+    const R = Render3D._t.cloudRows(), bad = R.filter((c) => c.rows === 0 || c.stay !== (c.kind === 1 ? 2 : 1));
+    return { clouds: R.length, towers: R.filter((c) => c.kind === 1).length, rows: R.reduce((a, c) => a + c.rows, 0), bad: bad.length, eg: bad.slice(0, 4) };
+  });
+  ok(`${tag}: every cloud whole: all ${whole.clouds} clouds laid out have puffs (${whole.rows} in all), each with its stay puffs (its first; the ${whole.towers} towers' foot and crown)`, whole.clouds > 200 && whole.bad === 0, whole);
 
   // the globe, then the hangar: the console stays clean
   await ev(() => { Flight.paused = false; Flight.toggleMap(); });
