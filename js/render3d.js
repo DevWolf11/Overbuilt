@@ -8608,6 +8608,26 @@ void main() {
         return (S.clouds.vols || []).map((v) => ({ x: c * v[0] - s * v[1] + ox, y: s * v[0] + c * v[1] + oy, z: v[2] + oz, r: v[3], h: v[4] }));
       },
       flameVis: (v, t) => { const bp = bodyPos(v.body, t), cs = toSim(camera.position.x, camera.position.y, camera.position.z, CAM_B); return flameVis(bp.x + v.x - camAbs.x, bp.y + v.y - camAbs.y, v.z - camAbs.z, { x: cs.x, y: cs.y, z: cs.z }); },
+      // (plumes.mjs, paused) what eases over many frames brought to where it is going at once, so the next frame draws
+      // what a long wait would, the same every run: the view's up (Flight.viewQ), the follow camera's turn and orbit, the
+      // murk's thickness at the eye as last drawn, and the cumulus field laid out afresh round the craft (its puffs sorted
+      // for the next frame's eye). Called twice with a frame between: the second reads the murk from the settled eye.
+      // Only ever called by a test: nothing per frame
+      still() {
+        const F = Flight, v = F.viewVessel || F.active, C0 = S.clouds;
+        if (!v) return false;
+        F.updateCamera(); const c = F.camRel, fq = (F.viewQ = F.viewFrame(c.x, c.y, c.z));
+        viewQ.w = fq.w; viewQ.x = fq.x; viewQ.y = fq.y; viewQ.z = fq.z;
+        fc.yaw = fc.ty; fc.pitch = fc.tp; followCam(v, 0, true);
+        if (C0.vols && S.cloudFrame) {
+          camera.getWorldPosition(V1); S.cloudFrame.worldToLocal(V1);
+          let inside = 0;
+          for (const w of C0.vols) { const dx = (V1.x - w[0]) / w[3], dy = (V1.y - w[1]) / w[4], dz = (V1.z - w[2]) / w[3], d = dx * dx + dy * dy + dz * dz; if (d < 1) inside = Math.max(inside, 1 - d); }
+          C0.inside = Math.min(1, inside * 2.5);
+        }
+        C0.b = null; C0.job = null;
+        return true;
+      },
       // the clouds (the clouds update): the field, the atlas, the light they are drawn in this frame, the murk's colour
       clouds() {
         const C0 = S.clouds, U = S.cloudU, A = U.uAtlas.value, v3 = (v) => [v.x, v.y, v.z];
