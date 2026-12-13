@@ -48,7 +48,7 @@
 //     Sun the Sun, their light the ground's, their sky light the sky light's; warmer and dimmer at dusk; no pop: a field
 //     laid out 1.4 km off draws the same puffs as opaque; flying through one, a veil in the murk's colour over the whole
 //     view, the haze no thicker (the ground under a cloud's edge isn't greyed out); mirrored puffs drawn (1 km up, looking
-//     up at the field: every puff mirrored lights as much of the picture as none mirrored; until the fix after PR #56 a
+//     up at the field: every puff mirrored lights as much of the picture as none mirrored; before the cloud fix in PR #56 a
 //     mirrored puff's quad wound clockwise and was culled: none of it drawn)
 // 15. no black line up the sky opposite the Sun (due east or west at the Faroes): with a GPU's rounding and pow() of a
 //     negative a NaN emulated (SwiftShader has neither), the sky over a Falcon 500 m up at noon, aimed there at
