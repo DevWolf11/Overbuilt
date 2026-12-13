@@ -45,6 +45,20 @@ const flame = (on) => page.evaluate((on) => {
   App.redraw();
 }, on);
 const settle = () => page.waitForFunction(() => !Render3D.bench.busy(), null, { timeout: 60000 }).catch(() => {});
+// (a frame drawn: the renderer's count moved on)
+const drawn = () => page.evaluate(() => new Promise((ok) => { const f0 = Render3D.info().frame; App.redraw(); const w = () => (Render3D.info().frame !== f0 ? ok() : requestAnimationFrame(w)); requestAnimationFrame(w); }));
+// Every run the same picture (the review of the steep lines: they passed or failed by the run): the sim paused, its clock
+// put back to the flight's first instant (the clouds' drift, the Sun and the flames' flicker all read it) and the craft
+// where they were staged; then what eases over frames brought to rest at once (Render3D._t.still: the camera's lag, the
+// view's up, the murk, the cloud field laid out afresh round the craft and its puffs sorted for this eye), the background
+// jobs done, and the sharp cloud atlas in (High bakes it behind and swaps it in: flameVis reads it). The particles (trails
+// laid while the sim ran) cleared
+const home = () => page.evaluate(() => { const F = Flight, h = F._home, v = F.active; F.setPaused(true); F.time = h.t; Object.assign(v, h.P); v.q = { ...h.q }; v.vx = h.v.x; v.vy = h.v.y; v.vz = h.v.z; v.av = { x: 0, y: 0, z: 0 }; FX.clear(); });
+const sharp = () => page.waitForFunction(() => { const c = Render3D._t.clouds(); return !c.on || (c.atlas && c.atlas.w >= 1024); }, null, { timeout: 120000 }).then(() => true, () => false);
+const steady = async () => {
+  await page.evaluate(() => { Flight.time = Flight._home.t; FX.clear(); Render3D._t.still(); }); await drawn();
+  await settle(); await page.evaluate(() => Render3D._t.still()); await drawn(); await settle(); await drawn();
+};
 const frame = async () => { await page.evaluate(() => App.redraw()); await page.waitForTimeout(400); return page.screenshot(); };
 const lit = (A, A2, B, box) => page.evaluate(async ([a, a2, bb, box]) => { // (box: only the pixels within box.r of (box.x, box.y))
   const load = (s) => new Promise((done) => { const i = new Image(); i.onload = () => done(i); i.src = 'data:image/png;base64,' + s; });
@@ -59,6 +73,15 @@ const lit = (A, A2, B, box) => page.evaluate(async ([a, a2, bb, box]) => { // (b
   return { n, noise };
 }, [...[A, A2, B].map((x) => x.toString('base64')), box || null]);
 let order = null;
+// (the flight's flames against every other see-through thing in its scene: once, with the first jet's afterburner lit)
+const orderOf = () => page.evaluate(() => {
+    const v = Flight.active, vm = Render3D.meshOf(v), mine = new Set();
+    let scene = vm.group; while (scene.parent) scene = scene.parent;
+    for (const w of Flight.vessels) { const wm = Render3D.meshOf(w); if (wm) for (const p of w.parts) { const rig = wm.items.get(p); if (rig && rig.plumes) for (const P of rig.plumes) P.g.traverse((o) => { if (o !== P.g && (o.isMesh || o.isSprite)) mine.add(o); }); } } // (every craft's flames: a bandit's are no sheet)
+    const fl = [...mine].map((o) => o.renderOrder), sheets = [];
+    scene.traverse((o) => { if ((o.isMesh || o.isSprite || o.isPoints) && !mine.has(o) && o.material && o.material.transparent && o.renderOrder < 5) sheets.push(o.renderOrder); });
+    return { n: fl.length, lo: Math.min(...fl), hi: Math.max(...fl), sheets: Math.max(...sheets), parts: Math.min(...(() => { const a = []; scene.traverse((o) => { if (o.material && o.material.transparent && o.renderOrder >= 5) a.push(o.renderOrder); }); return a; })()) };
+});
 const MURK_MAX = 5, FRONT_MIN = 380, EDGE_K = 0.75, GRAZE_BODY = 0.6, STEEP_HID = 0.35;
 let steepN = 0;
 for (const key of (process.env.ALL ? ['viper', ...LOOKALIKES] : JETS).filter((k) => !ONLY || ONLY.includes(k))) for (const [where, place, VIEWS] of PLACES) {
@@ -66,26 +89,19 @@ for (const key of (process.env.ALL ? ['viper', ...LOOKALIKES] : JETS).filter((k)
     App.toBuild(); Builder.loadTemplate(key); store.set('rss.flight', null);
     App.showScene('flight');
     Flight.start(Builder.serialize(), { place });
+    const v = Flight.active; Flight._home = { t: Flight.time, P: { x: v.x, y: v.y, z: v.z }, q: { ...v.q }, v: { x: v.vx, y: v.vy, z: v.vz } }; // (where and when the flight starts: every view is taken there, then)
     document.querySelector('#flight-ui').style.visibility = 'hidden';
   }, [key, place]);
   await page.waitForFunction(() => Flight.running && Flight.active && Flight.time > 0.3, null, { timeout: 60000 });
   await page.evaluate(() => { Flight.active.throttle = 1; });
   const ab = await page.waitForFunction(() => Flight.active.parts.some((p) => p.ab > 0.9), null, { timeout: 60000 }).then(() => true, () => false);
   ok(`${key} ${where}: the afterburner lights at full throttle`, ab);
-  if (!order) order = await page.evaluate(() => {
-    const v = Flight.active, vm = Render3D.meshOf(v), mine = new Set();
-    let scene = vm.group; while (scene.parent) scene = scene.parent;
-    for (const p of v.parts) { const rig = vm.items.get(p); if (rig && rig.plumes) for (const P of rig.plumes) P.g.traverse((o) => { if (o !== P.g && (o.isMesh || o.isSprite)) mine.add(o); }); }
-    const fl = [...mine].map((o) => o.renderOrder), sheets = [];
-    scene.traverse((o) => { if ((o.isMesh || o.isSprite || o.isPoints) && !mine.has(o) && o.material && o.material.transparent && o.renderOrder < 5) sheets.push(o.renderOrder); });
-    return { n: fl.length, lo: Math.min(...fl), hi: Math.max(...fl), sheets: Math.max(...sheets), parts: Math.min(...(() => { const a = []; scene.traverse((o) => { if (o.material && o.material.transparent && o.renderOrder >= 5) a.push(o.renderOrder); }); return a; })()) };
-  });
+  await home(); // (paused from here on: the afterburner stays lit)
+  await sharp();
+  if (!order) order = await orderOf();
   for (const [name, yaw, pitch] of VIEWS) {
-    await page.evaluate(([yaw, pitch]) => { Flight.setPaused(false); Flight.active.throttle = 1; Render3D.resetCamera(); Render3D.orbitBy(-yaw / 0.006, (pitch - 0.2) / 0.006); }, [yaw, pitch]);
-    const t0 = await page.evaluate(() => Flight.time);
-    await page.waitForFunction((t0) => Flight.time > t0 + 0.6, t0, { timeout: 120000 });
-    await page.evaluate(() => Flight.setPaused(true));
-    await settle();
+    await page.evaluate(([yaw, pitch]) => { Render3D.resetCamera(); Render3D.orbitBy(-yaw / 0.006, (pitch - 0.2) / 0.006); }, [yaw, pitch]);
+    await steady();
     await flame(true);
     const A = await frame(), A2 = await frame();
     await flame(false);
@@ -104,9 +120,18 @@ for (const key of (process.env.ALL ? ['viper', ...LOOKALIKES] : JETS).filter((k)
     App.toBuild(); Builder.loadTemplate('fs16'); store.set('rss.flight', null);
     App.showScene('flight');
     Flight.start(Builder.serialize(), { place: { e: 0, z: 0, yaw: 0, air: { alt: 2500, speed: 220 } } });
+    const v = Flight.active; Flight._home = { t: Flight.time, P: { x: v.x, y: v.y, z: v.z }, q: { ...v.q }, v: { x: v.vx, y: v.vy, z: v.vz } };
     document.querySelector('#flight-ui').style.visibility = 'hidden';
   });
-  await page.waitForFunction(() => Flight.running && Flight.active && Flight.time > 0.3 && Render3D._t.clouds().vols > 0 && !Render3D._t.clouds().job, null, { timeout: 60000 });
+  await page.waitForFunction(() => Flight.running && Flight.active && Flight.time > 0.3, null, { timeout: 60000 });
+  // the bandit (an AI fighter, held: it flies straight) spawned and its afterburner lit, the sim running; then paused for
+  // good, back at the start (the clouds laid out round it, as every run has them)
+  await page.evaluate(() => { const F = Flight; F.active.throttle = 1; Settings.set('targets', 'hostile'); Combat.S.fighterT = 1e9; const v = F._bandit = Combat.spawnFighter(F); v.ai.hold = true; v.throttle = 1; });
+  await page.waitForFunction(() => Flight._bandit.parts.some((p) => p.ab > 0.9) && Render3D.meshOf(Flight._bandit), null, { timeout: 120000 }).catch(() => {});
+  await home();
+  if (!order) order = await orderOf(); // (ONLY= naming no jet: the FS-16's)
+  await sharp(); await steady();
+  await page.waitForFunction(() => Render3D._t.clouds().vols > 0 && !Render3D._t.clouds().job, null, { timeout: 60000 });
   // where to put them: 'murk' d m ahead (in the cloud); 'behind' and 'front' a cloud (one whose eye and jets are clear
   // of every cloud, and whose sight line meets no other) between the eye and the bandit, or behind the bandit
   const stage = await page.evaluate(() => {
@@ -189,10 +214,7 @@ for (const key of (process.env.ALL ? ['viper', ...LOOKALIKES] : JETS).filter((k)
   for (let i = 0; i < views.length; i++) {
     const [name, at] = views[i];
     await page.evaluate(([name, at]) => {
-      Flight.setPaused(false);
-      const F = Flight, pl = F.active; pl.throttle = 1;
-      let v = F._bandit;
-      if (!v) { Settings.set('targets', 'hostile'); Combat.S.fighterT = 1e9; v = F._bandit = Combat.spawnFighter(F); v.ai.hold = true; }
+      const F = Flight, pl = F.active, v = F._bandit; // (paused: the staging is all)
       if (name === 'murk') { const n = pl.axis(0, 1, 0); F._pin = { P: { x: pl.x, y: pl.y, z: pl.z }, B: { x: pl.x + n.x * at, y: pl.y + n.y * at, z: pl.z + n.z * at } }; } else F._pin = { P: at.pl, B: at.bd };
       if (name === 'edge' || name === 'graze' || name === 'clear' || name === 'steep') { // (our jet turned to look along the line to the bandit)
         let dx = at.bd.x - at.pl.x, dy = at.bd.y - at.pl.y, dz = at.bd.z - at.pl.z; const dl = Math.hypot(dx, dy, dz); dx /= dl; dy /= dl; dz /= dl;
@@ -208,18 +230,20 @@ for (const key of (process.env.ALL ? ['viper', ...LOOKALIKES] : JETS).filter((k)
       else if (at.el == null) { Render3D.orbitBy(0, -0.2 / 0.006); Render3D.setSight(true, 4); } // (along the nose, zoomed: a jet a kilometre off is a few pixels at 50°)
       else { const P = at.pl, ul = Math.hypot(P.x, P.y), dl = Math.hypot(at.bd.x - P.x, at.bd.y - P.y, at.bd.z - P.z), elv = Math.asin(((at.bd.x - P.x) * P.x + (at.bd.y - P.y) * P.y) / (ul * dl)); Render3D.orbitBy(0, (-0.2 - elv) / 0.006); Render3D.setSight(true, 6); } // (a steep line: the view pitched along it, a little more zoom: 1.5 km off)
     }, [name, at]);
-    await page.waitForFunction(() => Flight._bandit.parts.some((p) => p.ab > 0.9) && Render3D.meshOf(Flight._bandit), null, { timeout: 120000 }).catch(() => {});
-    await page.evaluate(() => { const F = Flight; Object.assign(F.active, F._pin.P); Object.assign(F._bandit, F._pin.B); F.active.q = { ...F._pin.q }; F._bandit.q = { ...F._pin.q }; }); // (back where staged)
-    const t0 = await page.evaluate(() => Flight.time);
-    await page.waitForFunction((t0) => Flight.time > t0 + 0.3, t0, { timeout: 120000 });
-    await page.evaluate(() => Flight.setPaused(true));
-    await settle();
+    await steady();
+    if (name === 'edge') { // (the eye just inside the edge is the camera's: our jet moved on along the line by the camera's distance behind it, so the camera sits where staged, the murk at a few per cent, the bandit still 420 m from it)
+      await page.evaluate(() => {
+        const F = Flight, pl = F.active, c = Render3D.gfx().camAt, bp = bodyPos(pl.body, F.time), P = F._pin.P, B = F._pin.B;
+        const k = Math.hypot(c.x - bp.x - pl.x, c.y - bp.y - pl.y, c.z - (bp.z || 0) - pl.z), dl = Math.hypot(B.x - P.x, B.y - P.y, B.z - P.z);
+        Object.assign(pl, { x: P.x + ((B.x - P.x) / dl) * k, y: P.y + ((B.y - P.y) / dl) * k, z: P.z + ((B.z - P.z) / dl) * k });
+      });
+      await steady();
+    }
     await page.evaluate(() => { // (our own jet and its flame out of the picture, and the HUD's canvases: the target's marks over it)
       for (const c of document.querySelectorAll('canvas')) { let gl = null; try { gl = c.getContext('webgl2') || c.getContext('webgl'); } catch (e) {} if (!gl) c.style.visibility = 'hidden'; }
       const v = Flight.active, vm = Render3D.meshOf(v); vm.group.visible = false;
       for (const p of v.parts) { const rig = vm.items.get(p); if (rig && rig.plumes) for (const P of rig.plumes) for (const m of P.mats) m.visible = false; }
     });
-    if (name === 'steep') for (let k = 0; k < 4; k++) await frame(); // (steep: the view settled first: frames taken while it still eased after the pause moved the clouds round the bandit between the pictures compared, 60 px round it at 6x)
     const A = await frame(), A2 = await frame();
     await bandit(false, 'flame'); const B = await frame(); await bandit(true, 'flame');
     await bandit(false, 'body'); const C = await frame(); await bandit(true, 'body');
