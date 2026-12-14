@@ -2629,7 +2629,8 @@ const Flight = {
     const alt = v.altitude();
     const ground = this.groundAlt(v);
     const vs = v.vSpeed();
-    const set = (id, txt) => { const e = document.getElementById(id); if (e.textContent !== txt) e.textContent = txt; };
+    // (a label drawn over itself in the HUD's new face keeps its text in data-g too: style.css "FIELD HUD", the overlay labels)
+    const set = (id, txt) => { const e = document.getElementById(id); if (e.textContent !== txt) { e.textContent = txt; if (e.dataset.g !== undefined) e.dataset.g = txt; } };
     set('t-body', b.name + (v.splashed ? ' · splashed' : v.landed ? ' · landed' : ''));
     set('t-vessel', v.name);
     const where = this.whereText(v, alt), we = $('#t-where');

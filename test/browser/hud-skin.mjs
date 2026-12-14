@@ -29,6 +29,10 @@
 //    turned transparent, and as they are again; along each side of each control, a scan line from just outside its box
 //    to its middle must find pixels that change with the outline and not between the two "as they are" shots, on at
 //    least a quarter of the sample lines (a dashed outline is about half ink; a circle's outline crosses every line).
+//  - Checked for the look only (the old colours, contrast, held buttons), never measured (no baseline; taken down after):
+//    a carrier's AIR pad open ("carrier-air"), a room's overlays in flight ("mp": #mp-bar, the kill feed, the scoreboard,
+//    the chat) and a room's bar in the hangar ("mp-hangar"), stubbed with the game's own markup and MPUI.scoreTable (a
+//    real two-player room is ground-battle.mjs's and mp-two-tabs.mjs's).
 //  - No console errors.
 // Env: SHOTS=<dir> one PNG per state and size; SIZES=390x844,1280x720 and ONLY=tank,ship (states; also editor, layout,
 // ui150, nofonts) to run a part;
@@ -40,7 +44,7 @@ import path from 'node:path';
 import { launch, serve, watch, openGame, checks, ROOT } from '../lib/browser.mjs';
 
 // ---- the restyle's phases done (the restyle's commits extend this)
-const DONE = ['A1'];
+const DONE = ['A1', 'A2'];
 const PHASES = process.env.PHASE ? (process.env.PHASE === 'all' ? ['A1', 'A2', 'B'] : process.env.PHASE.split(',')) : DONE;
 // every HUD surface: [selector, phase]. An element is checked if a done surface's selector matches it or an ancestor.
 const SURFACES = [
@@ -302,16 +306,45 @@ async function start(page, key, air) {
   await page.waitForFunction(() => Flight.running && Flight.active && Flight.time > 0.6, null, { timeout: 240000 });
 }
 // drawing back on, the ground HUD's places looked up (once a second), fonts in: measured, checked, pictured
-async function capture(page, tag, key, name) {
+async function capture(page, tag, key, name, noRects) {
   // (past 3 s of flight Recover may show, by the craft's state: measured past 4.5 s, so the same every run)
   await page.waitForFunction(() => Flight.paused || Flight.time > 4.5, null, { timeout: 240000 });
   await page.evaluate(() => { Render3D.skipDraw = false; App.redraw && App.redraw(); });
   await page.waitForTimeout(1300);
   await frames(page, 3);
-  compareRects(tag, key, await settled(page));
+  if (!noRects) compareRects(tag, key, await settled(page));
   await oldLook(page, tag);
   await shot(page, name);
 }
+// a room's overlays (#mp-bar in flight, the kill feed, the scoreboard, the chat), stubbed in the page with the game's own
+// markup and builders (a real room is ground-battle.mjs's and mp-two-tabs.mjs's): checked for the old look and contrast and
+// pictured, never measured (no room was up when the rects were baselined; taken down after)
+const mpStub = (page, hangar) => page.evaluate((hangar) => {
+  const bar = $('#mp-bar');
+  bar.hidden = false; bar.classList.toggle('flight', !hangar);
+  $('#mp-phase').textContent = hangar ? 'Build' : 'Battle'; $('#mp-phase').dataset.g = $('#mp-phase').textContent;
+  $('#mp-timer').textContent = hangar ? '0:14' : '7:42'; $('#mp-timer-fill').style.transform = 'scaleX(0.6)';
+  bar.classList.toggle('urgent', !!hangar);
+  $('#mp-bar-info').hidden = !hangar; $('#mp-bar-info').innerHTML = ''; $('#mp-bar-info').append('$96k of $120k · ', el('span', { class: 'ok', text: 'fits' }));
+  $('#mp-ground').hidden = !!hangar; $('#mp-tk0').textContent = '212'; $('#mp-tk1').textContent = '187';
+  $('#mp-zones').replaceChildren(...[['A', ' us', 1], ['B', '', 0.4], ['C', ' them', 1]].map(([z, c, f]) => el('span', { class: 'mp-zone' + c }, el('i', { class: c.trim() || 'us', style: `transform: scaleX(${f})` }), el('b', { text: z }))));
+  $('#mp-cap').hidden = !!hangar; $('#mp-cap-text').textContent = 'Taking B · 40%'; $('#mp-cap-fill').className = 'us'; $('#mp-cap-fill').style.transform = 'scaleX(0.4)';
+  $('#mp-spawn-btn').hidden = true; $('#mp-score-btn').hidden = false; $('#mp-ready-btn').hidden = !hangar;
+  $('#mp-lineup').hidden = !hangar;
+  if (hangar) $('#mp-lineup').replaceChildren(...['Your build', 'TK-72', 'Leapard 1'].map((t, i) => el('button', { class: 'mp-slot' + (i ? '' : ' built') }, el('small', { text: String(i + 1) }), el('span', { text: t }))));
+  if (hangar) return;
+  const kf = (a, how, b) => el('div', { class: 'kf' }, el('span', { class: 't0', text: a }), el('span', { class: 'how', text: how }), el('span', { class: 't1', text: b }));
+  $('#mp-feed').replaceChildren(kf('Wolf', 'shot down', 'Raven'), kf('Kestrel', 'knocked out', 'Badger'), el('div', { class: 'kf', text: 'Raven joined the room' }));
+  const P = [['Wolf', 0, 4, 2, 1, 640], ['Kestrel', 0, 2, 1, 0, 410], ['Raven', 1, 1, 0, 2, 180], ['Badger', 1, 0, 1, 3, 90]].map(([name, team, kills, caps, deaths, score], i) => ({ pid: i + 1, name, team, kills, caps, deaths, score, ping: 40 + i * 9, alive: i !== 3 }));
+  $('#mp-score').replaceChildren(el('h3', { text: 'Scoreboard · 2V2 · tickets 212 – 187' }), MPUI.scoreTable(P, true));
+  $('#mp-score').hidden = false;
+  $('#mp-hud-log').replaceChildren(el('div', null, el('b', { class: 't0', text: 'Wolf: ' }), document.createTextNode('B is ours, push to C')), el('div', null, el('b', { class: 't1', text: 'Raven: ' }), document.createTextNode('gg')));
+  $('#mp-hud-chat').hidden = false; $('#mp-hud-input').hidden = false;
+}, !!hangar);
+const mpUnstub = (page) => page.evaluate(() => {
+  for (const s of ['#mp-bar', '#mp-score', '#mp-hud-chat', '#mp-hud-input', '#mp-lineup', '#mp-cap', '#mp-ground', '#mp-ready-btn']) $(s).hidden = true;
+  $('#mp-bar').classList.remove('flight', 'urgent'); $('#mp-feed').replaceChildren(); $('#mp-hud-log').replaceChildren(); $('#mp-bar-info').hidden = false;
+});
 
 // ---- the states
 const STATES = [
@@ -321,12 +354,18 @@ const STATES = [
   ['tank-sight', async (p) => { await p.evaluate(() => Flight.setSight(true)); await simWait(p, 0.5); }, 'tank'],
   ['ship', async (p) => { await start(p, 'cyclon'); await simWait(p, 1); }],
   ['carrier', async (p) => { await start(p, 'nimits'); await simWait(p, 1); }],
+  // (her AIR pad of orders open: touch only, a desktop has 8, 9 and 0)
+  ['carrier-air', async (p) => { await p.evaluate(() => { const b = $('#btn-awing'); if (!b.hidden && b.getAttribute('aria-expanded') !== 'true') b.click(); }); await frames(p, 2); }, 'carrier',
+    { noRects: true, after: (p) => p.evaluate(() => { const b = $('#btn-awing'); if (b.getAttribute('aria-expanded') === 'true') b.click(); }) }],
   ['plane-hold', async (p) => { await start(p, 'fs16', true); await p.evaluate(() => Flight.setSas('hold')); await simWait(p, 1); }],
   ['plane-aim', async (p) => { await p.evaluate(() => Flight.setSas('aim')); await simWait(p, 1); }, 'plane-hold'],
+  ['mp', async (p) => { await mpStub(p); }, 'plane-aim', { noRects: true, after: mpUnstub }],
   ['heli', async (p) => { await start(p, 'dragonfly'); await p.evaluate(() => { Flight.active.throttle = 0.9; }); await simWait(p, 3); }],
   ['drone', async (p) => { await start(p, 'bumble'); await p.evaluate(() => { Flight.droneLift = 1; }); await simWait(p, 2.6); await p.evaluate(() => { Flight.droneLift = 0; }); await simWait(p, 0.4); }],
   ['rocket-pad', async (p) => { await start(p, 'ares'); }],
   ['rocket-flight', async (p) => { await p.evaluate(() => { Flight.active.throttle = 1; Flight.stage(); }); await simWait(p, 3); }, 'rocket-pad'],
+  // (a room's bar in the hangar: outside #build-ui, it had no skin there at all)
+  ['mp-hangar', async (p) => { await p.evaluate(() => { try { Flight.setPaused(false); } catch (e) {} App.toBuild(); Builder.loadTemplate('tk72'); }); await mpStub(p, true); await frames(p, 3); }, null, { noRects: true, after: mpUnstub }],
 ];
 // each state after the one it continues from (tank-sight after tank...): an asked-for state brings its parent along
 const run = STATES.filter(([n]) => want(n) || STATES.some((x) => x[2] === n && want(x[0])));
@@ -360,10 +399,12 @@ for (const vp of run.length || want('editor') ? SIZES : []) {
   await page.waitForFunction(() => Terrain.earthMap.state !== 'loading', null, { timeout: 180000 });
   for (const [name, go] of run) {
     const tag = `${sz} ${name}`;
+    const opt = (STATES.find((x) => x[0] === name) || [])[3] || {};
     try {
       await go(page);
       if (!want(name)) continue;
-      await capture(page, tag, tag, `${name}-${sz}`);
+      await capture(page, tag, tag, `${name}-${sz}`, opt.noRects);
+      if (opt.after) await opt.after(page);
       if (name === 'editor-ground') { await outlines(page, tag); await page.evaluate(() => { Controls.editDone(); Flight.setPaused(false); }); }
     } catch (e) { ok(`${tag}: reached`, false, e.message.split('\n')[0]); }
   }

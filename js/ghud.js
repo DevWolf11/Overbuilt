@@ -905,7 +905,7 @@ const GHUD = (() => {
     S.tacKey = key; S.tacAt = now; S.tacXY = { ox, oy, size, fr };
     const g = c.getContext('2d');
     g.setTransform(1, 0, 0, 1, 0, 0);
-    g.fillStyle = '#0b1220'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#0b0c09'; g.fillRect(0, 0, w, h); // (the Field HUD's well: the sheet round it is #gtac's ink)
     if (H.img) { g.imageSmoothingEnabled = true; g.drawImage(H.img, ox, oy, size, size); }
     if (fr.B) { g.strokeStyle = 'rgba(255, 181, 71, 0.7)'; g.lineWidth = 2 * dpr; g.strokeRect(X(fr.B.e0), Y(fr.B.z0), (fr.B.e1 - fr.B.e0) * K, (fr.B.z1 - fr.B.z0) * K); }
     g.textAlign = 'center';

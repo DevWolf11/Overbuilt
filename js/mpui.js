@@ -455,7 +455,7 @@ const MPUI = {
     if (!show) { this.scoreSticky = false; $('#mp-score').hidden = true; return; }
     bar.classList.toggle('flight', App.scene === 'flight');
     const label = s.mode === 'sandbox' ? 'Sandbox' : { build: 'Build', test: MP.ground ? 'Test drive' : MP.naval ? 'Sea trial' : 'Test flight', polish: 'Final touches', battle: 'Battle', results: 'Results' }[s.phase] || s.phase;
-    $('#mp-phase').textContent = label;
+    $('#mp-phase').textContent = label; $('#mp-phase').dataset.g = label; // (data-g: its label in the HUD's face, style.css "FIELD HUD")
     const building = s.mode === 'pvp' && (s.phase === 'build' || s.phase === 'polish');
     $('#mp-ready-btn').hidden = !building || App.scene !== 'build';
     $('#mp-ready-btn').setAttribute('aria-pressed', String(!!(MP.me && MP.me.ready)));
