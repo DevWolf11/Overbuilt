@@ -36,7 +36,7 @@ import path from 'node:path';
 import { launch, serve, watch, openGame, checks, ROOT } from '../lib/browser.mjs';
 
 // ---- the restyle's phases done (the restyle's commits extend this)
-const DONE = [];
+const DONE = ['A1'];
 const PHASES = process.env.PHASE ? (process.env.PHASE === 'all' ? ['A1', 'A2', 'B'] : process.env.PHASE.split(',')) : DONE;
 // every HUD surface: [selector, phase]. An element is checked if a done surface's selector matches it or an ancestor.
 const SURFACES = [
