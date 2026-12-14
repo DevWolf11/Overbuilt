@@ -529,7 +529,7 @@ void main() {
   const CLOUD_K = [0.025, 1.2, 0.5, 0]; // (w: the fade in once the atlas is baked, updateClouds)
   const CLOUD_SUN = 1.0, CLOUD_AMB = 0.45, CLOUD_MOON = 0.3; // (the Moon: a full Moon high up lights the clouds a tenth as much as the Sun at noon)
   const CIRRUS_TILE = 26000, CIRRUS_H = 9000; // (cirrus: its streaks repeat every 26 km, 9 km up; SKY_FS, renderFlight) // (the Sun's light on the clouds over its light on the ground; the sky's irradiance to a white cloud's light, about 1 / π)
-  const CLOUD_Q = [{ lay: 13500, det: 4000, mid: 4000, grow: 0.1, kS: [0.86, 1, 1], nc: 2, nd: 1, farG: 0.5, farS: 0.8, lod: [2000, 3000, 8000, 10000] }, { lay: 18500, det: 7800, mid: 7000, far2: 10000, farW: -0.13, grow: 0.22, kS: [0.9, 0.94, 0.94], nc: 4, nd: 3, farG: 0.35, farS: 0.8, lod: [4500, 6000, 13000, 15000] }];
+  const CLOUD_Q = [{ lay: 13500, det: 4000, mid: 4000, grow: 0.1, kS: [0.95, 1, 1], nc: 2, nd: 1, farG: 0.5, farS: 0.8, lod: [2000, 3000, 8000, 10000] }, { lay: 18500, det: 7800, mid: 7000, far2: 10000, farW: -0.05, grow: 0.22, kS: [0.9, 0.94, 0.94], nc: 4, nd: 3, farG: 0.35, farS: 0.8, lod: [4500, 6000, 13000, 15000] }];
   const CLOUD_IN = 1800; // (how far past a puff's reach it is still laid out: the way the eye goes before the field is rebuilt round it, and then some)
   // Cumulus puffs (the clouds update): upright octagons facing the eye, each a puff from a 4x4 atlas (cumulusAtlas: a
   // baked normal, the puff's thickness and its density), lit as a little volume in a cloud:
@@ -4489,7 +4489,7 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
         if (!det && kind === 1) { // a towering cloud's column, narrowing up
           const f = nc > 1 ? m / (nc - 1) : 0;
           along = (g(j, 41) - 0.5) * 0.3 * rx; across = (g(j, 42) - 0.5) * 0.3 * rx; hb = ht * (0.12 + 0.68 * f); s = wdt * (0.82 - 0.22 * f);
-          sq = clamp((0.68 * ht * 1.15) / ((nc - 1) * wdt * 0.71), 0.9, 1.3); // (taller as fewer stand in its column: one column, no gaps)
+          sq = clamp((0.68 * ht * 1.15) / ((nc - 1) * wdt * 0.71), 0.9, 1.3); // (taller as fewer stand in its column: one column; on Low a tall one's foot and crown alone, its detail gone past 3 km, can leave a gap between them until the far growth closes it)
           cell = f > 0.7 ? Math.floor(g(j, 43) * 8) : 8 + Math.floor(g(j, 43) * 6);
         } else if (!det) { // the core: big billows along the cloud, low in it (its base cuts them flat)
           along = ((m + 0.5) / nc - 0.5) * (kind === 2 ? 1.5 : nc < 3 ? 1.6 : 1.25) * rx + (g(j, 41) - 0.5) * 0.25 * rx; across = (g(j, 42) - 0.5) * 0.55 * rx; // (spread along it: as much sky for as few pixels)
@@ -6379,7 +6379,7 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
   //   its opacity, thinned out right by the eye and cut at its base. A mirrored puff (its cell's sign) is read mirrored,
   //   as it is drawn. Their covers multiply. Checked
   //   against the body's own pixels with the puffs drawn and not (sight lines level and 25-50 degrees up and down
-  //   through clouds 450-1,800 m long: handbook §1.3).
+  //   through clouds 450-1,800 m long, plumes.mjs's six steep lines, two of which a level model fails: handbook §1.3).
   // Only for a craft with a flame lit: a box check a cloud, a few puffs for the clouds by the line (microseconds)
   const MURK_D = 120, FLAME_HID = 0.6, FV_OUT = 2, FH = { p: null, f: null, vs: null, a: null, r: 0, w: { x: 0, y: 0, z: 0 } };
   function flameVis(x, y, z, cs) {

@@ -15,10 +15,11 @@
 //    its body lights through the murk (none, or a few px while the murk thickens); from clear air, with the sight's zoom (4x), a bandit behind a cumulus cloud lights none of the
 //    picture (its flame is drawn before the puffs: renderOrder under 3), and one with the cloud behind it at least
 //    FRONT_MIN px (its flame after the puffs, 4.5; a flame under the puffs lit about 300).
-//  - And steep sight lines (the third review: the puffs were judged as a level view sees them): looking 50° and 25°
-//    down and up through a cumulus (its middle, half way and near the top), a bandit whose body is mostly hidden
+//  - And steep sight lines (the third review: the puffs were judged as a level view sees them): six lines 25-50° down
+//    and up through a cumulus (two of them fail a level model of the puffs): a bandit whose body is mostly hidden
 //    (under STEEP_HID of what it lights in the same view with the puffs not drawn) has its flame under the puffs (2.9), and one mostly seen (over
-//    GRAZE_BODY) keeps its flame at 4.5, dimmed to no less than EDGE_K. Counted only within 60 px of the bandit.
+//    GRAZE_BODY) has its flame light at least EDGE_K of what it lights drawn as in plain view (wherever it is drawn: under
+//    thin puffs it is covered as its body is). Counted only within 60 px of the bandit.
 // ONLY=fs35,viper runs those; ALL=1 every look-alike jet (and the Viper). SHOTS=<dir> saves each view (plumes-<key>-<view>.png) and the same without the flame (-off).
 //   node test/browser/plumes.mjs
 import fs from 'node:fs';
@@ -153,7 +154,12 @@ for (const key of (process.env.ALL ? ['viper', ...LOOKALIKES] : JETS).filter((k)
   // few per cent) and the bandit 420 m out in clear air; 'graze', the sight line across the top of a cumulus's
   // fly-through ellipsoid (0.8 of its height up, its least depth 0.6-0.95 of the way out), over the puffs' domes. Each
   // with 'clear', the same two jets as far apart, 3 km higher (no cloud near): what the flame and the body light there
-  const STEEP = [[-50, 0.85, 1], [-25, 0.5, 0], [25, 0, 1], [50, 0.5, 0]];
+  // (chosen by what the puffs hide there, the body against the same view with the puffs not drawn: down 50° and 40° low
+  // in a cloud, hidden, where the puffs as a level view sees them (the third review's bug: flameVis's el = 0) call the jet
+  // in plain view and its flame shines through, so those two fail it; down 50° low and near the top and up 40°, in plain
+  // view, the flame under thin puffs or dimmed; up 25°, hidden. The review after PR #56's cloud fix: the four lines then
+  // (25° and 50°, up and down) no longer told the two models apart, up 50° crossing only the empty top of the ellipsoid)
+  const STEEP = [[-50, 0, 0], [-40, 0.3, 1], [-50, 0.3, 0], [-50, 0.85, 1], [25, 0, 1], [40, 0, 1]];
   const more = await page.evaluate((STEEP) => {
     const F = Flight, pl = F.active, vs = Render3D._t.cloudVols(pl.body, F.time);
     const up = (C) => { const l = Math.hypot(C.x, C.y); return { x: C.x / l, y: C.y / l, z: 0 }; };
@@ -282,8 +288,8 @@ for (const key of (process.env.ALL ? ['viper', ...LOOKALIKES] : JETS).filter((k)
     }
     else if (name === 'steep') { // (its body against the same view with the puffs not drawn: mostly seen, its flame after the puffs and bright; mostly hidden, its flame no brighter than its body; between, either)
       const st = more.steep[steepN++], k = bare && bare.n >= 8 ? body.n / bare.n : null, shown = k != null && k >= GRAZE_BODY, hidden = k != null && k <= STEEP_HID;
-      ok(`a bandit ${info.d} m off on a line ${st.el > 0 ? 'up' : 'down'} ${Math.abs(st.el)}° through a cumulus (${st.ud} of its half height up its middle): its body lights ${body.n} px (${bare && bare.n} with the puffs not drawn; ${jit && jit.n} px unsteady): ${shown ? `in plain view, so its flame is drawn at ${info.lo} and dimmed to no less than ${EDGE_K} (flameVis ${info.vis}; it lights ${r.n} px, ${all && all.n} drawn as in plain view: one frame each, it flickers)` : hidden ? `hidden, so its flame is drawn under the puffs (at ${info.lo}, flameVis ${info.vis}), which cover it as they cover its body (it lights ${r.n} px: a bright flame shows a little through a thin puff a dim body doesn't)` : `half hidden: its flame (drawn at ${info.lo}, flameVis ${info.vis}) lights ${r.n} px, no more than drawn as in plain view (${all && all.n}) and its body allow`}`,
-        k != null && !info.veil && !!all && (shown ? info.lo > 4 && (info.vis >= EDGE_K || r.n >= EDGE_K * all.n) : hidden ? info.hi < 3 : r.n <= Math.max(MURK_MAX, all.n, body.n)));
+      ok(`a bandit ${info.d} m off on a line ${st.el > 0 ? 'up' : 'down'} ${Math.abs(st.el)}° through a cumulus (${st.ud} of its half height up its middle): its body lights ${body.n} px (${bare && bare.n} with the puffs not drawn; ${jit && jit.n} px unsteady): ${shown ? `in plain view, so its flame lights ${r.n} px, at least ${EDGE_K} of the ${all && all.n} it lights drawn as in plain view (one frame each, it flickers; drawn at ${info.lo}, flameVis ${info.vis}: under the puffs a flame is covered as its body is)` : hidden ? `hidden, so its flame is drawn under the puffs (at ${info.lo}, flameVis ${info.vis}), which cover it as they cover its body (it lights ${r.n} px: a bright flame shows a little through a thin puff a dim body doesn't)` : `half hidden: its flame (drawn at ${info.lo}, flameVis ${info.vis}) lights ${r.n} px, no more than drawn as in plain view (${all && all.n}) and its body allow`}`,
+        k != null && !info.veil && !!all && (shown ? r.n >= EDGE_K * all.n : hidden ? info.hi < 3 : r.n <= Math.max(MURK_MAX, all.n, body.n)));
     }
   }
   await page.evaluate(() => { Render3D.setSight(false); Flight.setPaused(false); for (const c of document.querySelectorAll('canvas')) c.style.visibility = ''; });
