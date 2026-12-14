@@ -1,0 +1,389 @@
+// The in-game HUD's skin (the Field HUD restyle, docs: the brief's §6.1), in the real page. A restyle may change paint,
+// clip, font and colour, never where anything is or how big:
+//  - Rects: every control the layout editor moves (Controls.CTL) and every panel Controls.fit keeps them clear of
+//    (controls.js PANELS) measured with getBoundingClientRect, and the fitted UI scale (Controls.z), against
+//    baseline/hud-rects.json (±0.5 px), in twelve states (a buggy, a tank, a tank in its sight, a ship, a carrier, a plane
+//    on hold and in Aim, a helicopter, a drone, a rocket on its pad and climbing, the layout editor open over the home
+//    screen) plus the editor over a paused tank, at 360×640, 390×844, 430×932, 844×390 (touch) and 1280×720 and
+//    1920×1080 (a desktop: body.pc, as the game decides). Also an old saved layout (rss.layout: controls moved, sized and
+//    faded in both orientations, a plane and a tank) landing where it did, and UI size 150% on a phone both ways (the
+//    only case where Controls.fit searches: its fitted scale must come out the same). Every craft is measured past 4.5 s
+//    of flight (Recover may show from 3 s, by the craft's state, and moves the top-right cluster). The baseline was captured on main before the
+//    restyle; the web fonts the HUD uses are loaded before measuring, and which loaded is kept with the baseline (rects
+//    measured with fallback fonts aren't compared with ones measured with the real ones: that is reported).
+//  - The old look gone, surface by surface: SURFACES lists each HUD surface's selector and the restyle's phase that does it
+//    (A1 ground and sea, A2 air and the rest of the DOM, B the canvases). Only surfaces of a phase in DONE (or PHASE=A1,A2
+//    on the command line) are checked: no visible element in them (or its ::before/::after) with a background, border,
+//    box-shadow, gradient or text colour within ΔE 10 (CIE76) of the old HUD's navy (only with its blue cast: b* < -3,
+//    since the Field inks are as dark), amber #ffb547, mint #7dffb0, lime #b9ff78, cyan #62d0ff or the blue-grey hairline
+//    rgba(150,185,230); no pill (a radius of 999 px or more) except the controls that stay round (ROUND_OK); every text on
+//    a panel at least 4.5:1 against that panel blended over a white sky and over the darkest sea (#0d2030). Phase B: the
+//    HUD's overlay canvas (#view) with no more than a few dozen pixels in the old palette (not on a drone: its OSD stays
+//    the goggles' look).
+//  - The layout editor's marks: every movable control's dashed outline drawn on all four sides (not clipped by a
+//    clip-path, an overflow or a cover): three screenshots, the outlines as they are, with every outline in the HUD
+//    turned transparent, and as they are again; along each side of each control, a scan line from just outside its box
+//    to its middle must find pixels that change with the outline and not between the two "as they are" shots, on at
+//    least a quarter of the sample lines (a dashed outline is about half ink; a circle's outline crosses every line).
+//  - No console errors.
+// Env: SHOTS=<dir> one PNG per state and size; SIZES=390x844,1280x720 and ONLY=tank,ship (states; also editor, layout,
+// ui150) to run a part;
+// PHASE=A1 (or A1,A2 / all) to check surfaces of those phases as done; UPDATE=1 or --update rewrites the baseline's
+// entries for what ran (the rest kept).
+//   node test/browser/hud-skin.mjs
+import fs from 'node:fs';
+import path from 'node:path';
+import { launch, serve, watch, openGame, checks, ROOT } from '../lib/browser.mjs';
+
+// ---- the restyle's phases done (the restyle's commits extend this)
+const DONE = [];
+const PHASES = process.env.PHASE ? (process.env.PHASE === 'all' ? ['A1', 'A2', 'B'] : process.env.PHASE.split(',')) : DONE;
+// every HUD surface: [selector, phase]. An element is checked if a done surface's selector matches it or an ancestor.
+const SURFACES = [
+  ['#flight-ui .telemetry', 'A1'], ['#ship-helm', 'A1'], ['body:not(.drone) #flight-ui .throttle-box', 'A1'],
+  ['#flight-ui .flight-top-right', 'A1'], ['#warp', 'A1'], ['#hint', 'A1'], ['#flight-alert', 'A1'],
+  ['#flight-ui .rot-controls', 'A1'], ['#btn-brake', 'A1'], ['#btn-fire', 'A1'], ['#btn-cm', 'A1'], ['#flight-ui .gbtn', 'A1'], ['#ship-btns', 'A1'], ['#air-pad', 'A1'],
+  ['#ammo-stack', 'A1'], ['#btn-range', 'A1'], ['body.ground #flight-ui .stage-box', 'A1'], ['#gmap', 'A1'], ['#gai-bar', 'A1'], ['#naval-bar', 'A1'],
+  ['#sas-bar', 'A2'], ['#flight-ui .air-btns', 'A2'], ['#btn-weapon', 'A2'], ['#btn-radar', 'A2'], ['#btn-catapult', 'A2'], ['#btn-ship', 'A2'], ['#flight-ui .stage-box', 'A2'],
+  ['#flight-ui .throttle-box', 'A2'], ['#jam-chip', 'A2'], ['#key-hints', 'A2'], ['#map-legend', 'A2'], ['#ctl-edit-bar', 'A2'], ['#gtac', 'A2'],
+  ['#mp-bar', 'A2'], ['#mp-feed', 'A2'], ['#mp-score', 'A2'], ['#mp-hud-chat', 'A2'],
+  ['canvas#view', 'B'],
+];
+// what stays round (thumb targets, the stick: the brief's §2 row 8-10)
+const ROUND_OK = ['.round', '.gbtn', '#joy', '.joy-knob'];
+// the old HUD's palette
+const OLD = [['navy', [8, 13, 24]], ['amber', [255, 181, 71]], ['mint', [125, 255, 176]], ['lime', [185, 255, 120]], ['cyan', [98, 208, 255]], ['hairline', [150, 185, 230]]];
+// controls.js's PANELS (not exported; checked against the source below)
+const PANELS = ['#flight-ui .telemetry', '#flight-ui .flight-top-right', '#warp', '#gmap', '#mp-bar', '#gai-bar', '#naval-bar'];
+
+const UPDATE = process.argv.includes('--update') || process.env.UPDATE === '1';
+const BASE = path.join(ROOT, 'test', 'baseline', 'hud-rects.json');
+const SHOTS = process.env.SHOTS || null;
+if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+const ALL_SIZES = [[360, 640, true], [390, 844, true], [430, 932, true], [844, 390, true], [1280, 720, false], [1920, 1080, false]];
+const SIZES = process.env.SIZES ? ALL_SIZES.filter((s) => process.env.SIZES.split(',').includes(`${s[0]}x${s[1]}`)) : ALL_SIZES;
+const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null, want = (n) => !ONLY || ONLY.includes(n);
+const srv = await serve(), b = await launch(), errs = [];
+const ok = checks('hud-skin: the in-game HUD\'s rects, the old look gone surface by surface, contrast, the editor\'s outlines');
+const base = fs.existsSync(BASE) ? JSON.parse(fs.readFileSync(BASE, 'utf8')) : { fonts: null, rects: {} };
+const got = {}; // this run's rects
+let fontsNow = null;
+const t0 = Date.now();
+
+const src = fs.readFileSync(path.join(ROOT, 'js', 'controls.js'), 'utf8'), pm = src.match(/const PANELS = (\[[^\]]*\])/);
+ok('the test\'s PANELS list is controls.js\'s', pm && JSON.stringify(eval(pm[1])) === JSON.stringify(PANELS), pm && pm[1]);
+const doneSel = SURFACES.filter(([, p]) => PHASES.includes(p)).map(([s]) => s);
+if (!doneSel.length) console.log(`skip  the old look and contrast checks: no restyle phase done yet (DONE = [${DONE.join(', ')}]; PHASE=A1 checks A1's surfaces)`);
+else console.log(`# surfaces checked as done (${PHASES.join(', ')}): ${doneSel.length}`);
+
+// ---- in the page
+const frames = (page, n = 3) => page.evaluate((n) => new Promise((done) => { let i = 0; const f = () => (++i >= n ? done() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
+const simWait = async (page, dt) => { const t = await page.evaluate(() => Flight.time); await page.waitForFunction(([t, dt]) => Flight.time > t + dt, [t, dt], { timeout: 240000 }); };
+const FONTS = ['400 12px "Chakra Petch"', '500 12px "Chakra Petch"', '600 12px "Chakra Petch"', '700 12px "Chakra Petch"', '500 12px "Barlow Condensed"', '600 12px "Barlow Condensed"', '700 12px "Barlow Condensed"',
+  '400 12px "Barlow"', '500 12px "Barlow"', '600 12px "Barlow"', '700 12px "Barlow"', '400 12px "IBM Plex Mono"', '500 12px "IBM Plex Mono"', '600 12px "IBM Plex Mono"',
+  '700 24px "Big Shoulders Stencil Display"', '800 24px "Big Shoulders Stencil Display"', '900 24px "Big Shoulders Stencil Display"'];
+// every web font the HUD might use, loaded (they load lazily, when first used: rects must not depend on what was drawn first)
+const loadFonts = (page) => page.evaluate(async (F) => {
+  const out = {};
+  for (const f of F) { try { await Promise.race([document.fonts.load(f), new Promise((r) => setTimeout(r, 8000))]); } catch (e) { /* offline */ } out[f] = document.fonts.check(f); }
+  await document.fonts.ready;
+  return out;
+}, FONTS);
+const measure = (page) => page.evaluate((PANELS) => {
+  const r1 = (n) => Math.round(n * 10) / 10, rect = (sel) => {
+    const e = document.querySelector(sel);
+    if (!e) return null;
+    const cs = getComputedStyle(e), r = e.getBoundingClientRect();
+    return e.hidden || cs.display === 'none' || cs.visibility === 'hidden' || !r.width || !r.height ? null : [r1(r.left), r1(r.top), r1(r.width), r1(r.height)];
+  };
+  const r = {};
+  for (const [k, c] of Object.entries(Controls.CTL)) r[k] = rect(c[0]);
+  for (const p of PANELS) r[p] = rect(p);
+  return { z: Controls.z, pc: document.body.classList.contains('pc'), r };
+}, PANELS);
+// measured until two looks 400 ms apart agree
+async function settled(page) {
+  let a = await measure(page);
+  for (let i = 0; i < 5; i++) { await page.waitForTimeout(400); const c = await measure(page); if (JSON.stringify(c) === JSON.stringify(a)) return c; a = c; }
+  return a;
+}
+const diffRects = (A, B) => {
+  const d = [];
+  if (A.z !== B.z) d.push(`z ${B.z} → ${A.z}`);
+  for (const k of new Set([...Object.keys(A.r), ...Object.keys(B.r)])) {
+    const x = A.r[k], y = B.r[k];
+    if (!x !== !y || (x && x.some((v, i) => Math.abs(v - y[i]) > 0.5))) d.push(`${k} ${JSON.stringify(y)} → ${JSON.stringify(x)}`);
+  }
+  return d;
+};
+function compareRects(tag, key, m) {
+  got[key] = m;
+  if (UPDATE) return;
+  const B = base.rects[key];
+  if (!B) { ok(`${tag}: rects (no baseline for "${key}": run with --update on main)`, false); return; }
+  if (base.fonts && fontsNow && JSON.stringify(base.fonts) !== JSON.stringify(fontsNow)) { console.log(`skip  ${tag}: rects not compared (the web fonts that loaded differ from the baseline's)`); return; }
+  const d = diffRects(m, B);
+  ok(`${tag}: every control and panel where it was and as big (±0.5 px), the same UI scale ${m.z}`, !d.length, d.slice(0, 8));
+}
+
+// the old look and contrast, in the surfaces done
+const audit = (page, args) => page.evaluate(({ sel, OLD, ROUND_OK }) => {
+  const lab = ([r, g, b]) => {
+    const f = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }, R = f(r), G = f(g), B = f(b);
+    const X = (R * 0.4124 + G * 0.3576 + B * 0.1805) / 0.95047, Y = R * 0.2126 + G * 0.7152 + B * 0.0722, Z = (R * 0.0193 + G * 0.1192 + B * 0.9505) / 1.08883;
+    const h = (t) => (t > 216 / 24389 ? Math.cbrt(t) : ((24389 / 27) * t + 16) / 116);
+    return [116 * h(Y) - 16, 500 * (h(X) - h(Y)), 200 * (h(Y) - h(Z))];
+  };
+  const OL = OLD.map(([n, c]) => [n, lab(c)]);
+  const old = (c) => { // a colour [r,g,b,a] near the old palette: its name, or null
+    if (!c || c[3] < 0.05) return null;
+    const L = lab(c);
+    for (const [n, o] of OL) if (Math.hypot(L[0] - o[0], L[1] - o[1], L[2] - o[2]) < 10 && (n !== 'navy' || L[2] < -3)) return n;
+    return null;
+  };
+  const parse = (s) => [...String(s).matchAll(/rgba?\(([^)]+)\)/g)].map((m) => { const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; });
+  const shown = (e) => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none'; };
+  const ownText = (e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+  const name = (e) => (e.id ? '#' + e.id : e.tagName.toLowerCase() + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).join('.') : ''));
+  const roots = new Set();
+  for (const s of sel) if (!s.startsWith('canvas')) document.querySelectorAll(s).forEach((e) => roots.add(e));
+  const els = new Set();
+  for (const r of roots) { if (shown(r)) els.add(r); r.querySelectorAll('*').forEach((e) => { if (shown(e)) els.add(e); }); }
+  const bad = [], text = { n: 0, overView: 0 }, low = [];
+  const lum = ([r, g, b]) => { const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const over = (top, under) => [0, 1, 2].map((i) => top[i] * top[3] + under[i] * (1 - top[3]));
+  const look = (e, cs, who) => {
+    const hit = (what, c) => { const n = old(c); if (n) bad.push(`${who} ${what} ${n} rgba(${c.map((v) => +(+v).toFixed(2)).join(',')})`); };
+    for (const c of parse(cs.backgroundColor)) hit('background', c);
+    for (const c of parse(cs.backgroundImage)) hit('gradient', c);
+    for (const c of parse(cs.boxShadow)) hit('shadow', c);
+    for (const s of ['Top', 'Right', 'Bottom', 'Left']) if (parseFloat(cs[`border${s}Width`]) > 0 && cs[`border${s}Style`] !== 'none') for (const c of parse(cs[`border${s}Color`])) hit(`border-${s.toLowerCase()}`, c);
+    if (who.includes('::') ? cs.content && cs.content !== 'none' && cs.content !== 'normal' && cs.content !== '""' : ownText(e) || e.querySelector(':scope > svg') || e.dataset.icon) for (const c of parse(cs.color)) hit('text', c);
+    const round = !who.includes('::') && ROUND_OK.some((q) => e.matches(q));
+    if (!round) for (const s of ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft']) if (parseFloat(cs[`border${s}Radius`]) >= 999) { bad.push(`${who} radius ${cs[`border${s}Radius`]}`); break; }
+  };
+  for (const e of els) {
+    const who = name(e), cs = getComputedStyle(e);
+    look(e, cs, who);
+    for (const p of ['::before', '::after']) { const ps = getComputedStyle(e, p); if (ps.content && ps.content !== 'none' && ps.content !== 'normal') look(e, ps, who + p); }
+    // contrast: a text on a panel (a background somewhere between it and its surface); text right over the view is counted apart
+    if (!ownText(e)) continue;
+    text.n++;
+    const col = parse(cs.color)[0];
+    if (!col || col[3] < 0.05) continue;
+    const layers = [];
+    for (let a = e; a && a !== document.body; a = a.parentElement) {
+      const s = getComputedStyle(a), bg = parse(s.backgroundColor)[0];
+      if (bg && bg[3] > 0.02) layers.push(bg);
+      else { const g = parse(s.backgroundImage).filter((c) => c[3] > 0.02); if (g.length) layers.push([0, 1, 2, 3].map((i) => g.reduce((t, c) => t + c[i], 0) / g.length)); }
+      if (roots.has(a)) break;
+    }
+    if (!layers.length) { text.overView++; continue; }
+    let worst = 99;
+    for (const sky of [[255, 255, 255], [13, 32, 48]]) {
+      let under = sky;
+      for (let i = layers.length - 1; i >= 0; i--) under = over(layers[i], under);
+      worst = Math.min(worst, ratio(over(col, under), under));
+    }
+    if (worst < 4.5) low.push(`${who} "${e.textContent.trim().slice(0, 20)}" ${worst.toFixed(2)}:1`);
+  }
+  // the overlay canvas (phase B): pixels in the old palette
+  let canvas = null;
+  if (sel.includes('canvas#view') && !document.body.classList.contains('drone')) {
+    const c = document.querySelector('#view'), g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height).data, n = {};
+    let drawn = 0;
+    for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 200) continue; drawn++; const k = old([d[i], d[i + 1], d[i + 2], 1]); if (k) n[k] = (n[k] || 0) + 1; }
+    canvas = { drawn, old: n };
+  }
+  return { checked: els.size, bad, text, low, canvas };
+}, args);
+async function oldLook(page, tag) {
+  if (!doneSel.length) return;
+  const a = await audit(page, { sel: doneSel, OLD, ROUND_OK });
+  ok(`${tag}: no old HUD colours or pills left in the surfaces done (${a.checked} elements)`, !a.bad.length, a.bad.slice(0, 10));
+  ok(`${tag}: every text on a panel at least 4.5:1 over a white sky and the dark sea (${a.text.n - a.text.overView} on panels, ${a.text.overView} over the view)`, !a.low.length, a.low.slice(0, 10));
+  if (a.canvas) { const n = Object.values(a.canvas.old).reduce((s, v) => s + v, 0); ok(`${tag}: the HUD canvas drawn in the new palette (${n} of ${a.canvas.drawn} drawn pixels in the old one)`, n <= 40, a.canvas.old); }
+}
+
+// the editor's outlines: three screenshots (as they are, outlines transparent, as they are again), compared in a page of
+// their own
+let lab = null;
+async function outlines(page, tag, probe) {
+  const ctl = await page.evaluate(() => {
+    const E = Controls._S.editing, hud = E ? E.hud : Controls.hud(), out = [];
+    for (const [k, c] of Object.entries(Controls.CTL)) {
+      if (c[2] !== 'both' && c[2] !== hud) continue;
+      const e = document.querySelector(c[0]);
+      if (!e) continue;
+      const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+      if (!r.width || !r.height || cs.display === 'none' || cs.visibility === 'hidden' || cs.outlineStyle === 'none') continue;
+      const s = (+e.style.scale || 1) * Controls.z;
+      const rad = cs.borderTopLeftRadius.endsWith('%') ? (parseFloat(cs.borderTopLeftRadius) / 100) * Math.min(r.width, r.height) : parseFloat(cs.borderTopLeftRadius) * s;
+      const o0 = parseFloat(cs.outlineOffset) * s, o1 = (parseFloat(cs.outlineOffset) + parseFloat(cs.outlineWidth)) * s;
+      out.push({ k, l: r.left, t: r.top, r: r.right, b: r.bottom, rad: Math.min(rad || 0, r.width / 2, r.height / 2), o0, o1, band: Math.ceil(Math.max(0, o1)) + 2, clip: cs.clipPath });
+    }
+    return out;
+  });
+  // (the editor's own bar out of the way while they're taken: it lies over some controls by design, wherever it docks;
+  // and the HUD's pulses held still, so only the outlines differ)
+  await page.evaluate(() => { const s = document.createElement('style'); s.id = '__noBar'; s.textContent = '#ctl-edit-bar { visibility: hidden !important; } #flight-ui, #flight-ui * { animation-play-state: paused !important; }'; document.head.append(s); });
+  await frames(page, 2);
+  const A = await page.screenshot();
+  await page.evaluate(() => { const s = document.createElement('style'); s.id = '__noOutline'; s.textContent = '#flight-ui, #flight-ui * { outline-color: transparent !important; }'; document.head.append(s); });
+  await frames(page, 2);
+  const B = await page.screenshot();
+  await page.evaluate(() => document.querySelector('#__noOutline').remove());
+  await frames(page, 2);
+  const A2 = await page.screenshot();
+  await page.evaluate(() => document.querySelector('#__noBar').remove());
+  if (!lab) { lab = await b.newPage(); await lab.setContent('<canvas></canvas>'); }
+  const res = await lab.evaluate(async ({ imgs, ctl }) => {
+    const px = [];
+    for (const s of imgs) {
+      const im = new Image(); im.src = 'data:image/png;base64,' + s; await im.decode();
+      const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+      px.push({ w: im.width, h: im.height, d: g.getImageData(0, 0, im.width, im.height).data });
+    }
+    const [a, b2, a2] = px, W = a.w, H = a.h;
+    const at = (x, y) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= W || y >= H) return false; const i = (y * W + x) * 4; let ab = 0, aa = 0; for (let j = 0; j < 3; j++) { ab += Math.abs(a.d[i + j] - b2.d[i + j]); aa += Math.abs(a.d[i + j] - a2.d[i + j]); } return ab > 12 && aa <= 3; };
+    const out = {};
+    for (const c of ctl) {
+      const cx = (c.l + c.r) / 2, cy = (c.t + c.b) / 2, sides = {}, hx = (c.r - c.l) / 2, hy = (c.b - c.t) / 2;
+      // (only pixels on this control's own ring count: its box, rounded as it is, grown by the outline's offset and width)
+      const ring = (x, y) => { const qx = Math.abs(x - cx) - (hx - c.rad), qy = Math.abs(y - cy) - (hy - c.rad), d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - c.rad; return d >= c.o0 - 1.5 && d <= c.o1 + 1.5; };
+      const scan = (x0, y0, dx, dy, len) => { for (let s = 0; s <= len; s++) { const x = x0 + dx * s, y = y0 + dy * s; if (ring(x, y) && at(x, y)) return true; } return false; };
+      const side = (name, n, pt) => { let hit = 0; for (let i = 0; i < n; i++) if (pt(0.1 + (0.8 * (i + 0.5)) / n)) hit++; sides[name] = hit / n; };
+      const nx = Math.max(6, Math.round((c.r - c.l) / 2)), ny = Math.max(6, Math.round((c.b - c.t) / 2));
+      side('top', nx, (f) => scan(c.l + (c.r - c.l) * f, c.t - c.band, 0, 1, c.band + (cy - c.t)));
+      side('bottom', nx, (f) => scan(c.l + (c.r - c.l) * f, c.b + c.band, 0, -1, c.band + (c.b - cy)));
+      side('left', ny, (f) => scan(c.l - c.band, c.t + (c.b - c.t) * f, 1, 0, c.band + (cx - c.l)));
+      side('right', ny, (f) => scan(c.r + c.band, c.t + (c.b - c.t) * f, -1, 0, c.band + (c.r - cx)));
+      out[c.k] = sides;
+    }
+    return out;
+  }, { imgs: [A, B, A2].map((x) => x.toString('base64')), ctl });
+  const bad = [];
+  for (const c of ctl) { const s = res[c.k]; for (const [n, f] of Object.entries(s)) if (f < 0.25) bad.push(`${c.k} ${n} ${Math.round(f * 100)}%${c.clip !== 'none' ? ' (clip-path ' + c.clip.slice(0, 30) + ')' : ''}`); }
+  if (probe) return bad;
+  ok(`${tag}: the editor's outline drawn on all four sides of each of ${ctl.length} movable controls (none clipped)`, ctl.length > 0 && !bad.length, bad.slice(0, 10));
+}
+
+async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); }
+// a template launched (as the player does, from its spawn) or a plane put in the air; drawing off while the sim runs
+async function start(page, key, air) {
+  await page.evaluate(() => { try { if (Controls.editing) Controls.editDone(); } catch (e) {} try { UI.closeModal(); } catch (e) {} if (Flight.running) try { Flight.setPaused(false); } catch (e) {} });
+  await page.evaluate(async ([key, air]) => {
+    await Render3D.load();
+    Render3D.skipDraw = true;
+    App.toBuild(); Builder.loadTemplate(key); store.set('rss.flight', null);
+    if (air) { App.showScene('flight'); Flight.start(Builder.serialize(), { place: { e: 0, z: 0, yaw: 0, air: { alt: 1500, speed: 200 } } }); } else App.launch();
+  }, [key, !!air]);
+  await page.waitForFunction(() => Flight.running && Flight.active && Flight.time > 0.6, null, { timeout: 240000 });
+}
+// drawing back on, the ground HUD's places looked up (once a second), fonts in: measured, checked, pictured
+async function capture(page, tag, key, name) {
+  // (past 3 s of flight Recover may show, by the craft's state: measured past 4.5 s, so the same every run)
+  await page.waitForFunction(() => Flight.paused || Flight.time > 4.5, null, { timeout: 240000 });
+  await page.evaluate(() => { Render3D.skipDraw = false; App.redraw && App.redraw(); });
+  await page.waitForTimeout(1300);
+  await frames(page, 3);
+  compareRects(tag, key, await settled(page));
+  await oldLook(page, tag);
+  await shot(page, name);
+}
+
+// ---- the states
+const STATES = [
+  ['buggy', async (p) => { await start(p, 'buggy'); await p.evaluate(() => { Flight.active.throttle = 0.6; }); await simWait(p, 1.5); }],
+  ['tank', async (p) => { await start(p, 'tk72'); await p.waitForFunction(() => GroundAI.range && document.querySelector('#gai-bar'), null, { timeout: 120000 }).catch(() => {}); await simWait(p, 1.5); }],
+  ['editor-ground', async (p) => { await p.evaluate(() => { Flight.setPaused(true); Controls.edit({}); }); await frames(p, 2); }, 'tank'],
+  ['tank-sight', async (p) => { await p.evaluate(() => Flight.setSight(true)); await simWait(p, 0.5); }, 'tank'],
+  ['ship', async (p) => { await start(p, 'cyclon'); await simWait(p, 1); }],
+  ['carrier', async (p) => { await start(p, 'nimits'); await simWait(p, 1); }],
+  ['plane-hold', async (p) => { await start(p, 'fs16', true); await p.evaluate(() => Flight.setSas('hold')); await simWait(p, 1); }],
+  ['plane-aim', async (p) => { await p.evaluate(() => Flight.setSas('aim')); await simWait(p, 1); }, 'plane-hold'],
+  ['heli', async (p) => { await start(p, 'dragonfly'); await p.evaluate(() => { Flight.active.throttle = 0.9; }); await simWait(p, 3); }],
+  ['drone', async (p) => { await start(p, 'bumble'); await p.evaluate(() => { Flight.droneLift = 1; }); await simWait(p, 2.6); await p.evaluate(() => { Flight.droneLift = 0; }); await simWait(p, 0.4); }],
+  ['rocket-pad', async (p) => { await start(p, 'ares'); }],
+  ['rocket-flight', async (p) => { await p.evaluate(() => { Flight.active.throttle = 1; Flight.stage(); }); await simWait(p, 3); }, 'rocket-pad'],
+];
+// each state after the one it continues from (tank-sight after tank...): an asked-for state brings its parent along
+const run = STATES.filter(([n]) => want(n) || STATES.some((x) => x[2] === n && want(x[0])));
+
+for (const vp of SIZES) {
+  const sz = `${vp[0]}x${vp[1]}`, ctx = await b.newContext({ viewport: { width: vp[0], height: vp[1] }, hasTouch: vp[2], isMobile: vp[2] }), page = await ctx.newPage();
+  watch(page, errs, sz + ' ');
+  await openGame(page, srv.url, { hints: true, targets: 'practice' });
+  const f = await loadFonts(page);
+  if (!fontsNow) fontsNow = f;
+  // the editor over the home screen (from Settings, as a player opens it): the air HUD, every control shown
+  if (want('editor')) {
+    await page.evaluate(() => { App.showSettings(); document.querySelector('#set-layout').click(); });
+    await frames(page, 3); await page.waitForTimeout(500);
+    compareRects(`${sz} editor`, `${sz} editor`, await settled(page));
+    await oldLook(page, `${sz} editor`);
+    await outlines(page, `${sz} editor`);
+    if (vp === SIZES[0]) { // the checks bite: a control given a chamfer's clip-path loses its outline; a navy pill in a done surface is found
+      await page.evaluate(() => { document.querySelector('#sas-bar').style.clipPath = 'polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 9px 100%, 0 calc(100% - 9px))'; });
+      const cut = await outlines(page, '', true);
+      await page.evaluate(() => { document.querySelector('#sas-bar').style.clipPath = ''; });
+      ok('(the outline check bites: #sas-bar clipped by a chamfer is found)', cut.some((x) => x.startsWith('sas ')) && cut.every((x) => x.startsWith('sas ')), cut);
+      await page.evaluate(() => { const d = document.createElement('div'); d.id = '__probe'; d.textContent = 'OLD'; d.style.cssText = 'position:fixed;left:40px;top:40px;padding:4px 10px;background:rgba(8,13,24,.82);color:#8494ab;border:1px solid rgba(150,185,230,.32);border-radius:999px'; document.querySelector('#flight-ui').append(d); });
+      const r = await audit(page, { sel: ['#__probe'], OLD, ROUND_OK });
+      await page.evaluate(() => document.querySelector('#__probe').remove());
+      ok('(the old-look and contrast checks bite: a navy pill with dim text is found)', r.bad.some((x) => x.includes('navy')) && r.bad.some((x) => x.includes('hairline')) && r.bad.some((x) => x.includes('radius')) && r.low.length === 1, { bad: r.bad.length, low: r.low });
+    }
+    await shot(page, `editor-${sz}`);
+    await page.evaluate(() => { Controls.editDone(); UI.closeModal(); });
+  }
+  await page.waitForFunction(() => Terrain.earthMap.state !== 'loading', null, { timeout: 180000 });
+  for (const [name, go] of run) {
+    const tag = `${sz} ${name}`;
+    try {
+      await go(page);
+      if (!want(name)) continue;
+      await capture(page, tag, tag, `${name}-${sz}`);
+      if (name === 'editor-ground') { await outlines(page, tag); await page.evaluate(() => { Controls.editDone(); Flight.setPaused(false); }); }
+    } catch (e) { ok(`${tag}: reached`, false, e.message.split('\n')[0]); }
+  }
+  await ctx.close();
+}
+
+// ---- an old saved layout (controls moved, sized and faded in both orientations) lands where it did
+const LAYOUT = {
+  portrait: { air: { fire: { x: -110, y: -150, s: 1.5, o: 0.5 }, sas: { x: 24, y: -60, s: 0.8, o: 1 }, throttle: { x: -20, y: 30, s: 1.2, o: 0.8 }, joy: { x: 30, y: -40, s: 1.25, o: 1 }, chip: { x: -40, y: -20, s: 1, o: 0.7 } },
+    ground: { fire: { x: -60, y: -90, s: 1.3, o: 1 }, sight: { x: -30, y: -40, s: 0.8, o: 1 }, gmap: { x: 10, y: 40, s: 0.8, o: 0.6 }, ammo: { x: 0, y: -50, s: 1.1, o: 1 }, joy: { x: 20, y: -20, s: 1, o: 0.9 } } },
+  landscape: { air: { fire: { x: -80, y: -40, s: 1.2, o: 0.6 }, sas: { x: 40, y: 10, s: 0.9, o: 1 }, stage: { x: -30, y: -20, s: 0.8, o: 1 }, joy: { x: 40, y: -10, s: 0.9, o: 1 } },
+    ground: { fire: { x: -50, y: -30, s: 1.1, o: 1 }, sight: { x: -20, y: 20, s: 0.9, o: 1 }, gmap: { x: -10, y: 30, s: 0.7, o: 0.8 }, ammo: { x: 30, y: -20, s: 1, o: 1 } } },
+};
+// and at UI size 150%, where Controls.fit searches for the largest scale that fits (at 100% it has nothing to search)
+for (const [what, L, set] of [['layout', LAYOUT, {}], ['ui150', null, { uiSize: 1.5 }]]) if (want(what)) for (const vp of [[390, 844, true], [844, 390, true]]) {
+  const sz = `${vp[0]}x${vp[1]}`, ctx = await b.newContext({ viewport: { width: vp[0], height: vp[1] }, hasTouch: true, isMobile: true }), page = await ctx.newPage();
+  watch(page, errs, `${what} ${sz} `);
+  await openGame(page, srv.url, { hints: true, targets: 'practice', ...set });
+  if (L) { await page.evaluate((L) => localStorage.setItem('rss.layout', JSON.stringify(L)), L); await page.reload(); await page.waitForTimeout(400); }
+  await loadFonts(page);
+  await page.waitForFunction(() => Terrain.earthMap.state !== 'loading', null, { timeout: 180000 });
+  for (const [name, go] of [['plane', (p) => start(p, 'fs16', true)], ['tank', (p) => start(p, 'tk72')]]) {
+    const tag = `${what} ${sz} ${name}`;
+    try {
+      await go(page); await simWait(page, 0.5);
+      if (L) { const placed = await page.evaluate(() => document.querySelector('#btn-fire').style.translate); ok(`${tag}: the saved layout applied (FIRE moved: ${placed})`, !!placed, placed); }
+      await capture(page, tag, tag, `${what}-${name}-${sz}`);
+    } catch (e) { ok(`${tag}: reached`, false, e.message.split('\n')[0]); }
+  }
+  await ctx.close();
+}
+
+if (lab) await lab.close();
+await b.close(); srv.close();
+if (UPDATE) {
+  const out = { fonts: fontsNow, rects: { ...base.rects, ...got } };
+  const keys = Object.keys(out.rects).sort();
+  fs.writeFileSync(BASE, '{\n  "fonts": ' + JSON.stringify(out.fonts) + ',\n  "rects": {\n' + keys.map((k) => `    ${JSON.stringify(k)}: ${JSON.stringify(out.rects[k])}`).join(',\n') + '\n  }\n}\n');
+  console.log(`wrote ${path.relative(ROOT, BASE)} (${Object.keys(got).length} entries from this run, ${keys.length} in all)`);
+}
+ok('no console errors', errs.length === 0, errs.slice(0, 8).join('\n'));
+console.log(`(${((Date.now() - t0) / 60000).toFixed(1)} min)`);
+ok.done();
