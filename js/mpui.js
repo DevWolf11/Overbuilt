@@ -664,7 +664,8 @@ const MPUI = {
     if (!on || !MP.live) { box.hidden = true; return; }
     box.innerHTML = '';
     const o = MP.zoned && MP.state.obj, mine = MP.me && MP.me.team === 1 ? 1 : 0;
-    box.append(el('h3', { text: MP.pvp ? `Scoreboard · ${MP.state.settings.format.toUpperCase()}${o ? ` · tickets ${o.tk[mine]} – ${o.tk[1 - mine]}` : ''}` : `Room ${Net.code}` }), this.scoreTable(MP.state.players));
+    const head = MP.pvp ? `Scoreboard · ${MP.state.settings.format.toUpperCase()}${o ? ` · tickets ${o.tk[mine]} – ${o.tk[1 - mine]}` : ''}` : `Room ${Net.code}`;
+    box.append(el('h3', { text: head, 'data-g': head }), this.scoreTable(MP.state.players)); // (data-g: its words in the HUD's face, style.css "FIELD HUD")
     box.hidden = false;
   },
   scoreTable(players, ground) {

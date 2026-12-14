@@ -3176,10 +3176,13 @@ body.ground.g-stages :where(#flight-ui) .stage-btn { --cut: 6px; font-family: va
 /* ---- overlay labels: a label whose text the game writes (Gear up, Flaps 25 %, the weapon's name, the room's phase) keeps
    its old face and size, transparent, so its box is exactly what it was with the web fonts or without them; its new face is
    drawn over it from data-g (the same text: flight.js set() and mpui.js keep it), centred in that box, laid out by nothing.
-   Labels the game never writes (the key hints' head) take their words from CSS the same way */
-:where(#flight-ui) :is(#btn-flaps, #btn-gear, #w-name), :where(#mp-bar) #mp-phase, :where(#flight-ui) .kh-head { position: relative; color: transparent; }
-:where(#flight-ui) :is(#btn-flaps, #btn-gear, #w-name)::after, :where(#mp-bar) #mp-phase::after, :where(#flight-ui) .kh-head::after {
-  content: attr(data-g); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+   Labels the game never writes (the key hints' head) take their words from CSS the same way. With the web fonts blocked
+   the new face falls back to the old one's own fallbacks, so an overlay at its box's own size and tracking fits its box
+   exactly; one drawn bigger than its box must have room beside it (flaps and gear, the weapon's name: their padding).
+   (content's "/ ''": nothing for a screen reader, which reads the label itself) */
+:where(#flight-ui) :is(#btn-flaps, #btn-gear, #w-name), :where(#mp-bar) #mp-phase, :where(#mp-score) h3[data-g], :where(#flight-ui) .kh-head { position: relative; color: transparent; }
+:where(#flight-ui) :is(#btn-flaps, #btn-gear, #w-name)::after, :where(#mp-bar) #mp-phase::after, :where(#mp-score) h3[data-g]::after, :where(#flight-ui) .kh-head::after {
+  content: attr(data-g); content: attr(data-g) / ''; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   white-space: nowrap; pointer-events: none; font-family: var(--hud-cond); font-weight: 700; color: var(--paper);
 }
 
@@ -3211,7 +3214,7 @@ body.ground.g-stages :where(#flight-ui) .stage-btn { --cut: 6px; font-family: va
 :where(#flight-ui) #w-name::after { font-size: 14px; letter-spacing: 0.08em; color: var(--yellow); }
 :where(#flight-ui) #w-ammo { color: var(--paper-2); }
 :where(#flight-ui) .weapon-chip.lock { border-color: transparent; }
-:where(#flight-ui) .weapon-chip.lock::before { box-shadow: var(--edge), inset 0 0 0 1px var(--hud-lock), inset 0 0 0 2px rgba(181, 207, 90, 0.35); }
+:where(#flight-ui) .weapon-chip.lock::before { box-shadow: inset 0 0 0 2px var(--hud-lock), inset 0 0 0 3px rgba(7, 8, 6, 0.55), var(--edge); }
 :where(#flight-ui) .weapon-chip.lock #w-name::after { color: var(--hud-lock); }
 :where(#flight-ui) .weapon-chip:focus-visible { outline: 2px solid var(--yellow); outline-offset: -4px; }
 
@@ -3240,8 +3243,8 @@ body.drone-level :where(#flight-ui) .throttle-box :is(#btn-tmax, #btn-tcut).held
 /* ---- a desktop's key hints: a panel with brackets, the head a Condensed khaki kicker, the keys the pause menu's keycaps
    (dark caps with a lit top and a hard foot: the same widths as before, 1 px sides and a 2 px foot) */
 :where(#flight-ui) .key-hints { border-radius: var(--r-m); background: var(--brackets), var(--panel); border-color: rgba(var(--paper-rgb), 0.12); }
-:where(#flight-ui) .kh-head::after { content: 'Keys \25BE'; justify-content: flex-start; font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--khaki); }
-:where(#flight-ui) .kh-head[aria-expanded="false"]::after { content: 'Keys \25B8'; }
+:where(#flight-ui) .kh-head::after { content: 'Keys \25BE'; content: 'Keys \25BE' / ''; justify-content: flex-start; font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--khaki); }
+:where(#flight-ui) .kh-head[aria-expanded="false"]::after { content: 'Keys \25B8'; content: 'Keys \25B8' / ''; }
 :where(#flight-ui) .kh-head:hover { color: transparent; }
 :where(#flight-ui) .kh-head:hover::after { color: var(--sand-hi); }
 :where(#flight-ui) .kh-list span:last-child { color: var(--paper-2); }
@@ -3255,12 +3258,24 @@ body.drone-level :where(#flight-ui) .throttle-box :is(#btn-tmax, #btn-tcut).held
 :where(#ctl-edit-bar) { color: var(--paper); }
 :where(#ctl-edit-bar).panel { background: var(--brackets), rgba(17, 19, 14, 0.92); border-color: rgba(var(--paper-rgb), 0.14); border-radius: var(--r-m); }
 :where(#ctl-edit-bar) .ce-head b { font-family: var(--mono); font-weight: 600; font-size: 11px; letter-spacing: 0.18em; color: var(--khaki); }
-:where(#ctl-edit-bar) .ce-sel b { font-family: var(--cond); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--paper); }
-:where(#ctl-edit-bar) .ce-tip { font-family: var(--font); color: var(--paper-2); }
-:where(#ctl-edit-bar) .ce-slider { font-family: var(--cond); font-weight: 600; letter-spacing: 0.04em; color: var(--paper-2); }
+:where(#ctl-edit-bar) .ce-sel b { font-family: var(--hud-cond); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--paper); }
+:where(#ctl-edit-bar) .ce-tip { color: var(--paper-2); } /* (its face kept: the bar's height is its wrapped lines) */
+:where(#ctl-edit-bar) .ce-slider { font-family: var(--hud-cond); font-weight: 600; letter-spacing: 0.04em; color: var(--paper-2); }
 :where(#ctl-edit-bar) .ce-slider input { accent-color: var(--yellow); }
-:where(#ctl-edit-bar) .ce-seg { border-radius: var(--r-m); background: var(--well); border: 0; box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(var(--paper-rgb), 0.07); }
-:where(#ctl-edit-bar) .ce-seg .kind-btn { border-radius: var(--r-s); border-color: transparent; color: var(--paper-2); font: 700 12px var(--cond); letter-spacing: 0.08em; }
+:where(#ctl-edit-bar) .ce-seg { border-radius: var(--r-m); background: var(--well); border-color: transparent; box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(var(--paper-rgb), 0.07); }
+:where(#ctl-edit-bar) .ce-seg .kind-btn { border-radius: var(--r-s); border-color: transparent; color: var(--paper-2); font: 600 10px var(--hud-cond); letter-spacing: 0.08em;
+  display: block; text-align: center; white-space: nowrap; line-height: 0; }
+/* (each segment button as wide and as tall as its old label: a strut of the old face beside the new label (its line), and
+   a ghost of the old label in the old face under it, as wide as it was and no height (its width)) */
+:where(#ctl-edit-bar) .ce-seg .kind-btn::before {
+  content: 'x'; content: 'x' / ''; display: inline-block; width: 0; visibility: hidden; pointer-events: none;
+  font: 600 10px 'Chakra Petch', 'Segoe UI', system-ui, sans-serif; line-height: normal; letter-spacing: 0; text-transform: none;
+}
+:where(#ctl-edit-bar) .ce-seg .kind-btn::after {
+  display: block; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; font: 600 10px 'Chakra Petch', 'Segoe UI', system-ui, sans-serif; letter-spacing: 0.08em;
+}
+:where(#ctl-edit-bar) .ce-seg .kind-btn:nth-child(1)::after { content: 'Rockets & planes'; content: 'Rockets & planes' / ''; }
+:where(#ctl-edit-bar) .ce-seg .kind-btn:nth-child(2)::after { content: 'Armour'; content: 'Armour' / ''; }
 :where(#ctl-edit-bar) .ce-seg .kind-btn:hover { color: var(--paper); background: rgba(var(--paper-rgb), 0.05); }
 :where(#ctl-edit-bar) .ce-seg .kind-btn[aria-checked="true"] { color: var(--on-light); border-color: transparent; background: linear-gradient(180deg, var(--sand-hi), var(--sand-2)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -2px 0 rgba(0, 0, 0, 0.18); }
 :where(#ctl-edit-bar) .ce-seg .kind-btn:focus-visible { outline: 2px solid var(--yellow); outline-offset: 1px; }
@@ -3280,7 +3295,26 @@ body.ctl-edit #joy-zone { outline-color: rgba(var(--khaki-rgb), 0.45); backgroun
 :where(#mp-bar, #ctl-edit-bar) .btn:focus-visible { outline: 2px solid var(--yellow); outline-offset: -4px; }
 :where(#mp-bar, #ctl-edit-bar) .btn.primary { --bc: var(--yellow); color: var(--on-light); }
 :where(#mp-bar, #ctl-edit-bar) .btn.primary:hover { background: var(--sand-hi); }
-:where(#mp-bar, #ctl-edit-bar) .btn.danger { color: var(--hud-foe-t); border-color: transparent; }
+:where(#mp-bar, #ctl-edit-bar) .btn.danger { color: var(--hud-foe-t); border-color: transparent; box-shadow: var(--edge), inset 0 0 0 1px rgba(224, 115, 90, 0.75); }
+:where(#mp-bar, #ctl-edit-bar) .btn.danger:hover { box-shadow: var(--edge), inset 0 0 0 1px var(--hud-foe-t); }
+/* (their labels in Condensed, each button as wide as its old label: A1's ghost, the old label in the old face under the new
+   one in its column, laid out and never seen; the words follow the state the game sets them by) */
+:where(#mp-bar) :is(#mp-spawn-btn, #mp-score-btn, #mp-ready-btn), :where(#ctl-edit-bar) :is(.ce-head .btn.primary, .ce-sel .btn, .ce-foot .btn.danger) {
+  display: inline-grid; grid-template-columns: auto; justify-content: center; align-content: center; justify-items: center; align-items: center; row-gap: 0;
+}
+:where(#mp-bar) :is(#mp-spawn-btn, #mp-score-btn, #mp-ready-btn)::after, :where(#ctl-edit-bar) :is(.ce-head .btn.primary, .ce-sel .btn, .ce-foot .btn.danger)::after {
+  grid-row: 2; grid-column: 1; height: 0; visibility: hidden; pointer-events: none;
+  font-family: 'Chakra Petch', 'Segoe UI', system-ui, sans-serif; font-weight: 600; letter-spacing: 0.06em;
+}
+:where(#mp-bar) #mp-spawn-btn::after { content: 'Spawn'; content: 'Spawn' / ''; }
+:where(#mp-bar).ground #mp-spawn-btn::after { content: 'Respawn'; content: 'Respawn' / ''; }
+:where(#mp-bar) #mp-score-btn::after { content: 'Score'; content: 'Score' / ''; }
+:where(#mp-bar) #mp-ready-btn::after { content: 'Ready'; content: 'Ready' / ''; }
+:where(#mp-bar) #mp-ready-btn[aria-pressed="true"]::after { content: 'Ready \2713'; content: 'Ready \2713' / ''; }
+:where(#ctl-edit-bar) .ce-head .btn.primary::after { content: 'Done'; content: 'Done' / ''; }
+:where(#ctl-edit-bar) .ce-sel .btn::after { content: 'Reset this'; content: 'Reset this' / ''; }
+:where(#ctl-edit-bar) .ce-foot .btn.danger::after { content: 'Reset to default'; content: 'Reset to default' / ''; }
+:where(#ctl-edit-bar) .ce-foot .btn.danger[data-armed]::after { content: 'Tap again: all of them'; content: 'Tap again: all of them' / ''; }
 :where(#mp-bar) #mp-ready-btn[aria-pressed="true"] { background: var(--hud-lock); color: var(--on-light); }
 
 /* ---- the tactical map: an ink sheet (its map is the canvas's), the info typed in khaki-grey, plate buttons */
@@ -3290,7 +3324,7 @@ body.ctl-edit #joy-zone { outline-color: rgba(var(--khaki-rgb), 0.45); backgroun
 /* ---- a room's bar (in flight and in the hangar): the lobby's strip; the phase a Condensed yellow overlay, the timer Plex,
    the track a well, tickets and zones in the HUD's team colours as square badges, the lineup's slots plates */
 :where(#mp-bar).panel { background: var(--brackets), var(--panel); border-color: rgba(var(--paper-rgb), 0.12); border-radius: var(--r-m); color: var(--paper); }
-:where(#mp-bar) #mp-phase::after { justify-content: flex-start; align-items: baseline; font-size: 15px; letter-spacing: 0.12em; color: var(--yellow); }
+:where(#mp-bar) #mp-phase::after { justify-content: flex-start; align-items: baseline; font-size: 1em; letter-spacing: 0.14em; text-transform: uppercase; color: var(--yellow); }
 :where(#mp-bar) .mp-bar-track { border-radius: 0; background: var(--hud-well); box-shadow: inset 0 0 0 1px rgba(var(--paper-rgb), 0.08); }
 :where(#mp-bar) .mp-bar-info { color: var(--paper-2); }
 :where(#mp-bar) .mp-zone { border-radius: var(--r-xs); background: var(--hud-well); border-color: rgba(var(--paper-rgb), 0.22); }
@@ -3304,21 +3338,32 @@ body.ctl-edit #joy-zone { outline-color: rgba(var(--khaki-rgb), 0.45); backgroun
 :where(#mp-bar) .mp-slot small { color: var(--yellow); }
 
 /* ---- the kill feed: cut ink chips, names in their team's colour */
-:where(#mp-feed).mp-feed .kf { --cut: 4px; clip-path: var(--chamfer); border-radius: 0; border-color: transparent; background: var(--panel); box-shadow: var(--edge), var(--hud-rim); font-family: var(--hud-cond); font-size: 13px; color: var(--paper); }
+:where(#mp-feed).mp-feed .kf { --cut: 4px; clip-path: var(--chamfer); border-radius: 0; border-color: transparent; background: var(--panel); box-shadow: var(--edge), var(--hud-rim); font-family: var(--hud-cond); color: var(--paper); }
 :where(#mp-feed).mp-feed .kf .how { color: var(--paper-2); }
+
+/* (the old face's line kept beside the new one: a zero-width strut in the old face at the old size, so a chip's or a
+   cell's line is as tall as it was; Condensed's own line is shorter and sits inside it) */
+:where(#mp-feed).mp-feed .kf::before, :where(#mp-score) .dv-table :is(th, td:where(:first-child))::before {
+  content: 'x'; content: 'x' / ''; display: inline-block; width: 0; visibility: hidden; pointer-events: none;
+  font: 600 12px 'Chakra Petch', 'Segoe UI', system-ui, sans-serif; line-height: normal; letter-spacing: 0; text-transform: none;
+}
+:where(#mp-score) .dv-table th::before { font-size: 10px; }
+:where(#mp-score) .dv-table :is(th, td:where(:first-child)) { line-height: 0; } /* (one line each: nowrap) */
 
 /* ---- the scoreboard: an ink panel with brackets, its head a typed khaki kicker, names in Condensed, the rows in team
    colours */
 :where(#mp-score).panel { background: var(--brackets), rgba(17, 19, 14, 0.92); border-color: rgba(var(--paper-rgb), 0.14); border-radius: var(--r-m); color: var(--paper); }
-:where(#mp-score).mp-score h3 { font: 600 12px var(--mono); letter-spacing: 0.18em; color: var(--khaki); }
-:where(#mp-score) .dv-table th { font-family: var(--cond); font-weight: 700; font-size: 11px; color: var(--khaki); border-bottom-color: rgba(var(--paper-rgb), 0.16); }
+:where(#mp-score).mp-score h3:not([data-g]) { color: var(--khaki); }
+/* (its words drawn over it from data-g, mpui.js: at its own size and tracking, so it wraps, if ever, where it did) */
+:where(#mp-score) h3[data-g]::after { justify-content: flex-start; white-space: normal; text-align: left; font-size: 1em; letter-spacing: inherit; text-transform: uppercase; color: var(--khaki); }
+:where(#mp-score) .dv-table th { font-family: var(--hud-cond); font-weight: 600; font-size: 11px; color: var(--khaki); border-bottom-color: rgba(var(--paper-rgb), 0.16); }
 :where(#mp-score) .dv-table td { border-bottom-color: rgba(var(--paper-rgb), 0.07); }
-:where(#mp-score) :is(.dv-table th:first-child, .dv-table td:first-child) { font-family: var(--cond); font-weight: 700; letter-spacing: 0.02em; }
+:where(#mp-score) :is(.dv-table th:first-child, .dv-table td:first-child) { font-family: var(--hud-cond); font-weight: 600; letter-spacing: 0.02em; }
 
 /* ---- the chat over the view: Barlow, the dark under-glow kept (it reads over sky and sea), names in team colours; the
    input the Field well */
-:where(#mp-hud-chat) .mp-hud-log { font-family: var(--font); font-weight: 500; color: var(--paper); }
-:where(#mp-hud-chat) .mp-hud-log b { font-family: var(--cond); font-weight: 700; letter-spacing: 0.02em; }
+:where(#mp-hud-chat) .mp-hud-log { color: var(--paper); } /* (its face kept: a message's lines are as tall as they were, wrapped or not) */
+:where(#mp-hud-chat) .mp-hud-log b { font-family: var(--hud-cond); font-weight: 700; letter-spacing: 0.02em; line-height: 0; } /* (no line of its own: each line the message's, in its old face) */
 :where(#mp-hud-chat) input { color: var(--paper); background: linear-gradient(180deg, rgba(0, 0, 0, 0.35), transparent 40%), var(--well-2); border-color: var(--rim-2); border-style: solid; border-radius: var(--r-s); box-shadow: var(--well-in); font-family: var(--font); }
 :where(#mp-hud-chat) input::placeholder { color: var(--paper-3); }
 :where(#mp-hud-chat) input:focus { outline: none; border-color: var(--yellow); box-shadow: var(--well-in), 0 0 0 1px var(--yellow); }
