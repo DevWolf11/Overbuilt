@@ -96,6 +96,11 @@ const Parts3D = (() => {
   // turns the other way, as in the physics.
   const ZMIRROR = new Set(['tailRotor', 'drone', 'prop', 'wheel', 'gear', 'us5', 'awheel', 'droneMotor']); // (a drone's motors on the left turn the other way, as real ones do)
   const FLAT_DEPTH = PART_FLAT_DEPTH;
+  // The flames' place in the transparent pass (makePlume): PLUME_ORDER where the craft shows, after the world's see-through
+  // sheets (dimmed as its body is, where a thin murk or a cloud's thin edge veils it); PLUME_HID where a cloud hides it,
+  // before the puffs and the murk, which then cover the flame as they cover its body (render3d flameVis says how much of
+  // the craft shows, per vessel a frame: VesselMesh.flameOrder)
+  const PLUME_ORDER = 4.5, PLUME_HID = 2.9;
   const PLUMES = {
     kero: [[255, 214, 140], [255, 140, 40], [255, 70, 20]],
     solid: [[255, 240, 190], [255, 180, 70], [255, 110, 40]],
@@ -5402,9 +5407,17 @@ void main() {
     g.position.y = nz.y;
     if (nz.x) g.position.x = nz.x; // (a nozzle off the part's centre line, or one of a pair)
     if (z) g.position.z = z;
+    // Drawn after the world's see-through sheets (render3d: water 1-1.5, the clouds' puffs 3, the murk inside a cloud
+    // 3.5, the vapour cone 4) and before the particles (5). The flame writes no depth, so a sheet drawn after it, though
+    // farther off, painted over it: a cloud or the sea behind a jet hid its afterburner (or a murk 120 m ahead, inside
+    // a cloud), seen from the side or from above. Within this order the flame's pieces still sort by distance. Where a
+    // cloud is between the eye and the craft (or the murk, inside a cloud), its flame goes before them (PLUME_HID:
+    // flameOrder), or it would shine through the cloud that hides the jet.
+    const objs = [outer, core, glow, ...dia];
+    for (const o of objs) o.renderOrder = PLUME_ORDER;
     g.visible = false;
     root.add(g);
-    return { g, type, nz, glow, dia, outer: outer.material.uniforms, core: core.material.uniforms,
+    return { g, type, nz, glow, dia, objs, ord: PLUME_ORDER, outer: outer.material.uniforms, core: core.material.uniforms,
       mats: [outer.material, core.material, glow.material, ...dia.map((m) => m.material)], hex: (rgb[1][0] << 16) | (rgb[1][1] << 8) | rgb[1][2], seed: ((p.id || 0) * 2.39) % TAU };
   }
 
@@ -7262,6 +7275,7 @@ void main() {
       this.list = [];
       this.pickables = [];
       this.exhaust = [];
+      this.lit = []; // (the flames drawn this frame: flameOrder)
       this.pool = [];
       this.stamp = 0;
       this.env = api.envMap;
@@ -7455,7 +7469,7 @@ void main() {
       this.list.length = 0;
       this.items.clear();
       this.pickables.length = 0;
-      this.exhaust.length = 0;
+      this.exhaust.length = 0; this.lit.length = 0;
       this.pylonSig = null; // (pylons built afresh if it is ever taken apart again)
       this.dressSnap = null; // [WP16a] (and a ship's dressing)
       this.baked = mesh;
@@ -7473,6 +7487,21 @@ void main() {
       m.geometry.dispose();
       this.baked = null;
       this.bakeAt = null;
+    }
+
+    // Where this frame's flames go in the transparent pass, by how much of the craft the clouds let the eye see (vis,
+    // render3d flameVis): under hid, before the clouds' puffs and the murk, which cover them as they cover the craft;
+    // else after the world's sheets, their light times vis (an additive flame dims as the body behind a thin murk or a
+    // cloud's thin edge does). Called after sync, which sets the cones' and the glow's strength afresh each frame; the
+    // shock diamonds' (fixed) only when it changes. At vis 1 nothing is touched but the order, and that only on a change
+    flameOrder(vis, hid) {
+      const o = vis < hid ? PLUME_HID : PLUME_ORDER, k = vis < hid ? 1 : vis;
+      for (let i = 0; i < this.lit.length; i++) {
+        const P = this.lit[i];
+        if (P.ord !== o) { P.ord = o; for (const m of P.objs) m.renderOrder = o; }
+        if (k < 1) { P.outer.uK.value *= k; P.core.uK.value *= k; P.glow.material.opacity *= k; }
+        if ((P.dk || 1) !== k) { P.dk = k; for (let j = 0; j < P.dia.length; j++) P.dia[j].material.opacity = (0.55 - 0.11 * j) * k; }
+      }
     }
 
     sync(v, o) {
@@ -7506,7 +7535,7 @@ void main() {
         this.env = api.envMap;
         for (const r of this.list) for (const m of r.matList) if (m.isMeshStandardMaterial) m.envMap = this.env;
       }
-      this.exhaust.length = 0;
+      this.exhaust.length = 0; this.lit.length = 0;
       const sk = !!this.sl && SL.on; // [WP16a a2] (a rig all merged doesn't move: no update)
       for (let i = 0; i < this.list.length; i++) if (!(sk && this.list[i].slAll)) this.update(this.list[i], dt, time, rho, high, rotor);
       if (this.sl) slApply(this); // [WP16a a2] (what each of her meshes draws at her tier)
@@ -7568,6 +7597,7 @@ void main() {
         const P = rig.plumes[n], k = p.firing > 0 ? Math.min(1, p.firing) : 0, ab = p.ab || 0;
         P.g.visible = k > 0;
         if (k <= 0) continue;
+        this.lit.push(P);
         if (d.vec2d && rig.pivot) { const a = p.deflect || 0, hy = rig.pivot.position.y, L = hy - P.nz.y; P.g.position.set(L * Math.sin(a), hy - L * Math.cos(a), 0); P.g.rotation.z = a; } // (a flat nozzle swivels the flame)
         if (P.vec === undefined) { P.vec = (rig.ruMove || []).find((g) => g.userData.move === 'vec' && g.parent === P.g.parent) || null; if (P.vec) P.rest = P.g.position.clone(); }
         if (P.vec) { const g = P.vec; P.g.position.copy(P.rest).sub(g.position).applyQuaternion(g.quaternion).add(g.position); P.g.quaternion.copy(g.quaternion); } // (a swivelling nozzle takes its flame with it, about its throat)
@@ -7674,7 +7704,7 @@ void main() {
       this.list.length = 0;
       this.items.clear();
       this.pickables.length = 0;
-      this.exhaust.length = 0;
+      this.exhaust.length = 0; this.lit.length = 0;
       this.group.removeFromParent();
     }
   }

@@ -15,6 +15,10 @@
 //    round the tank is still the physics'
 //  - a Skylark landed on that hillside: the ground under its wheels is the physics' (its gear on the ground drawn)
 //  - a Falcon 1 km up: no near ground built or shown, the patch whole (a plane at altitude pays nothing)
+//  - the runways from the air (a Falcon 3 km off the space centre's runway's side 500 m up and off its north-west 1.5 km
+//    up, and 6 km north of Shetland's 150 m up): the ground drawn (a ray down the meshes on show every 20 m along the
+//    strip, 5 m across) is nowhere over the paving's level; the patch's coarse cells reaching across a runway had drawn
+//    the grass up to 20 m over the space centre's and 5 m over Shetland's end (render3d paveGround)
 //  - at Watten, 1.4 km from Highland Ridge in ground play: the arena's ground and the near ground both on show, each with
 //    its own cut, each the physics' ground; driven to the box's edge the near ground gives way to the arena's, the ground
 //    drawn the physics' or the patch's all along (no gap, no step)
@@ -139,6 +143,28 @@ for (const [w, h, q, tag] of [[1280, 720, 'high', 'desktop High'], [390, 844, 'l
     await settle('true', false, 300);
     const I = await ev(() => Render3D.nearInfo());
     ok(`${tag}: a Falcon 1 km up: no near ground wanted, built or shown, the patch whole`, !I.want && !I.shown && !I.building && I.evals === e0 && !I.hole, I);
+  }
+
+  // ---- the runways seen from the air: the ground drawn (the patch's coarse cells, a few km off) never over the paving
+  for (const [name, e, z, up, rw] of [['the space centre\'s runway from its side', 1700, 3000, 500, 'sc'], ['the space centre\'s runway from the north-west', -400, -2100, 1500, 'sc'],
+    ['Shetland\'s runway from 6 km north, low', 18600, -7650, 150, 'shetland']]) {
+    const g = await ev(([e, z]) => Math.max(0, Terrain.heightAt(EARTH, siteAngle(EARTH, e), z)), [e, z]);
+    await ev(START, ['falcon', e, z, 0, { alt: g + up, speed: 140 }]);
+    await settle('true', false, 3000);
+    const r = await ev((rw) => { // (a ray down the meshes on show at every point of the strip, 20 m by 5 m, against the paving's level there)
+      const out = { n: 0, over: 0, worst: -1e9, at: null, miss: 0 }, f = rw === 'sc' ? null : EARTH.airfields[rw];
+      for (let u = -1; u <= 1.0001; u += 0.01) for (let v = -20; v <= 20; v += 5) {
+        let e, z, lvl;
+        if (f) { const s = u * f.hl; e = f.e + s * f.c - v * f.s; z = f.z + s * f.s + v * f.c; lvl = f.h; }
+        else { e = 1700 + u * 1000; z = v; lvl = terrainHeight(EARTH, siteAngle(EARTH, e)) + 0.04; }
+        const d = Render3D.rayGround(EARTH, siteAngle(EARTH, e), z);
+        if (d == null) { out.miss++; continue; }
+        out.n++; if (d > lvl) out.over++;
+        if (d - lvl > out.worst) { out.worst = +(d - lvl).toFixed(3); out.at = [Math.round(e), z]; }
+      }
+      return out;
+    }, rw);
+    ok(`${tag}: ${name}, ${up} m up: the ground drawn is under the paving all along it (${r.over} of ${r.n} points over it, the worst ${r.worst} m)`, r.n > 1000 && !r.over && !r.miss, r);
   }
 
   // ---- Watten, beside Highland Ridge: the arena's ground and the near ground together; then to the box's edge

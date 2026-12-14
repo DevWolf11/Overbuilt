@@ -1569,7 +1569,7 @@ const PARTS = {
   // (module 'ammo': Ship.magazine counts their missiles × MAG.missile rounds). Real ships' names in comments only.
   nRingM: { gv: true, ship: true, family: 'Naval', look: 'navyGrey', place: 'deck', cat: 'shArms', name: 'Naval Gun Ring', w: 3.4, h: 0.3, depth: 3.4, mass: 3, shape: 'tring', module: 'ring',
     ring: { rate: 30, cap: 60, stab: 1 }, round: { slope: 0 }, armour: { mm: 20, mat: 'steel', round: { f: 1, s: 1, r: 1, t: 0.5 } }, hp: 1500,
-    tier: 2, cost: 1200, desc: 'A powered ring for a naval gun: it turns 30° a second with up to 60 t on it. Lay it on the centre line of a deck and put a Gun House on it.' },
+    tier: 2, cost: 1200, desc: 'A powered ring for a naval gun: it turns 30° a second with up to 60 t on it. Lay it on a deck, on the centre line or out to one side, and put a Gun House on it.' },
   nHouse127: { gv: true, ship: true, family: 'Naval', look: 'navyGrey', place: 'ring', cat: 'shArms', name: 'Gun House', w: 5, h: 3, depth: 4.4, mass: 6, control: 1, shape: 'tturret', style: 'naval',
     outline: [[-0.5, -0.5], [0.5, -0.5], [0.5, -0.12], [0.18, 0.5], [-0.42, 0.5], [-0.5, 0.3]], // (faceted: a raked front and a chamfered back)
     armour: { mm: 12, min: 6, max: 40, mat: 'steel' }, hp: 3000, breakSpeed: 15,
