@@ -1393,7 +1393,7 @@ const Drone = (() => {
   // (the armour's slat rule). Nothing here runs for an old design: Combat.S.dr opens it (spec §13.6).
   const CB = { now: 0, thrT: NaN, thr: new Map(), marks: [], markT: -1e9, seen: new Set(), buzz: 0, beamT: -1e9 };
   const beams = []; // (render3d's streak mesh draws these, ≤ 8: { b, a, e, col, w }; a laser's beam, ours or a ghost's)
-  const BEAM_COL = [1, 0.25, 0.3], ORANGE = '#ffb547';
+  const BEAM_COL = [1, 0.25, 0.3];
   const LSRC = {}, LTMP = {}, V0 = { x: 0, y: 0, z: 0 };
   const camDist = (F, o) => (F && typeof F.dist === 'function' && typeof F.absPos === 'function' && F.camAbs ? F.dist(F.absPos(o), F.camAbs) : 0);
   // a part's own deterministic stream (its spread: no Math.random in the sim, so the tests' runs repeat)
@@ -1950,7 +1950,7 @@ const Drone = (() => {
     for (const m of M) {
       const d = m.d;
       if (d.dead) continue;
-      const s = Render3D.projectTo(bp.x + d.x, bp.y + d.y, d.z, PRJ), col = m.k >= 2 ? ORANGE : GREY;
+      const s = Render3D.projectTo(bp.x + d.x, bp.y + d.y, d.z, PRJ), col = m.k >= 2 ? HUDC.warn : HUDC.dim; // (the Field HUD's palette; the OSD keeps the goggles')
       const off = s.behind || s.x < 8 || s.x > W - 8 || s.y < 8 || s.y > H - 8;
       ctx.strokeStyle = col; ctx.fillStyle = col;
       if (off) {

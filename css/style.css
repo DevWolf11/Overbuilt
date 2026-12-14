@@ -3367,3 +3367,12 @@ body.ctl-edit #joy-zone { outline-color: rgba(var(--khaki-rgb), 0.45); backgroun
 :where(#mp-hud-chat) input { color: var(--paper); background: linear-gradient(180deg, rgba(0, 0, 0, 0.35), transparent 40%), var(--well-2); border-color: var(--rim-2); border-style: solid; border-radius: var(--r-s); box-shadow: var(--well-in); font-family: var(--font); }
 :where(#mp-hud-chat) input::placeholder { color: var(--paper-3); }
 :where(#mp-hud-chat) input:focus { outline: none; border-color: var(--yellow); box-shadow: var(--well-in), 0 0 0 1px var(--yellow); }
+
+/* ================================================================== FIELD HUD, phase B: the canvases
+   Every canvas over the 3D view (the gun sights, the air marks, the radar and warning scopes, the minimap and the tactical
+   map, the hit banners, the landing aid, the room's tags and scope, the ship's hull diagram) draws from one palette,
+   HUDC (util.js), filled from this section's tokens on the first flight frame: paper marks, lamp-green lock, yellow
+   caution, hot-lamp enemy, steel friend, each over its old dark under-stroke; Barlow Condensed for the old Chakra labels
+   at the same size. The drone's goggles keep theirs. The spawn and start maps are drawn with the same palette; their
+   frame, behind the picture while it bakes, is the Field well (not the old navy). */
+.spawn-wrap { background: var(--well-2); border-color: rgba(var(--paper-rgb), 0.16); border-radius: var(--r-m); }

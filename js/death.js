@@ -863,10 +863,11 @@ const Death = (() => {
   // the like, PILOT KO, SHOT DOWN / KNOCKED OUT; a lower one never replaces a higher one still showing; a kill of ours
   // chimes). The player's own losses in one hit window (a missile's burst: a wing, a fin, an engine, a tank) said in one
   // toast, with one bang and one buzz. The words for the end of a life (Flight's strip, Flight.deathLine).
-  const FB = { 'HIT': ['#f2f5f7', 0, 0.6], 'ENGINE OUT': ['#ffd23f', 1, 1.5], 'ON FIRE': ['#ffa040', 2, 1.5],
-    'WING OFF': ['#ffd23f', 3, 1.5], 'TAIL OFF': ['#ffd23f', 3, 1.5], 'FIN OFF': ['#ffd23f', 3, 1.5], 'ROTOR OFF': ['#ffd23f', 3, 1.5], 'ENGINE OFF': ['#ffd23f', 3, 1.5],
-    'PILOT KO': ['#ff5d5d', 4, 2.2], 'SHOT DOWN': ['#ff5d5d', 5, 2.2], 'KNOCKED OUT': ['#ff5d5d', 5, 2.2], 'SUNK': ['#ff5d5d', 5, 2.2],
-    'OUT OF ACTION': ['#ff5d5d', 5, 2.2], 'CAPSIZED': ['#ff5d5d', 5, 2.2] }; // ([WP8] a ship of theirs doomed by us (ship.js doom: her fate's word), and SUNK when she goes down)
+  // (colours by HUDC's name, the Field HUD's palette: a hit paper, a part done for sand, a fire flame, a kill signal yellow)
+  const FB = { 'HIT': ['text', 0, 0.6], 'ENGINE OUT': ['sel', 1, 1.5], 'ON FIRE': ['fire', 2, 1.5],
+    'WING OFF': ['sel', 3, 1.5], 'TAIL OFF': ['sel', 3, 1.5], 'FIN OFF': ['sel', 3, 1.5], 'ROTOR OFF': ['sel', 3, 1.5], 'ENGINE OFF': ['sel', 3, 1.5],
+    'PILOT KO': ['warn', 4, 2.2], 'SHOT DOWN': ['warn', 5, 2.2], 'KNOCKED OUT': ['warn', 5, 2.2], 'SUNK': ['warn', 5, 2.2],
+    'OUT OF ACTION': ['warn', 5, 2.2], 'CAPSIZED': ['warn', 5, 2.2] }; // ([WP8] a ship of theirs doomed by us (ship.js doom: her fate's word), and SUNK when she goes down)
   const now = (sim) => (sim && Number.isFinite(sim.time) ? sim.time : typeof Flight !== 'undefined' && Number.isFinite(Flight.time) ? Flight.time : 0);
   // a banner up (shown, not over; a clock that went back ends it)
   const showing = (t) => !!fb.text && t >= fb.t && t - fb.t < fb.life;
@@ -879,7 +880,7 @@ const Death = (() => {
     const t = now(sim), up = showing(t);
     if (up && k[1] < fb.pri) return;
     const again = up && fb.text === text;
-    fb.text = text; fb.col = k[0]; fb.pri = k[1]; fb.life = k[2]; fb.t = t;
+    fb.text = text; fb.col = HUDC[k[0]]; fb.pri = k[1]; fb.life = k[2]; fb.t = t;
     if (k[1] === 5 && !again && chimes(sim)) Sound.chime();
   }
   function chimes(sim) {
@@ -902,7 +903,7 @@ const Death = (() => {
   // both would (the cross beside or under a panel: the nearest place clear of them, above or below), kept 8 px inside
   // the screen's sides, fading out in its last third of a second. Nothing to show: no work at all.
   const HX = { x: 0, y: 0, z: 0, armed: false }, TK = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-  const FONT = '700 15px "Chakra Petch", system-ui, sans-serif', BIG = '700 20px "Chakra Petch", system-ui, sans-serif';
+  const FONT = HUDC.font.cond(15), BIG = HUDC.font.cond(20); // (the Field HUD's Barlow Condensed, at the old sizes)
   const TOP = { t: -1, W: 0, H: 0, boxes: [] }; // (the top panels' boxes, measured for the banner of time t on a W×H screen)
   function topBoxes(W, H) {
     if (TOP.t === fb.t && TOP.W === W && TOP.H === H) return TOP.boxes;
@@ -929,7 +930,7 @@ const Death = (() => {
     const osd = v.kind === 'drone' && typeof Drone !== 'undefined' && Drone.osdBoxes ? Drone.osdBoxes(W, H, F) : null;
     const bp = bodyPos(v.body, F.time), P = osd ? null : Combat.aimCross(v, HX), s = osd ? { x: W / 2, y: H / 2 } : Render3D.project(bp.x + P.x, bp.y + P.y, P.z);
     const cx = s.behind ? W / 2 : clamp(s.x, 0, W), cy = s.behind ? 0.45 * H : clamp(s.y, 0.1 * H, 0.9 * H);
-    const col = ban ? fb.col : '#f2f5f7';
+    const col = ban ? fb.col : HUDC.text;
     ctx.save();
     if (tick) {
       ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.lineCap = 'butt';
@@ -957,7 +958,7 @@ const Death = (() => {
         if (best) { x = best.x; y = best.y; }
       }
       ctx.globalAlpha = clamp(3 * (fb.life - (t - fb.t)), 0, 1);
-      ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(8, 11, 16, 0.6)'; ctx.strokeText(fb.text, x, y);
+      ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = HUDC.a(HUDC.ink, 0.6); ctx.strokeText(fb.text, x, y);
       ctx.fillStyle = fb.col; ctx.fillText(fb.text, x, y);
     }
     ctx.restore();

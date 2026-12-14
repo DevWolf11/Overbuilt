@@ -1618,10 +1618,10 @@ const Flight = {
     const n = Render3D.project(bp.x + X.x, bp.y + X.y, X.z);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.lineWidth = 2;
-    const col = v.pitchLimit === 'aoa' ? '#ff5d5d' : v.pitchLimit === 'g' ? '#ffb547' : '#f2f5f7';
+    const col = v.pitchLimit === 'aoa' ? HUDC.foe : v.pitchLimit === 'g' ? HUDC.warn : HUDC.text; // (the Field HUD's palette: paper, yellow at the g limit, hot lamp at the AoA's)
     const dx = X.x - v.x, dy = X.y - v.y, dz = X.z - v.z, off = Math.acos(clamp((dx * D.x + dy * D.y + dz * D.z) / (Math.hypot(dx, dy, dz) || 1), -1, 1));
     if (!c.behind && !n.behind && off > 0.44) {
-      ctx.globalAlpha = 0.35; ctx.strokeStyle = '#f2f5f7'; ctx.setLineDash([4, 6]);
+      ctx.globalAlpha = 0.35; ctx.strokeStyle = HUDC.text; ctx.setLineDash([4, 6]);
       ctx.beginPath(); ctx.moveTo(n.x, n.y); ctx.lineTo(c.x, c.y); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
     }
     if (!n.behind) { // (four ticks round a dot where the rounds go, inside the circle when the nose is on it)
@@ -1631,10 +1631,10 @@ const Flight = {
         ctx.stroke();
         ctx.fillStyle = c; ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, TAU); ctx.fill();
       };
-      cross(4, 'rgba(8, 11, 16, 0.55)', 3); cross(2, X.armed ? (typeof Radar !== 'undefined' && Radar.S.gunIn ? '#ffd23f' : '#7dffb0') : '#9fe3ff', 1.8); // (yellow: the radar holds the gun's target inside 900 m)
+      cross(4, HUDC.a(HUDC.ink, 0.55), 3); cross(2, X.armed ? (typeof Radar !== 'undefined' && Radar.S.gunIn ? HUDC.warn : HUDC.lock) : HUDC.friend, 1.8); // (yellow: the radar holds the gun's target inside 900 m)
     }
     if (!c.behind) {
-      ctx.strokeStyle = 'rgba(8, 11, 16, 0.55)'; ctx.lineWidth = 4;
+      ctx.strokeStyle = HUDC.a(HUDC.ink, 0.55); ctx.lineWidth = 4;
       ctx.beginPath(); ctx.arc(c.x, c.y, 17, 0, TAU); ctx.stroke();
       ctx.strokeStyle = col; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(c.x, c.y, 17, 0, TAU); ctx.stroke();

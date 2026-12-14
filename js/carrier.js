@@ -713,24 +713,25 @@ const Carrier = (() => {
     }
     return best;
   }
+  const AIDF = HUDC.font.mono(11); // (the Field HUD's Plex, at the old size)
   function drawAid(ctx, W, H, dpr, F) {
     const A = aidOf(F);
     if (!A) return false;
     const G = CARRIER.AID, err = A.glide - G.glide, on = Math.abs(err) <= 0.5, bw = 74, bh = 132, x0 = Math.round(W - bw - 18 - Math.min(80, W * 0.06)), y0 = Math.round(H * 0.5 - bh / 2);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = 'rgba(8, 11, 16, 0.55)'; ctx.fillRect(x0, y0, bw, bh);
+    ctx.fillStyle = HUDC.a(HUDC.ink, 0.55); ctx.fillRect(x0, y0, bw, bh); // (the Field HUD's palette: lamp green on the slope, yellow high or off the line, hot lamp low)
     const cy = y0 + bh / 2 - 6, k = 22; // (px per degree off the slope: ±2° fills it)
-    ctx.fillStyle = '#7dffb0'; ctx.fillRect(x0 + 6, cy - 1.5, 18, 3); ctx.fillRect(x0 + bw - 24, cy - 1.5, 18, 3); // (the datum bars)
+    ctx.fillStyle = HUDC.lock; ctx.fillRect(x0 + 6, cy - 1.5, 18, 3); ctx.fillRect(x0 + bw - 24, cy - 1.5, 18, 3); // (the datum bars)
     const by = clamp(cy - err * k, y0 + 10, y0 + bh - 26);
-    ctx.fillStyle = on ? '#7dffb0' : err > 0 ? '#ffb547' : '#ff5d5d';
+    ctx.fillStyle = on ? HUDC.lock : err > 0 ? HUDC.warn : HUDC.foe;
     ctx.beginPath(); ctx.arc(x0 + bw / 2, by, 7, 0, TAU); ctx.fill(); // (the ball: high amber, low red)
     const lx = clamp(x0 + bw / 2 - A.line * 6, x0 + 8, x0 + bw - 8), ly = y0 + bh - 14; // (the lineup caret: on her lane's centre line)
-    ctx.strokeStyle = Math.abs(A.line) < 1 ? '#7dffb0' : '#ffb547'; ctx.lineWidth = 2;
+    ctx.strokeStyle = Math.abs(A.line) < 1 ? HUDC.lock : HUDC.warn; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(x0 + bw / 2, ly - 8); ctx.lineTo(x0 + bw / 2, ly + 4); ctx.moveTo(lx - 6, ly + 4); ctx.lineTo(lx, ly - 4); ctx.lineTo(lx + 6, ly + 4); ctx.stroke();
-    ctx.font = '600 11px ui-monospace, Menlo, Consolas, monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#f2f5f7';
+    ctx.font = AIDF; ctx.textAlign = 'center'; ctx.fillStyle = HUDC.text;
     ctx.fillText(`${A.glide.toFixed(1)}° ${Math.round(A.close)} m/s`, x0 + bw / 2, y0 - 5);
     ctx.fillText(A.back >= 1000 ? `${(A.back / 1000).toFixed(1)} km` : `${Math.round(A.back)} m`, x0 + bw / 2, y0 + bh + 13);
-    if (!A.hook) { ctx.fillStyle = '#ffb547'; ctx.fillText('NO HOOK: THR BACK', x0 + bw / 2, y0 + bh + 26); }
+    if (!A.hook) { ctx.fillStyle = HUDC.warn; ctx.fillText('NO HOOK: THR BACK', x0 + bw / 2, y0 + bh + 26); }
     return true;
   }
   // ==== ai ==== [C3]

@@ -111,6 +111,7 @@ const App = {
             Flight.updateCamera();
             Render3D.renderFlight(Flight, d, calm || d !== dt); // (several frames' time in one isn't a slow frame)
             this.clear2D();
+            if (!HUDC.got) HUDC.read(); // (the HUD canvases' palette, from the Field HUD's tokens: once)
             World.drawOverlay3D(this.ctx, this.W, this.H, this.dpr, Flight);
             if (Flight.flyAim) Flight.drawFlyAim(this.ctx, this.W, this.H, this.dpr); // (a plane in Aim: the circle and its one cross, nose and guns)
             Combat.drawHUD(this.ctx, this.W, this.H, this.dpr, Flight);

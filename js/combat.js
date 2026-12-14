@@ -1711,7 +1711,7 @@ const Combat = (() => {
         const s = pr(c.x, c.y, c.z);
         if (s.behind) continue;
         if (t.def.air && RD) RD.mark(t, s.x, s.y);
-        const armed = hostile() && (t.def.aa || t.def.sam), col = armed ? '#ff5d5d' : '#ffb547', k = 7;
+        const armed = hostile() && (t.def.aa || t.def.sam), col = armed ? HUDC.foe : HUDC.warn, k = 7;
         ctx.strokeStyle = col; ctx.globalAlpha = d < 6000 ? 0.95 : 0.6;
         ctx.beginPath();
         ctx.moveTo(s.x - k, s.y - k + 3); ctx.lineTo(s.x - k, s.y - k); ctx.lineTo(s.x - k + 3, s.y - k);
@@ -1731,7 +1731,7 @@ const Combat = (() => {
       if (!eye && !rad) continue;
       const s = pr(o.x, o.y, o.z);
       if (s.behind) continue;
-      const pk = !!RD && RD.S.pick === o, col = pk ? '#e9edf1' : '#ff5d5d';
+      const pk = !!RD && RD.S.pick === o, col = pk ? HUDC.text : HUDC.foe;
       ctx.strokeStyle = col; ctx.fillStyle = col;
       ctx.beginPath();
       if (eye) { ctx.moveTo(s.x, s.y - 9); ctx.lineTo(s.x + 9, s.y); ctx.lineTo(s.x, s.y + 9); ctx.lineTo(s.x - 9, s.y); ctx.closePath(); } else ctx.rect(s.x - 7, s.y - 7, 14, 14);
@@ -1741,7 +1741,7 @@ const Combat = (() => {
     }
     // vehicles on the ground a ground radar (the mast) holds: a small amber square and how far (ours only)
     if (RD && RD.S.gset.size) {
-      ctx.strokeStyle = '#ffb547'; ctx.fillStyle = '#ffb547'; ctx.font = '600 9px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.strokeStyle = HUDC.warn; ctx.fillStyle = HUDC.warn; ctx.font = '600 9px "IBM Plex Mono", ui-monospace, monospace';
       for (const c of RD.S.rc) {
         if (c.k !== 'ground' || !c.ref.parts) continue;
         const s = pr(c.x, c.y, c.z);
@@ -1756,10 +1756,10 @@ const Combat = (() => {
     if (cand && cand.alive) {
       const s = pr(cand.x, cand.y, cand.z);
       if (!s.behind) {
-        ctx.strokeStyle = S.lock ? '#7dffb0' : '#e9edf1'; ctx.lineWidth = 2;
+        ctx.strokeStyle = S.lock ? HUDC.lock : HUDC.text; ctx.lineWidth = 2;
         const rr = S.lock ? 14 : 22 - 8 * clamp(S.lockT, 0, 1);
         ctx.beginPath(); ctx.arc(s.x, s.y, rr, 0, TAU); ctx.stroke();
-        if (S.lock) { ctx.fillStyle = '#7dffb0'; hudLabel(ctx, `LOCK ${fmt.dist(len(cand.x - v.x, cand.y - v.y, cand.z - v.z))}`, s.x, s.y - 20, s.x, s.y, rr, W, H); } // (kept out from under the panels: FEEL-3)
+        if (S.lock) { ctx.fillStyle = HUDC.lock; hudLabel(ctx, `LOCK ${fmt.dist(len(cand.x - v.x, cand.y - v.y, cand.z - v.z))}`, s.x, s.y - 20, s.x, s.y, rr, W, H); } // (kept out from under the panels: FEEL-3)
       }
     }
     // guns: a pipper where the rounds will be 600 m out, and a lead marker on the nearest bandit or drone (aiming a
@@ -1779,7 +1779,7 @@ const Combat = (() => {
       }
       if (pk) { best = pk; bd = pd; }
       if (RD) RD.S.gunIn = !!best && bd < 900 && RD.has(best);
-      const gc = RD && RD.S.gunIn ? '#ffd23f' : '#7dffb0';
+      const gc = RD && RD.S.gunIn ? HUDC.warn : HUDC.lock;
       const P = F.flyAim ? null : pipper(v, cur, PIP), s = P && pr(P.x, P.y, P.z); // (a plane in Aim: its one cross is the pipper, Flight.drawFlyAim)
       if (s && !s.behind) {
         ctx.strokeStyle = gc; ctx.lineWidth = 1.5;
@@ -1789,7 +1789,7 @@ const Combat = (() => {
       const tp = best && refPos(best);
       if (tp) {
         const t2 = bd / spd, s2 = pr(tp.x + (tp.vx - v.vx) * t2, tp.y + (tp.vy - v.vy) * t2, tp.z + (tp.vz - v.vz) * t2);
-        if (!s2.behind) { ctx.strokeStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(s2.x, s2.y, 6, 0, TAU); ctx.stroke(); ctx.fillStyle = '#ffd23f'; ctx.fillText('LEAD', s2.x, s2.y - 10); }
+        if (!s2.behind) { ctx.strokeStyle = HUDC.warn; ctx.beginPath(); ctx.arc(s2.x, s2.y, 6, 0, TAU); ctx.stroke(); ctx.fillStyle = HUDC.warn; ctx.fillText('LEAD', s2.x, s2.y - 10); }
       }
     }
     // bombs: where they would land if released now
@@ -1798,26 +1798,26 @@ const Combat = (() => {
       if (ip) {
         const s = pr(ip.x, ip.y, ip.z);
         if (!s.behind) {
-          ctx.strokeStyle = '#7dffb0'; ctx.lineWidth = 2;
+          ctx.strokeStyle = HUDC.lock; ctx.lineWidth = 2;
           ctx.beginPath(); ctx.moveTo(s.x - 10, s.y); ctx.lineTo(s.x + 10, s.y); ctx.moveTo(s.x, s.y - 10); ctx.lineTo(s.x, s.y + 10); ctx.stroke();
           ctx.beginPath(); ctx.arc(s.x, s.y, 16, 0, TAU); ctx.stroke();
           const onT = S.targets.some((t) => t.alive && !t.def.air && len(targetCentre(t).x - ip.x, targetCentre(t).y - ip.y, targetCentre(t).z - ip.z) < cur.w.blast * 0.7);
-          ctx.fillStyle = onT ? '#ffd23f' : '#7dffb0'; ctx.fillText(onT ? 'RELEASE' : `${fmt.dist(ip.d)}`, s.x, s.y + 30);
+          ctx.fillStyle = onT ? HUDC.warn : HUDC.lock; ctx.fillText(onT ? 'RELEASE' : `${fmt.dist(ip.d)}`, s.x, s.y + 30);
         }
       }
     }
     // missiles in sight: a small red marker over each hostile one within 4 km (the only way to see one coming without
     // a warning receiver: look around for it)
-    ctx.font = '700 10px "Chakra Petch", system-ui, sans-serif';
+    ctx.font = F_MSL;
     for (const s of S.shots) {
       if (!hostileMissile(s, v) || s.b !== v.body) continue;
       const d = len(s.x - v.x, s.y - v.y, s.z - v.z);
       if (d > SEE_MSL) continue;
       const p = pr(s.x, s.y, s.z);
       if (p.behind) continue;
-      ctx.globalAlpha = d < 2000 ? 1 : 0.8; ctx.strokeStyle = 'rgba(8, 11, 16, 0.55)'; ctx.lineWidth = 2;
+      ctx.globalAlpha = d < 2000 ? 1 : 0.8; ctx.strokeStyle = HUDC.a(HUDC.ink, 0.55); ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(p.x - 5, p.y - 15); ctx.lineTo(p.x + 5, p.y - 15); ctx.lineTo(p.x, p.y - 8); ctx.closePath(); ctx.stroke();
-      ctx.fillStyle = '#ff5d5d'; ctx.fill();
+      ctx.fillStyle = HUDC.foe; ctx.fill();
       hudText(ctx, 'MSL', p.x, p.y - 19, 2);
     }
     ctx.globalAlpha = 1;
@@ -1826,9 +1826,11 @@ const Combat = (() => {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
   const SEE_MSL = 4000;
+  // (the Field HUD's faces: Barlow Condensed where the old HUD had Chakra Petch, at the same size)
+  const F_MSL = HUDC.font.cond(10), F_WARN = HUDC.font.cond(22), F_ADV = HUDC.font.cond(14), F_CALL = HUDC.font.cond(15);
   // text with a dark rim, so it reads over cloud as well as sea
   function hudText(ctx, t, x, y, rim = 3) {
-    ctx.save(); ctx.lineWidth = rim; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(8, 11, 16, 0.6)'; ctx.strokeText(t, x, y); ctx.restore();
+    ctx.save(); ctx.lineWidth = rim; ctx.lineJoin = 'round'; ctx.strokeStyle = HUDC.a(HUDC.ink, 0.6); ctx.strokeText(t, x, y); ctx.restore();
     ctx.fillText(t, x, y);
   }
   // a missile the pilot would want to see: anyone's but their own side's (the AI's and the sites', and in a room an
@@ -1873,23 +1875,23 @@ const Combat = (() => {
       if (m) {
         const d = len(m.x - v.x, m.y - v.y, m.z - v.z);
         if (blink) {
-          ctx.font = '700 22px "Chakra Petch", system-ui, sans-serif'; ctx.fillStyle = '#ff5d5d';
+          ctx.font = F_WARN; ctx.fillStyle = HUDC.foe;
           hudText(ctx, S.rwr < 2 ? 'MISSILE' : m.pit ? 'MISSILE ACTIVE' : m.heat ? 'HEAT SEEKER' : m.radar || m.sarh ? 'RADAR MISSILE' : 'MISSILE', W / 2, ty);
         }
         if (S.rwr > 1) { // (the nearest one: how far, how soon, what to do; and how many more)
           const vc = -((m.x - v.x) * (m.vx - v.vx) + (m.y - v.y) * (m.vy - v.vy) + (m.z - v.z) * (m.vz - v.vz)) / (d || 1), n = S.threats.length;
-          ctx.font = '600 13px "IBM Plex Mono", ui-monospace, monospace'; ctx.fillStyle = '#ffd0d0';
+          ctx.font = '600 13px "IBM Plex Mono", ui-monospace, monospace'; ctx.fillStyle = HUDC.foeT;
           hudText(ctx, fmt.dist(d) + (vc > 30 ? ` · ${Math.max(1, Math.round(d / vc))} s` : '') + (n > 1 ? ` · +${n - 1} more` : ''), W / 2, ty + 20);
-          ctx.font = '700 14px "Chakra Petch", system-ui, sans-serif'; ctx.fillStyle = '#ffd23f';
+          ctx.font = F_ADV; ctx.fillStyle = HUDC.warn;
           hudText(ctx, rwrAdvice(v, m, d), W / 2, ty + 38);
         }
       } else if (locks.length && blink) {
-        ctx.font = '700 15px "Chakra Petch", system-ui, sans-serif'; ctx.fillStyle = '#ff5d5d';
+        ctx.font = F_CALL; ctx.fillStyle = HUDC.foe;
         hudText(ctx, 'RADAR LOCK', W / 2, ty);
       }
     }
     if (six && !m && !(S.rwr && locks.length) && blink) { // (a tail warning set: an enemy within 3 km behind, with or without a warning receiver)
-      ctx.font = '700 15px "Chakra Petch", system-ui, sans-serif'; ctx.fillStyle = '#ffb547';
+      ctx.font = F_CALL; ctx.fillStyle = HUDC.warn;
       hudText(ctx, `CHECK SIX ${fmt.dist(six)}`, W / 2, ty);
     }
     if (!rad && S.rwr < 2) return;
@@ -1907,15 +1909,15 @@ const Combat = (() => {
       ctx.restore();
       return;
     }
-    ctx.fillStyle = 'rgba(8, 13, 24, 0.72)'; ctx.strokeStyle = S.warn || locks.length ? 'rgba(255, 93, 93, 0.6)' : 'rgba(150, 185, 230, 0.35)'; ctx.lineWidth = 1;
+    ctx.fillStyle = HUDC.well; ctx.strokeStyle = S.warn || locks.length ? HUDC.a(HUDC.foe, 0.6) : HUDC.rim; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.fill(); ctx.stroke();
-    ctx.strokeStyle = 'rgba(150, 185, 230, 0.15)';
+    ctx.strokeStyle = HUDC.a(HUDC.label, 0.15);
     ctx.beginPath(); ctx.arc(cx, cy, R * 0.5, 0, TAU); ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R); ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy); ctx.stroke();
-    ctx.fillStyle = '#e9edf1'; ctx.beginPath(); ctx.moveTo(cx, cy - 6); ctx.lineTo(cx + 4, cy + 4); ctx.lineTo(cx - 4, cy + 4); ctx.closePath(); ctx.fill(); // (us)
+    ctx.fillStyle = HUDC.text; ctx.beginPath(); ctx.moveTo(cx, cy - 6); ctx.lineTo(cx + 4, cy + 4); ctx.lineTo(cx - 4, cy + 4); ctx.closePath(); ctx.fill(); // (us)
     rwrMarks(ctx, B, at, locks, v);
     ctx.restore();
-    ctx.font = '600 9px "IBM Plex Mono", ui-monospace, monospace'; ctx.fillStyle = 'rgba(150, 185, 230, 0.7)';
-    ctx.fillText('RWR', cx, cy + R + 11);
+    ctx.font = '600 9px "IBM Plex Mono", ui-monospace, monospace'; ctx.fillStyle = HUDC.plate; ctx.fillRect(cx - 12, cy + R + 2, 24, 12); // (on a small ink plate, as the radar's label)
+    ctx.fillStyle = HUDC.label; ctx.fillText('RWR', cx, cy + R + 11);
   }
   // The warning receiver's marks on a scope (its own, or the radar's): radars painting us (an advanced RWR's search
   // strobes: faint ticks on the rim), radar locks (a strobe on the rim towards each) and missiles (a red triangle
@@ -1925,20 +1927,20 @@ const Combat = (() => {
     ctx.font = '700 9px "IBM Plex Mono", ui-monospace, monospace'; ctx.textBaseline = 'middle';
     const sc = typeof Radar !== 'undefined' ? Radar.S.scanners : NONE;
     if (sc.length) {
-      ctx.strokeStyle = 'rgba(255, 93, 93, 0.45)'; ctx.lineWidth = 1;
+      ctx.strokeStyle = HUDC.a(HUDC.foe, 0.45); ctx.lineWidth = 1;
       ctx.beginPath();
       for (const g of sc) { const a = at(g.x, g.y, g.z, 0).a - Math.PI / 2; ctx.moveTo(cx + Math.cos(a - 0.08) * R * 0.95, cy + Math.sin(a - 0.08) * R * 0.95); ctx.arc(cx, cy, R * 0.95, a - 0.08, a + 0.08); }
       ctx.stroke();
     }
     for (const g of locks) { // a lock: a strobe on the rim towards its radar
       const p = at(g.x, g.y, g.z, 0.9);
-      ctx.strokeStyle = '#ff5d5d'; ctx.lineWidth = 2;
+      ctx.strokeStyle = HUDC.foe; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(cx, cy, R * 0.9, p.a - Math.PI / 2 - 0.16, p.a - Math.PI / 2 + 0.16); ctx.stroke();
     }
     for (const s of S.threats) { // a missile: a red triangle pointing in at us, with its kind
       const d = len(s.x - v.x, s.y - v.y, s.z - v.z), p = at(s.x, s.y, s.z, 0.28 + 0.6 * clamp(d / 12000, 0, 1)), ux = (cx - p.x) / (R || 1), uy = (cy - p.y) / (R || 1), ul = Math.hypot(ux, uy) || 1;
       const ix = ux / ul, iy = uy / ul;
-      ctx.fillStyle = '#ff5d5d';
+      ctx.fillStyle = HUDC.foe;
       ctx.beginPath(); ctx.moveTo(p.x + ix * 6, p.y + iy * 6); ctx.lineTo(p.x - ix * 4 - iy * 4.5, p.y - iy * 4 + ix * 4.5); ctx.lineTo(p.x - ix * 4 + iy * 4.5, p.y - iy * 4 - ix * 4.5); ctx.closePath(); ctx.fill();
       ctx.fillText(s.pit ? 'A' : s.heat ? 'IR' : s.radar || s.sarh ? 'R' : 'M', p.x - ix * 12, p.y - iy * 12);
     }

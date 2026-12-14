@@ -23,7 +23,8 @@
 //    a panel at least 4.5:1 against that panel blended over a white sky and over the darkest sea (#0d2030), and again with
 //    every round thumb button held (.held: what a press shows, its text on its own pressed fill). Phase B: the
 //    HUD's overlay canvas (#view) with no more than a few dozen pixels in the old palette (not on a drone: its OSD stays
-//    the goggles' look).
+//    the goggles' look), and its marks readable over the view (markContrast: the Aim circle over the sky, the ground
+//    HUD's crosshair over the sea, 3:1 off the view or off their own dark rims).
 //  - The layout editor's marks: every movable control's dashed outline drawn on all four sides (not clipped by a
 //    clip-path, an overflow or a cover): three screenshots, the outlines as they are, with every outline in the HUD
 //    turned transparent, and as they are again; along each side of each control, a scan line from just outside its box
@@ -47,7 +48,7 @@ import path from 'node:path';
 import { launch, serve, watch, openGame, checks, ROOT } from '../lib/browser.mjs';
 
 // ---- the restyle's phases done (the restyle's commits extend this)
-const DONE = ['A1', 'A2'];
+const DONE = ['A1', 'A2', 'B'];
 const PHASES = process.env.PHASE ? (process.env.PHASE === 'all' ? ['A1', 'A2', 'B'] : process.env.PHASE.split(',')) : DONE;
 // every HUD surface: [selector, phase]. An element is checked if a done surface's selector matches it or an ancestor.
 const SURFACES = [
@@ -223,9 +224,10 @@ const audit = (page, args) => page.evaluate(({ sel, OLD, ROUND_OK, held }) => {
     }
     if (worst < 4.5) low.push(`${who} "${e.textContent.trim().slice(0, 20)}" ${worst.toFixed(2)}:1`);
   }
-  // the overlay canvas (phase B): pixels in the old palette
+  // the overlay canvas (phase B): pixels in the old palette, in flight only (in the hangar #view is the builder's
+  // blueprint, which the HUD restyle leaves alone)
   let canvas = null;
-  if (sel.includes('canvas#view') && !document.body.classList.contains('drone')) {
+  if (sel.includes('canvas#view') && App.scene === 'flight' && !document.body.classList.contains('drone')) {
     const c = document.querySelector('#view'), g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height).data, n = {};
     let drawn = 0;
     for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 200) continue; drawn++; const k = old([d[i], d[i + 1], d[i + 2], 1]); if (k) n[k] = (n[k] || 0) + 1; }
@@ -328,7 +330,55 @@ async function capture(page, tag, key, name, noRects, extra) {
   await frames(page, 3);
   if (!noRects) compareRects(tag, key, await settled(page, extra));
   await oldLook(page, tag);
+  if (MARKS[name.replace(/-\d+x\d+$/, '')]) await markContrast(page, tag, MARKS[name.replace(/-\d+x\d+$/, '')]);
   await shot(page, name);
+}
+// Phase B: a canvas mark reads over the view (the brief's §1.5): the Aim circle over the sky (plane-aim) and the ground
+// HUD's crosshair over the sea (ship: the view put down on the water for it, and back). Two shots of the mark's square, the HUD canvas shown and hidden; the pixels that
+// change are the mark's (its paper core the brightest, its dark under-stroke the darkest), the hidden shot's median in the
+// same ring the view behind it. The core must stand 3:1 (WCAG's for marks) off the view or off its own under-stroke: on a
+// white sky the rim is what carries it.
+const MARKS = { 'plane-aim': 'aim', ship: 'cross' };
+async function markContrast(page, tag, kind) {
+  if (!PHASES.includes('B')) return;
+  const pitch = kind === 'cross' ? await page.evaluate(() => { const p = [Flight.aimYaw, Flight.aimPitch]; Flight.aimYaw += Math.PI / 2; Flight.aimPitch = -0.2; return p; }) : null; // (off her beam, down on the sea)
+  if (pitch != null) { await frames(page, 4); await page.waitForTimeout(300); }
+  const m = await page.evaluate((kind) => {
+    if (kind === 'aim') {
+      const v = Flight.active, D = Flight.flyDir;
+      if (!Flight.flyAim || !v || !D) return null;
+      const bp = bodyPos(v.body, Flight.time), c = Render3D.project(bp.x + v.x + D.x * 2000, bp.y + v.y + D.y * 2000, v.z + D.z * 2000);
+      return c.behind ? null : { x: c.x, y: c.y, r0: 13, r1: 21 };
+    }
+    return Flight.groundAim && !Flight.sight ? { x: App.W / 2, y: App.H / 2, r0: 4, r1: 15 } : null;
+  }, kind);
+  if (!m) { ok(`${tag}: a ${kind === 'aim' ? 'circle' : 'crosshair'} to sample`, false); return; }
+  const clip = { x: Math.round(m.x) - 24, y: Math.round(m.y) - 24, width: 48, height: 48 };
+  const A = await page.screenshot({ clip });
+  if (SHOTS) fs.writeFileSync(path.join(SHOTS, `mark-${tag.replace(/ /g, '-')}.png`), A);
+  await page.evaluate(() => { document.querySelector('#view').style.visibility = 'hidden'; });
+  await frames(page, 1);
+  const B = await page.screenshot({ clip });
+  await page.evaluate((pitch) => { document.querySelector('#view').style.visibility = ''; if (pitch) { Flight.aimYaw = pitch[0]; Flight.aimPitch = pitch[1]; } }, pitch);
+  if (!lab) { lab = await b.newPage(); await lab.setContent('<canvas></canvas>'); }
+  const r = await lab.evaluate(async ({ imgs, m, clip }) => {
+    const px = [];
+    for (const s of imgs) { const im = new Image(); im.src = 'data:image/png;base64,' + s; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); px.push({ w: im.width, d: g.getImageData(0, 0, im.width, im.height).data }); }
+    const lum = (d, i) => { const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(d[i]) + 0.7152 * f(d[i + 1]) + 0.0722 * f(d[i + 2]); };
+    const [a, b2] = px, W = a.w, bg = [];
+    let hi = -1, lo = 2, n = 0;
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
+      const d = Math.hypot(x + clip.x + 0.5 - m.x, y + clip.y + 0.5 - m.y);
+      if (d < m.r0 || d > m.r1) continue;
+      const i = (y * W + x) * 4, ch = Math.abs(a.d[i] - b2.d[i]) + Math.abs(a.d[i + 1] - b2.d[i + 1]) + Math.abs(a.d[i + 2] - b2.d[i + 2]);
+      bg.push(lum(b2.d, i));
+      if (ch > 60) { n++; const L = lum(a.d, i); hi = Math.max(hi, L); lo = Math.min(lo, L); }
+    }
+    bg.sort((p, q) => p - q);
+    const B = bg[bg.length >> 1], ratio = (p, q) => (Math.max(p, q) + 0.05) / (Math.min(p, q) + 0.05);
+    return { n, bg: +B.toFixed(3), core: +hi.toFixed(3), rim: +lo.toFixed(3), offView: +ratio(hi, B).toFixed(2), offRim: +ratio(hi, lo).toFixed(2) };
+  }, { imgs: [A, B].map((x) => x.toString('base64')), m, clip });
+  ok(`${tag}: the ${kind === 'aim' ? 'Aim circle' : 'crosshair'} reads over the view (its core ${r.offView}:1 off the view, ${r.offRim}:1 off its own dark rim; the view's luminance ${r.bg})`, r.n >= 12 && Math.max(r.offView, r.offRim) >= 3, r);
 }
 // a room's overlays (#mp-bar in flight, the kill feed, the scoreboard, the chat), stubbed in the page with the game's own
 // markup and builders (a real room is ground-battle.mjs's and mp-two-tabs.mjs's): checked for the old look and contrast and

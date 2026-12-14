@@ -568,9 +568,9 @@ const MPUI = {
       if (sp.kind === 'carrier' && !MP.state.settings.carriers) continue;
       if (!MP.ffa() && sp.team === -1) continue;
       const { x, y } = this.spawnXY(sp, W, H), ok = mine.has(sp.id), sel = MP.spawnId === sp.id;
-      const col = MP.ffa() ? '#ffb547' : sp.team === 0 ? '#62d0ff' : '#ff5d5d';
+      const col = MP.ffa() ? HUDC.warn : sp.team === 0 ? HUDC.friend : HUDC.foe; // (the Field HUD's palette: util.js HUDC)
       ctx.globalAlpha = ok ? 1 : 0.45;
-      ctx.fillStyle = col; ctx.strokeStyle = '#05070d'; ctx.lineWidth = 2 * dpr;
+      ctx.fillStyle = col; ctx.strokeStyle = HUDC.ink; ctx.lineWidth = 2 * dpr;
       const R = (sp.kind === 'carrier' ? 8 : 10) * dpr;
       ctx.beginPath();
       if (sp.kind === 'carrier') { // the ship, bow the way it sails (east is right, z grows down the map)
@@ -580,12 +580,12 @@ const MPUI = {
         ctx.closePath();
       } else { ctx.arc(x, y, R, 0, TAU); }
       ctx.fill(); ctx.stroke();
-      if (sel) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5 * dpr; ctx.beginPath(); ctx.arc(x, y, R + 7 * dpr, 0, TAU); ctx.stroke(); }
-      ctx.fillStyle = '#fff'; ctx.font = `700 ${12 * dpr}px "Chakra Petch", sans-serif`; ctx.textAlign = 'center';
+      if (sel) { ctx.strokeStyle = HUDC.text; ctx.lineWidth = 2.5 * dpr; ctx.beginPath(); ctx.arc(x, y, R + 7 * dpr, 0, TAU); ctx.stroke(); }
+      ctx.fillStyle = HUDC.text; ctx.font = `700 ${12 * dpr}px "Barlow Condensed", sans-serif`; ctx.textAlign = 'center';
       const label = sp.name.toUpperCase(), hw = ctx.measureText(label).width / 2 + 4 * dpr; // kept inside the map
       ctx.fillText(label, clamp(x, hw, W - hw), y - R - 9 * dpr);
       const who = MP.state.players.filter((p) => p.spawn === sp.id);
-      who.forEach((p, i) => { ctx.fillStyle = p.pid === Net.me ? '#ffb547' : col; ctx.beginPath(); ctx.arc(x - (who.length - 1) * 5 * dpr + i * 10 * dpr, y + R + 9 * dpr, 3.5 * dpr, 0, TAU); ctx.fill(); });
+      who.forEach((p, i) => { ctx.fillStyle = p.pid === Net.me ? HUDC.warn : col; ctx.beginPath(); ctx.arc(x - (who.length - 1) * 5 * dpr + i * 10 * dpr, y + R + 9 * dpr, 3.5 * dpr, 0, TAU); ctx.fill(); });
       ctx.textAlign = 'left'; ctx.globalAlpha = 1;
       if (ok) this.hot.push({ id: sp.id, x: x / dpr, y: y / dpr, r: (R / dpr) + 14 });
     }
@@ -754,12 +754,12 @@ const MPUI = {
       if (!this.spotted(g, me, F)) continue;
       const s = Render3D.project(bp.x + c.x, bp.y + c.y, c.z);
       if (s.behind) continue;
-      const col = !MP.pvp ? '#ffb547' : friend ? '#62d0ff' : '#ff5d5d';
+      const col = !MP.pvp ? HUDC.warn : friend ? HUDC.friend : HUDC.foe;
       ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.5;
       const k = d > 1500 ? 7 : 5;
       ctx.beginPath(); ctx.moveTo(s.x, s.y - k - 14); ctx.lineTo(s.x + k, s.y - 14); ctx.lineTo(s.x, s.y + k - 14); ctx.lineTo(s.x - k, s.y - 14); ctx.closePath();
       if (friend) ctx.fill(); else ctx.stroke();
-      ctx.font = '600 11px "Chakra Petch", system-ui, sans-serif';
+      ctx.font = MPTAG_F[0];
       mpTag(ctx, MP.nameOf(g.remote), s.x, s.y - 26, W);
       if (d > 300) { ctx.font = '500 10px "IBM Plex Mono", monospace'; ctx.globalAlpha = 0.8; mpTag(ctx, fmt.dist(d), s.x, s.y - 38, W); ctx.globalAlpha = 1; }
       if (!friend && typeof Radar !== 'undefined') Radar.mark(g, s.x, s.y - 14); // (a tap on an enemy's tag picks it: radar.js)
@@ -772,18 +772,18 @@ const MPUI = {
       const bp = bodyPos(g.body, F.time), c = g.toWorld(g.com.x, g.com.y, g.com.z || 0), d = Math.hypot(c.x - me.x, c.y - me.y, c.z - me.z);
       const s = Render3D.project(bp.x + c.x, bp.y + c.y, c.z);
       if (s.behind) continue;
-      const friend = MP.pvp && !MP.ffa() && MP.teamOf(g.remote) === myTeam, col = !MP.pvp ? '#ffb547' : friend ? '#62d0ff' : '#ff5d5d', k = 4;
+      const friend = MP.pvp && !MP.ffa() && MP.teamOf(g.remote) === myTeam, col = !MP.pvp ? HUDC.warn : friend ? HUDC.friend : HUDC.foe, k = 4;
       ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(s.x, s.y - k - 10); ctx.lineTo(s.x + k, s.y - 10); ctx.lineTo(s.x, s.y + k - 10); ctx.lineTo(s.x - k, s.y - 10); ctx.closePath();
       if (friend) ctx.fill(); else ctx.stroke();
-      ctx.font = '600 10px "Chakra Petch", system-ui, sans-serif';
+      ctx.font = MPTAG_F[1];
       mpTag(ctx, g.name, s.x, s.y - 20, W);
       if (d > 300) { ctx.font = '500 10px "IBM Plex Mono", monospace'; ctx.globalAlpha = 0.8; mpTag(ctx, fmt.dist(d), s.x, s.y - 32, W); ctx.globalAlpha = 1; }
     }
     // (a radar lock on us shows only with a warning receiver on board: Combat's RWR display)
     if (!MP.zoned) this.drawRadar(ctx, W, H, F, me); // (a ground battle has its own minimap: ghud.js; [WP11] a naval one too)
     if (F.destroyed && F.spectate) {
-      ctx.font = '600 13px "Chakra Petch", system-ui, sans-serif'; ctx.fillStyle = '#e9edf1';
+      ctx.font = MPTAG_F[2]; ctx.fillStyle = HUDC.text;
       ctx.fillText(`Watching ${MP.nameOf(MP.pidOf(F.spectate))} · ${this.switchWord()} to switch`, W / 2, H - 40); // (their craft, or its hulk falling: foreign)
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -826,10 +826,10 @@ const MPUI = {
     const rt = cross3(fw, up), K = S.R / 8000;
     const at = (x, y, z) => { const dx = x - me.x, dy = y - me.y, dz = z - me.z, X = (dx * rt.x + dy * rt.y + dz * rt.z) * K, Y = (dx * fw.x + dy * fw.y + dz * fw.z) * K; return { x: S.x + X, y: S.y - Y, in: X * X + Y * Y <= S.R * S.R }; };
     ctx.save();
-    ctx.fillStyle = 'rgba(8, 13, 24, 0.72)'; ctx.strokeStyle = 'rgba(150, 185, 230, 0.35)'; ctx.lineWidth = 1;
+    ctx.fillStyle = HUDC.well; ctx.strokeStyle = HUDC.rim; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.arc(S.x, S.y, S.R, 0, TAU); ctx.fill(); ctx.stroke();
     ctx.beginPath(); ctx.arc(S.x, S.y, S.R / 2, 0, TAU); ctx.moveTo(S.x, S.y - S.R); ctx.lineTo(S.x, S.y + S.R); ctx.moveTo(S.x - S.R, S.y); ctx.lineTo(S.x + S.R, S.y);
-    ctx.strokeStyle = 'rgba(150, 185, 230, 0.13)'; ctx.stroke();
+    ctx.strokeStyle = HUDC.a(HUDC.label, 0.13); ctx.stroke();
     ctx.beginPath(); ctx.arc(S.x, S.y, S.R, 0, TAU); ctx.clip();
     // airfields and carriers
     if (!this.bases) this.bases = [...MP_SPAWNS.map((sp) => {
@@ -841,7 +841,7 @@ const MPUI = {
       if (B.sp.team === -1 && !MP.ffa()) continue;
       const p = at(B.x, B.y, B.z);
       if (!p.in) continue;
-      ctx.fillStyle = 'rgba(200, 212, 228, 0.55)';
+      ctx.fillStyle = HUDC.a(HUDC.dim, 0.55);
       if (B.sp.kind === 'carrier') ctx.fillRect(p.x - 4, p.y - 1.5, 8, 3); else ctx.fillRect(p.x - 2.5, p.y - 2.5, 5, 5);
     }
     for (const g of MP.ghosts()) {
@@ -849,12 +849,12 @@ const MPUI = {
       const p = at(g.x, g.y, g.z), friend = !MP.pvp || (!MP.ffa() && MP.teamOf(g.remote) === MP.teamOf(Net.me));
       const ex = Math.min(1, S.R / Math.max(1, Math.hypot(p.x - S.x, p.y - S.y))); // off the scope: pinned to its edge
       const x = p.in ? p.x : S.x + (p.x - S.x) * ex * 0.97, y = p.in ? p.y : S.y + (p.y - S.y) * ex * 0.97;
-      ctx.fillStyle = !MP.pvp ? '#ffb547' : friend ? '#62d0ff' : '#ff5d5d';
+      ctx.fillStyle = !MP.pvp ? HUDC.warn : friend ? HUDC.friend : HUDC.foe;
       ctx.beginPath(); ctx.arc(x, y, MP.rwr.has(g.remote) && Combat.S.rwr > 1 ? 4.5 : 3.2, 0, TAU); ctx.fill(); // (bigger: its radar holds us, as the threat display tells)
     }
     ctx.restore();
-    ctx.fillStyle = '#e9edf1'; ctx.beginPath(); ctx.moveTo(S.x, S.y - 6); ctx.lineTo(S.x + 4, S.y + 4); ctx.lineTo(S.x - 4, S.y + 4); ctx.closePath(); ctx.fill();
-    ctx.font = '500 9px "IBM Plex Mono", monospace'; ctx.fillStyle = 'rgba(150, 185, 230, 0.7)'; ctx.textAlign = 'left';
+    ctx.fillStyle = HUDC.text; ctx.beginPath(); ctx.moveTo(S.x, S.y - 6); ctx.lineTo(S.x + 4, S.y + 4); ctx.lineTo(S.x - 4, S.y + 4); ctx.closePath(); ctx.fill();
+    ctx.font = '500 9px "IBM Plex Mono", monospace'; ctx.fillStyle = HUDC.a(HUDC.label, 0.85); ctx.textAlign = 'left';
     ctx.fillText('8 km', S.x + S.R - 22, S.y + S.R - 4);
     ctx.textAlign = 'center';
   },
@@ -1029,6 +1029,8 @@ const MPUI = {
 // (DOM writes only on change, for what updates a few times a second)
 function mpSet(e, k, v) { if (e[k] !== v) e[k] = v; }
 // a tag's text centred at x (its baseline y), slid sideways to stay on a W px wide screen: a player's name at the edge isn't cut off
+// the room's tags' faces: the Field HUD's Barlow Condensed at the old sizes
+const MPTAG_F = [HUDC.font.cond(11, 600), HUDC.font.cond(10, 600), HUDC.font.cond(13, 600)];
 function mpTag(ctx, t, x, y, W) { const w = ctx.measureText(t).width / 2 + 2; ctx.fillText(t, w * 2 < W ? clamp(x, w, W - w) : x, y); }
 // a bar filled to |f| (0..1), ours (f >= 0) or theirs
 function mpBar(e, f) {
@@ -1065,10 +1067,10 @@ function spawnMapBake(W, H, M) {
 // a grid every `cell` m over the map of box M, a scale bar of one cell and the north arrow
 function spawnMapGrid(ctx, W, H, M, dpr, cell) {
   const px = (e) => ((e - M.e0) / (M.e1 - M.e0)) * W, pz = (z) => ((z - M.z0) / (M.z1 - M.z0)) * H;
-  ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1;
+  ctx.strokeStyle = HUDC.a(HUDC.text, 0.1); ctx.lineWidth = 1; // (the Field HUD's paper)
   for (let e = Math.ceil(M.e0 / cell) * cell; e < M.e1; e += cell) { ctx.beginPath(); ctx.moveTo(px(e), 0); ctx.lineTo(px(e), H); ctx.stroke(); }
   for (let z = Math.ceil(M.z0 / cell) * cell; z < M.z1; z += cell) { ctx.beginPath(); ctx.moveTo(0, pz(z)); ctx.lineTo(W, pz(z)); ctx.stroke(); }
-  ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = `600 ${11 * dpr}px "IBM Plex Mono", monospace`;
+  ctx.fillStyle = HUDC.a(HUDC.text, 0.8); ctx.font = `600 ${11 * dpr}px "IBM Plex Mono", monospace`;
   const sb = px(M.e0 + cell) - px(M.e0);
   ctx.fillRect(14 * dpr, H - 16 * dpr, sb, 2 * dpr); ctx.fillText(cell >= 1000 ? `${cell / 1000} km` : `${cell} m`, 14 * dpr, H - 22 * dpr);
   ctx.textAlign = 'right'; ctx.fillText('N ↑', W - 10 * dpr, 18 * dpr); ctx.textAlign = 'left';
@@ -1231,19 +1233,19 @@ const Spawns = {
     if (!this.img || this.imgKey !== key) { this.img = spawnMapBake(W, H, M); this.imgKey = key; }
     ctx.drawImage(this.img, 0, 0);
     spawnMapGrid(ctx, W, H, M, dpr, 1000);
-    ctx.fillStyle = '#fff'; ctx.font = `700 ${13 * dpr}px "Chakra Petch", sans-serif`; ctx.fillText(R.id.toUpperCase(), 12 * dpr, 20 * dpr);
+    ctx.fillStyle = HUDC.text; ctx.font = `700 ${13 * dpr}px "Barlow Condensed", sans-serif`; ctx.fillText(R.id.toUpperCase(), 12 * dpr, 20 * dpr);
     const cur = this.current(kind), ok = this.ready();
     this.hot = [];
     for (const sp of this.list(kind)) {
       if (sp.region !== R.id) continue;
       const q = this.at(sp, kind), x = ((q.e - M.e0) / (M.e1 - M.e0)) * W, y = ((q.z - M.z0) / (M.z1 - M.z0)) * H, sel = sp === cur, can = sp.site || ok, Rr = 9 * dpr;
       ctx.globalAlpha = can ? 1 : 0.4;
-      ctx.fillStyle = sp.air ? '#62d0ff' : '#ffb547'; ctx.strokeStyle = '#05070d'; ctx.lineWidth = 2 * dpr;
+      ctx.fillStyle = sp.air ? HUDC.friend : HUDC.warn; ctx.strokeStyle = HUDC.ink; ctx.lineWidth = 2 * dpr;
       ctx.beginPath();
       if (sp.air) { ctx.moveTo(x, y - Rr); ctx.lineTo(x + Rr, y + Rr * 0.8); ctx.lineTo(x - Rr, y + Rr * 0.8); ctx.closePath(); } else ctx.arc(x, y, Rr, 0, TAU);
       ctx.fill(); ctx.stroke();
-      if (sel) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5 * dpr; ctx.beginPath(); ctx.arc(x, y, Rr + 7 * dpr, 0, TAU); ctx.stroke(); }
-      ctx.fillStyle = '#fff'; ctx.font = `700 ${12 * dpr}px "Chakra Petch", sans-serif`; ctx.textAlign = 'center';
+      if (sel) { ctx.strokeStyle = HUDC.text; ctx.lineWidth = 2.5 * dpr; ctx.beginPath(); ctx.arc(x, y, Rr + 7 * dpr, 0, TAU); ctx.stroke(); }
+      ctx.fillStyle = HUDC.text; ctx.font = `700 ${12 * dpr}px "Barlow Condensed", sans-serif`; ctx.textAlign = 'center';
       const label = sp.name.toUpperCase(), hw = ctx.measureText(label).width / 2 + 4 * dpr, below = y - Rr - 22 * dpr < 0;
       ctx.fillText(label, clamp(x, hw, W - hw), below ? y + Rr + 18 * dpr : y - Rr - 8 * dpr);
       ctx.textAlign = 'left'; ctx.globalAlpha = 1;

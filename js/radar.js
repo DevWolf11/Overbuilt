@@ -418,7 +418,7 @@ const Radar = (() => {
   // restores the context).
   const TAU2 = Math.PI * 2;
   const tri = (t) => { const p = t - Math.floor(t); return p < 0.5 ? 4 * p - 1 : 3 - 4 * p; }; // (a triangle wave, -1..1, period 1)
-  const COL = { foe: '#ff5d5d', friend: '#62d0ff', neutral: '#ffb547' };
+  const COL = { get foe() { return HUDC.foe; }, get friend() { return HUDC.friend; }, get neutral() { return HUDC.warn; } }; // (the Field HUD's palette, util.js)
   const AX = { x: 0, y: 0, z: 0 };
   const LBL = '600 9px "IBM Plex Mono", ui-monospace, monospace';
   function draw(ctx, B, v, F, at, o) {
@@ -429,14 +429,14 @@ const Radar = (() => {
     const rr = (d) => R * Math.sqrt(Math.min(d, Rng) / Rng);
     const pos = (x, y, z) => { const p = at(x, y, z, 0), k = rr(Math.hypot(x - v.x, y - v.y, z - v.z)); return { x: cx + Math.sin(p.a) * k, y: cy - Math.cos(p.a) * k }; };
     // 1. the disc and its rim, the half ring (a quarter of the range) and the cross lines
-    ctx.fillStyle = 'rgba(8, 13, 24, 0.72)'; ctx.strokeStyle = o.hot ? 'rgba(255, 93, 93, 0.6)' : 'rgba(150, 185, 230, 0.35)'; ctx.lineWidth = 1;
+    ctx.fillStyle = HUDC.well; ctx.strokeStyle = o.hot ? HUDC.a(HUDC.foe, 0.6) : HUDC.rim; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU2); ctx.fill(); ctx.stroke();
-    ctx.strokeStyle = 'rgba(150, 185, 230, 0.15)';
+    ctx.strokeStyle = HUDC.a(HUDC.label, 0.15);
     ctx.beginPath(); ctx.arc(cx, cy, R * 0.5, 0, TAU2); ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R); ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy); ctx.stroke();
     // 2. each working radar's cover (three at most): a wedge about its axis's bearing, out to its reach
     const main = mainRadar(v) || (() => { let b = null, br = 0; for (const r of rl) if (works(r.p) && !r.R.warn && r.R.range * rk(r.p) > br) { br = r.R.range * rk(r.p); b = r; } return b; })() || tail;
     let mainA = 0, n = 0;
-    ctx.fillStyle = off ? 'rgba(125, 255, 176, 0.03)' : 'rgba(125, 255, 176, 0.08)';
+    ctx.fillStyle = HUDC.a(HUDC.lock, off ? 0.03 : 0.08);
     for (const r of rl) {
       if (!works(r.p) || n >= 3) continue;
       n++;
@@ -450,7 +450,7 @@ const Radar = (() => {
     // 3. the sweep: a forward radar's bar scan across its cone, an all-round one's turn
     if (main && !off) {
       const c = (main.R.cone * Math.PI) / 180, s = Math.max(0.2, main.R.scan), a = main.R.cone >= 180 ? TAU2 * (t / s - Math.floor(t / s)) - Math.PI / 2 : mainA + c * tri(t / (2 * s)), k = rr(main.R.range * rk(main.p));
-      ctx.strokeStyle = 'rgba(125, 255, 176, 0.5)'; ctx.lineWidth = 1;
+      ctx.strokeStyle = HUDC.a(HUDC.lock, 0.5); ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * k, cy + Math.sin(a) * k); ctx.stroke();
     }
     // 4. the contacts: a square each (hollow for the ground), a tick along its heading from the corner it leads with,
@@ -480,15 +480,15 @@ const Radar = (() => {
     }
     // 5. the pick (a white square) and the lock (a green diamond), where they are now
     const pk = S.pick && ok && !off ? Combat.refPos(S.pick) : null, lk = Combat.S.lock && ok && !off ? Combat.refPos(Combat.S.lock) : null;
-    if (pk && pk.alive && S.pick !== Combat.S.lock) { const p = pos(pk.x, pk.y, pk.z); ctx.strokeStyle = '#e9edf1'; ctx.lineWidth = 1; ctx.strokeRect(p.x - 5, p.y - 5, 10, 10); } // (the pick locked: the diamond says it)
+    if (pk && pk.alive && S.pick !== Combat.S.lock) { const p = pos(pk.x, pk.y, pk.z); ctx.strokeStyle = HUDC.text; ctx.lineWidth = 1; ctx.strokeRect(p.x - 5, p.y - 5, 10, 10); } // (the pick locked: the diamond says it)
     if (lk && lk.alive) {
       const p = pos(lk.x, lk.y, lk.z);
-      ctx.strokeStyle = '#7dffb0'; ctx.lineWidth = 1.5;
+      ctx.strokeStyle = HUDC.lock; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(p.x, p.y - 7); ctx.lineTo(p.x + 7, p.y); ctx.lineTo(p.x, p.y + 7); ctx.lineTo(p.x - 7, p.y); ctx.closePath(); ctx.stroke();
     }
     // 6. our radar missiles in flight (six at most): white dots, ringed once one has gone active on its own seeker
     let ms = 0, pit = null;
-    ctx.fillStyle = '#e9edf1';
+    ctx.fillStyle = HUDC.text;
     for (const s of Combat.S.shots) {
       if (s.launcher !== v || !s.sarh || ms >= 6) continue;
       ms++;
@@ -496,36 +496,36 @@ const Radar = (() => {
       ctx.fillRect(p.x - 1, p.y - 1, 2, 2);
       if (s.pit) (pit || (pit = [])).push(p);
     }
-    if (pit) { ctx.strokeStyle = '#e9edf1'; ctx.lineWidth = 1; ctx.beginPath(); for (const p of pit) { ctx.moveTo(p.x + 4, p.y); ctx.arc(p.x, p.y, 4, 0, TAU2); } ctx.stroke(); }
+    if (pit) { ctx.strokeStyle = HUDC.text; ctx.lineWidth = 1; ctx.beginPath(); for (const p of pit) { ctx.moveTo(p.x + 4, p.y); ctx.arc(p.x, p.y, 4, 0, TAU2); } ctx.stroke(); }
     // 7. a radar missile chosen: its reach, dashed, across the main radar's wedge
     const cur = Combat.systems(v)[v.wsel], w = cur && cur.w;
     if (w && w.kind === 'missile' && w.radar && w.seek === 'air' && !cur.def.aim && !w.vls && main && !main.R.warn && !off) {
       const g = Math.min(w.range, guideRange(v));
       if (g > 0) {
         const c = main.R.cone >= 180 ? Math.PI : (main.R.cone * Math.PI) / 180;
-        ctx.strokeStyle = 'rgba(125, 255, 176, 0.55)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = HUDC.a(HUDC.lock, 0.55); ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
         ctx.beginPath(); ctx.arc(cx, cy, rr(g), mainA - c, mainA + c); ctx.stroke(); ctx.setLineDash([]);
       }
     }
     // 8. us
-    ctx.fillStyle = '#e9edf1'; ctx.beginPath(); ctx.moveTo(cx, cy - 6); ctx.lineTo(cx + 4, cy + 4); ctx.lineTo(cx - 4, cy + 4); ctx.fill();
-    // 9. the label: the radar, its reach and what it is doing (LOST, OFF, BUSY, LOCK and km, GUIDE and how many, SRCH)
-    let txt, col = 'rgba(125, 255, 176, 0.75)';
-    if (!ok) { txt = 'RADAR OUT'; col = '#ff5d5d'; }
+    ctx.fillStyle = HUDC.text; ctx.beginPath(); ctx.moveTo(cx, cy - 6); ctx.lineTo(cx + 4, cy + 4); ctx.lineTo(cx - 4, cy + 4); ctx.fill();
+    // 9. the label: the radar, its reach and what it is doing (LOST, OFF, BUSY, LOCK and km, GUIDE and how many, SRCH),
+    // under the disc on a small ink plate of its own (a lamp-green line straight on a bright sky didn't read)
+    let txt, col = HUDC.lock;
+    if (!ok) { txt = 'RADAR OUT'; col = HUDC.foe; }
     else {
       const k = main.R.range * rk(main.p), lock = Combat.S.lock && Combat.refPos(Combat.S.lock), gd = guided(v).n;
       const st = now - S.lostT < 1 && now >= S.lostT ? 'LOST' : off ? 'OFF' : busy(v) ? 'BUSY' : lock && lock.alive ? `LOCK ${(Math.hypot(lock.x - v.x, lock.y - v.y, lock.z - v.z) / 1000).toFixed(1)}` : gd ? `GUIDE ${gd}` : 'SRCH';
       txt = `${main.R.kind} ${Math.round(k / 1000)}${R >= 50 ? ' km' : ''} · ${st}`;
-      if (rk(main.p) < 1) { txt += ` · DMG ${Math.round((1 - Combat.hpFrac(main.p)) * 100)}%`; col = '#ffb547'; }
+      if (rk(main.p) < 1) { txt += ` · DMG ${Math.round((1 - Combat.hpFrac(main.p)) * 100)}%`; col = HUDC.warn; }
     }
     ctx.font = LBL; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = col;
     const cut = B.lines === 2 ? txt.indexOf(' · DMG') : -1; // (no room for one line beside the controls: the damage goes under the rest, combat.js rwrPlace)
     const rows = cut > 0 ? [txt.slice(0, cut), txt.slice(cut + 3)] : [txt];
-    ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(8, 11, 16, 0.6)';
     rows.forEach((s, i) => {
-      const hw = s.length * 2.75 + 2, lx = clamp(cx, hw, Math.max(hw, B.W - hw)); // (IBM Plex Mono: 0.6 em a letter; kept on the screen)
-      ctx.strokeText(s, lx, cy + R + 11 + 14 * i); // (a dark rim: it reads over cloud too)
-      ctx.fillText(s, lx, cy + R + 11 + 14 * i);
+      const hw = s.length * 2.75 + 2, lx = clamp(cx, hw, Math.max(hw, B.W - hw)), y = cy + R + 11 + 14 * i; // (IBM Plex Mono: 0.6 em a letter; kept on the screen)
+      ctx.fillStyle = HUDC.plate; ctx.fillRect(lx - hw - 2, y - 9, 2 * hw + 4, 12); // (the plate: in place of the old dark rim, one call for one)
+      ctx.fillStyle = col; ctx.fillText(s, lx, y);
     });
   }
 
