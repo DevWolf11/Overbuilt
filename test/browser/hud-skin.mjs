@@ -9,15 +9,19 @@
 //    faded in both orientations, a plane and a tank) landing where it did, and UI size 150% on a phone both ways (the
 //    only case where Controls.fit searches: its fitted scale must come out the same). Every craft is measured past 4.5 s
 //    of flight (Recover may show from 3 s, by the craft's state, and moves the top-right cluster). The baseline was captured on main before the
-//    restyle; the web fonts the HUD uses are loaded before measuring, and which loaded is kept with the baseline (rects
-//    measured with fallback fonts aren't compared with ones measured with the real ones: that is reported).
+//    restyle; the web fonts the HUD uses are loaded before measuring, and which loaded is kept with the baseline. The same
+//    with the web fonts blocked (a school network, a first offline start: sw.js caches only the game's own files), in a
+//    few states at a phone and a desktop size and at UI size 150% (keys "nofonts …", also captured on main): a label's
+//    width pinned to the old face's width with the web fonts would be wrong without them. A run whose web fonts didn't load
+//    (offline) is compared with those; one where only some loaded fails (its rects can't be compared with either).
 //  - The old look gone, surface by surface: SURFACES lists each HUD surface's selector and the restyle's phase that does it
 //    (A1 ground and sea, A2 air and the rest of the DOM, B the canvases). Only surfaces of a phase in DONE (or PHASE=A1,A2
 //    on the command line) are checked: no visible element in them (or its ::before/::after) with a background, border,
 //    box-shadow, gradient or text colour within ΔE 10 (CIE76) of the old HUD's navy (only with its blue cast: b* < -3,
 //    since the Field inks are as dark), amber #ffb547, mint #7dffb0, lime #b9ff78, cyan #62d0ff or the blue-grey hairline
 //    rgba(150,185,230); no pill (a radius of 999 px or more) except the controls that stay round (ROUND_OK); every text on
-//    a panel at least 4.5:1 against that panel blended over a white sky and over the darkest sea (#0d2030). Phase B: the
+//    a panel at least 4.5:1 against that panel blended over a white sky and over the darkest sea (#0d2030), and again with
+//    every round thumb button held (.held: what a press shows, its text on its own pressed fill). Phase B: the
 //    HUD's overlay canvas (#view) with no more than a few dozen pixels in the old palette (not on a drone: its OSD stays
 //    the goggles' look).
 //  - The layout editor's marks: every movable control's dashed outline drawn on all four sides (not clipped by a
@@ -27,7 +31,7 @@
 //    least a quarter of the sample lines (a dashed outline is about half ink; a circle's outline crosses every line).
 //  - No console errors.
 // Env: SHOTS=<dir> one PNG per state and size; SIZES=390x844,1280x720 and ONLY=tank,ship (states; also editor, layout,
-// ui150) to run a part;
+// ui150, nofonts) to run a part;
 // PHASE=A1 (or A1,A2 / all) to check surfaces of those phases as done; UPDATE=1 or --update rewrites the baseline's
 // entries for what ran (the rest kept).
 //   node test/browser/hud-skin.mjs
@@ -85,8 +89,10 @@ const FONTS = ['400 12px "Chakra Petch"', '500 12px "Chakra Petch"', '600 12px "
 // every web font the HUD might use, loaded (they load lazily, when first used: rects must not depend on what was drawn first)
 const loadFonts = (page) => page.evaluate(async (F) => {
   const out = {};
-  for (const f of F) { try { await Promise.race([document.fonts.load(f), new Promise((r) => setTimeout(r, 8000))]); } catch (e) { /* offline */ } out[f] = document.fonts.check(f); }
+  for (const f of F) { try { await Promise.race([document.fonts.load(f), new Promise((r) => setTimeout(r, 8000))]); } catch (e) { /* offline */ } }
   await document.fonts.ready;
+  // (loaded: a face of that family and weight is in, not document.fonts.check, which is true when no face is declared at all)
+  for (const f of F) { const [, w, fam] = f.match(/^(\d+) \S+ "(.+)"$/); out[f] = [...document.fonts].some((x) => x.family.replace(/["']/g, '') === fam && String(x.weight) === w && x.status === 'loaded'); }
   return out;
 }, FONTS);
 const measure = (page) => page.evaluate((PANELS) => {
@@ -121,13 +127,24 @@ function compareRects(tag, key, m) {
   if (UPDATE) return;
   const B = base.rects[key];
   if (!B) { ok(`${tag}: rects (no baseline for "${key}": run with --update on main)`, false); return; }
-  if (base.fonts && fontsNow && JSON.stringify(base.fonts) !== JSON.stringify(fontsNow)) { console.log(`skip  ${tag}: rects not compared (the web fonts that loaded differ from the baseline's)`); return; }
-  const d = diffRects(m, B);
+  let ref = B;
+  if (!key.startsWith('nofonts ') && base.fonts && fontsNow && JSON.stringify(base.fonts) !== JSON.stringify(fontsNow)) {
+    // (offline: none loaded, so the fonts-blocked baseline is the one to meet; some loaded and some not: neither is)
+    const none = Object.values(fontsNow).every((v) => !v);
+    ref = none ? base.rects['nofonts ' + key] : null;
+    if (!ref) { ok(`${tag}: rects (the web fonts that loaded differ from the baseline's${none ? ', and there is no fonts-blocked baseline for it' : ': only some loaded'})`, false, fontsNow); return; }
+    console.log(`note  ${tag}: no web fonts loaded: compared with the fonts-blocked baseline`);
+  }
+  const d = diffRects(m, ref);
   ok(`${tag}: every control and panel where it was and as big (±0.5 px), the same UI scale ${m.z}`, !d.length, d.slice(0, 8));
 }
 
 // the old look and contrast, in the surfaces done
-const audit = (page, args) => page.evaluate(({ sel, OLD, ROUND_OK }) => {
+const audit = (page, args) => page.evaluate(({ sel, OLD, ROUND_OK, held }) => {
+  // (held: every round thumb button shown pressed for the look, and put back, within this one task, so nothing reads it)
+  const pressed = held ? [...document.querySelectorAll('#flight-ui .round:not(.held)')] : [];
+  for (const e of pressed) e.classList.add('held');
+  try {
   const lab = ([r, g, b]) => {
     const f = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }, R = f(r), G = f(g), B = f(b);
     const X = (R * 0.4124 + G * 0.3576 + B * 0.1805) / 0.95047, Y = R * 0.2126 + G * 0.7152 + B * 0.0722, Z = (R * 0.0193 + G * 0.1192 + B * 0.9505) / 1.08883;
@@ -197,6 +214,7 @@ const audit = (page, args) => page.evaluate(({ sel, OLD, ROUND_OK }) => {
     canvas = { drawn, old: n };
   }
   return { checked: els.size, bad, text, low, canvas };
+  } finally { for (const e of pressed) e.classList.remove('held'); }
 }, args);
 async function oldLook(page, tag) {
   if (!doneSel.length) return;
@@ -204,6 +222,8 @@ async function oldLook(page, tag) {
   ok(`${tag}: no old HUD colours or pills left in the surfaces done (${a.checked} elements)`, !a.bad.length, a.bad.slice(0, 10));
   ok(`${tag}: every text on a panel at least 4.5:1 over a white sky and the dark sea (${a.text.n - a.text.overView} on panels, ${a.text.overView} over the view)`, !a.low.length, a.low.slice(0, 10));
   if (a.canvas) { const n = Object.values(a.canvas.old).reduce((s, v) => s + v, 0); ok(`${tag}: the HUD canvas drawn in the new palette (${n} of ${a.canvas.drawn} drawn pixels in the old one)`, n <= 40, a.canvas.old); }
+  const h = await audit(page, { sel: doneSel, OLD, ROUND_OK, held: true });
+  ok(`${tag}: held, every round button's text at least 4.5:1 on its pressed fill, no old colours`, !h.low.length && !h.bad.length, [...h.low, ...h.bad].slice(0, 10));
 }
 
 // the editor's outlines: three screenshots (as they are, outlines transparent, as they are again), compared in a page of
@@ -311,7 +331,7 @@ const STATES = [
 // each state after the one it continues from (tank-sight after tank...): an asked-for state brings its parent along
 const run = STATES.filter(([n]) => want(n) || STATES.some((x) => x[2] === n && want(x[0])));
 
-for (const vp of SIZES) {
+for (const vp of run.length || want('editor') ? SIZES : []) {
   const sz = `${vp[0]}x${vp[1]}`, ctx = await b.newContext({ viewport: { width: vp[0], height: vp[1] }, hasTouch: vp[2], isMobile: vp[2] }), page = await ctx.newPage();
   watch(page, errs, sz + ' ');
   await openGame(page, srv.url, { hints: true, targets: 'practice' });
@@ -376,10 +396,28 @@ for (const [what, L, set] of [['layout', LAYOUT, {}], ['ui150', null, { uiSize: 
   await ctx.close();
 }
 
+// ---- the web fonts blocked: a few states at a phone and a desktop size, and UI size 150% on the phone (Controls.fit's
+// search), keyed "nofonts …"
+if (want('nofonts')) for (const [vp, set] of [[[390, 844, true], {}], [[1280, 720, false], {}], [[390, 844, true], { uiSize: 1.5 }]]) {
+  const sz = `${vp[0]}x${vp[1]}`, ui = set.uiSize ? ' ui150' : '', ctx = await b.newContext({ viewport: { width: vp[0], height: vp[1] }, hasTouch: vp[2], isMobile: vp[2] }), page = await ctx.newPage();
+  await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+  const ne = []; watch(page, ne, `nofonts${ui} ${sz} `); // (the blocked font requests' own errors aside)
+  await openGame(page, srv.url, { hints: true, targets: 'practice', ...set });
+  const f = await loadFonts(page);
+  ok(`nofonts${ui} ${sz}: the web fonts blocked (none loaded)`, Object.values(f).every((v) => !v), f);
+  await page.waitForFunction(() => Terrain.earthMap.state !== 'loading', null, { timeout: 180000 });
+  for (const [name, go] of STATES.filter(([n, , parent]) => !parent && (ui ? n === 'tank' : ['buggy', 'tank', 'ship', 'drone'].includes(n)))) {
+    const tag = `nofonts${ui} ${sz} ${name}`;
+    try { await go(page); await capture(page, tag, tag, `nofonts${ui ? '-ui150' : ''}-${name}-${sz}`); } catch (e) { ok(`${tag}: reached`, false, e.message.split('\n')[0]); }
+  }
+  errs.push(...ne.filter((m) => !/Failed to load resource: net::ERR_FAILED/.test(m)));
+  await ctx.close();
+}
+
 if (lab) await lab.close();
 await b.close(); srv.close();
 if (UPDATE) {
-  const out = { fonts: fontsNow, rects: { ...base.rects, ...got } };
+  const out = { fonts: fontsNow || base.fonts, rects: { ...base.rects, ...got } };
   const keys = Object.keys(out.rects).sort();
   fs.writeFileSync(BASE, '{\n  "fonts": ' + JSON.stringify(out.fonts) + ',\n  "rects": {\n' + keys.map((k) => `    ${JSON.stringify(k)}: ${JSON.stringify(out.rects[k])}`).join(',\n') + '\n  }\n}\n');
   console.log(`wrote ${path.relative(ROOT, BASE)} (${Object.keys(got).length} entries from this run, ${keys.length} in all)`);

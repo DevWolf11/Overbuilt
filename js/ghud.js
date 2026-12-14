@@ -485,8 +485,8 @@ const GHUD = (() => {
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     const g = c.getContext('2d');
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.fillStyle = 'rgba(8, 13, 24, 0.62)'; g.strokeStyle = 'rgba(150, 185, 230, 0.25)'; g.lineWidth = 1;
-    roundRect(g, 0.5, 0.5, P.w - 1, P.h - 1, 6); g.fill(); g.stroke();
+    g.fillStyle = 'rgba(17, 19, 14, 0.66)'; g.strokeStyle = 'rgba(201, 181, 131, 0.3)'; g.lineWidth = 1; // (the Field HUD's ink and khaki rim)
+    roundRect(g, 0.5, 0.5, P.w - 1, P.h - 1, 3); g.fill(); g.stroke();
     // the top view's extent (part space: x the hull's length, z across)
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (const p of v.parts) {
@@ -827,7 +827,7 @@ const GHUD = (() => {
     S.mapKey = key; S.mapAt = now;
     const g = c.getContext('2d'), dpr = App.dpr || 1;
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, c.height);
-    g.fillStyle = 'rgba(8, 13, 24, 0.72)'; g.fillRect(0, 0, w, c.height);
+    g.fillStyle = 'rgba(11, 12, 9, 0.72)'; g.fillRect(0, 0, w, c.height); // (the Field HUD's well)
     if (fr.B) { g.strokeStyle = 'rgba(255, 181, 71, 0.55)'; g.lineWidth = dpr; g.strokeRect(X(fr.B.e0), Y(fr.B.z0), (fr.B.e1 - fr.B.e0) * K, (fr.B.z1 - fr.B.z0) * K); }
     if (O && O.zones) for (const z of O.zones) {
       g.strokeStyle = ZC(z.own); g.fillStyle = z.own < 0 ? 'rgba(212, 220, 230, 0.18)' : z.own === myTeam() ? 'rgba(98, 208, 255, 0.25)' : 'rgba(255, 93, 93, 0.25)'; g.lineWidth = 1.5 * dpr;
