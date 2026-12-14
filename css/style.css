@@ -2935,10 +2935,14 @@ body.calm :is(#home, #mp-ui, #modal, #toasts, #build-ui) *, body.calm :is(#home,
   --hud-line: rgba(235, 228, 205, 0.12); --line-strong: rgba(235, 228, 205, 0.22);
   --text: var(--paper); --muted: var(--paper-2);
   --amber: var(--yellow); --amber-deep: var(--yellow-2);
-  --cyan: #9cc6dc; --danger: #f09a84; --good: #b5cf5a;
-  /* HUD-only: a raised plate, a well, the lamps (lock, foe over the view, foe as text on a panel, friend), selected */
+  --cyan: #9cc6dc; --danger: #f09a84; --good: #98d890;
+  /* HUD-only: a raised plate, a well, the lamps (lock, foe over the view, foe as text on a panel, friend), selected. The
+     canvases draw with the same values (util.js HUDC, read from here on the first flight frame, its literals the same for
+     node and for what draws before one: the spawn and start maps): change a lamp here, change it there. The lock lamp is a
+     green bluer than --go's, kept apart from the signal yellow for a colour-blind eye (in range against gun in, on glide
+     against high). */
   --hud-plate: rgba(33, 37, 26, 0.88); --hud-well: rgba(11, 12, 9, 0.72); --hud-disc: rgba(17, 19, 14, 0.84);
-  --hud-lock: #b5cf5a; --hud-foe: #e0735a; --hud-foe-t: #f09a84; --hud-friend: #9cc6dc;
+  --hud-lock: #98d890; --hud-foe: #e0735a; --hud-foe-t: #f09a84; --hud-friend: #9cc6dc;
   --hud-sel: linear-gradient(180deg, var(--sand-hi), var(--sand-2)); --hud-sel-text: var(--on-light);
   --hud-fire: rgba(143, 50, 32, 0.88); --hud-cut: 5px;
   --hud-rim: inset 0 0 0 1px rgba(var(--paper-rgb), 0.14);
@@ -3065,18 +3069,18 @@ body.ground.g-stages :where(#flight-ui) .stage-btn { --cut: 6px; font-family: va
 :where(#flight-ui) :is(.round.cm.held, .round.cm:active) { color: var(--hud-sel-text); border-color: rgba(7, 8, 6, 0.8); }
 :where(#flight-ui) .gbtn { font-family: var(--hud-cond); letter-spacing: 0.08em; }
 :where(#flight-ui) .g-sight[aria-pressed="true"] { background: var(--hud-sel); border-color: rgba(7, 8, 6, 0.8); color: var(--hud-sel-text); }
-:where(#flight-ui) .g-lock { color: var(--hud-lock); border-color: rgba(181, 207, 90, 0.55); }
+:where(#flight-ui) .g-lock { color: var(--hud-lock); border-color: rgba(152, 216, 144, 0.55); }
 :where(#flight-ui) .g-lock[aria-pressed="true"] { background: var(--hud-sel); border-color: rgba(7, 8, 6, 0.8); color: var(--hud-sel-text); }
 :where(#flight-ui) .g-drone .badge, :where(#flight-ui) :is(.g-ship, .g-air) .sb-sub { color: var(--paper-2); }
 :where(#flight-ui) :is(.round.held, .round:active):not([aria-pressed="true"]) :is(.badge, .sb-sub) { color: var(--hud-sel-text); }
-:where(#flight-ui) .g-drone[aria-pressed="true"] { background: var(--hud-disc); border-color: var(--hud-lock); color: var(--hud-lock); box-shadow: inset 0 0 0 2px rgba(181, 207, 90, 0.8); }
-:where(#flight-ui) .g-ship[aria-pressed="true"] { background: var(--hud-disc); border-color: var(--hud-lock); color: var(--hud-lock); box-shadow: inset 0 0 0 2px rgba(181, 207, 90, 0.8); }
+:where(#flight-ui) .g-drone[aria-pressed="true"] { background: var(--hud-disc); border-color: var(--hud-lock); color: var(--hud-lock); box-shadow: inset 0 0 0 2px rgba(152, 216, 144, 0.8); }
+:where(#flight-ui) .g-ship[aria-pressed="true"] { background: var(--hud-disc); border-color: var(--hud-lock); color: var(--hud-lock); box-shadow: inset 0 0 0 2px rgba(152, 216, 144, 0.8); }
 :where(#flight-ui) #btn-sdc[aria-pressed="true"] { background: var(--hud-disc); border-color: var(--yellow); color: var(--yellow); box-shadow: inset 0 0 0 2px rgba(var(--yellow-rgb), 0.8); }
 :where(#flight-ui) #btn-sdc[aria-pressed="true"] .sb-sub { color: var(--yellow); }
-:where(#flight-ui) .g-air[aria-pressed="true"] { border-color: var(--hud-lock); color: var(--hud-lock); box-shadow: inset 0 0 0 2px rgba(181, 207, 90, 0.8); }
+:where(#flight-ui) .g-air[aria-pressed="true"] { border-color: var(--hud-lock); color: var(--hud-lock); box-shadow: inset 0 0 0 2px rgba(152, 216, 144, 0.8); }
 :where(#flight-ui) .g-air[aria-expanded="true"] { background: rgba(38, 46, 20, 0.9); }
 :where(#flight-ui) .air-pad { border-radius: var(--r-m); background: var(--brackets), var(--hud-well); border-color: rgba(var(--paper-rgb), 0.14); }
-:where(#flight-ui) .air-pad .gbtn[aria-pressed="true"] { background: var(--hud-disc); border-color: var(--hud-lock); color: var(--hud-lock); box-shadow: inset 0 0 0 2px rgba(181, 207, 90, 0.8); }
+:where(#flight-ui) .air-pad .gbtn[aria-pressed="true"] { background: var(--hud-disc); border-color: var(--hud-lock); color: var(--hud-lock); box-shadow: inset 0 0 0 2px rgba(152, 216, 144, 0.8); }
 
 /* ---- the stick: a well disc with khaki cross hairs, a sand knob with an ink centre; held, a sand ring (no glow) */
 :where(#flight-ui) .joy { background: radial-gradient(circle, rgba(var(--paper-rgb), 0.04) 0 34%, transparent 35%), var(--hud-well); border-color: rgba(var(--paper-rgb), 0.2); box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.5); }
@@ -3374,5 +3378,6 @@ body.ctl-edit #joy-zone { outline-color: rgba(var(--khaki-rgb), 0.45); backgroun
    HUDC (util.js), filled from this section's tokens on the first flight frame: paper marks, lamp-green lock, yellow
    caution, hot-lamp enemy, steel friend, each over its old dark under-stroke; Barlow Condensed for the old Chakra labels
    at the same size. The drone's goggles keep theirs. The spawn and start maps are drawn with the same palette; their
-   frame, behind the picture while it bakes, is the Field well (not the old navy). */
+   frame, behind the picture while it bakes, is the Field well (not the old navy): the one rule here that reaches past the
+   HUD, on purpose, into the Sandbox Start and battle spawn modals (the brief's row 28; only paint, the 1 px border kept). */
 .spawn-wrap { background: var(--well-2); border-color: rgba(var(--paper-rgb), 0.16); border-radius: var(--r-m); }

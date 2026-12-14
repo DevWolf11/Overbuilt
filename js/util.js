@@ -163,13 +163,15 @@ const Budget = {
 // The HUD's canvas palette (the Field HUD, phase B): what every canvas over the 3D view draws with (the gun sights, the
 // air marks and scopes, the maps, the banners, the diagrams, the landing aid), by meaning. text bone paper (the Aim circle,
 // plain marks), dim and faint paper, label khaki (kickers, rims), warn signal yellow (caution, g, lead, fire now), lock
-// lamp green (lock, in range, OK), foe hot lamp (enemy, danger, over the view), foeT the same as text on a panel, friend
-// light steel (us, our side, unarmed), sel sand, fire a flame orange (a part burning), hot the hot plate; well, plate, rim
-// the scopes' and boxes' fills and edge; ink the dark under-stroke every mark keeps (a(ink, alpha)). Filled once from the
-// HUD's scoped tokens on the first flight frame (read, as Builder.theme reads the blueprint's); the literals are the same
-// values, for node (no DOM). Fonts keep the old strings' shape, '<weight> <N>px "<family>", <fallbacks>', at the same N.
+// lamp green (lock, in range, OK; bluer than --go, so a colour-blind eye still tells it from the yellow), foe hot lamp
+// (enemy, danger, over the view), foeT the same as text on a panel, friend light steel (us, our side, unarmed), sel sand,
+// fire a flame orange (a part burning), hot the hot plate; well, plate, rim the scopes' and boxes' fills and edge; ink the
+// dark under-stroke every mark keeps (a(ink, alpha)). Filled once from the HUD's scoped tokens on the first flight frame
+// (read, as Builder.theme reads the blueprint's); the literals are the same values, for node (no DOM) and for what draws
+// before a flight (the spawn and start maps): keep them in step with style.css's FIELD HUD tokens. Fonts keep the old
+// strings' shape, '<weight> <N>px "<family>", <fallbacks>', at the same N.
 const HUDC = {
-  text: '#ebe4cd', dim: '#b4ad94', faint: '#827d68', label: '#c9b583', warn: '#e2b52a', lock: '#b5cf5a', foe: '#e0735a', foeT: '#f09a84',
+  text: '#ebe4cd', dim: '#b4ad94', faint: '#827d68', label: '#c9b583', warn: '#e2b52a', lock: '#98d890', foe: '#e0735a', foeT: '#f09a84',
   friend: '#9cc6dc', sel: '#d4c799', fire: '#ec8a3c', hot: '#b8432c', ink: '#070806',
   well: 'rgba(11, 12, 9, 0.72)', plate: 'rgba(17, 19, 14, 0.84)', rim: 'rgba(201, 181, 131, 0.35)',
   got: false, _a: {},

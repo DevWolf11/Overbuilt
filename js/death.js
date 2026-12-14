@@ -863,9 +863,10 @@ const Death = (() => {
   // the like, PILOT KO, SHOT DOWN / KNOCKED OUT; a lower one never replaces a higher one still showing; a kill of ours
   // chimes). The player's own losses in one hit window (a missile's burst: a wing, a fin, an engine, a tank) said in one
   // toast, with one bang and one buzz. The words for the end of a life (Flight's strip, Flight.deathLine).
-  // (colours by HUDC's name, the Field HUD's palette: a hit paper, a part done for sand, a fire flame, a kill signal yellow)
-  const FB = { 'HIT': ['text', 0, 0.6], 'ENGINE OUT': ['sel', 1, 1.5], 'ON FIRE': ['fire', 2, 1.5],
-    'WING OFF': ['sel', 3, 1.5], 'TAIL OFF': ['sel', 3, 1.5], 'FIN OFF': ['sel', 3, 1.5], 'ROTOR OFF': ['sel', 3, 1.5], 'ENGINE OFF': ['sel', 3, 1.5],
+  // (colours by HUDC's name, the Field HUD's palette, in steps a glance tells apart: a hit dim paper, a part done for or an
+  // engine out paper, a fire flame, the pilot knocked out and a kill signal yellow)
+  const FB = { 'HIT': ['dim', 0, 0.6], 'ENGINE OUT': ['text', 1, 1.5], 'ON FIRE': ['fire', 2, 1.5],
+    'WING OFF': ['text', 3, 1.5], 'TAIL OFF': ['text', 3, 1.5], 'FIN OFF': ['text', 3, 1.5], 'ROTOR OFF': ['text', 3, 1.5], 'ENGINE OFF': ['text', 3, 1.5],
     'PILOT KO': ['warn', 4, 2.2], 'SHOT DOWN': ['warn', 5, 2.2], 'KNOCKED OUT': ['warn', 5, 2.2], 'SUNK': ['warn', 5, 2.2],
     'OUT OF ACTION': ['warn', 5, 2.2], 'CAPSIZED': ['warn', 5, 2.2] }; // ([WP8] a ship of theirs doomed by us (ship.js doom: her fate's word), and SUNK when she goes down)
   const now = (sim) => (sim && Number.isFinite(sim.time) ? sim.time : typeof Flight !== 'undefined' && Number.isFinite(Flight.time) ? Flight.time : 0);

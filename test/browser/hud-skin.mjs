@@ -23,8 +23,10 @@
 //    a panel at least 4.5:1 against that panel blended over a white sky and over the darkest sea (#0d2030), and again with
 //    every round thumb button held (.held: what a press shows, its text on its own pressed fill). Phase B: the
 //    HUD's overlay canvas (#view) with no more than a few dozen pixels in the old palette (not on a drone: its OSD stays
-//    the goggles' look), and its marks readable over the view (markContrast: the Aim circle over the sky, the ground
-//    HUD's crosshair over the sea, 3:1 off the view or off their own dark rims).
+//    the goggles' look; the canvas's list also has the old red, yellow and white, which the DOM's doesn't), and its marks
+//    readable over the view (markContrast: the Aim circle over the sky, the ground HUD's crosshair over the sea, the gun's
+//    lamp-green ring over the Tank Range's grass: 3:1 off the view or off their own dark rims, and at
+//    least 1.2:1 off the view whatever the rim, so a mark the view's own colour fails).
 //  - The layout editor's marks: every movable control's dashed outline drawn on all four sides (not clipped by a
 //    clip-path, an overflow or a cover): three screenshots, the outlines as they are, with every outline in the HUD
 //    turned transparent, and as they are again; along each side of each control, a scan line from just outside its box
@@ -65,6 +67,8 @@ const SURFACES = [
 const ROUND_OK = ['.round', '.gbtn', '#joy', '.joy-knob'];
 // the old HUD's palette
 const OLD = [['navy', [8, 13, 24]], ['amber', [255, 181, 71]], ['mint', [125, 255, 176]], ['lime', [185, 255, 120]], ['cyan', [98, 208, 255]], ['hairline', [150, 185, 230]]];
+// (the canvases' old palette had three more: the red of an enemy, the yellow of caution and the white of a plain mark)
+const OLD_CANVAS = [...OLD, ['red', [255, 93, 93]], ['yellow', [255, 210, 63]], ['white', [233, 237, 241]]];
 // controls.js's PANELS (not exported; checked against the source below)
 const PANELS = ['#flight-ui .telemetry', '#flight-ui .flight-top-right', '#warp', '#gmap', '#mp-bar', '#gai-bar', '#naval-bar'];
 
@@ -159,7 +163,7 @@ function compareRects(tag, key, m) {
 }
 
 // the old look and contrast, in the surfaces done
-const audit = (page, args) => page.evaluate(({ sel, OLD, ROUND_OK, held }) => {
+const audit = (page, args) => page.evaluate(({ sel, OLD, OLD_CANVAS, ROUND_OK, held }) => {
   // (held: every round thumb button shown pressed for the look, and put back, within this one task, so nothing reads it)
   const pressed = held ? [...document.querySelectorAll('#flight-ui .round:not(.held)')] : [];
   for (const e of pressed) e.classList.add('held');
@@ -170,11 +174,11 @@ const audit = (page, args) => page.evaluate(({ sel, OLD, ROUND_OK, held }) => {
     const h = (t) => (t > 216 / 24389 ? Math.cbrt(t) : ((24389 / 27) * t + 16) / 116);
     return [116 * h(Y) - 16, 500 * (h(X) - h(Y)), 200 * (h(Y) - h(Z))];
   };
-  const OL = OLD.map(([n, c]) => [n, lab(c)]);
-  const old = (c) => { // a colour [r,g,b,a] near the old palette: its name, or null
+  const OL = OLD.map(([n, c]) => [n, lab(c)]), OLC = (OLD_CANVAS || OLD).map(([n, c]) => [n, lab(c)]);
+  const old = (c, list = OL) => { // a colour [r,g,b,a] near the old palette: its name, or null
     if (!c || c[3] < 0.05) return null;
     const L = lab(c);
-    for (const [n, o] of OL) if (Math.hypot(L[0] - o[0], L[1] - o[1], L[2] - o[2]) < 10 && (n !== 'navy' || L[2] < -3)) return n;
+    for (const [n, o] of list) if (Math.hypot(L[0] - o[0], L[1] - o[1], L[2] - o[2]) < 10 && (n !== 'navy' || L[2] < -3)) return n;
     return null;
   };
   const parse = (s) => [...String(s).matchAll(/rgba?\(([^)]+)\)/g)].map((m) => { const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; });
@@ -230,7 +234,7 @@ const audit = (page, args) => page.evaluate(({ sel, OLD, ROUND_OK, held }) => {
   if (sel.includes('canvas#view') && App.scene === 'flight' && !document.body.classList.contains('drone')) {
     const c = document.querySelector('#view'), g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height).data, n = {};
     let drawn = 0;
-    for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 200) continue; drawn++; const k = old([d[i], d[i + 1], d[i + 2], 1]); if (k) n[k] = (n[k] || 0) + 1; }
+    for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 200) continue; drawn++; const k = old([d[i], d[i + 1], d[i + 2], 1], OLC); if (k) n[k] = (n[k] || 0) + 1; }
     canvas = { drawn, old: n };
   }
   return { checked: els.size, bad, text, low, canvas };
@@ -238,7 +242,7 @@ const audit = (page, args) => page.evaluate(({ sel, OLD, ROUND_OK, held }) => {
 }, args);
 async function oldLook(page, tag) {
   if (!doneSel.length) return;
-  const a = await audit(page, { sel: doneSel, OLD, ROUND_OK });
+  const a = await audit(page, { sel: doneSel, OLD, OLD_CANVAS, ROUND_OK });
   ok(`${tag}: no old HUD colours or pills left in the surfaces done (${a.checked} elements)`, !a.bad.length, a.bad.slice(0, 10));
   ok(`${tag}: every text on a panel at least 4.5:1 over a white sky and the dark sea (${a.text.n - a.text.overView} on panels, ${a.text.overView} over the view)`, !a.low.length, a.low.slice(0, 10));
   if (a.canvas) { const n = Object.values(a.canvas.old).reduce((s, v) => s + v, 0); ok(`${tag}: the HUD canvas drawn in the new palette (${n} of ${a.canvas.drawn} drawn pixels in the old one)`, n <= 40, a.canvas.old); }
@@ -334,11 +338,14 @@ async function capture(page, tag, key, name, noRects, extra) {
   await shot(page, name);
 }
 // Phase B: a canvas mark reads over the view (the brief's §1.5): the Aim circle over the sky (plane-aim) and the ground
-// HUD's crosshair over the sea (ship: the view put down on the water for it, and back). Two shots of the mark's square, the HUD canvas shown and hidden; the pixels that
-// change are the mark's (its paper core the brightest, its dark under-stroke the darkest), the hidden shot's median in the
-// same ring the view behind it. The core must stand 3:1 (WCAG's for marks) off the view or off its own under-stroke: on a
-// white sky the rim is what carries it.
-const MARKS = { 'plane-aim': 'aim', ship: 'cross' };
+// HUD's crosshair over the sea (ship: the view put down on the water for it, and back), and the gun's ring in lamp green
+// over the Tank Range's grass (tank: the reticle on the crosshair, the gun laid; only the ring's own greens are its core).
+// Two shots of the mark's square, the HUD canvas shown and hidden; the pixels that change are the mark's (its core the
+// brightest, its dark under-stroke the darkest), the hidden shot's median in the same ring the view behind it. The core
+// must stand 3:1 (WCAG's for marks) off the view or off its own under-stroke (on a white sky the rim is what carries it),
+// and 1.2:1 off the view whatever its rim (a mark the colour of what's behind it, held up by its rim alone, is lost: the
+// paper circle over a pale noon sky stands about 1.34:1, a circle in the sky's own colour 1.02:1).
+const MARKS = { 'plane-aim': 'aim', ship: 'cross', tank: 'ring' };
 async function markContrast(page, tag, kind) {
   if (!PHASES.includes('B')) return;
   const pitch = kind === 'cross' ? await page.evaluate(() => { const p = [Flight.aimYaw, Flight.aimPitch]; Flight.aimYaw += Math.PI / 2; Flight.aimPitch = -0.2; return p; }) : null; // (off her beam, down on the sea)
@@ -350,9 +357,10 @@ async function markContrast(page, tag, kind) {
       const bp = bodyPos(v.body, Flight.time), c = Render3D.project(bp.x + v.x + D.x * 2000, bp.y + v.y + D.y * 2000, v.z + D.z * 2000);
       return c.behind ? null : { x: c.x, y: c.y, r0: 13, r1: 21 };
     }
+    if (kind === 'ring') { const c = hexToRgb(HUDC.lock); return Flight.groundAim && !Flight.sight ? { x: App.W / 2, y: App.H / 2, r0: 6, r1: 13, core: c } : null; }
     return Flight.groundAim && !Flight.sight ? { x: App.W / 2, y: App.H / 2, r0: 4, r1: 15 } : null;
   }, kind);
-  if (!m) { ok(`${tag}: a ${kind === 'aim' ? 'circle' : 'crosshair'} to sample`, false); return; }
+  if (!m) { ok(`${tag}: a ${{ aim: 'circle', cross: 'crosshair', ring: 'ring' }[kind]} to sample`, false); return; }
   const clip = { x: Math.round(m.x) - 24, y: Math.round(m.y) - 24, width: 48, height: 48 };
   const A = await page.screenshot({ clip });
   if (SHOTS) fs.writeFileSync(path.join(SHOTS, `mark-${tag.replace(/ /g, '-')}.png`), A);
@@ -372,13 +380,19 @@ async function markContrast(page, tag, kind) {
       if (d < m.r0 || d > m.r1) continue;
       const i = (y * W + x) * 4, ch = Math.abs(a.d[i] - b2.d[i]) + Math.abs(a.d[i + 1] - b2.d[i + 1]) + Math.abs(a.d[i + 2] - b2.d[i + 2]);
       bg.push(lum(b2.d, i));
-      if (ch > 60) { n++; const L = lum(a.d, i); hi = Math.max(hi, L); lo = Math.min(lo, L); }
+      if (ch <= 60) continue;
+      const L = lum(a.d, i);
+      lo = Math.min(lo, L);
+      // (a ring's core: its own colour, within a blend's reach; the paper cross inside it isn't the ring)
+      if (m.core && Math.abs(a.d[i] - m.core[0]) + Math.abs(a.d[i + 1] - m.core[1]) + Math.abs(a.d[i + 2] - m.core[2]) > 60) continue;
+      n++; hi = Math.max(hi, L);
     }
     bg.sort((p, q) => p - q);
     const B = bg[bg.length >> 1], ratio = (p, q) => (Math.max(p, q) + 0.05) / (Math.min(p, q) + 0.05);
     return { n, bg: +B.toFixed(3), core: +hi.toFixed(3), rim: +lo.toFixed(3), offView: +ratio(hi, B).toFixed(2), offRim: +ratio(hi, lo).toFixed(2) };
   }, { imgs: [A, B].map((x) => x.toString('base64')), m, clip });
-  ok(`${tag}: the ${kind === 'aim' ? 'Aim circle' : 'crosshair'} reads over the view (its core ${r.offView}:1 off the view, ${r.offRim}:1 off its own dark rim; the view's luminance ${r.bg})`, r.n >= 12 && Math.max(r.offView, r.offRim) >= 3, r);
+  const what = { aim: 'Aim circle', cross: 'crosshair', ring: "gun's lamp-green ring" }[kind];
+  ok(`${tag}: the ${what} reads over the view (its core ${r.offView}:1 off the view, ${r.offRim}:1 off its own dark rim; the view's luminance ${r.bg})`, r.n >= 12 && Math.max(r.offView, r.offRim) >= 3 && r.offView >= 1.2, r);
 }
 // a room's overlays (#mp-bar in flight, the kill feed, the scoreboard, the chat), stubbed in the page with the game's own
 // markup and builders (a real room is ground-battle.mjs's and mp-two-tabs.mjs's): checked for the old look and contrast and

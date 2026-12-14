@@ -241,7 +241,7 @@ const GHUD = (() => {
       return;
     }
     const ok = !st.limited && st.err < 0.3 * DEG && blk < 0, x = s.x, y = s.y;
-    ctx.lineWidth = 3; ctx.strokeStyle = HUDC.a(HUDC.ink, 0.5);
+    ctx.lineWidth = 4; ctx.strokeStyle = HUDC.a(HUDC.ink, 0.75); // (a firmer rim than the old one: the lamp green is nearer the grass's olive than the old mint)
     ctx.beginPath(); ctx.arc(x, y, 9, 0, TAU); ctx.stroke();
     ctx.lineWidth = 1.5; ctx.strokeStyle = st.limited ? COL.enemy : blk > 0 ? COL.amber : ok ? COL.ok : COL.hud;
     ctx.beginPath(); ctx.arc(x, y, 9, 0, TAU); ctx.stroke();
@@ -503,7 +503,7 @@ const GHUD = (() => {
     const ox = areaW / 2 + 2, oy = P.h / 2;
     const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, X = (z) => ox + (z - mz) * k, Y = (x) => oy - (x - mx) * k;
     const now = performance.now();
-    const colOf = (p, base) => { const hp = Combat.hpFrac(p); if (p.fire > 0) return Math.floor(now / 250) % 2 ? HUDC.fire : HUDC.warn; if (p.broken) return HUDC.foe; if (p.def.module && hp < 0.5) return HUDC.warn; return base; };
+    const colOf = (p, base) => { const hp = Combat.hpFrac(p); if (p.fire > 0) return Math.floor(now / 250) % 2 ? HUDC.fire : HUDC.text; /* (burning: flame and paper by turns, never the yellow of a module hurt) */ if (p.broken) return HUDC.foe; if (p.def.module && hp < 0.5) return HUDC.warn; return base; };
     for (let pass = 0; pass < 4; pass++) for (const p of v.parts) { // (the hull, its modules, the turret, its modules)
       const d = p.def, gp = v.tgOf && v.tgOf.get(p.id);
       if (!!gp !== pass > 1 || !!d.inner !== (pass & 1) > 0 || (d.inner && !d.module) || (d.weapon && d.aim && d.weapon.kind !== 'smoke')) continue;

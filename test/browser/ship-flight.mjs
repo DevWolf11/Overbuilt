@@ -578,7 +578,7 @@ for (const vp of [[360, 640, true], [390, 844, true], [1280, 720, false]]) {
   ok(`${tag}a torpedo off her beam: "${t1.alert}" (critical), its track dashed red in the aim view (${ts} strokes)`, /^Torpedo( in the water)? · \d{3}° · 1\.\d km$/.test(t1.alert) && /in the water/.test(t1.alert) === !vp[2] && t1.crit && ts > 0, { t1, ts });
   await page.evaluate(() => { window.__torp.dead = true; const v = Flight.active, p = v.parts.find((q) => q.type === 'torpTube'); window.__strokes.length = 0; window.__mine = Ship.fireTorp(v, p, Flight); Flight.aimYaw = Math.PI / 2; });
   await page.evaluate(() => window.__simWait(2, true)); await frames(page, 2);
-  const ms = await page.evaluate(() => ({ fired: !!window.__mine, n: window.__strokes.filter((x) => /^#(9cc6dc|b5cf5a)\|$/.test(x)).length }));
+  const ms = await page.evaluate(() => ({ fired: !!window.__mine, n: window.__strokes.filter((x) => /^#(9cc6dc|98d890)\|$/.test(x)).length }));
   if (!vp[2] || vp[0] === 390) await shot(page, `torprun-${sz}`);
   ok(`${tag}one of her own torpedoes: its run drawn solid on the sea (${ms.n} strokes)`, ms.fired && ms.n > 0, ms);
   await page.evaluate(() => { if (window.__mine) window.__mine.dead = true; });
