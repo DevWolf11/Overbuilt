@@ -716,7 +716,23 @@ if (want('stage-acts')) for (const vp of [[390, 844, true], [1280, 720, false]])
     ok(tag('the engine key (/) shuts it down'), s.on === 'false' && s.thrust === 0, s);
     if (!vp[2]) ok(tag('the key hints say Engine on'), /\/ Engine on/.test(s.keys), s.keys);
     // saved and restored with the engine off: off, and the switch relights it
-    await page.evaluate(() => { Flight.save(); App.toBuild(); App.resumeFlight(); });
+    // Space does what the box says: with the switch showing, it switches (it toasted "No stages left" before)
+    await page.keyboard.press('Space'); await simWait(page, 0.2); s = await box();
+    ok(tag('Space with the switch showing: ENGINE ON relights it'), s.on === 'true' && s.word === 'ENGINE OFF', s);
+    await page.keyboard.press('Space'); await simWait(page, 0.2); s = await box();
+    ok(tag('and Space again shuts it down'), s.on === 'false' && s.word === 'ENGINE ON', s);
+    await page.evaluate(() => Flight.save());
+    // the craft destroyed: the disabled plate dark with paper text (it was grey on the yellow at 1.16:1)
+    const dead = await page.evaluate(() => {
+      const d0 = Flight.destroyed; Flight.destroyed = true; Flight.updateHUD(true);
+      const bt = document.querySelector('#btn-stage'), cs = getComputedStyle(bt), rgb = (c) => c.match(/[\d.]+/g).slice(0, 3).map(Number);
+      const lum = ([r, g, b]) => { const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+      const bg = cs.backgroundColor === 'rgba(0, 0, 0, 0)' ? null : rgb(cs.backgroundColor), fg = rgb(cs.color);
+      const out = { disabled: bt.disabled, bg: cs.backgroundColor, img: cs.backgroundImage.slice(0, 40), fg: cs.color, ratio: bg ? +((Math.max(lum(bg), lum(fg)) + 0.05) / (Math.min(lum(bg), lum(fg)) + 0.05)).toFixed(2) : null };
+      Flight.destroyed = d0; Flight.updateHUD(true); return out;
+    });
+    ok(tag('destroyed: the box disabled on a dark plate, its word at 4.5:1 or more'), dead.disabled && dead.img === 'none' && dead.ratio >= 4.5, dead);
+    await page.evaluate(() => { App.toBuild(); App.resumeFlight(); });
     await page.waitForFunction(() => Flight.running && Flight.active && Flight.active.parts.length, null, { timeout: 120000 });
     await simWait(page, 0.3); s = await box();
     ok(tag('restored with the engine off: still off, ENGINE ON'), s.on === 'false' && s.thrust === 0 && s.word === 'ENGINE ON', s);
@@ -743,6 +759,17 @@ if (want('stage-acts')) for (const vp of [[390, 844, true], [1280, 720, false]])
     const words = [];
     for (let i = 0; i < 4; i++) { s = await box(); words.push(s.word); if (/^ENGINE/.test(s.word)) break; await tap(); await simWait(page, 0.2); }
     ok(tag('a plane with stages after its engine: START ENGINE, RELEASE, CHUTE, then the switch'), words.slice(0, 2).join() === 'START ENGINE,RELEASE' && words.length >= 3 && (words[2] === 'CHUTE' || /^ENGINE/.test(words[2])), words);
+    // the next stage's parts gone (shot off, split away): the box names the stage after it and steps past the empty one
+    await page.evaluate(async () => {
+      store.set('rss.flight', null); App.toBuild(); Builder.loadTemplate('hopper');
+      const d = Builder.serialize(); d.kind = 'plane'; App.showScene('flight'); Flight.start(d);
+    });
+    await page.waitForFunction(() => Flight.running && Flight.active && Flight.time > 0.6, null, { timeout: 240000 });
+    await tap(); await simWait(page, 0.2);
+    const gone = await page.evaluate(() => { const v = Flight.active; v.stages[v.stageIdx] = v.stages[v.stageIdx].map(() => -1); return v.stageIdx; });
+    s = await box(); const w1 = s.word;
+    await tap(); await simWait(page, 0.2); s = await box();
+    ok(tag('an emptied stage: the box says CHUTE (not the switch), and a tap passes the empty stage and opens it'), w1 === 'CHUTE' && s.stageIdx === gone + 2, { w1, gone, after: s.stageIdx, word: s.word });
   } catch (e) { ok(`stage-acts ${sz}: reached`, false, e.message.split('\n')[0]); }
   await ctx.close();
 }
@@ -764,6 +791,19 @@ if (want('nofonts')) for (const [vp, set] of [[[390, 844, true], {}], [[1280, 72
     const tag = `nofonts${ui} ${sz} ${name}`;
     try {
       await go(page);
+      if (name === 'plane-hold') for (let i = 0; i < 2; i++) { // (the switch's word, ENGINE OFF then ON, kept off the fuel figure beside it: it ran 25 px under it on a phone)
+        const m = await page.evaluate(() => {
+          Flight.updateHUD(true);
+          const bt = document.querySelector('#btn-stage'), fl = document.querySelector('#fuel-label'), cs = getComputedStyle(bt), br = bt.getBoundingClientRect(), fr = fl.getBoundingClientRect();
+          const rg = document.createRange(); rg.selectNodeContents(bt); const tr = rg.getBoundingClientRect();
+          const contentR = br.right - parseFloat(cs.paddingRight), fits = tr.right <= contentR + 0.5;
+          return { word: bt.innerText.trim(), fuel: fl.textContent, fuelL: +fr.left.toFixed(1), contentR: +contentR.toFixed(1), textR: +tr.right.toFixed(1), fits, ellipsis: cs.textOverflow === 'ellipsis' && cs.overflowX === 'hidden' };
+        });
+        ok(`${tag}: ${m.word} kept off the fuel figure (its content box ends before it, and the word fits or ends in …)`, /^ENGINE/.test(m.word) && (!m.fuel || m.contentR <= m.fuelL + 0.5) && (m.fits || m.ellipsis), m);
+        await page.evaluate(() => { const b = document.querySelector('#btn-stage').getBoundingClientRect(); window.__sb = [b.left, b.top, b.width, b.height]; });
+        if (SHOTS) { const c = await page.evaluate(() => window.__sb); await page.screenshot({ path: path.join(SHOTS, `nofonts-engine-${i ? 'on' : 'off'}-${sz}.png`), clip: { x: Math.max(0, c[0] - 8), y: Math.max(0, c[1] - 8), width: c[2] + 16, height: c[3] + 16 } }); }
+        await page.evaluate(() => Flight.engine()); await simWait(page, 0.2);
+      }
       if (!NOF.includes(name)) continue;
       await capture(page, tag, tag, `nofonts${ui ? '-ui150' : ''}-${name}-${sz}`, false, opt.extra);
       if (opt.after) await opt.after(page);

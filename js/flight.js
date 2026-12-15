@@ -694,19 +694,27 @@ const Flight = {
     if (!v || v.kind === 'drone') return null;
     const next = v.stages[v.stageIdx];
     if (v.kind === 'rocket') return next ? { act: 'stage', word: 'Stage' } : null;
-    const parts = next ? next.map((id) => v.byId.get(id)).filter(Boolean) : [];
-    // (a stage whose parts are all engines already lit by hand: as good as done, the switch comes)
-    if (parts.length && !parts.every((p) => p.def.thrust && p.active)) {
+    // the first stage ahead with something left to do: a stage whose parts are all gone (shot off, broken or split away)
+    // or all engines already lit by hand is as good as done, so the box names the one after it (stageBtn steps past them,
+    // as Space always did one press at a time); none left, the switch comes
+    let i = v.stageIdx, parts = null;
+    for (; i < v.stages.length; i++) {
+      parts = v.stages[i].map((id) => v.byId.get(id)).filter(Boolean);
+      if (parts.length && !parts.every((p) => p.def.thrust && p.active)) break;
+    }
+    if (i < v.stages.length) {
       const c = this._sword;
-      if (c && c.v === v && c.i === v.stageIdx && c.n === v.parts.length) return c.a;
-      const a = { act: 'stage', word: this.stageWord(v, parts) };
+      if (c && c.v === v && c.i === i && c.si === v.stageIdx && c.n === v.parts.length) return c.a;
+      const a = { act: 'stage', word: this.stageWord(v, parts), i };
       a.start = /^Start/.test(a.word);
-      this._sword = { v, i: v.stageIdx, n: v.parts.length, a };
+      this._sword = { v, i, si: v.stageIdx, n: v.parts.length, a };
       return a;
     }
-    const eng = this.switchable(v);
-    return eng.length ? { act: 'engine', word: eng.some((p) => p.active) ? 'Engine off' : 'Engine on', on: eng.some((p) => p.active) } : null;
+    const eng = this.switchable(v), on = this.engRunning(v, eng);
+    return eng.length ? { act: 'engine', word: on ? 'Engine off' : 'Engine on', on } : null;
   },
+  // the switch's engines running: lit and with fuel to burn (an engine run dry reads as off: ENGINE ON, its lamp out)
+  engRunning(v, eng) { return eng.some((p) => p.active && v.hasFuelFor(p)); },
   // the word for a stage of a craft that isn't a rocket, from its parts
   stageWord(v, parts) {
     const seps = parts.filter((p) => p.def.separator), thr = parts.filter((p) => p.def.thrust);
@@ -736,7 +744,7 @@ const Flight = {
     const eng = this.switchable(v);
     if (!eng.length) { this.toast(v.stageIdx < v.stages.length ? `Nothing to switch yet: ${Keys.k('stage')} starts it` : 'No engine to switch'); return; }
     if (this.warpIdx > PHYS_WARP_MAX) this.setWarp(0);
-    if (eng.some((p) => p.active)) {
+    if (this.engRunning(v, eng)) {
       const off = v._engOff || (v._engOff = new Set());
       for (const p of eng) if (p.active) { p.active = false; off.add(p.id); }
       this.toast(eng.some((p) => p.def.air && p.def.air.kind === 'rotor') ? 'Engine off: the rotor winds down' : 'Engine off');
@@ -751,8 +759,11 @@ const Flight = {
   },
   // the box's button: STAGE (and the words that stage), or the engine's switch
   stageBtn() {
-    const a = this.stageAct(this.active);
-    if (a && a.act === 'engine') this.engine(); else this.stage();
+    const v = this.active, a = this.stageAct(v);
+    if (a && a.act === 'engine') { this.engine(); return; }
+    // (stages with nothing left to do before the one the box names: stepped past first, each as Space's stage() would)
+    if (a && v && a.i > v.stageIdx) for (let n = a.i - v.stageIdx; n > 0 && v.stageIdx < a.i && !this.destroyed; n--) this.stage();
+    this.stage();
   },
 
   fireSeparator(v, sep) {
@@ -1896,7 +1907,10 @@ const Flight = {
   launchCatapult() {
     const C = this.catapult;
     if (!C || C.state !== 'hold' || this.destroyed || C.v !== this.active) return;
-    if (this.active.throttle < 0.5 || !this.active.parts.some((p) => p.def.thrust && p.active)) { this.toast('Engines on and throttle up first (Space, then Z)'); return; }
+    if (this.active.throttle < 0.5 || !this.active.parts.some((p) => p.def.thrust && p.active)) { // (the keys from the bindings, and the engine's own switch once it has been shut down)
+      const a = this.stageAct(this.active);
+      this.toast(a && a.act === 'engine' ? `Engine on (${Keys.k('engine')}) and throttle up first (${Keys.k('thrFull')})` : `Engines on and throttle up first (${Keys.k('stage')}, then ${Keys.k('thrFull')})`); return;
+    }
     C.state = 'shot';
     if (C.ship && typeof Carrier !== 'undefined') Carrier.fired(this, C); // [C2] (a carrier's catapult: its cycle starts)
     if (!(C.ship && typeof Carrier !== 'undefined' && Sound.cat)) Sound.burst(0.5, 300, 0.6, 'lowpass'); // ([C5] a carrier's has its own: Sound.cat, from Carrier.fired)
@@ -2161,7 +2175,7 @@ const Flight = {
       if (kind === 'ship' && this.shipKey(e)) return; // (the ships update: flank, stop, heading hold, CIWS, damage control, the bridge view)
       if (kind === 'drone' && this.droneKey(e)) return; // (a drone's Home, Land, view and thermal)
       if (e.code === 'Escape') this.openMenu(); // (Esc always: not a binding)
-      else if (K('stage')) this.stage();
+      else if (K('stage')) this.stageBtn(); // (what the stage box says: a rocket's stage() as ever; a plane's START ENGINE, RELEASE..., then its engine's switch)
       else if (K('engine')) this.engine(); // (engine off and on: any craft but a drone with engines a stage has lit)
       else if (K('map')) this.toggleMap();
       else if (K('mapView')) { if (this.mapMode) this.setMapView(GlobeView.active ? 'system' : 'globe'); }
@@ -2634,7 +2648,7 @@ const Flight = {
     const act = started ? null : this.stageAct(v), go = act && act.act === 'stage' ? `Tap ${act.word.toUpperCase()} (${k('stage')})` : act && act.act === 'engine' ? `Engine off: tap ENGINE ON (${k('engine')})` : '';
     if (this.canRecover() && this.stats.maxSpeed > 8) return 'Safely stopped. Tap Recover to finish, or carry on.';
     if (v.kind === 'plane' && this.catapult && this.catapult.state === 'hold') {
-      if (!started) return `On the catapult: ${go ? go.replace(/^Tap/, 'tap') : `tap START ENGINE (${k('stage')})`}.`;
+      if (!started) return act && act.act === 'engine' ? `On the catapult with the engine off: tap ENGINE ON (${k('engine')}).` : `On the catapult: ${go ? go.replace(/^Tap/, 'tap') : `tap START ENGINE (${k('stage')})`}.`;
       return v.throttle < 0.9 ? `Full throttle (${k('thrFull')}), then hit LAUNCH (${k('catapult')}).` : `Catapult ready: hit LAUNCH (${k('catapult')}).`;
     }
     if (v.kind === 'plane') {
@@ -2852,7 +2866,9 @@ const Flight = {
     set('fuel-label', sf.cap ? (rk ? `Fuel ${fmt.mass(sf.fuel)}` : fmt.mass(sf.fuel)) : '');
     const next = v.stages[v.stageIdx];
     set('stage-num', rk && next ? `Stage ${v.stageIdx + 1}/${v.stages.length}` : '');
-    set('stage-next', rk && next ? describeStage(next, v.byId) : '');
+    const sn = rk && next ? describeStage(next, v.byId) : '', sne = $('#stage-next');
+    set('stage-next', sn);
+    if (sne.title !== sn) sne.title = sn; // (the line ends in … when it is long: the whole of it on a hover)
     set('btn-stage', act ? act.word : 'Stage');
     const eng = act && act.act === 'engine', want = { veh: !rk, done: !act, nofuel: !sf.cap, eng, off: eng && !act.on, none: !act && (!rk || !sf.cap) };
     for (const c in want) if (box.classList.contains(c) !== want[c]) box.classList.toggle(c, want[c]); // (classes, not className: the editor's mark rides on it)

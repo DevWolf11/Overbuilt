@@ -3075,8 +3075,10 @@ body:not(.ctl-edit) #flight-ui .stage-box.none { display: none; }
 body:not(.ground) :where(#flight-ui) .stage-box.veh { display: block; width: 200px; padding: 0; background: none; border: 0; }
 @media (max-width: 760px), (max-height: 500px) { body:not(.ground) :where(#flight-ui) .stage-box.veh { width: 168px; } }
 body:not(.ground) :where(#flight-ui) .stage-box.veh :is(.stage-num, .stage-next) { display: none; }
-body:not(.ground) :where(#flight-ui) .stage-box.veh .stage-btn { display: block; position: relative; margin: 0; padding: 0 12px; text-align: left; white-space: nowrap; overflow: hidden;
-  font-family: var(--hud-cond); font-weight: 700; font-size: 17px; letter-spacing: 0.06em; }
+body:not(.ground) :where(#flight-ui) .stage-box.veh .stage-btn { display: block; position: relative; margin: 0; padding: 0 12px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-family: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", "Liberation Sans Narrow", 'Segoe UI', system-ui, sans-serif; font-weight: 700; font-size: 17px; letter-spacing: 0.06em; }
+/* (the word ends in … at its content box, never under the fuel figure beside it when the web font hasn't come: a wider
+   face. Narrow faces first in the fallback, so it seldom has to) */
 body:not(.ground) :where(#flight-ui) .stage-box.veh:not(.nofuel) .stage-btn { padding-right: 62px; }
 body:not(.ground) :where(#flight-ui) .stage-box.veh :is(.fuel-label, .fuel-bar) { position: absolute; z-index: 1; pointer-events: none; }
 body:not(.ground) :where(#flight-ui) .stage-box.veh .fuel-label { right: 12px; top: 0; line-height: 44px; font-size: 11px; color: var(--on-light); }
@@ -3087,6 +3089,10 @@ body:not(.ground) :where(#flight-ui) .stage-box.veh:not(.eng):not(.nofuel) .stag
 body:not(.ground) :where(#flight-ui) .stage-box.veh:not(.eng) .fuel-fill { background: var(--on-light); }
 /* (the engine's switch: the quieter plate; the tick lit while it runs; off, the tick an empty square and the word warm) */
 :where(#flight-ui) .stage-box.eng .stage-btn { background: var(--hud-plate); color: var(--paper); box-shadow: var(--edge), var(--hud-rim); }
+/* (a box with nothing to do: the craft destroyed, or a placeholder in the layout editor; the dark plate with paper text,
+   as a disabled STAGE always was, not grey on the yellow) */
+body #flight-ui .stage-box .stage-btn:disabled { background: var(--hud-plate); color: var(--paper-2); box-shadow: var(--edge), var(--hud-rim); }
+body #flight-ui .stage-box .stage-btn:disabled::before { content: none; }
 :where(#flight-ui) .stage-box.eng .stage-btn:active { background: var(--ink-4); }
 :where(#flight-ui) .stage-box.eng .stage-btn:focus-visible { outline-color: var(--paper); }
 body:not(.ground) :where(#flight-ui) .stage-box.eng .stage-btn { padding-left: 30px; }
