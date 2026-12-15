@@ -729,9 +729,9 @@ const Carrier = (() => {
     ctx.strokeStyle = Math.abs(A.line) < 1 ? HUDC.lock : HUDC.warn; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(x0 + bw / 2, ly - 8); ctx.lineTo(x0 + bw / 2, ly + 4); ctx.moveTo(lx - 6, ly + 4); ctx.lineTo(lx, ly - 4); ctx.lineTo(lx + 6, ly + 4); ctx.stroke();
     ctx.font = AIDF; ctx.textAlign = 'center'; ctx.fillStyle = HUDC.text;
-    ctx.fillText(`${A.glide.toFixed(1)}° ${Math.round(A.close)} m/s`, x0 + bw / 2, y0 - 5);
-    ctx.fillText(A.back >= 1000 ? `${(A.back / 1000).toFixed(1)} km` : `${Math.round(A.back)} m`, x0 + bw / 2, y0 + bh + 13);
-    if (!A.hook) { ctx.fillStyle = HUDC.warn; ctx.fillText('NO HOOK: THR BACK', x0 + bw / 2, y0 + bh + 26); }
+    HUDC.rim(ctx, `${A.glide.toFixed(1)}° ${Math.round(A.close)} m/s`, x0 + bw / 2, y0 - 5); // (outside its plate, over the view: on a dark rim)
+    HUDC.rim(ctx, A.back >= 1000 ? `${(A.back / 1000).toFixed(1)} km` : `${Math.round(A.back)} m`, x0 + bw / 2, y0 + bh + 13);
+    if (!A.hook) { ctx.fillStyle = HUDC.warn; HUDC.rim(ctx, 'NO HOOK: THR BACK', x0 + bw / 2, y0 + bh + 26); }
     return true;
   }
   // ==== ai ==== [C3]

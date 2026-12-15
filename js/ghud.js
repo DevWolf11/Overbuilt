@@ -246,7 +246,7 @@ const GHUD = (() => {
     ctx.lineWidth = 1.5; ctx.strokeStyle = st.limited ? COL.enemy : blk > 0 ? COL.amber : ok ? COL.ok : COL.hud;
     ctx.beginPath(); ctx.arc(x, y, 9, 0, TAU); ctx.stroke();
     if (st.limited || blk > 0) { ctx.beginPath(); ctx.moveTo(x - 5, y - 5); ctx.lineTo(x + 5, y + 5); ctx.moveTo(x + 5, y - 5); ctx.lineTo(x - 5, y + 5); ctx.stroke(); }
-    if (blk > 0 && !st.limited) { ctx.font = MONO; ctx.fillStyle = COL.amber; ctx.textAlign = 'left'; ctx.fillText('Blocked', x + 16, y + 4); ctx.textAlign = 'center'; } // (the round would hit the ground there: a crest the camera sees over)
+    if (blk > 0 && !st.limited) { ctx.font = MONO; ctx.fillStyle = COL.amber; ctx.textAlign = 'left'; HUDC.rim(ctx, 'Blocked', x + 16, y + 4); ctx.textAlign = 'center'; } // (the round would hit the ground there: a crest the camera sees over)
     if (st.reload < 1) { // (the reload: a ring that fills)
       ctx.lineWidth = 2.5; ctx.strokeStyle = COL.amber;
       ctx.beginPath(); ctx.arc(x, y, 13, -Math.PI / 2, -Math.PI / 2 + TAU * st.reload); ctx.stroke();
@@ -296,10 +296,10 @@ const GHUD = (() => {
         if (!s.behind) {
           const k = st.lock ? 12 : 26 - 14 * st.locking;
           ctx.strokeStyle = st.lock ? COL.ok : COL.hud; ctx.strokeRect(s.x - k, s.y - k, 2 * k, 2 * k);
-          ctx.font = MONO; ctx.fillStyle = ctx.strokeStyle; ctx.fillText(st.lock ? 'LOCK' : 'LOCKING', s.x, s.y - k - 5);
+          ctx.font = MONO; ctx.fillStyle = ctx.strokeStyle; HUDC.rim(ctx, st.lock ? 'LOCK' : 'LOCKING', s.x, s.y - k - 5);
         }
       }
-    } else if (st.lockOn) { ctx.font = MONO; ctx.fillStyle = COL.grey; ctx.fillText('RADAR · LOOKING', cx, cy - 44); }
+    } else if (st.lockOn) { ctx.font = MONO; ctx.fillStyle = COL.grey; HUDC.rim(ctx, 'RADAR · LOOKING', cx, cy - 44); }
     if (st.guiding > 0) { ctx.font = BOLD; ctx.fillStyle = COL.warn; text(ctx, st.guidePast ? 'GUIDING' : `GUIDING ${st.guiding.toFixed(1)} s`, cx, cy - 64); } // (past the aim point: no seconds to go)
     const sk = st.strike;
     if (sk && (F.aim.indirect || st.kind === 'rocket')) {
@@ -427,7 +427,7 @@ const GHUD = (() => {
       ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(s.x, s.y - q); ctx.lineTo(s.x + q, s.y); ctx.lineTo(s.x, s.y + q); ctx.lineTo(s.x - q, s.y); ctx.closePath();
       if (fr) ctx.fill(); else ctx.stroke();
-      if (d > 120) { ctx.font = '500 10px "IBM Plex Mono", monospace'; ctx.fillText(fmt.dist(d), s.x, s.y - 9); }
+      if (d > 120) { ctx.font = '500 10px "IBM Plex Mono", monospace'; HUDC.rim(ctx, fmt.dist(d), s.x, s.y - 9, 2.5); }
       if (!fr) { const T = S.tags[S.nTags] || (S.tags[S.nTags] = { x: 0, y: 0, o: null }); T.x = s.x; T.y = s.y; T.o = o; S.nTags++; }
     }
   }
@@ -446,7 +446,7 @@ const GHUD = (() => {
       ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, TAU); ctx.fill(); ctx.stroke();
       if (Math.abs(p) > 0.02 && Math.abs(p) < 0.999) { ctx.strokeStyle = p < 0 ? (myTeam() === 0 ? COL.friend : COL.enemy) : myTeam() === 1 ? COL.friend : COL.enemy; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(s.x, s.y, r + 3, -Math.PI / 2, -Math.PI / 2 + TAU * Math.abs(p)); ctx.stroke(); }
       ctx.font = ZONE; ctx.fillStyle = ZC(own); ctx.fillText(z.id, s.x, s.y + 4);
-      ctx.font = '500 10px "IBM Plex Mono", monospace'; ctx.fillStyle = COL.hud; ctx.fillText(fmt.dist(d), s.x, s.y + r + 13);
+      ctx.font = '500 10px "IBM Plex Mono", monospace'; ctx.fillStyle = COL.hud; HUDC.rim(ctx, fmt.dist(d), s.x, s.y + r + 13, 2.5);
     }
     ctx.globalAlpha = 1;
   }

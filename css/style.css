@@ -3050,6 +3050,23 @@ body.ground.g-stages :where(#flight-ui) .stage-box { background: none; }
 :where(#flight-ui) .stage-btn:focus-visible { outline: 2px solid var(--on-light); outline-offset: -6px; }
 :where(#flight-ui) .stage-btn:disabled { background: var(--hud-plate); color: var(--paper-2); box-shadow: var(--edge), var(--hud-rim); }
 body.ground.g-stages :where(#flight-ui) .stage-btn { --cut: 6px; font-family: var(--hud-cond); font-weight: 700; font-size: 16px; }
+/* (compact, after the owner's "too big, uses too much space for useless things": one head line, the stage's number on the
+   left and the fuel on the right, then the fuel's bar, what STAGE does next in two lines at most, and a lower plate (48 px
+   on a desktop, 44 on a phone upright, 40 on a short screen: still a thumb's target). With nothing left to stage (.done:
+   most planes, helicopters and cars) it is the head line and the bar alone, about 40 px tall where it was 150: the button
+   goes, and the layout editor still shows it, so the box is placed at its full size. The ground's Stage pill is as it was.
+   The fuel and stage rows are flattened into the grid (display: contents), so no markup moved) */
+body:not(.ground) :where(#flight-ui) .stage-box { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 5px 8px; padding: 8px; }
+body:not(.ground) :where(#flight-ui) :is(.stage-box .fuel, .stage-box .stage-info) { display: contents; }
+body:not(.ground) :where(#flight-ui) .stage-num { grid-area: 1 / 1; white-space: nowrap; }
+body:not(.ground) :where(#flight-ui) .fuel-label { grid-area: 1 / 2; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body:not(.ground) :where(#flight-ui) .fuel-bar { grid-area: 2 / 1 / 3 / -1; align-self: center; height: 5px; }
+body:not(.ground) :where(#flight-ui) .stage-next { grid-area: 3 / 1 / 4 / -1; text-align: left; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+body:not(.ground) :where(#flight-ui) .stage-next:empty { display: none; }
+body:not(.ground) :where(#flight-ui) .stage-btn { grid-area: 4 / 1 / 5 / -1; height: 48px; margin-top: 1px; }
+@media (max-width: 760px) { body:not(.ground) :where(#flight-ui) .stage-btn { height: 44px; } }
+@media (max-height: 500px) { body:not(.ground) :where(#flight-ui) .stage-btn { height: 40px; } }
+body:not(.ground):not(.ctl-edit) :where(#flight-ui) .stage-box.done .stage-btn { display: none; }
 
 /* ---- the thumb buttons stay round (thumb targets: the stick and the trigger read better as discs), painted as Field kit:
    an ink disc, a paper rim and a dark seam, a khaki notch at twelve o'clock, Condensed labels; on or armed lamp green,

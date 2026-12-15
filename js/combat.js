@@ -1680,11 +1680,11 @@ const Combat = (() => {
     for (let i = 0; i < C.length; i += 2) {
       const cx = C[i], by = C[i + 1];
       if (!clear(cx, by)) continue;
-      ctx.fillText(t, cx, by);
+      HUDC.rim(ctx, t, cx, by);
       if (LB.length < 16) LB.push({ left: cx - w / 2, right: cx + w / 2, top: by - h, bottom: by + 3 });
       return;
     }
-    ctx.fillText(t, sx, clamp(y, h, H - 3));
+    HUDC.rim(ctx, t, sx, clamp(y, h, H - 3));
   }
   // a frame with no HUD over the 3D view (the 2D view draws none): no scope nor markers to tap (drawHUD starts with it too)
   function noHUD() {
@@ -1719,7 +1719,7 @@ const Combat = (() => {
         ctx.moveTo(s.x + k, s.y + k - 3); ctx.lineTo(s.x + k, s.y + k); ctx.lineTo(s.x + k - 3, s.y + k);
         ctx.moveTo(s.x - k + 3, s.y + k); ctx.lineTo(s.x - k, s.y + k); ctx.lineTo(s.x - k, s.y + k - 3);
         ctx.stroke();
-        if (d < 5000) { const tx = `${t.def.name} ${fmt.dist(d)}`, hw = tx.length * 3.4 + 4; ctx.fillStyle = col; ctx.fillText(tx, clamp(s.x, hw, W - hw), s.y + k + 13); } // (kept on the screen: a target at its edge isn't cut off)
+        if (d < 5000) { const tx = `${t.def.name} ${fmt.dist(d)}`, hw = tx.length * 3.4 + 4; ctx.fillStyle = col; HUDC.rim(ctx, tx, clamp(s.x, hw, W - hw), s.y + k + 13); } // (kept on the screen: a target at its edge isn't cut off)
       }
       ctx.globalAlpha = 1;
     }
@@ -1747,7 +1747,7 @@ const Combat = (() => {
         const s = pr(c.x, c.y, c.z);
         if (s.behind) continue;
         ctx.strokeRect(s.x - 5, s.y - 5, 10, 10);
-        ctx.fillText(fmt.dist(len(c.x - v.x, c.y - v.y, c.z - v.z)), s.x, s.y + 16);
+        HUDC.rim(ctx, fmt.dist(len(c.x - v.x, c.y - v.y, c.z - v.z)), s.x, s.y + 16, 2.5);
       }
       ctx.font = '600 11px "IBM Plex Mono", ui-monospace, monospace';
     }
@@ -1789,7 +1789,7 @@ const Combat = (() => {
       const tp = best && refPos(best);
       if (tp) {
         const t2 = bd / spd, s2 = pr(tp.x + (tp.vx - v.vx) * t2, tp.y + (tp.vy - v.vy) * t2, tp.z + (tp.vz - v.vz) * t2);
-        if (!s2.behind) { ctx.strokeStyle = HUDC.warn; ctx.beginPath(); ctx.arc(s2.x, s2.y, 6, 0, TAU); ctx.stroke(); ctx.fillStyle = HUDC.warn; ctx.fillText('LEAD', s2.x, s2.y - 10); }
+        if (!s2.behind) { ctx.strokeStyle = HUDC.warn; ctx.beginPath(); ctx.arc(s2.x, s2.y, 6, 0, TAU); ctx.stroke(); ctx.fillStyle = HUDC.warn; HUDC.rim(ctx, 'LEAD', s2.x, s2.y - 10); }
       }
     }
     // bombs: where they would land if released now
@@ -1802,7 +1802,7 @@ const Combat = (() => {
           ctx.beginPath(); ctx.moveTo(s.x - 10, s.y); ctx.lineTo(s.x + 10, s.y); ctx.moveTo(s.x, s.y - 10); ctx.lineTo(s.x, s.y + 10); ctx.stroke();
           ctx.beginPath(); ctx.arc(s.x, s.y, 16, 0, TAU); ctx.stroke();
           const onT = S.targets.some((t) => t.alive && !t.def.air && len(targetCentre(t).x - ip.x, targetCentre(t).y - ip.y, targetCentre(t).z - ip.z) < cur.w.blast * 0.7);
-          ctx.fillStyle = onT ? HUDC.warn : HUDC.lock; ctx.fillText(onT ? 'RELEASE' : `${fmt.dist(ip.d)}`, s.x, s.y + 30);
+          ctx.fillStyle = onT ? HUDC.warn : HUDC.lock; HUDC.rim(ctx, onT ? 'RELEASE' : `${fmt.dist(ip.d)}`, s.x, s.y + 30);
         }
       }
     }

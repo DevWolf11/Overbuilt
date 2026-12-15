@@ -195,6 +195,14 @@ const HUDC = {
     if (!s) { const r = hexToRgb(c); s = m[al] = `rgba(${r[0]}, ${r[1]}, ${r[2]}, ${al})`; }
     return s;
   },
+  // a canvas label over the 3D view, filled over a dark rim (the marks' own ink at 0.6, a round join, no blur) so it reads
+  // over a pale sky: one strokeText more, the stroke's state put back after it
+  rim(ctx, t, x, y, w = 3) {
+    const s = ctx.strokeStyle, l = ctx.lineWidth, j = ctx.lineJoin;
+    ctx.lineWidth = w; ctx.lineJoin = 'round'; ctx.strokeStyle = this.a(this.ink, 0.6); ctx.strokeText(t, x, y);
+    ctx.strokeStyle = s; ctx.lineWidth = l; ctx.lineJoin = j;
+    ctx.fillText(t, x, y);
+  },
   font: {
     mono: (px, w = 600) => `${w} ${px}px "IBM Plex Mono", ui-monospace, monospace`,
     cond: (px, w = 700) => `${w} ${px}px "Barlow Condensed", system-ui, sans-serif`,

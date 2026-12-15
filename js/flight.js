@@ -2761,13 +2761,16 @@ const Flight = {
     const frac = sf.cap ? sf.fuel / sf.cap : 0;
     $('#fuel-fill').style.transform = `scaleX(${frac})`;
     $('#fuel-fill').classList.toggle('low', frac < 0.15);
-    set('fuel-label', sf.cap ? `Stage fuel ${fmt.mass(sf.fuel)}` : 'No engines running');
+    set('fuel-label', sf.cap ? `Fuel ${fmt.mass(sf.fuel)}` : 'Engines off');
 
     const next = v.stages[v.stageIdx];
-    set('stage-num', v.stageIdx < v.stages.length ? `Stage ${v.stageIdx + 1}/${v.stages.length}` : 'Staging done');
+    // (nothing left to stage: the box comes down to its fuel line, .done, the button gone; the owner found it too big for
+    // what it said. A tap or Space still says why: stage())
+    set('stage-num', v.stageIdx < v.stages.length ? `Stage ${v.stageIdx + 1}/${v.stages.length}` : '');
+    (this._sbox || (this._sbox = $('#flight-ui .stage-box'))).classList.toggle('done', !next);
     const kk = (id) => Keys.k(id);
     set('stage-next', next ? describeStage(next, v.byId) : gnd ? (Controls.touch ? 'The stick drives · hold Brake to stop' : `Drive with ${kk('fwd')}/${kk('back')}, turn with ${kk('left')}/${kk('right')} · hold ${kk('brake')} to brake`)
-      : v.wheels.some((p) => p.def.wheel.drive) && (v.kind === 'car' || v.kind === 'rocket') ? `Drive with ${kk('fwd')}/${kk('back')}, steer ${kk('left')}/${kk('right')} · hold ${kk('brake')} to brake` : 'Tap parts to use them');
+      : v.wheels.some((p) => p.def.wheel.drive) && (v.kind === 'car' || v.kind === 'rocket') ? `Drive with ${kk('fwd')}/${kk('back')}, steer ${kk('left')}/${kk('right')} · hold ${kk('brake')} to brake` : '');
     $('#btn-brake').hidden = !v.wheels.length && !v.airbrakes.length && !v.gear.length; // (running gear brakes too)
     const ws = Combat.status(v);
     // a radar aboard: the RDR pill (touch), and the weapon box shows for it even on a craft with nothing to fire

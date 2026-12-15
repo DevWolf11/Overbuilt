@@ -1,5 +1,6 @@
 // The in-game HUD's skin (the Field HUD restyle, docs: the brief's §6.1), in the real page. A restyle may change paint,
-// clip, font and colour, never where anything is or how big:
+// clip, font and colour, never where anything is or how big (one exception, the owner's: the stage box made compact, its
+// entries re-baselined):
 //  - Rects: every control the layout editor moves (Controls.CTL) and every panel Controls.fit keeps them clear of
 //    (controls.js PANELS) measured with getBoundingClientRect, and the fitted UI scale (Controls.z), against
 //    baseline/hud-rects.json (±0.5 px), in fourteen states (a buggy, a tank, a tank in its sight, a ship, a carrier, a plane
@@ -39,6 +40,8 @@
 //    stub on main), with the web fonts and without; the editor's bar's boxes (EDIT) in its states the same way.
 //  - Checked for the look only (the old colours, contrast, held buttons), never measured: a carrier's AIR pad open
 //    ("carrier-air"); a missile locked on the weapon chip ("weapon-lock": its edge must change clearly, a ring you see).
+//  - Phase D (the owner's "change those"): a LOCK label over a pale sky on its dark rim (label-rim), and the solar-system
+//    map and the globe in the Field palette (map-system, map-globe; mapCheck), both checked to bite on the old code.
 //  - No console errors.
 // Env: SHOTS=<dir> one PNG per state and size; SIZES=390x844,1280x720 and ONLY=tank,ship (states; also editor, layout,
 // ui150, nofonts) to run a part;
@@ -231,7 +234,8 @@ const audit = (page, args) => page.evaluate(({ sel, OLD, OLD_CANVAS, ROUND_OK, h
   // the overlay canvas (phase B): pixels in the old palette, in flight only (in the hangar #view is the builder's
   // blueprint, which the HUD restyle leaves alone)
   let canvas = null;
-  if (sel.includes('canvas#view') && App.scene === 'flight' && !document.body.classList.contains('drone')) {
+  // (the map's and the globe's own canvas: mapCheck's, with the bodies' discs left out)
+  if (sel.includes('canvas#view') && App.scene === 'flight' && !document.body.classList.contains('drone') && !document.body.classList.contains('mapping')) {
     const c = document.querySelector('#view'), g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height).data, n = {};
     let drawn = 0;
     for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 200) continue; drawn++; const k = old([d[i], d[i + 1], d[i + 2], 1], OLC); if (k) n[k] = (n[k] || 0) + 1; }
@@ -425,6 +429,117 @@ const mpUnstub = (page) => page.evaluate(() => {
   $('#mp-bar').classList.remove('flight', 'urgent'); $('#mp-feed').replaceChildren(); $('#mp-hud-log').replaceChildren(); $('#mp-bar-info').hidden = false;
 });
 
+// Phase D: a canvas label over the 3D view reads over a pale sky on its dark rim (the owner's "change those"). A missile lock
+// forced on a point 1.5 km down the plane's path (Combat.drawHUD wrapped: its seeker's candidate and lock, a target-like
+// point, set each frame),
+// the LOCK label found by its fillText; the 3D view hidden over a pale sky (#e4ecf2) so what is behind is known; two
+// shots of the label's box, the HUD canvas shown and hidden. The pixels that change are the label's: the darkest its rim
+// (3:1 off the sky at least) and the lamp-green core 3:1 off that rim, and plenty of them dark. With the rim taken away
+// (HUDC.rim drawn as a bare fillText) the same check must fail: it bites.
+async function labelRim(page, tag) {
+  if (!PHASES.includes('B')) return;
+  const set = (bare) => page.evaluate((bare) => {
+    const v = Flight.active, sp = Math.hypot(v.vx, v.vy, v.vz) || 1, T = { x: v.x + (v.vx / sp) * 1500, y: v.y + (v.vy / sp) * 1500, z: v.z + (v.vz / sp) * 1500, vx: v.vx, vy: v.vy, vz: v.vz, parts: [1], dead: false };
+    if (!Combat.__dh) Combat.__dh = Combat.drawHUD;
+    if (!HUDC.__rim) HUDC.__rim = HUDC.rim;
+    HUDC.rim = bare ? function (ctx, t, x, y) { ctx.fillText(t, x, y); } : HUDC.__rim;
+    window.__lbl = null;
+    const P = CanvasRenderingContext2D.prototype;
+    if (!P.__ft) { P.__ft = P.fillText; P.fillText = function (t, x, y, ...a) { if (/^LOCK /.test(String(t)) && this.canvas.id === 'view') { const m = this.getTransform(), w = this.measureText(t).width, d = devicePixelRatio; window.__lbl = { x: (m.a * x + m.e) / d, y: (m.d * y + m.f) / d, w: (m.a * w) / d }; } return P.__ft.call(this, t, x, y, ...a); }; }
+    Combat.drawHUD = function (...a) { Combat.S.cand = T; Combat.S.lock = T; Combat.S.lockT = 1; return Combat.__dh.apply(this, a); };
+    document.querySelector('#view3d').style.visibility = 'hidden'; document.body.style.background = '#e4ecf2'; document.querySelector('#toasts').style.visibility = 'hidden'; // (nor a toast over it)
+  }, bare);
+  const measure = async (bare) => {
+    await set(bare);
+    await frames(page, 4); await page.waitForTimeout(250);
+    const L = await page.evaluate(() => window.__lbl);
+    if (!L) return null;
+    const clip = { x: Math.max(0, Math.round(L.x - L.w / 2 - 6)), y: Math.max(0, Math.round(L.y - 16)), width: Math.round(L.w + 12), height: 24 };
+    const A = await page.screenshot({ clip });
+    await page.evaluate(() => { document.querySelector('#view').style.visibility = 'hidden'; });
+    await frames(page, 1);
+    const B = await page.screenshot({ clip });
+    await page.evaluate(() => { document.querySelector('#view').style.visibility = ''; });
+    if (SHOTS) fs.writeFileSync(path.join(SHOTS, `label-rim-${tag.replace(/ /g, '-')}${bare ? '-norim' : ''}.png`), A);
+    if (!lab) { lab = await b.newPage(); await lab.setContent('<canvas></canvas>'); }
+    return lab.evaluate(async ({ imgs, core }) => {
+      const px = [];
+      for (const s of imgs) { const im = new Image(); im.src = 'data:image/png;base64,' + s; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); px.push({ w: im.width, h: im.height, d: g.getImageData(0, 0, im.width, im.height).data }); }
+      const lum = (d, i) => { const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(d[i]) + 0.7152 * f(d[i + 1]) + 0.0722 * f(d[i + 2]); };
+      const ratio = (p, q) => (Math.max(p, q) + 0.05) / (Math.min(p, q) + 0.05);
+      const [a, b2] = px, bg = [];
+      let lo = 2, hi = -1, n = 0, dark = 0;
+      for (let i = 0; i < a.d.length; i += 4) {
+        const sky = lum(b2.d, i); bg.push(sky);
+        if (Math.abs(a.d[i] - b2.d[i]) + Math.abs(a.d[i + 1] - b2.d[i + 1]) + Math.abs(a.d[i + 2] - b2.d[i + 2]) <= 60) continue;
+        n++; const L = lum(a.d, i); lo = Math.min(lo, L);
+        if (ratio(L, sky) >= 3) dark++;
+        if (Math.abs(a.d[i] - core[0]) + Math.abs(a.d[i + 1] - core[1]) + Math.abs(a.d[i + 2] - core[2]) <= 60) hi = Math.max(hi, L);
+      }
+      bg.sort((p, q) => p - q);
+      const B = bg[bg.length >> 1];
+      return { n, dark, sky: +B.toFixed(3), rim: +lo.toFixed(3), core: +hi.toFixed(3), rimOff: +ratio(lo, B).toFixed(2), coreOffRim: hi < 0 ? 0 : +ratio(hi, lo).toFixed(2) };
+    }, { imgs: [A, B].map((x) => x.toString('base64')), core: await page.evaluate(() => hexToRgb(HUDC.lock)) });
+  };
+  await page.waitForFunction(() => Flight.time > 4.5, null, { timeout: 240000 });
+  await page.evaluate(() => { Render3D.skipDraw = false; });
+  try {
+    const r = await measure(false), r0 = await measure(true);
+    const pass = (q) => !!q && q.n >= 20 && q.rimOff >= 3 && q.coreOffRim >= 3 && q.dark >= q.n * 0.25;
+    ok(`${tag}: a LOCK label over a pale sky stands on its dark rim (the rim ${r && r.rimOff}:1 off the sky, the green ${r && r.coreOffRim}:1 off the rim, ${r && r.dark} of ${r && r.n} pixels dark)`, pass(r), r);
+    ok(`${tag}: (the rim check bites: the label drawn without its rim fails it)`, !pass(r0), r0);
+  } finally {
+    await page.evaluate(() => {
+      Combat.drawHUD = Combat.__dh; delete Combat.__dh; HUDC.rim = HUDC.__rim; delete HUDC.__rim;
+      const P = CanvasRenderingContext2D.prototype; P.fillText = P.__ft; delete P.__ft;
+      Combat.S.cand = null; Combat.S.lock = false; Combat.S.lockT = 0;
+      document.querySelector('#view3d').style.visibility = ''; document.body.style.background = ''; document.querySelector('#toasts').style.visibility = '';
+    });
+    await frames(page, 2);
+  }
+}
+// Phase D: the maps in the Field palette (map.js's solar system, globe.js's globe), consistent with the menus and the HUD:
+// the overlay canvas read back with the Moon targeted (the target's ring, its orbit and the closest approach) and the
+// rocket's path drawn: no more than a few dozen pixels within ΔE 10 of the maps' old inks (the magenta target, the navy
+// backdrop and outlines, the cyan, amber, purple and mint paths, the red impact), and some in the new ones (paper and the
+// signal yellow, lamp green or pale blue). The stars and the bodies' own colours are the sky's, not the map's palette.
+const OLD_MAP = [['magenta', [232, 120, 255]], ['navy', [4, 6, 12]], ['cyan', [98, 208, 255]], ['amber', [255, 181, 71]], ['purple', [180, 140, 255]], ['mint', [125, 255, 176]], ['red', [255, 93, 93]]];
+async function mapCheck(page, tag, globe) {
+  if (!PHASES.includes('B')) return;
+  await frames(page, 4); await page.waitForTimeout(400);
+  if (SHOTS) await shot(page, `${globe ? 'map-globe' : 'map-system'}-${tag.split(' ')[0]}`);
+  const r = await page.evaluate(({ OLD_MAP }) => {
+    const lab = ([r, g, b]) => {
+      const f = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }, R = f(r), G = f(g), B = f(b);
+      const X = (R * 0.4124 + G * 0.3576 + B * 0.1805) / 0.95047, Y = R * 0.2126 + G * 0.7152 + B * 0.0722, Z = (R * 0.0193 + G * 0.1192 + B * 0.9505) / 1.08883;
+      const h = (t) => (t > 216 / 24389 ? Math.cbrt(t) : ((24389 / 27) * t + 16) / 116);
+      return [116 * h(Y) - 16, 500 * (h(X) - h(Y)), 200 * (h(Y) - h(Z))];
+    };
+    const OL = OLD_MAP.map(([n, c]) => [n, lab(c)]), NEW = [HUDC.text, HUDC.warn, HUDC.lock, HUDC.friend].map((c) => lab(hexToRgb(c)));
+    const c = document.querySelector('#view'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, old = {};
+    // (the system map's bodies: their discs and halos are their own colours, left out)
+    const discs = [];
+    if (!GlobeView.active) {
+      const dpr = c.width / innerWidth, S = MapView.scale * dpr, ce = MapView.center(Flight);
+      for (const b of BODIES) { const p = bodyPos(b, Flight.time); discs.push([c.width / 2 + (p.x - ce.x) * S, c.height / 2 - (p.y - ce.y) * S, Math.max(b.radius * S, 5 * dpr) * 1.2 + 8 * dpr]); }
+    }
+    let drawn = 0, now = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 200) continue;
+      const x = (i >> 2) % c.width, y = ((i >> 2) / c.width) | 0;
+      if (discs.some(([X, Y, R]) => (x - X) ** 2 + (y - Y) ** 2 < R * R)) continue;
+      drawn++;
+      const L = lab([d[i], d[i + 1], d[i + 2]]);
+      for (const [n, o] of OL) if (Math.hypot(L[0] - o[0], L[1] - o[1], L[2] - o[2]) < 10 && (n !== 'navy' || L[2] < -3)) { old[n] = (old[n] || 0) + 1; break; }
+      if (NEW.some((o) => Math.hypot(L[0] - o[0], L[1] - o[1], L[2] - o[2]) < 8)) now++;
+    }
+    return { drawn, old, now, target: Flight.target && Flight.target.name, globe: GlobeView.active };
+  }, { OLD_MAP });
+  const n = Object.values(r.old).reduce((a, v) => a + v, 0);
+  ok(`${tag}: the ${globe ? 'globe' : 'solar system map'} drawn in the Field palette (${n} of ${r.drawn} drawn pixels in its old inks, ${r.now} in the new)`, r.globe === !!globe && n <= 40 && r.now >= 12, r);
+}
+const mapOpen = (p, globe) => p.evaluate((globe) => { const moon = BODIES.find((b) => b.name === 'Moon'); if (moon && Flight.target !== moon) Flight.setTarget(moon); if (!Flight.mapMode) Flight.toggleMap(); Flight.setMapView(globe ? 'globe' : 'system'); if (!globe) { MapView.focus = null; MapView.scale = (Math.min(innerWidth, innerHeight) * 0.42) / moon.orbitRadius; } }, globe); // (the Moon's orbit on the screen, the Earth a dot: the bodies' own colours out of the count)
+const mapShut = (p) => p.evaluate(() => { if (Flight.mapMode) Flight.toggleMap(); Flight.setTarget(null); });
 // a lock on the weapon chip: the HUD's own update held, the chip shot plain and locked; along its edge (a 3 px band inside its
 // box) most pixels must change clearly (a ring you see, not a dimmed line), and the name's colour too
 async function lockCheck(page) {
@@ -468,11 +583,16 @@ const STATES = [
   ['plane-aim', async (p) => { await p.evaluate(() => Flight.setSas('aim')); await simWait(p, 1); }, 'plane-hold'],
   // (a missile locked: the chip says so, its edge a ring that differs from the plain chip's: checked in the state's own step)
   ['weapon-lock', async (p) => { await lockCheck(p); }, 'plane-hold', { noRects: true, after: (p) => p.evaluate(() => { Flight.updateHUD = Flight.__hs; delete Flight.__hs; $('#btn-weapon').classList.remove('lock'); }) }],
+  // (Phase D: a LOCK label over a pale sky on its dark rim, checked in the state's own step)
+  ['label-rim', async (p) => { await labelRim(p, `${p.viewportSize().width}x${p.viewportSize().height} label-rim`); }, 'plane-hold', { noRects: true }],
   ['mp', async (p) => { await mpStub(p); }, 'plane-aim', { extra: ROOM, after: mpUnstub }],
   ['heli', async (p) => { await start(p, 'dragonfly'); await p.evaluate(() => { Flight.active.throttle = 0.9; }); await simWait(p, 3); }],
   ['drone', async (p) => { await start(p, 'bumble'); await p.evaluate(() => { Flight.droneLift = 1; }); await simWait(p, 2.6); await p.evaluate(() => { Flight.droneLift = 0; }); await simWait(p, 0.4); }],
   ['rocket-pad', async (p) => { await start(p, 'ares'); }],
   ['rocket-flight', async (p) => { await p.evaluate(() => { Flight.active.throttle = 1; Flight.stage(); }); await simWait(p, 3); }, 'rocket-pad'],
+  // (Phase D: the map and the globe in the Field palette, the Moon targeted; checked once drawn, after capture; not measured)
+  ['map-system', async (p) => { await mapOpen(p, false); }, 'rocket-flight', { noRects: true, after: async (p) => { await mapCheck(p, `${p.viewportSize().width}x${p.viewportSize().height} map-system`, false); await mapShut(p); } }],
+  ['map-globe', async (p) => { await mapOpen(p, true); }, 'rocket-flight', { noRects: true, after: async (p) => { await mapCheck(p, `${p.viewportSize().width}x${p.viewportSize().height} map-globe`, true); await mapShut(p); } }],
   // (a room's bar in the hangar: outside #build-ui, it had no skin there at all)
   ['mp-hangar', async (p) => { await p.evaluate(() => { try { Flight.setPaused(false); } catch (e) {} App.toBuild(); Builder.loadTemplate('tk72'); }); await mpStub(p, true); await frames(p, 3); }, null, { extra: ROOM, after: mpUnstub }],
 ];

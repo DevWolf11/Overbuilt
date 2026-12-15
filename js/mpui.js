@@ -784,7 +784,7 @@ const MPUI = {
     if (!MP.zoned) this.drawRadar(ctx, W, H, F, me); // (a ground battle has its own minimap: ghud.js; [WP11] a naval one too)
     if (F.destroyed && F.spectate) {
       ctx.font = MPTAG_F[2]; ctx.fillStyle = HUDC.text;
-      ctx.fillText(`Watching ${MP.nameOf(MP.pidOf(F.spectate))} · ${this.switchWord()} to switch`, W / 2, H - 40); // (their craft, or its hulk falling: foreign)
+      HUDC.rim(ctx, `Watching ${MP.nameOf(MP.pidOf(F.spectate))} · ${this.switchWord()} to switch`, W / 2, H - 40); // (their craft, or its hulk falling: foreign)
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   },
@@ -1031,7 +1031,7 @@ function mpSet(e, k, v) { if (e[k] !== v) e[k] = v; }
 // a tag's text centred at x (its baseline y), slid sideways to stay on a W px wide screen: a player's name at the edge isn't cut off
 // the room's tags' faces: the Field HUD's Barlow Condensed at the old sizes
 const MPTAG_F = [HUDC.font.cond(11, 600), HUDC.font.cond(10, 600), HUDC.font.cond(13, 600)];
-function mpTag(ctx, t, x, y, W) { const w = ctx.measureText(t).width / 2 + 2; ctx.fillText(t, w * 2 < W ? clamp(x, w, W - w) : x, y); }
+function mpTag(ctx, t, x, y, W) { const w = ctx.measureText(t).width / 2 + 2; HUDC.rim(ctx, t, w * 2 < W ? clamp(x, w, W - w) : x, y); } // (over the view: on a dark rim)
 // a bar filled to |f| (0..1), ours (f >= 0) or theirs
 function mpBar(e, f) {
   const t = `scaleX(${Math.min(1, Math.abs(f)).toFixed(2)})`, c = f >= 0 ? 'us' : 'them';
