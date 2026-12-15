@@ -3050,23 +3050,54 @@ body.ground.g-stages :where(#flight-ui) .stage-box { background: none; }
 :where(#flight-ui) .stage-btn:focus-visible { outline: 2px solid var(--on-light); outline-offset: -6px; }
 :where(#flight-ui) .stage-btn:disabled { background: var(--hud-plate); color: var(--paper-2); box-shadow: var(--edge), var(--hud-rim); }
 body.ground.g-stages :where(#flight-ui) .stage-btn { --cut: 6px; font-family: var(--hud-cond); font-weight: 700; font-size: 16px; }
-/* (compact, after the owner's "too big, uses too much space for useless things": one head line, the stage's number on the
-   left and the fuel on the right, then the fuel's bar, what STAGE does next in two lines at most, and a lower plate (48 px
-   on a desktop, 44 on a phone upright, 40 on a short screen: still a thumb's target). With nothing left to stage (.done:
-   most planes, helicopters and cars) it is the head line and the bar alone, about 40 px tall where it was 150: the button
-   goes, and the layout editor still shows it, so the box is placed at its full size. The ground's Stage pill is as it was.
-   The fuel and stage rows are flattened into the grid (display: contents), so no markup moved) */
+/* (compact, after the owner's "too big, uses too much space for useless things" and "staging is mostly only for rockets".
+   A rocket's box: one head line, the stage's number on the left and its fuel on the right, the fuel's bar, what STAGE does
+   next on one line, and a 44 px plate (a thumb's target on any screen); on the pad (no engine lit) no fuel line or bar,
+   with nothing left to stage (.done) the fuel line alone, and with nothing burning either no box (.none). Any other
+   craft's box (.veh) is one 44 px plate and nothing round it: the word of what it does, START ENGINE (the yellow plate,
+   with its hazard band: something to start or drop), or the engine's switch (.eng: an ink plate, a lamp-green tick lit
+   while it runs, ENGINE OFF; .off: the tick dark, ENGINE ON), its fuel at its right and in a thin bar along its foot.
+   No box at all with nothing to stage or switch (a buggy). The layout editor shows the box whatever it is (.none is
+   only out of the editor), so a saved layout places it; it keeps its corner (bottom right), so a moved box lands where
+   it was. The fuel and stage rows are flattened into the grid (display: contents), so no markup moved) */
 body:not(.ground) :where(#flight-ui) .stage-box { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 5px 8px; padding: 8px; }
 body:not(.ground) :where(#flight-ui) :is(.stage-box .fuel, .stage-box .stage-info) { display: contents; }
 body:not(.ground) :where(#flight-ui) .stage-num { grid-area: 1 / 1; white-space: nowrap; }
 body:not(.ground) :where(#flight-ui) .fuel-label { grid-area: 1 / 2; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body:not(.ground) :where(#flight-ui) .fuel-bar { grid-area: 2 / 1 / 3 / -1; align-self: center; height: 5px; }
-body:not(.ground) :where(#flight-ui) .stage-next { grid-area: 3 / 1 / 4 / -1; text-align: left; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+body:not(.ground) :where(#flight-ui) .stage-next { grid-area: 3 / 1 / 4 / -1; text-align: left; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body:not(.ground) :where(#flight-ui) .stage-next:empty { display: none; }
-body:not(.ground) :where(#flight-ui) .stage-btn { grid-area: 4 / 1 / 5 / -1; height: 48px; margin-top: 1px; }
-@media (max-width: 760px) { body:not(.ground) :where(#flight-ui) .stage-btn { height: 44px; } }
-@media (max-height: 500px) { body:not(.ground) :where(#flight-ui) .stage-btn { height: 40px; } }
+body:not(.ground) :where(#flight-ui) .stage-btn { grid-area: 4 / 1 / 5 / -1; height: 44px; margin-top: 1px; }
+body:not(.ground) :where(#flight-ui) .stage-box.nofuel :is(.fuel-bar, .fuel-label) { display: none; }
 body:not(.ground):not(.ctl-edit) :where(#flight-ui) .stage-box.done .stage-btn { display: none; }
+body:not(.ctl-edit) #flight-ui .stage-box.none { display: none; }
+/* (any other craft's: the plate is the box) */
+body:not(.ground) :where(#flight-ui) .stage-box.veh { display: block; width: 200px; padding: 0; background: none; border: 0; }
+@media (max-width: 760px), (max-height: 500px) { body:not(.ground) :where(#flight-ui) .stage-box.veh { width: 168px; } }
+body:not(.ground) :where(#flight-ui) .stage-box.veh :is(.stage-num, .stage-next) { display: none; }
+body:not(.ground) :where(#flight-ui) .stage-box.veh .stage-btn { display: block; position: relative; margin: 0; padding: 0 12px; text-align: left; white-space: nowrap; overflow: hidden;
+  font-family: var(--hud-cond); font-weight: 700; font-size: 17px; letter-spacing: 0.06em; }
+body:not(.ground) :where(#flight-ui) .stage-box.veh:not(.nofuel) .stage-btn { padding-right: 62px; }
+body:not(.ground) :where(#flight-ui) .stage-box.veh :is(.fuel-label, .fuel-bar) { position: absolute; z-index: 1; pointer-events: none; }
+body:not(.ground) :where(#flight-ui) .stage-box.veh .fuel-label { right: 12px; top: 0; line-height: 44px; font-size: 11px; color: var(--on-light); }
+body:not(.ground) :where(#flight-ui) .stage-box.veh .fuel-bar { left: 12px; right: 12px; bottom: 7px; height: 3px; }
+body:not(.ground) :where(#flight-ui) .stage-box.veh:not(.eng) .fuel-bar { background: rgba(20, 22, 15, 0.25); box-shadow: none; }
+body:not(.ground) :where(#flight-ui) .stage-box.veh:not(.eng) .stage-btn { background: var(--hazard) left bottom / 100% 4px no-repeat, var(--yellow); }
+body:not(.ground) :where(#flight-ui) .stage-box.veh:not(.eng):not(.nofuel) .stage-btn { background: var(--yellow); } /* (the fuel's bar takes the band's place) */
+body:not(.ground) :where(#flight-ui) .stage-box.veh:not(.eng) .fuel-fill { background: var(--on-light); }
+/* (the engine's switch: the quieter plate; the tick lit while it runs; off, the tick an empty square and the word warm) */
+:where(#flight-ui) .stage-box.eng .stage-btn { background: var(--hud-plate); color: var(--paper); box-shadow: var(--edge), var(--hud-rim); }
+:where(#flight-ui) .stage-box.eng .stage-btn:active { background: var(--ink-4); }
+:where(#flight-ui) .stage-box.eng .stage-btn:focus-visible { outline-color: var(--paper); }
+body:not(.ground) :where(#flight-ui) .stage-box.eng .stage-btn { padding-left: 30px; }
+:where(#flight-ui) .stage-box.eng .stage-btn::before { content: ''; position: absolute; left: 12px; top: 50%; width: 9px; height: 9px; margin-top: -5px;
+  background: var(--hud-lock); box-shadow: 0 0 6px rgba(152, 216, 144, 0.7); }
+:where(#flight-ui) .stage-box.eng.off .stage-btn { color: var(--yellow); }
+:where(#flight-ui) .stage-box.eng.off .stage-btn::before { background: none; box-shadow: inset 0 0 0 2px var(--paper-3); }
+body:not(.ground) :where(#flight-ui) .stage-box.eng .fuel-label { color: var(--paper-2); }
+/* (on the ground the pill says the same word: as wide as its word) */
+body.ground.g-stages :where(#flight-ui) .stage-box.veh .stage-btn { width: auto; min-width: 88px; padding: 0 12px; white-space: nowrap; }
+body.ground.g-stages :where(#flight-ui) .stage-box.eng .stage-btn { padding-left: 28px; }
 
 /* ---- the thumb buttons stay round (thumb targets: the stick and the trigger read better as discs), painted as Field kit:
    an ink disc, a paper rim and a dark seam, a khaki notch at twelve o'clock, Condensed labels; on or armed lamp green,

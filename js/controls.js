@@ -24,7 +24,8 @@ const KEY_ACTIONS = [
   ['thrDown', 'Flight', 'any', 'Throttle down (hold) · drones: descend', ['Control', 'PageDown']],
   ['thrFull', 'Flight', 'any', 'Full throttle · ships: flank speed', ['KeyZ']],
   ['thrCut', 'Flight', 'any', 'Cut the throttle · ships: all stop', ['KeyX']],
-  ['stage', 'Flight', 'any', 'Next stage', ['Space']],
+  ['stage', 'Flight', 'any', 'Next stage · other craft: what the stage box says (start the engine, drop tanks…)', ['Space']],
+  ['engine', 'Flight', 'any', 'Engine off / on (planes, helicopters, cars: once it has been started)', ['Slash']],
   ['brake', 'Flight', 'any', 'Brake (hold)', ['KeyB']],
   ['map', 'Flight', 'any', 'Map', ['KeyM']],
   ['mapView', 'Flight', 'any', 'Map: the globe or the solar system', ['KeyN']],
@@ -125,7 +126,7 @@ const Keys = (() => {
   }
   // Rows added after keys could be rebound (PR #40): a player may have given their default key to another action before
   // the row existed. A new row's default gives way to the player's own key (below). Add every later row here.
-  const LATE = ['radarNext', 'radarPower', 'drone', 'dView', 'dLevel', 'dAcro', 'dHome', 'dLand', 'dThermal', 'dLock', 'sHold', 'sCiws', 'sDc', 'sView', 'sCap', 'sStrike', 'sRecall'];
+  const LATE = ['radarNext', 'radarPower', 'drone', 'dView', 'dLevel', 'dAcro', 'dHome', 'dLand', 'dThermal', 'dLock', 'sHold', 'sCiws', 'sDc', 'sView', 'sCap', 'sStrike', 'sRecall', 'engine'];
   // the player's own keys from rss.keys: only actions that exist, at most two keys each, real key codes (never Esc)
   function clean(raw) {
     const out = {}, own = raw && typeof raw === 'object' ? raw : null;
@@ -223,7 +224,7 @@ const Controls = (() => {
   // helicopters; 'ground': Armour; 'both')]
   const CTL = {
     joy: ['#joy', 'Stick', 'both'], sas: ['#sas-bar', 'Autopilot', 'air'], air: ['#flight-ui .air-btns', 'Flaps and gear', 'air'], roll: ['#flight-ui .roll-btns', 'Roll buttons', 'air'],
-    brake: ['#btn-brake', 'Brake', 'both'], throttle: ['#flight-ui .throttle-box', 'Throttle', 'both'], stage: ['#flight-ui .stage-box', 'Stage', 'both'],
+    brake: ['#btn-brake', 'Brake', 'both'], throttle: ['#flight-ui .throttle-box', 'Throttle', 'both'], stage: ['#flight-ui .stage-box', 'Stage / Engine', 'both'],
     fire: ['#btn-fire', 'Fire', 'both'], cm: ['#btn-cm', 'Flares, chaff, smoke', 'both'], chip: ['#btn-weapon', 'Weapon chip', 'both'], catapult: ['#btn-catapult', 'Catapult', 'air'],
     sight: ['#btn-sight', 'Sight', 'ground'], mg: ['#btn-mg', 'Machine guns', 'ground'], lock: ['#btn-lock', 'Radar lock', 'ground'], ammo: ['#ammo-stack', 'Shell chips', 'ground'],
     range: ['#btn-range', 'Sight\'s range', 'ground'], gmap: ['#gmap', 'Minimap', 'ground'], hints: ['#key-hints', 'Key hints', 'both'],
@@ -492,7 +493,8 @@ const Controls = (() => {
       const rdr = !!(v && !F.destroyed && typeof Radar !== 'undefined' && Radar.aboard(v)); // (a radar aboard: its keys)
       const cvk = !v ? '' : v.sh && v.sh.cv ? 'cv' : v.carrier && v.kind !== 'drone' ? 'cvp' : ''; // [C2] (a carrier: U flies her aircraft; her plane or helicopter: U back to her)
       const aiw = cvk === 'cv' && (!F.mp || (typeof MP !== 'undefined' && typeof MP.aiAir === 'function' && MP.aiAir())); // [C5] (her air wing's orders: alone, or a room with AI aircraft on)
-      const key = `${mode}|${weap}|${cm}|${cat}|${!!F.mp}|${aiw}|${open}|${Keys.version}|${rdr}|${cvk}${v && v.kind === 'drone' ? '|' + Settings.get('droneStick') : ''}${dk && typeof Drone !== 'undefined' ? '|' + Drone.left(v) + (v.drone && !v.drone.dead ? 'u' : '') : ''}`;
+      const sa = v && v === F.active ? F._sact : null, sw = !v || v.kind === 'rocket' ? '' : !sa ? '-' : sa.act === 'engine' ? (sa.on ? 'E1' : 'E0') : sa.word; // (the stage box's word: a rocket's always Stage)
+      const key = `${mode}|${sw}|${weap}|${cm}|${cat}|${!!F.mp}|${aiw}|${open}|${Keys.version}|${rdr}|${cvk}${v && v.kind === 'drone' ? '|' + Settings.get('droneStick') : ''}${dk && typeof Drone !== 'undefined' ? '|' + Drone.left(v) + (v.drone && !v.drone.dead ? 'u' : '') : ''}`;
       if (key === S.hintKey && !force) return;
       S.hintKey = key;
       const b = q('#key-hints-toggle');
@@ -500,6 +502,7 @@ const Controls = (() => {
       list.hidden = !open;
       if (!open || !v) { list.innerHTML = ''; return; }
       const f = (...ids) => Keys.firsts(...ids), row = (k, t) => `<div><span class="kh-k">${k}</span><span>${t}</span></div>`;
+      const stg = () => (!sa ? [] : [sa.act === 'engine' ? row(f('engine'), sa.on ? 'Engine off' : 'Engine on') : row(f('stage'), sa.word)]); // (what the stage box does: none, nothing)
       const r = [], droneLeft = (o) => (o.drone && !o.drone.dead ? 'Drone (up)' : `Drone ×${typeof Drone !== 'undefined' ? Drone.left(o) : 0}`);
       if (sea) { // (the ships update: the helm, then the guns as a tank's while it aims)
         r.push(row(f('fwd', 'back'), 'Telegraph'), row(f('left', 'right'), 'Rudder'), row(f('thrFull', 'thrCut'), 'Flank, stop'), row(f('sHold'), v.sas === 'manual' ? 'Hold heading' : 'Hand steer'));
@@ -526,7 +529,7 @@ const Controls = (() => {
         r.push(row(f('camera'), 'Look (hold)'), row(f('tacMap'), 'Map'), row(f('brake'), 'Brake'));
         if (dk) r.push(row(f('drone'), droneLeft(v)));
       } else if (F._bodyGround || v.kind === 'car') { // (driving: a car, or Armour with nothing to aim)
-        r.push(row(f('fwd', 'back'), 'Drive'), row(f('left', 'right'), 'Turn'), row(f('brake'), 'Brake'), row(f('stage'), 'Stage'));
+        r.push(row(f('fwd', 'back'), 'Drive'), row(f('left', 'right'), 'Turn'), row(f('brake'), 'Brake'), ...stg());
         if (weap) r.push(row(f('fire'), 'Fire'));
         if (cm) r.push(row(f('cm'), 'Smoke'));
         if (dk) r.push(row(f('drone'), droneLeft(v)));
@@ -544,7 +547,7 @@ const Controls = (() => {
       } else if (v.kind === 'plane') {
         if (F.flyAim) r.push(row('<kbd>Mouse</kbd>', 'Circle (click)'), row(f('fwd', 'back', 'left', 'right'), 'By hand'), row(f('camera'), 'Look (hold)'));
         else r.push(row(f('fwd', 'back'), 'Pitch'), row(f('left', 'right'), 'Roll'));
-        r.push(row(f('rollL', 'rollR'), 'Yaw'), row(f('thrUp', 'thrDown'), 'Throttle'), row(f('stage'), 'Stage'), row(Keys.run(['apHold', 'apLevel', 'apHeading', 'apOff', 'apAim']), 'Autopilot'));
+        r.push(row(f('rollL', 'rollR'), 'Yaw'), row(f('thrUp', 'thrDown'), 'Throttle'), ...stg(), row(Keys.run(['apHold', 'apLevel', 'apHeading', 'apOff', 'apAim']), 'Autopilot'));
         if (mode.endsWith('f')) r.push(row(f('flaps', 'gear'), 'Flaps, gear'));
         if (!F.flyAim) r.push(row(f('brake'), 'Brake'));
         if (weap) r.push(row(`${F.flyAim ? '<kbd>LMB</kbd>' : ''}${f('fire')}`, 'Fire'), row(f('weapon'), 'Weapon'));
@@ -555,7 +558,7 @@ const Controls = (() => {
         r.push(row(f('map'), 'Map'));
       } else { // a rocket or a helicopter
         const heli = v.kind === 'heli';
-        r.push(row(f('fwd', 'back', 'left', 'right'), heli ? 'Tilt' : 'Steer'), row(f('rollL', 'rollR'), heli ? 'Turn' : 'Roll'), row(f('thrUp', 'thrDown'), heli ? 'Collective' : 'Throttle'), row(f('stage'), 'Stage'));
+        r.push(row(f('fwd', 'back', 'left', 'right'), heli ? 'Tilt' : 'Steer'), row(f('rollL', 'rollR'), heli ? 'Turn' : 'Roll'), row(f('thrUp', 'thrDown'), heli ? 'Collective' : 'Throttle'), ...(v.kind === 'rocket' ? [row(f('stage'), 'Stage')] : stg()));
         if (!heli) r.push(row(f('thrFull', 'thrCut'), 'Full, cut'), row(Keys.run(['sasHold', 'sasPro', 'sasRetro', 'sasOut', 'sasIn', 'sasTarget']), 'Autopilot'));
         if (heli) r.push(row(f('brake'), 'Brake'));
         if (weap) r.push(row(f('fire'), 'Fire'), row(f('weapon'), 'Weapon'));

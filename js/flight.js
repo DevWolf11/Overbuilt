@@ -678,6 +678,83 @@ const Flight = {
     this.updateHUD(true);
   },
 
+  // ---- the stage box as each vehicle's own (the owner's "staging is mostly only for rockets"). A rocket keeps STAGE.
+  // Any other craft's box says what its next stage does (START ENGINE, START ROTOR, DROP TANKS, RELEASE, BOOSTERS,
+  // CHUTE: each still Flight.stage(), so starting is the stage it always was), and once nothing is left to stage it is
+  // the engine's switch (engine(): off, and on again), or nothing at all (a buggy: wheels drive, nothing to stage).
+  // The switch's engines: those already lit by a stage (or switched off by it, or lit by hand), not solid (a booster
+  // can't be shut down), not shot dead. Nothing here runs until the box is drawn or the key or the switch is pressed.
+  switchable(v) {
+    const lit = new Set();
+    for (let i = 0; i < v.stageIdx && i < v.stages.length; i++) for (const id of v.stages[i]) lit.add(id);
+    return v.parts.filter((p) => p.def.thrust && !p.def.solid && (p.active || lit.has(p.id) || (v._engOff && v._engOff.has(p.id))) && !this.partOut(p));
+  },
+  // what the box offers: { act: 'stage'|'engine', word, start, on } or null (no box)
+  stageAct(v) {
+    if (!v || v.kind === 'drone') return null;
+    const next = v.stages[v.stageIdx];
+    if (v.kind === 'rocket') return next ? { act: 'stage', word: 'Stage' } : null;
+    const parts = next ? next.map((id) => v.byId.get(id)).filter(Boolean) : [];
+    // (a stage whose parts are all engines already lit by hand: as good as done, the switch comes)
+    if (parts.length && !parts.every((p) => p.def.thrust && p.active)) {
+      const c = this._sword;
+      if (c && c.v === v && c.i === v.stageIdx && c.n === v.parts.length) return c.a;
+      const a = { act: 'stage', word: this.stageWord(v, parts) };
+      a.start = /^Start/.test(a.word);
+      this._sword = { v, i: v.stageIdx, n: v.parts.length, a };
+      return a;
+    }
+    const eng = this.switchable(v);
+    return eng.length ? { act: 'engine', word: eng.some((p) => p.active) ? 'Engine off' : 'Engine on', on: eng.some((p) => p.active) } : null;
+  },
+  // the word for a stage of a craft that isn't a rocket, from its parts
+  stageWord(v, parts) {
+    const seps = parts.filter((p) => p.def.separator), thr = parts.filter((p) => p.def.thrust);
+    if (seps.length) { // what goes: tanks alone are dropped, anything else released
+      const ctrl = v.control || v.parts[0], adj = new Map([...v.adj].map(([k, s]) => [k, new Set(s)]));
+      for (const s of seps) if (ctrl && adj.has(s.id)) cutSeparator(s.id, adj, ctrl.id);
+      const keep = ctrl ? componentOf(ctrl.id, adj) : new Set(), gone = v.parts.filter((p) => !keep.has(p.id) && !p.def.separator);
+      return gone.length && gone.some((p) => p.def.fuel) && !gone.some((p) => p.def.thrust || p.def.control || p.def.wing || p.def.weapon) ? 'Drop tanks' : 'Release';
+    }
+    if (thr.length) {
+      const n = thr.reduce((s, p) => s + (p.def.twinZ || /\btwin\b|engines\b|turbofans\b/i.test(p.def.name) ? 2 : 1), 0);
+      if (thr.every((p) => p.def.solid)) return n > 1 ? 'Boosters' : 'Booster';
+      if (this.switchable(v).length) return 'Ignite'; // (more engines once the first are running)
+      if (thr.some((p) => p.def.air && p.def.air.kind === 'rotor')) return 'Start rotor';
+      return n > 1 ? 'Start engines' : 'Start engine';
+    }
+    if (parts.some((p) => p.def.chute)) return 'Chute';
+    return 'Stage';
+  },
+  // ENGINE OFF and ON (the engine key, or the box once nothing is left to stage): off shuts every running engine that
+  // can be shut (no thrust, no plume, no engine note; the throttle stays where it is), on relights those it shut, and the
+  // ones a stage lit, that are whole and have fuel. Saved as every engine's on or off always was (p.active).
+  engine() {
+    if (this.destroyed) return;
+    const v = this.active;
+    if (!v || v.down || this.inert(v) || v.kind === 'drone') return;
+    const eng = this.switchable(v);
+    if (!eng.length) { this.toast(v.stageIdx < v.stages.length ? `Nothing to switch yet: ${Keys.k('stage')} starts it` : 'No engine to switch'); return; }
+    if (this.warpIdx > PHYS_WARP_MAX) this.setWarp(0);
+    if (eng.some((p) => p.active)) {
+      const off = v._engOff || (v._engOff = new Set());
+      for (const p of eng) if (p.active) { p.active = false; off.add(p.id); }
+      this.toast(eng.some((p) => p.def.air && p.def.air.kind === 'rotor') ? 'Engine off: the rotor winds down' : 'Engine off');
+      Sound.click(); haptic(10);
+    } else {
+      let lit = 0;
+      for (const p of eng) { if (v.hasFuelFor(p)) { p.active = true; lit++; } }
+      if (lit) { this.toast('Engine on'); Sound.ignite(); haptic(15); } else this.toast('No fuel to relight', 'warn');
+    }
+    this.updateDvEstimate();
+    this.updateHUD(true);
+  },
+  // the box's button: STAGE (and the words that stage), or the engine's switch
+  stageBtn() {
+    const a = this.stageAct(this.active);
+    if (a && a.act === 'engine') this.engine(); else this.stage();
+  },
+
   fireSeparator(v, sep) {
     if (sep.fired) return;
     sep.fired = true;
@@ -1072,7 +1149,8 @@ const Flight = {
       <div>${f('rollL', 'rollR')}<span>Rockets roll; planes and helicopters yaw</span></div>
       <div>${f('thrUp', 'thrDown')}<span>Throttle up / down</span></div>
       <div>${f('thrFull', 'thrCut')}<span>Full throttle / cut</span></div>
-      <div>${K('stage')}<span>Activate next stage</span></div>
+      <div>${K('stage')}<span>Rockets: next stage. Other craft: what the stage box says (start the engine or rotor, drop tanks, release, boosters, chute)</span></div>
+      <div>${K('engine')}<span>Engine off / on (planes, helicopters, cars with engines: the throttle stays where it is)</span></div>
       <div>${Keys.run(['sasHold', 'sasPro', 'sasRetro', 'sasOut', 'sasIn', 'sasTarget'])}<span>Autopilot: hold, prograde, retrograde, radial out/in, target</span></div>
       <div>${Keys.run(['apHold', 'apLevel', 'apHeading', 'apOff', 'apAim'])}<span>Plane autopilot: hold attitude, level (holds altitude), heading, off (you fly it: the stick asks for g, it stays trimmed), aim</span></div>
       <div><span class="tap">Mouse</span><span>Planes in Aim (${Keys.k('apAim')}): move the circle, the plane flies its nose there (click the view to capture the mouse, <kbd>Esc</kbd> lets it go; on touch the stick moves it, a drag on the view looks round, a double tap puts it on the nose); the keys still fly it, within the autopilot's limits, the circle following · hold ${K('camera')} to look round, tap it to put the circle on the nose · left click fires</span></div>
@@ -1097,7 +1175,8 @@ const Flight = {
       <div>${P('fwd', 'back')}<span>Drive forward / reverse</span></div>
       <div>${P('left', 'right')}<span>Turn (tracks turn on the spot; reversing turns like a car's tail)</span></div>
       <div>${K('brake')}<span>Hold to brake</span></div>
-      <div>${K('stage')}<span>Activate next stage (a booster)</span></div>
+      <div>${K('stage')}<span>What the stage box says (a booster, start the engines)</span></div>
+      <div>${K('engine')}<span>Engine off / on (jets or rockets aboard)</span></div>
       <div>${K('cm')}<span>Smoke (and flares or chaff)</span></div>
       ${this.bayLine()}
       <div>${K('map')}<span>Map view (${K('mapView')}: the globe or the solar system)</span></div>
@@ -1119,6 +1198,7 @@ const Flight = {
       <div>${P('fwd', 'back')}<span>Drive forward / reverse</span></div>
       <div>${P('left', 'right')}<span>Turn (tracks turn on the spot; reversing turns like a car's tail)</span></div>
       <div>${K('brake')}<span>Hold to brake</span></div>
+      <div>${K('stage')}${K('engine')}<span>What the stage box says (a booster, start the engines) / engine off or on (jets or rockets aboard)</span></div>
       <div><span class="tap">Mouse</span><span>Aim (click the view to capture the mouse; without it, drag)</span></div>
       <div>${f('aimL', 'aimR')}<span>Turn the aim left / right</span></div>
       <div><span class="tap">Left click</span>${K('fire')}<span>Fire the selected weapon (hold for automatic guns; a tap of rocket artillery ripples what its rails hold, another tap stops it)</span></div>
@@ -1362,7 +1442,7 @@ const Flight = {
     const sea = ok && isSea(v.kind), gr = ok && ((isGround(v.kind) && (v.gear.length > 0 || v.gv)) || sea);
     if (sea !== !!this._bodyShip) this.syncShipBody(sea);
     if (gr !== !!this._bodyGround) { this._bodyGround = gr; document.body.classList.toggle('ground', gr); Controls.relayout(); } // (the custom layout's other HUD)
-    const th = gr && (this.thrusty(v) || (sea && !!v.sh)), sg = gr && v.stageIdx < v.stages.length; // (a throttle with thrust parts aboard, or a ship's telegraph; a Stage pill while stages remain)
+    const th = gr && (this.thrusty(v) || (sea && !!v.sh)), sg = gr && (v.stageIdx < v.stages.length || (this.thrusty(v) && !!this.stageAct(v))); // (a throttle with thrust parts aboard, or a ship's telegraph; a Stage pill while stages remain, or the engine's switch)
     if (th !== !!this._gth) { this._gth = th; document.body.classList.toggle('g-thrust', th); }
     if (sg !== !!this._gst) { this._gst = sg; document.body.classList.toggle('g-stages', sg); }
     const aimed = gr || (ok && isGround(v.kind)) ? v.aimed.length > 0 : false, has3d = aimed && App.use3D();
@@ -2082,6 +2162,7 @@ const Flight = {
       if (kind === 'drone' && this.droneKey(e)) return; // (a drone's Home, Land, view and thermal)
       if (e.code === 'Escape') this.openMenu(); // (Esc always: not a binding)
       else if (K('stage')) this.stage();
+      else if (K('engine')) this.engine(); // (engine off and on: any craft but a drone with engines a stage has lit)
       else if (K('map')) this.toggleMap();
       else if (K('mapView')) { if (this.mapMode) this.setMapView(GlobeView.active ? 'system' : 'globe'); }
       else if (K('warpDown')) this.setWarp(this.warpIdx - 1);
@@ -2280,7 +2361,7 @@ const Flight = {
     for (const ev of ['pointercancel', 'lostpointercapture']) rdr.addEventListener(ev, rdrOff);
     rdr.addEventListener('contextmenu', (e) => e.preventDefault());
     $('#btn-catapult').addEventListener('click', () => this.launchCatapult());
-    $('#btn-stage').addEventListener('click', () => this.stage());
+    $('#btn-stage').addEventListener('click', () => this.stageBtn());
     $('#btn-flaps').addEventListener('click', () => this.cycleFlaps());
     $('#btn-gear').addEventListener('click', () => this.toggleGear());
     $('#btn-map').addEventListener('click', () => { if (this.groundAim && !this.mapMode) GHUD.tactical(!GHUD.tacOpen); else this.toggleMap(); }); // (a ground vehicle's MAP is the tactical map, as M is; the globe is a button on it)
@@ -2549,13 +2630,15 @@ const Flight = {
       return T ? 'The stick drives: up goes, sideways turns (on the spot when stopped).' : `${ws} drive, ${ad} turn: tracks turn on the spot. Hold ${k('brake')} to brake.`;
     }
     const sp = v.speed(), ga = this.groundAlt(v), started = v.parts.some((p) => p.def.thrust && p.active);
+    // (the stage box's word: START ENGINE, START ROTOR...; ENGINE ON once switched off)
+    const act = started ? null : this.stageAct(v), go = act && act.act === 'stage' ? `Tap ${act.word.toUpperCase()} (${k('stage')})` : act && act.act === 'engine' ? `Engine off: tap ENGINE ON (${k('engine')})` : '';
     if (this.canRecover() && this.stats.maxSpeed > 8) return 'Safely stopped. Tap Recover to finish, or carry on.';
     if (v.kind === 'plane' && this.catapult && this.catapult.state === 'hold') {
-      if (!started) return `On the catapult: tap STAGE (${k('stage')}) to start the engine.`;
+      if (!started) return `On the catapult: ${go ? go.replace(/^Tap/, 'tap') : `tap START ENGINE (${k('stage')})`}.`;
       return v.throttle < 0.9 ? `Full throttle (${k('thrFull')}), then hit LAUNCH (${k('catapult')}).` : `Catapult ready: hit LAUNCH (${k('catapult')}).`;
     }
     if (v.kind === 'plane') {
-      if (!started && v.parts.some((p) => p.def.thrust)) return `Tap STAGE (${k('stage')}) to start the engine.`;
+      if (!started && v.parts.some((p) => p.def.thrust)) return go ? `${go}.` : '';
       if (v.wheelsDown && v.throttle < 0.9 && sp < 20 && !this.flags.takeoff) return `Full throttle (${k('thrFull')}) and roll down the runway.`;
       if (v.wheelsDown && !this.flags.takeoff) return sp < 50 ? (T ? 'Keep rolling straight (the stick steers the nose wheel)…' : `Keep rolling straight (${ad} steer the nose wheel)…`)
         : this.flyAim ? (T ? 'Push the stick up: the circle rises over the horizon, and the plane takes off.' : `Lift the circle over the horizon (the mouse, or ${k('back')}) to take off.`) : (T ? 'Pull the stick back gently to take off.' : `Pull up gently with ${k('back')} to take off.`);
@@ -2575,7 +2658,7 @@ const Flight = {
       return '';
     }
     if (v.kind === 'heli') {
-      if (!started) return `Tap STAGE (${k('stage')}) to start the rotor.`;
+      if (!started) return go ? `${go}.` : '';
       if (v.landed && v.throttle < 0.6) return T ? 'Raise the throttle until it lifts off.' : `Raise the throttle (${k('thrUp')}) until it lifts off.`;
       if (!v.landed && !this.flags.hover) return T ? 'The stick tilts it to fly that way; let go and it levels out. ⟲ ⟳ turn. Lower the throttle to come down.' : `${k('fwd')}/${k('left')}/${k('back')}/${k('right')} tilt it to fly that way; let go and it levels out. ${k('rollL')}/${k('rollR')} turn. Lower the throttle (${k('thrDown')}) to come down.`;
       return '';
@@ -2757,20 +2840,24 @@ const Flight = {
     set('warp-label', warp >= 1e6 ? `${warp / 1e6}M×` : warp >= 1e4 ? `${warp / 1000}k×` : `${warp}×`);
     $('#warp').classList.toggle('rails', this.warpIdx > PHYS_WARP_MAX);
 
-    const sf = v.stageFuel();
-    const frac = sf.cap ? sf.fuel / sf.cap : 0;
+    // the stage box (each vehicle's own: stageAct). A rocket: STAGE with its number, its stage's fuel and what the next
+    // stage does on one line, and with nothing left to stage the fuel line alone, or no box once nothing burns. Any
+    // other craft: one plate, the word of what it does (START ENGINE, DROP TANKS..., ENGINE OFF or ON) with its fuel at
+    // its foot; no box with nothing to stage or switch (a buggy). The ground's pill says the same word.
+    const sf = v.stageFuel(), act = this.stageAct(v), rk = v.kind === 'rocket';
+    this._sact = act; // (the key hints say the same: Controls.keyHints)
+    const frac = sf.cap ? sf.fuel / sf.cap : 0, box = this._sbox || (this._sbox = $('#flight-ui .stage-box'));
     $('#fuel-fill').style.transform = `scaleX(${frac})`;
     $('#fuel-fill').classList.toggle('low', frac < 0.15);
-    set('fuel-label', sf.cap ? `Fuel ${fmt.mass(sf.fuel)}` : 'Engines off');
-
+    set('fuel-label', sf.cap ? (rk ? `Fuel ${fmt.mass(sf.fuel)}` : fmt.mass(sf.fuel)) : '');
     const next = v.stages[v.stageIdx];
-    // (nothing left to stage: the box comes down to its fuel line, .done, the button gone; the owner found it too big for
-    // what it said. A tap or Space still says why: stage())
-    set('stage-num', v.stageIdx < v.stages.length ? `Stage ${v.stageIdx + 1}/${v.stages.length}` : '');
-    (this._sbox || (this._sbox = $('#flight-ui .stage-box'))).classList.toggle('done', !next);
-    const kk = (id) => Keys.k(id);
-    set('stage-next', next ? describeStage(next, v.byId) : gnd ? (Controls.touch ? 'The stick drives · hold Brake to stop' : `Drive with ${kk('fwd')}/${kk('back')}, turn with ${kk('left')}/${kk('right')} · hold ${kk('brake')} to brake`)
-      : v.wheels.some((p) => p.def.wheel.drive) && (v.kind === 'car' || v.kind === 'rocket') ? `Drive with ${kk('fwd')}/${kk('back')}, steer ${kk('left')}/${kk('right')} · hold ${kk('brake')} to brake` : '');
+    set('stage-num', rk && next ? `Stage ${v.stageIdx + 1}/${v.stages.length}` : '');
+    set('stage-next', rk && next ? describeStage(next, v.byId) : '');
+    set('btn-stage', act ? act.word : 'Stage');
+    const eng = act && act.act === 'engine', want = { veh: !rk, done: !act, nofuel: !sf.cap, eng, off: eng && !act.on, none: !act && (!rk || !sf.cap) };
+    for (const c in want) if (box.classList.contains(c) !== want[c]) box.classList.toggle(c, want[c]); // (classes, not className: the editor's mark rides on it)
+    const eb = $('#btn-stage'), tip = act && act.act === 'engine' ? `${act.on ? 'Engine running: shut it down' : 'Engine off: start it again'} (${Keys.k('engine')})` : `${act ? act.word : 'Stage'} (${Keys.k('stage')})`;
+    if (eb.title !== tip) { eb.title = tip; eb.setAttribute('aria-label', tip); }
     $('#btn-brake').hidden = !v.wheels.length && !v.airbrakes.length && !v.gear.length; // (running gear brakes too)
     const ws = Combat.status(v);
     // a radar aboard: the RDR pill (touch), and the weapon box shows for it even on a craft with nothing to fire
@@ -2796,7 +2883,7 @@ const Flight = {
     $('#btn-gear').hidden = !v.hasRetract || nobody;
     set('btn-gear', v.gearUp ? 'Gear up' : 'Gear down');
     $('#btn-gear').classList.toggle('on', !v.gearUp);
-    $('#btn-stage').disabled = !next || this.destroyed;
+    $('#btn-stage').disabled = !act || this.destroyed;
     $('#btn-recover').hidden = !this.canRecover();
     const h = this.hint();
     $('#hint').hidden = !h;

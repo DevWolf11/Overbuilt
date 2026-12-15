@@ -42,6 +42,7 @@
 //    ("carrier-air"); a missile locked on the weapon chip ("weapon-lock": its edge must change clearly, a ring you see).
 //  - Phase D (the owner's "change those"): a LOCK label over a pale sky on its dark rim (label-rim), and the solar-system
 //    map and the globe in the Field palette (map-system, map-globe; mapCheck), both checked to bite on the old code.
+//  - The stage box as each vehicle's own (stage-acts, at 390×844 and 1280×720): see its block below.
 //  - No console errors.
 // Env: SHOTS=<dir> one PNG per state and size; SIZES=390x844,1280x720 and ONLY=tank,ship (states; also editor, layout,
 // ui150, nofonts) to run a part;
@@ -664,6 +665,85 @@ for (const [what, L, set] of [['layout', LAYOUT, {}], ['ui150', null, { uiSize: 
       await capture(page, tag, tag, `${what}-${name}-${sz}`);
     } catch (e) { ok(`${tag}: reached`, false, e.message.split('\n')[0]); }
   }
+  await ctx.close();
+}
+
+// ---- the stage box as each vehicle's own (the owner's "staging is mostly only for rockets"): a rocket's STAGE; a plane's
+// START ENGINE, which stages exactly as STAGE did, then its ENGINE switch (off: no thrust, no flame, the throttle where it
+// was; on: back), the engine key, a save and restore with the engine off; a helicopter's START ROTOR; a buggy with no box
+// (the editor still shows it); a plane with stages after its engine (the Hopper's rows flown as a plane: RELEASE, CHUTE)
+if (want('stage-acts')) for (const vp of [[390, 844, true], [1280, 720, false]]) {
+  const sz = `${vp[0]}x${vp[1]}`, ctx = await b.newContext({ viewport: { width: vp[0], height: vp[1] }, hasTouch: vp[2], isMobile: vp[2] }), page = await ctx.newPage();
+  watch(page, errs, `stage-acts ${sz} `);
+  await openGame(page, srv.url, { hints: true, targets: 'off' });
+  await loadFonts(page);
+  await page.waitForFunction(() => Terrain.earthMap.state !== 'loading', null, { timeout: 180000 });
+  const box = () => page.evaluate(() => {
+    Flight.updateHUD(true);
+    const e = document.querySelector('#flight-ui .stage-box'), r = e.getBoundingClientRect(), bt = document.querySelector('#btn-stage'), br = bt.getBoundingClientRect(), v = Flight.active;
+    const eng = v.parts.filter((p) => p.def.thrust);
+    return { shown: getComputedStyle(e).display !== 'none' && r.width > 0, w: r.width, h: r.height, bw: br.width, bh: br.height, word: bt.innerText.trim(), cls: e.className, hint: $('#hint-text').textContent,
+      on: eng.map((p) => !!p.active).join(), firing: eng.reduce((s, p) => s + (p.firing || 0), 0), thrust: v.thrust || 0, thr: v.throttle, stageIdx: v.stageIdx,
+      keys: [...document.querySelectorAll('#key-hints-list > div')].map((d) => d.innerText.replace(/\s+/g, ' ')).join(' | ') };
+  });
+  const tap = () => page.evaluate(() => document.querySelector('#btn-stage').click());
+  const tag = (t) => `stage-acts ${sz} ${t}`;
+  try {
+    // a rocket: STAGE as ever
+    await start(page, 'ares');
+    let s = await box();
+    ok(tag('rocket on its pad: STAGE, the rocket box (no .veh), a 44 px plate'), s.shown && s.word === 'STAGE' && !/\bveh\b/.test(s.cls) && Math.abs(s.bh - 44) < 0.6, s);
+    // a plane on the runway: START ENGINE, the plate alone
+    await start(page, 'fs16');
+    s = await box();
+    ok(tag('plane on the runway: START ENGINE on one 44 px plate, the tip says it'), s.shown && s.word === 'START ENGINE' && Math.abs(s.h - 44) < 0.6 && s.bh >= 44 && /START ENGINE/.test(s.hint) && s.on === 'false', s);
+    if (!vp[2]) ok(tag('the key hints say Start engine'), /Space Start engine/.test(s.keys), s.keys);
+    await tap(); s = await box();
+    ok(tag('START ENGINE stages it: the engine lit, stage 1 done, the switch reads ENGINE OFF with its tick'), s.on === 'true' && s.stageIdx === 1 && s.word === 'ENGINE OFF' && /\beng\b/.test(s.cls) && !/\boff\b/.test(s.cls), s);
+    await page.evaluate(() => Flight.setThrottle(1)); await simWait(page, 1); s = await box();
+    await page.evaluate(() => { Render3D.skipDraw = false; }); await frames(page, 4);
+    const lit0 = await page.evaluate(() => { const m = Render3D.meshOf && Render3D.meshOf(Flight.active); Render3D.skipDraw = true; return m && m.lit ? m.lit.length : null; });
+    ok(tag('running at full throttle: thrust and a flame (drawn)'), s.thrust > 1000 && s.firing > 0.3 && lit0 > 0, { ...s, lit0 });
+    await tap(); await simWait(page, 0.3); s = await box();
+    await page.evaluate(() => { Render3D.skipDraw = false; }); await frames(page, 4); // (the flames drawn: VesselMesh.lit, this frame's)
+    const flame = await page.evaluate(() => { const m = Render3D.meshOf && Render3D.meshOf(Flight.active); Render3D.skipDraw = true; return m && m.lit ? m.lit.length : null; });
+    ok(tag('ENGINE OFF: no thrust, no flame, the throttle left at 100%, the switch reads ENGINE ON (.off)'), s.on === 'false' && s.thrust === 0 && s.firing === 0 && s.thr === 1 && s.word === 'ENGINE ON' && /\boff\b/.test(s.cls) && flame === 0, { ...s, flame });
+    ok(tag('the tip says how to relight it'), /ENGINE ON/.test(s.hint), s.hint);
+    await tap(); await simWait(page, 0.5); s = await box();
+    ok(tag('ENGINE ON: back, thrust again'), s.on === 'true' && s.thrust > 1000 && s.word === 'ENGINE OFF', s);
+    // the engine key (/)
+    await page.keyboard.press('Slash'); await simWait(page, 0.2); s = await box();
+    ok(tag('the engine key (/) shuts it down'), s.on === 'false' && s.thrust === 0, s);
+    if (!vp[2]) ok(tag('the key hints say Engine on'), /\/ Engine on/.test(s.keys), s.keys);
+    // saved and restored with the engine off: off, and the switch relights it
+    await page.evaluate(() => { Flight.save(); App.toBuild(); App.resumeFlight(); });
+    await page.waitForFunction(() => Flight.running && Flight.active && Flight.active.parts.length, null, { timeout: 120000 });
+    await simWait(page, 0.3); s = await box();
+    ok(tag('restored with the engine off: still off, ENGINE ON'), s.on === 'false' && s.thrust === 0 && s.word === 'ENGINE ON', s);
+    await page.keyboard.press('Slash'); await simWait(page, 0.3); s = await box();
+    ok(tag('and the key relights it after the restore'), s.on === 'true' && s.word === 'ENGINE OFF', s);
+    await page.evaluate(() => store.set('rss.flight', null));
+    // a helicopter: START ROTOR
+    await start(page, 'dragonfly'); s = await box();
+    ok(tag('helicopter: START ROTOR'), s.shown && s.word === 'START ROTOR' && /START ROTOR/.test(s.hint), s);
+    // a buggy: no box (wheels drive, nothing to stage or switch); the editor still shows it
+    await start(page, 'buggy'); s = await box();
+    ok(tag('buggy: no stage box'), !s.shown && /\bnone\b/.test(s.cls), s);
+    await page.evaluate(() => { Flight.setPaused(true); Controls.edit({}); }); await frames(page, 2);
+    const ed = await page.evaluate(() => { const r = document.querySelector('#flight-ui .stage-box').getBoundingClientRect(); return { w: r.width, h: r.height }; });
+    ok(tag('buggy in the layout editor: the box shown to place'), ed.w > 100 && ed.h >= 44, ed);
+    await page.evaluate(() => { Controls.editDone(); UI.closeModal(); Flight.setPaused(false); });
+    // a plane with stages after its engine: the Hopper's rows flown as a plane (hawk || separator || chute)
+    await page.evaluate(() => { UI.closeModal(); });
+    await page.evaluate(async () => {
+      Render3D.skipDraw = true; App.toBuild(); Builder.loadTemplate('hopper'); store.set('rss.flight', null);
+      const d = Builder.serialize(); d.kind = 'plane'; App.showScene('flight'); Flight.start(d);
+    });
+    await page.waitForFunction(() => Flight.running && Flight.active && Flight.time > 0.6, null, { timeout: 240000 });
+    const words = [];
+    for (let i = 0; i < 4; i++) { s = await box(); words.push(s.word); if (/^ENGINE/.test(s.word)) break; await tap(); await simWait(page, 0.2); }
+    ok(tag('a plane with stages after its engine: START ENGINE, RELEASE, CHUTE, then the switch'), words.slice(0, 2).join() === 'START ENGINE,RELEASE' && words.length >= 3 && (words[2] === 'CHUTE' || /^ENGINE/.test(words[2])), words);
+  } catch (e) { ok(`stage-acts ${sz}: reached`, false, e.message.split('\n')[0]); }
   await ctx.close();
 }
 

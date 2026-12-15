@@ -387,8 +387,8 @@ if (part(4)) {
   const has = (re) => d.hints.some((t) => re.test(t));
   ok('a desktop: no stick, zone, FIRE, CM, roll or Brake buttons; the autopilot, throttle, stage and weapon chip stay; the key hints show',
     d.pc && !d.stick && !d.zone && !d.fire && !d.cm && !d.roll && !d.brake && d.sas && d.throttle && d.stage && d.chip && d.keys, d);
-  ok('the key hints for a plane in Aim, from the bindings: the mouse, keys by hand, look, throttle, stage, autopilot 1–5, fire on V, the map and the menu',
-    has(/^Mouse Circle/) && has(/^W S A D By hand/) && has(/^C Look/) && has(/^Shift Ctrl Throttle/) && has(/^Space Stage/) && has(/^1 5 Autopilot/) && has(/^LMB V Fire/) && has(/^M Map/) && has(/^Esc Menu/), d.hints);
+  ok('the key hints for a plane in Aim, from the bindings: the mouse, keys by hand, look, throttle, the engine switch (the stage box word: an air start has its engine running), autopilot 1–5, fire on V, the map and the menu',
+    has(/^Mouse Circle/) && has(/^W S A D By hand/) && has(/^C Look/) && has(/^Shift Ctrl Throttle/) && has(/^\/ Engine off/) && has(/^1 5 Autopilot/) && has(/^LMB V Fire/) && has(/^M Map/) && has(/^Esc Menu/), d.hints);
   await shot(page, 'pc-hints-1280x720');
   // collapsed and kept
   await page.click('#key-hints-toggle'); await frames(page, 2);
@@ -446,8 +446,8 @@ if (part(5)) {
   });
   ok('the Ships group (the ships update): 7 rows, live on a ship (5 the heading hold, 6 the CIWS, 7 damage control, H the bridge view, [C3] 8, 9, 0 a carrier\'s CAP, strike and recall); they clash with the flight keys and, a ship aiming, the Armour keys, never a drone\'s; a player\'s own 5 for a shell leaves the hold unbound, a drone\'s H keeps the bridge view\'s; a player\'s own 8 or 0 leaves CAP or recall unbound (9 still the strike)',
     dk.ships.join() === 'sHold:ship:Digit5,sCiws:ship:Digit6,sDc:ship:Digit7,sView:ship:KeyH,sCap:ship:Digit8,sStrike:ship:Digit9,sRecall:ship:Digit0' && dk.lateCap.length === 0 && dk.lateRecall.length === 0 && dk.lateStrike.join() === 'Digit9' && dk.cvAny === 'fwd' && dk.lateHold.length === 0 && dk.lateView.join() === 'KeyH' && dk.shipAny === 'fwd' && dk.shipGround === 'zero' && dk.shipDrone === '', dk);
-  ok('the Drones group: 8 rows (U launches and switches, H the view, 1-4 Level, Acro, Home, Land, 5 lock-on, J the gimbal\'s thermal), 81 in all (the Ships group\'s 7 too), no default key clashes; Fire on U leaves the drone key unbound',
-    dk.rows === 81 && dk.clash.length === 0 && dk.drones.join() === 'drone:bay:KeyU,dView:drone:KeyH,dLevel:drone:Digit1,dAcro:drone:Digit2,dHome:drone:Digit3,dLand:drone:Digit4,dLock:drone:Digit5,dThermal:drone:KeyJ'
+  ok('the Drones group: 8 rows (U launches and switches, H the view, 1-4 Level, Acro, Home, Land, 5 lock-on, J the gimbal\'s thermal), 82 in all (the Ships group\'s 7 and the engine switch too), no default key clashes; Fire on U leaves the drone key unbound',
+    dk.rows === 82 && dk.clash.length === 0 && dk.drones.join() === 'drone:bay:KeyU,dView:drone:KeyH,dLevel:drone:Digit1,dAcro:drone:Digit2,dHome:drone:Digit3,dLand:drone:Digit4,dLock:drone:Digit5,dThermal:drone:KeyJ'
     && dk.lateDrone.length === 0 && dk.lateFire.join() === 'KeyU' && dk.chat.join() === 'KeyT,Enter'
     && dk.lateMap.length === 0 && dk.lateMapC.join() === 'drone', dk); // (P4-OF-4: the drone key is read before an Armour's own: a saved Tactical map on U keeps U)
   await page.click(slot('fire', 0));
@@ -548,7 +548,7 @@ if (part(5)) {
   const k = await page.evaluate(() => { const c = document.querySelector('#modal-card'), rows = [...c.querySelectorAll('.kb-row')]; return { fit: c.scrollWidth <= c.clientWidth + 1, rows: rows.length, over: rows.filter((r) => r.getBoundingClientRect().right > innerWidth).length }; });
   await shot(page, 'keys-390x844');
   ok('on a phone: Settings has the controls (Touch controls, UI size, Stick size, Aim stick speed, Keys, Edit controls) and the Keys screen fits its width',
-    s.w && /Touch controls/.test(s.text) && /UI size/.test(s.text) && /Stick size/.test(s.text) && /Aim stick speed/.test(s.text) && /Sea/.test(s.text) && k.fit && k.rows === 81 && k.over === 0, { s: { w: s.w }, k });
+    s.w && /Touch controls/.test(s.text) && /UI size/.test(s.text) && /Stick size/.test(s.text) && /Aim stick speed/.test(s.text) && /Sea/.test(s.text) && k.fit && k.rows === 82 && k.over === 0, { s: { w: s.w }, k });
   await page.evaluate(() => UI.closeModal());
   await pageErrors(page, 'phone keys ');
   await ctx.close();

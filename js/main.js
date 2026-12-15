@@ -346,7 +346,7 @@ const App = {
       if (at.fell) UI.toast(`${Spawns.current(Builder.kind).name} needs the Earth map and the 3D view: starting ${at.sp ? 'at the ' + at.sp.name : 'as usual'}`, 'warn');
       if (Builder.kind === 'tank' && !place) UI.toast(this.use3D() ? 'The Earth map isn’t in: Armour starts on the runway, away from the Tank Range' : 'In the 2D view Armour starts on the runway: the Tank Range on Highland Ridge is in 3D', 'warn');
       const k = (id) => Keys.k(id), sp = k('stage');
-      const tip = { rocket: `Press STAGE (${sp}) to ignite`, plane: `Press STAGE (${sp}) to start the engine`, car: `Drive with ${k('fwd')}/${k('back')} and steer with ${k('left')}/${k('right')}`, heli: `Press STAGE (${sp}) to start the rotor`,
+      const tip = { rocket: `Press STAGE (${sp}) to ignite`, plane: `Press START ENGINE (${sp}) to start it`, car: `Drive with ${k('fwd')}/${k('back')} and steer with ${k('left')}/${k('right')}`, heli: `Press START ROTOR (${sp}) to start it`,
         tank: Controls.touch ? 'Left thumb drives; drag the view, or slide on FIRE, to aim' : `Drive with ${k('fwd')}/${k('back')}, turn with ${k('left')}/${k('right')}, aim with the mouse`,
         ship: Controls.touch ? 'The lever is her engine telegraph, the stick her rudder' : `${k('fwd')}/${k('back')} ring the telegraph, ${k('left')}/${k('right')} the rudder` }[Builder.kind]; // (the ships update)
       if (Settings.get('hints') && tip) UI.toast(tip);
