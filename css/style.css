@@ -1701,7 +1701,7 @@ body.calm :is(#home, #mp-ui, #modal, #toasts, #build-ui) *, body.calm :is(#home,
 .home-solo .chunk .ic .icon { width: 18px; height: 18px; }
 .home-solo .chunk small { display: block; font: 600 11px/1.1 var(--mono); text-transform: none; color: var(--paper-3); margin-top: 3px; letter-spacing: 0; }
 .home-solo .kick { grid-column: 1 / -1; margin: 2px 0 -2px; font-size: 11px; color: var(--paper-3); }
-.home-minor { display: grid; grid-template-columns: 1fr 1fr 1fr 44px; gap: 10px; }
+.home-minor { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr 44px; gap: 10px; }
 .home-minor .chunk { justify-content: center; padding: 8px; gap: 8px; min-width: 0; }
 .home-foot { display: flex; gap: 10px; align-items: center; color: var(--paper-3); font: 500 13px/1.2 var(--font); }
 /* the mode board: four tiles, each opening the hangar on its kind of craft (App.toBuild({ go })) */
@@ -2841,6 +2841,31 @@ body.calm :is(#home, #mp-ui, #modal, #toasts, #build-ui) *, body.calm :is(#home,
 .setting .set-hint { font: 500 13.5px/1.35 var(--font); }
 .silly-row .toggle[role="switch"] { --on: var(--hot); }
 .help-sec .help-art { transform: none; }
+/* the updates log (App.showUpdates): an era a section, an update a <details> card; shut, its date, title and one line,
+   open, its paragraphs. A 44 px tap height for the shut card */
+.upd-sec > h3 .upd-n { margin-left: auto; font: 600 12px/1 var(--mono); letter-spacing: .1em; color: var(--paper-3); }
+.upd { margin: 8px 0 0; background: var(--ink-3); box-shadow: inset 3px 0 0 var(--c), inset 0 0 0 1px rgba(var(--paper-rgb), .07); }
+.upd > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 1fr auto; column-gap: 12px; row-gap: 3px; padding: 11px 14px 11px 17px; min-height: 44px; }
+.upd > summary::-webkit-details-marker { display: none; }
+.upd > summary::after { content: "▸"; grid-column: 2; grid-row: 1 / span 3; align-self: center; color: var(--khaki); font: 700 14px/1 var(--font); transition: transform .15s ease; }
+.upd[open] > summary::after { transform: rotate(90deg); }
+.upd > summary:hover { background: rgba(var(--paper-rgb), .04); }
+.upd > summary:focus-visible { outline: 2px solid var(--yellow); outline-offset: -2px; }
+.upd-meta { display: flex; align-items: center; gap: 10px; font: 500 11.5px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--paper-3); }
+.upd-pr { color: var(--khaki); }
+.upd-new { height: 20px; font-size: 10px; padding: 0 7px; }
+.upd-title { font: 700 19px/1.15 var(--cond); letter-spacing: .03em; text-transform: uppercase; color: var(--paper); }
+.upd-short { font: 500 14px/1.4 var(--font); color: var(--paper-2); }
+.upd[open] .upd-short { color: var(--paper); }
+.upd-full { padding: 2px 18px 14px 17px; border-top: 1px solid rgba(var(--paper-rgb), .07); }
+.upd-full p { margin: 10px 0 0; font: 500 14.5px/1.55 var(--font); color: var(--paper-2); }
+.upd-full b { color: var(--sand); font-weight: 700; }
+@media (max-width: 820px) {
+  .upd > summary { padding: 10px 12px 10px 14px; }
+  .upd-title { font-size: 17px; }
+  .upd-short, .upd-full p { font-size: 13.5px; }
+  .upd-full { padding: 0 14px 12px 14px; }
+}
 @media (max-width: 820px) {
   .modal-card.sheet, .modal-card.sheet.has-rail { clip-path: none; box-shadow: none; }
   .sheet .modal-title { font-size: 40px; }

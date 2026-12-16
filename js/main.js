@@ -1,8 +1,6 @@
 'use strict';
 // App shell: canvas sizing, scenes (home, hangar, flight), menus and the main loop.
 
-// The home's news line (and a phone's NEW tag): one line to change each update. topic: the How to fly section it opens.
-const WHATS_NEW = { title: 'The carriers update', short: 'Carriers', topic: 'ships' };
 // The home's mode tiles: the kinds of craft each opens the hangar on (the first is the one a fresh blueprint takes)
 const MODE_GO = { air: ['plane', 'heli', 'drone'], ground: ['tank', 'car'], sea: ['ship'], space: ['rocket'] };
 // A sticker for each kind (assets/menu: the game's own 2D art, baked by test/tools/menu-stickers.*): the Resume thumbnail
@@ -266,10 +264,13 @@ const App = {
     $('#btn-home').addEventListener('click', () => { if (MP.active) MPUI.leave(); else this.toHome(); });
     $('#home-mp').addEventListener('click', () => MPUI.open());
     // what's new: How to fly, at its section
-    $('#home-new-title').textContent = WHATS_NEW.title;
-    $('#home-newtag').textContent = `New · ${WHATS_NEW.short} ▸`;
-    $('#home-newtag').setAttribute('aria-label', `New: ${WHATS_NEW.title}`);
-    for (const id of ['#home-new', '#home-newtag']) $(id).addEventListener('click', () => this.showHelp(WHATS_NEW.topic));
+    // the news line (and a phone's NEW tag): the newest update (UPDATES[0], js/updates.js), opening the log on it
+    const news = UPDATES[0];
+    $('#home-new-title').textContent = news.title;
+    $('#home-newtag').textContent = `New · ${news.tag || news.title} ▸`;
+    $('#home-newtag').setAttribute('aria-label', `New: ${news.title}`);
+    for (const id of ['#home-new', '#home-newtag']) $(id).addEventListener('click', () => this.showUpdates(news.pr));
+    $('#home-updates').addEventListener('click', () => this.showUpdates());
     // solo play, one tap from home (the multiplayer screen's own practice buttons do the same)
     $('#home-practice').addEventListener('click', () => { if (!MPUI.connecting && !MP.active) MPUI.practice(); });
     $('#home-practice-naval').addEventListener('click', () => { if (!MPUI.connecting && !MP.active) MPUI.practiceNaval(); });
@@ -390,9 +391,51 @@ const App = {
   },
 
   // ---------------------------------------------------------------- menus
+  // the updates log, in the sheet: a section an era (UPDATE_ERAS, the rail), an entry an update (UPDATES, newest first),
+  // each a <details>: shut, its date, title and one line; open, the whole story. at: the pr to open (the home's news line
+  // opens the newest), scrolled to under its era's heading. All by textContent: the log is data, never HTML.
+  showUpdates(at) {
+    const body = el('div', { class: 'upd-log' }), open = [];
+    for (const era of UPDATE_ERAS) {
+      const list = UPDATES.filter((u) => updateEra(u) === era);
+      if (!list.length) continue;
+      const sec = el('section', { id: `set-sec-upd-${era.id}`, class: 'sheet-sec upd-sec', style: `--c:${era.c}` });
+      const h = el('h3', {}, el('span', { class: 'sw' }), el('span', { text: era.label }), el('span', { class: 'upd-n', text: `${list.length}` }));
+      sec.append(h, el('p', { class: 'intro', text: era.intro }));
+      for (const u of list) {
+        const d = el('details', { class: 'upd', id: `upd-${u.pr}` });
+        const s = el('summary');
+        s.append(el('span', { class: 'upd-meta' }, el('span', { class: 'upd-date', text: updateDate(u.date) }), el('span', { class: 'upd-pr', text: `#${u.pr}` })),
+          el('b', { class: 'upd-title', text: u.title }), el('span', { class: 'upd-short', text: u.short }));
+        if (u === UPDATES[0]) s.querySelector('.upd-meta').append(el('span', { class: 'tag hot upd-new', text: 'New' }));
+        const full = el('div', { class: 'upd-full' });
+        for (const p of u.full) {
+          const m = /^\*\*(.+?)\*\*\s*([\s\S]*)$/.exec(p), para = el('p');
+          if (m) para.append(el('b', { text: m[1] }), document.createTextNode(' ' + m[2])); else para.textContent = p;
+          full.append(para);
+        }
+        d.append(s, full);
+        if (u.pr === at) { d.open = true; open.push(d); }
+        sec.append(d);
+      }
+      body.append(sec);
+    }
+    const rail = UPDATE_ERAS.map((e) => ({ id: `set-sec-upd-${e.id}`, label: e.short || e.label, icon: e.icon, c: e.c }));
+    const first = UPDATES[UPDATES.length - 1];
+    const hit = open[0], era = hit && updateEra(UPDATES.find((u) => u.pr === at));
+    UI._spyTo = era ? `set-sec-upd-${era.id}` : null;
+    UI.modal({ kicker: 'What changed', title: 'Updates', size: 'sheet', rail, body, note: `${UPDATES.length} updates since ${updateDate(first.date)}`, actions: [{ label: 'Close', primary: true }] });
+    // an entry further down its era: under the era's sticky heading once the rail has put the era at the top
+    if (hit && hit.previousElementSibling && hit.previousElementSibling.tagName === 'DETAILS') requestAnimationFrame(() => requestAnimationFrame(() => {
+      const pane = hit.closest('.modal-body'), sec = hit.closest('section');
+      if (!pane || !hit.isConnected) return;
+      pane.scrollTop += hit.getBoundingClientRect().top - pane.getBoundingClientRect().top - sec.querySelector('h3').offsetHeight - 6;
+    }));
+  },
+
   // the manual, in the sheet: a section a kind of craft (the rail down its side), its words as ever, with its keys as
   // bound now (Keys) and the lists of Flight.controlsHelp, groundHelp, droneHelp and shipHelp under Keys. topic: the
-  // section to open on (WHATS_NEW's), set-sec-<topic>
+  // section to open on, set-sec-<topic>
   showHelp(topic) {
     const k = (id) => Keys.k(id), T = Controls.touch, tilt = Settings.get('droneStick') === 'tilt'; // (tilt: the drone stick's Tilt layout swaps turning and sliding)
     const L = {
