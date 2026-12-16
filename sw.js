@@ -1,6 +1,6 @@
 // Offline support: always try the network first so updates show up on the next load, and fall back to
 // the cached copy when offline.
-const CACHE = 'overbuilt-v63';
+const CACHE = 'overbuilt-v64';
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-tab.svg',
   'js/util.js', 'js/space.js', 'js/terrain.js', 'js/props.js', 'js/parts.js', 'js/vessel.js', 'js/gear.js', 'js/aim.js', 'js/armour.js', 'js/ui.js', 'js/audio.js',
@@ -14,6 +14,15 @@ const SHELL = [
   'assets/menu/st-fs16.webp', 'assets/menu/st-hummingbird.webp', 'assets/menu/st-ma1.webp', 'assets/menu/st-nimits.webp', 'assets/menu/st-olivar.webp',
   'assets/menu/st-sugoi57.webp', 'assets/menu/st-technical.webp', 'assets/menu/st-tk72.webp',
   'assets/menu/ins-air.svg', 'assets/menu/ins-ground.svg', 'assets/menu/ins-sea.svg', 'assets/menu/ins-space.svg', 'assets/menu/ins-sandbox.svg', 'assets/menu/topo.png',
+  // the recordings (the sounds update)
+  'assets/sfx/arty1.mp3', 'assets/sfx/arty2.mp3', 'assets/sfx/autocan.mp3', 'assets/sfx/bell1.mp3', 'assets/sfx/bell2.mp3', 'assets/sfx/blast.mp3',
+  'assets/sfx/boom.mp3', 'assets/sfx/bow.mp3', 'assets/sfx/cannon1.mp3', 'assets/sfx/cannon2.mp3', 'assets/sfx/car_hi.mp3', 'assets/sfx/car_lo.mp3',
+  'assets/sfx/clang1.mp3', 'assets/sfx/clang2.mp3', 'assets/sfx/click.mp3', 'assets/sfx/diesel.mp3', 'assets/sfx/distant.mp3',
+  'assets/sfx/drone.mp3', 'assets/sfx/expl1.mp3', 'assets/sfx/expl2.mp3', 'assets/sfx/expl3.mp3', 'assets/sfx/ferry.mp3', 'assets/sfx/fire.mp3',
+  'assets/sfx/gatling.mp3', 'assets/sfx/gun.mp3', 'assets/sfx/gun_big.mp3', 'assets/sfx/gurgle.mp3', 'assets/sfx/hiss.mp3', 'assets/sfx/ignite.mp3',
+  'assets/sfx/jet_ab.mp3', 'assets/sfx/jet_hi.mp3', 'assets/sfx/jet_lo.mp3', 'assets/sfx/launch.mp3', 'assets/sfx/outboard.mp3',
+  'assets/sfx/ping1.mp3', 'assets/sfx/ping2.mp3', 'assets/sfx/prop.mp3', 'assets/sfx/ricochet.mp3', 'assets/sfx/rocket.mp3', 'assets/sfx/rotor.mp3',
+  'assets/sfx/splash.mp3', 'assets/sfx/tank_hi.mp3', 'assets/sfx/tank_lo.mp3', 'assets/sfx/thud.mp3', 'assets/sfx/wind.mp3',
 ];
 self.addEventListener('install', (e) => {
   // bypass the browser's HTTP cache so a new version never caches old files

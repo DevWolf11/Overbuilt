@@ -1,0 +1,309 @@
+{
+ "jet_lo": {
+  "type": "loop",
+  "src": "jet_187734",
+  "t": 4,
+  "dur": 5
+ },
+ "jet_hi": {
+  "type": "loop",
+  "src": "jet_205581",
+  "t": 20,
+  "dur": 5
+ },
+ "jet_ab": {
+  "type": "loop",
+  "src": "jet_413312",
+  "t": 1.3,
+  "dur": 3,
+  "xf": 0.4
+ },
+ "prop": {
+  "type": "loop",
+  "src": "prop_440163",
+  "t": 40,
+  "dur": 5
+ },
+ "rotor": {
+  "type": "loop",
+  "src": "heli_187678",
+  "t": 0.4,
+  "dur": 4.5,
+  "xf": 0.3
+ },
+ "rocket": {
+  "type": "loop",
+  "src": "rocket_341005",
+  "t": 8,
+  "dur": 5
+ },
+ "car_lo": {
+  "type": "loop",
+  "src": "car_269771",
+  "t": 0.1,
+  "dur": 1.8,
+  "xf": 0.2
+ },
+ "car_hi": {
+  "type": "loop",
+  "src": "car_379915",
+  "t": 6,
+  "dur": 5
+ },
+ "tank_lo": {
+  "type": "loop",
+  "src": "tank_182793",
+  "t": 5,
+  "dur": 5
+ },
+ "tank_hi": {
+  "type": "loop",
+  "src": "tank_329800",
+  "t": 4,
+  "dur": 5
+ },
+ "drone": {
+  "type": "loop",
+  "src": "drone_854466",
+  "t": 2,
+  "dur": 5
+ },
+ "wind": {
+  "type": "loop",
+  "src": "wind_344887",
+  "t": 4,
+  "dur": 5
+ },
+ "fire": {
+  "type": "loop",
+  "src": "fire_563766",
+  "t": 10,
+  "dur": 4,
+  "xf": 0.3
+ },
+ "diesel": {
+  "type": "loop",
+  "src": "sea_264864",
+  "t": 20,
+  "dur": 4
+ },
+ "ferry": {
+  "type": "loop",
+  "src": "sea_74915",
+  "t": 20,
+  "dur": 5
+ },
+ "outboard": {
+  "type": "loop",
+  "src": "sea_637744",
+  "t": 30,
+  "dur": 4
+ },
+ "bow": {
+  "type": "loop",
+  "src": "sea_360631",
+  "t": 20,
+  "dur": 5
+ },
+ "gurgle": {
+  "type": "loop",
+  "src": "sea_213566",
+  "t": 3,
+  "dur": 4,
+  "xf": 0.3
+ },
+ "gatling": {
+  "type": "loop",
+  "src": "mg_160355",
+  "t": 0.75,
+  "dur": 1.4,
+  "xf": 0.06
+ },
+ "gun": {
+  "type": "shot",
+  "src": "mg_482122",
+  "t": 1.262,
+  "dur": 0.32
+ },
+ "gun_big": {
+  "type": "shot",
+  "src": "mg_239138",
+  "t": 3.243,
+  "dur": 0.45
+ },
+ "autocan": {
+  "type": "shot",
+  "src": "mg_182792",
+  "t": 1.477,
+  "dur": 0.6
+ },
+ "cannon1": {
+  "type": "shot",
+  "src": "cannon_239135",
+  "t": 3.45,
+  "dur": 4.2,
+  "fo": 1.5,
+  "win": 0.4
+ },
+ "cannon2": {
+  "type": "shot",
+  "src": "cannon_239135",
+  "t": 8.55,
+  "dur": 2.3,
+  "fo": 0.8,
+  "win": 0.4
+ },
+ "arty1": {
+  "type": "shot",
+  "src": "arty_184365",
+  "t": 8.0,
+  "dur": 1.95,
+  "fo": 0.6,
+  "win": 0.4
+ },
+ "arty2": {
+  "type": "shot",
+  "src": "arty_239137",
+  "t": 3.08,
+  "dur": 2.0,
+  "fo": 0.6,
+  "win": 0.4
+ },
+ "expl1": {
+  "type": "shot",
+  "src": "expl_182429",
+  "t": 0.08,
+  "dur": 1.85,
+  "fo": 0.5
+ },
+ "expl2": {
+  "type": "shot",
+  "src": "expl_189778",
+  "t": 0.07,
+  "dur": 1.9,
+  "fo": 0.6
+ },
+ "expl3": {
+  "type": "shot",
+  "src": "expl_189778",
+  "t": 4.12,
+  "dur": 4.2,
+  "fo": 1.5
+ },
+ "blast": {
+  "type": "shot",
+  "src": "expl_182797",
+  "t": 0.53,
+  "dur": 6.5,
+  "fo": 2.5,
+  "win": 0.4
+ },
+ "distant": {
+  "type": "shot",
+  "src": "expl_142598",
+  "t": 0.79,
+  "dur": 3.4,
+  "fo": 1.2,
+  "win": 0.4
+ },
+ "boom": {
+  "type": "shot",
+  "src": "boom_182050",
+  "t": 0.6,
+  "dur": 5.5,
+  "fo": 2.0,
+  "win": 0.4
+ },
+ "launch": {
+  "type": "shot",
+  "src": "missile_184274",
+  "t": 10.0,
+  "dur": 4.5,
+  "fo": 1.8,
+  "win": 0.4
+ },
+ "ignite": {
+  "type": "shot",
+  "src": "rocket_182794",
+  "t": 0.58,
+  "dur": 3.5,
+  "fo": 1.5,
+  "win": 0.4
+ },
+ "ping1": {
+  "type": "shot",
+  "src": "hit_675951",
+  "t": 2.84,
+  "dur": 0.45
+ },
+ "ping2": {
+  "type": "shot",
+  "src": "hit_675951",
+  "t": 5.35,
+  "dur": 0.45
+ },
+ "ricochet": {
+  "type": "shot",
+  "src": "hit_148840",
+  "t": 0.43,
+  "dur": 0.41,
+  "fo": 0.15
+ },
+ "clang1": {
+  "type": "shot",
+  "src": "clang_569555",
+  "t": 13.83,
+  "dur": 2.2,
+  "fo": 0.8
+ },
+ "clang2": {
+  "type": "shot",
+  "src": "clang_569555",
+  "t": 6.1,
+  "dur": 2.2,
+  "fo": 0.8
+ },
+ "thud": {
+  "type": "shot",
+  "src": "clang_244983",
+  "t": 0.0,
+  "dur": 0.9,
+  "fo": 0.4,
+  "onset": false
+ },
+ "click": {
+  "type": "shot",
+  "src": "click_457037",
+  "t": 0.065,
+  "dur": 0.12,
+  "fo": 0.05
+ },
+ "bell1": {
+  "type": "shot",
+  "src": "bell_353233",
+  "t": 0.13,
+  "dur": 2.4,
+  "fo": 1.0
+ },
+ "bell2": {
+  "type": "shot",
+  "src": "bell_353232",
+  "t": 0.38,
+  "dur": 2.5,
+  "fo": 1.0
+ },
+ "splash": {
+  "type": "shot",
+  "src": "splash_436792",
+  "t": 0.14,
+  "dur": 1.6,
+  "fo": 0.8
+ },
+ "hiss": {
+  "type": "shot",
+  "src": "steam_457294",
+  "t": 7.3,
+  "dur": 3.0,
+  "fo": 1.2
+ }
+}
