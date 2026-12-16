@@ -1,4 +1,5 @@
-# Cut, loop, level and encode the game's recordings: python3 tools/sfx/build.py assets/sfx, run from a folder holding
+# Cut, loop, level and encode the game's recordings: python3 tools/sfx/build.py assets/sfx [names...] (only those named,
+# else every one), run from a folder holding
 # recipe.json (tools/sfx/recipe.json) and raw/<what>_<id>.mp3, the Freesound HQ preview of sound <id>
 # (https://freesound.org/s/<id>/; every one CC0, assets/sfx/CREDITS.md). Needs ffmpeg and numpy.
 # A loop: its piece crossfaded into itself (xf s), a whole number of 10 ms long (whole samples at 44.1 and 48 kHz), levelled to
@@ -6,7 +7,7 @@
 # its onset (found within win s of t), faded, peak -1 dBFS. All mono MP3, 96 kbit/s.
 import subprocess, numpy as np, json, sys, os
 SR = 44100; PAD = 0.1
-OUT = sys.argv[1]
+OUT = sys.argv[1]; ONLY = set(sys.argv[2:])
 def load(src):
     b = subprocess.run(['ffmpeg','-v','error','-i',f'raw/{src}.mp3','-ac','1','-ar',str(SR),'-af','highpass=f=22','-f','f32le','-'], capture_output=True).stdout
     return np.frombuffer(b, np.float32).astype(np.float64)
@@ -35,6 +36,7 @@ def enc(name, y, kbps):
     return os.path.getsize(p)
 R = json.load(open('recipe.json')); man = {}; tot = 0
 for name, r in R.items():
+    if ONLY and name not in ONLY: continue
     x = load(r['src'])
     if r['type'] == 'loop':
         y, L = loopify(x, r['t'], r['dur'], r.get('xf', 0.5))
@@ -48,5 +50,5 @@ for name, r in R.items():
         y *= 10 ** (-1 / 20) / np.abs(y).max(); man[name] = 0
     s = enc(name, y, r.get('kbps', 96)); tot += s
     print(f'{name:12} {len(y)/SR:6.2f}s {s/1024:6.1f} KB')
-json.dump(man, open(f'{OUT}/manifest.json', 'w'))
+if not ONLY: json.dump(man, open(f'{OUT}/manifest.json', 'w'))
 print('total', round(tot / 1024), 'KB')

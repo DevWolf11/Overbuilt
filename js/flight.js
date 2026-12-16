@@ -1382,7 +1382,7 @@ const Flight = {
       // stall warning horn
       const stall = v.aircraft && v.aoa != null && !v.wheelsDown && v.airspeed > 10 && v.aoa > (v.stallAoA - 0.03 * v.flaps) * 0.9;
       this.stallBeep = stall ? (this.stallBeep || 0) - rdt : 0;
-      if (stall && this.stallBeep <= 0) { Sound.beep(880); this.stallBeep = 0.35; }
+      if (stall && this.stallBeep <= 0) this.stallBeep = Sound.stall() || 0.35; // (a cockpit's "STALL", every 1.1 s; the old beep every 0.35 s)
       // structure: a fast high pip for too many g, a low rattle for too fast, quicker the closer to breaking
       const st = this.structAlert(v);
       this.structBeep = st ? (this.structBeep || 0) - rdt : 0;
@@ -1938,7 +1938,7 @@ const Flight = {
     }
     C.state = 'shot';
     if (C.ship && typeof Carrier !== 'undefined') Carrier.fired(this, C); // [C2] (a carrier's catapult: its cycle starts)
-    if (!(C.ship && typeof Carrier !== 'undefined' && Sound.cat)) Sound.burst(0.5, 300, 0.6, 'lowpass'); // ([C5] a carrier's has its own: Sound.cat, from Carrier.fired)
+    if (!(C.ship && typeof Carrier !== 'undefined' && Sound.cat)) Sound.cat(0); // (the shuttle's slam and the steam; [C5] a carrier's is hers: Sound.cat, from Carrier.fired)
     haptic([40, 30, 90]);
     this.updateHUD(true);
   },
@@ -2124,6 +2124,7 @@ const Flight = {
         v._splashFx = true;
         const L = v.surfaceSpot();
         FX.splash(v.body, { x: v.x, y: v.y, z: v.z }, Terrain.normalAt(v.body, L.a, L.z), 30);
+        if (v === this.active && Sound.splash) Sound.splash(3, 0); // (a craft into the water: heard)
       }
       if (!v.splashed) v._splashFx = false;
       if (v.hydro && typeof Ship !== 'undefined') Ship.fx(v, dt, this); // [WP2] (the ships update: bow spray, funnel smoke, the screws' wash)

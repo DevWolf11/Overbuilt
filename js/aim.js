@@ -861,8 +861,8 @@ const Aim = {
       if (!net && typeof MP !== 'undefined' && !v.remote && !v.ai) MP.sendShot(sh);
     } else if (fx && p.shots % 2 === 0) {
       FX.add({ kind: 'flash', b: v.body, x: m.x, y: m.y, z: m.z, vx: v.vx, vy: v.vy, vz: v.vz, max: 0.05, size: 0.3 + SH.cal / 60, grow: 1.2, color: '#ffd27a', alpha: 1 });
-      if (v === A && !net && p.shots % 3 === 0) Sound.gun(SH.cal >= 20);
     }
+    if (!main && fx && v === A && !net) Sound.gun(SH.cal >= 20, w.rate || 5); // (every round heard: it was one in six, and a boat's MG went unheard under her outboards)
     return true;
   },
   // A main gun's fire: its flash, the muzzle blast's ring, smoke, and dust off the ground under a low muzzle
@@ -1257,7 +1257,7 @@ const Aim = {
         if (typeof MP !== 'undefined') MP.sendSmoke(v, { x: c.x, y: c.y, z: c.z, dx: c.vx, dy: c.vy, dz: c.vz });
       }
     }
-    if (v === F.active) Sound.burst(0.25, 700, 0.5, 'bandpass');
+    if (v === F.active) Sound.smoke();
     return true;
   },
   // the clouds, with the physics: a grenade flies out, then blooms and thins away; big soft puffs (4 as it blooms, then

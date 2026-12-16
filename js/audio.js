@@ -8,13 +8,14 @@
 // local files) or when they fail, every sound falls back to its procedural voice, as before the update.
 const SFX = {
   dir: 'assets/sfx/', pad: 0.1,
-  loops: { jet_lo: 5, jet_hi: 5, jet_ab: 3, prop: 5, rotor: 4.5, rocket: 5, car_lo: 1.8, car_hi: 5, tank_lo: 5, tank_hi: 5, drone: 5, wind: 5, fire: 4, diesel: 4, ferry: 5, outboard: 4, bow: 5, gurgle: 4, gatling: 1.4 },
+  loops: { jet_lo: 5, jet_hi: 5, jet_ab: 3, prop: 5, rotor: 4.5, rocket: 5, car_lo: 1.8, car_hi: 5, tank_lo: 5, tank_hi: 5, drone: 5, wind: 5, fire: 4, diesel: 4, ferry: 5, outboard: 4, bow: 5, gurgle: 4, gatling: 1.4, hum: 4 },
   order: ['click', 'wind', 'gun', 'gun_big', 'autocan', 'ping1', 'ping2', 'ricochet', 'expl1', 'expl2', 'thud', 'hiss', 'jet_lo', 'jet_hi', 'jet_ab', 'prop', 'rotor', 'car_lo', 'car_hi', 'tank_lo', 'tank_hi', 'cannon1', 'cannon2',
-    'rocket', 'ignite', 'drone', 'launch', 'expl3', 'blast', 'distant', 'boom', 'fire', 'bell1', 'bell2', 'arty1', 'arty2', 'diesel', 'ferry', 'outboard', 'bow', 'gurgle', 'gatling', 'clang1', 'clang2', 'splash'],
+    'rocket', 'ignite', 'drone', 'launch', 'expl3', 'blast', 'distant', 'boom', 'fire', 'bell1', 'bell2', 'arty1', 'arty2', 'diesel', 'ferry', 'outboard', 'bow', 'gurgle', 'gatling', 'clang1', 'clang2', 'splash',
+    'beep', 'stall', 'flare', 'pop', 'klaxon', 'hum'],
   // a craft's engine (Flight.engineKind): its loops (lo, crossfaded to hi with the power; ab the afterburner's), their
   // pitch from idle to full (r0..r1), the loudness at full (vol), and how much of it an idle engine keeps (idle)
   engine: {
-    jet: { lo: 'jet_lo', hi: 'jet_hi', ab: 'jet_ab', r0: 0.82, r1: 1.12, vol: 0.94, idle: 0.35 },
+    jet: { lo: 'jet_lo', hi: 'jet_hi', ab: 'jet_ab', r0: 0.82, r1: 1.12, vol: 0.7, idle: 0.35, abv: 0.75 }, // (turned down after the play-test: too loud at full)
     prop: { lo: 'prop', r0: 0.72, r1: 1.12, vol: 1.15, idle: 0.4 },
     rotor: { lo: 'rotor', r0: 0.9, r1: 1.06, vol: 1.2, idle: 0.55 },
     rocket: { lo: 'rocket', r0: 0.9, r1: 1.05, vol: 1.32, idle: 0 },
@@ -170,7 +171,7 @@ const Sound = {
       const lp = 700 + 15000 * A * A, hi = E.hi ? Math.sin(L * Math.PI / 2) : 0, lo = E.hi ? Math.cos(L * Math.PI / 2) : 1;
       this.loop('elo', E.lo, g * lo, rate, lp);
       if (E.hi) this.loop('ehi', E.hi, g * hi, rate, lp);
-      if (E.ab) this.loop('eab', E.ab, clamp(+ab || 0, 0, 1) * E.vol * 1.1 * (0.25 + 0.75 * A), 0.95 + 0.1 * L, lp);
+      if (E.ab) this.loop('eab', E.ab, clamp(+ab || 0, 0, 1) * E.vol * (E.abv || 1.1) * (0.25 + 0.75 * A), 0.95 + 0.1 * L, lp);
       this.glide('eg', this.engGain.gain, 0, 0.08, 1e-3);
       return;
     }
@@ -248,10 +249,30 @@ const Sound = {
   explode() { const n = this.pick('expl1', 'expl2'); if (n && this.play(n, 0.85, { rate: 0.92 + 0.16 * Math.random() })) return; this.burst(1.6, 260, 1.6); this.burst(0.5, 1200, 0.5); },
   click() { if (this.play('click', 0.11, { rate: 0.95 + 0.1 * Math.random() })) return; this.burst(0.06, 2400, 0.25, 'highpass'); },
   // weapons: a gun's crack (a cannon's deeper), a missile's whoosh, the tick of a hit on metal
-  gun(big) {
-    if (this.play(big ? 'autocan' : this.pick('gun', 'gun_big') || 'gun', big ? 0.29 : 0.21, { rate: (big ? 1.05 : 1.15) + 0.1 * Math.random(), dur: big ? 0.5 : 0.3 })) return;
-    this.burst(big ? 0.12 : 0.06, big ? 700 : 1400, big ? 0.55 : 0.32, 'bandpass');
+  // Asked every round (rate: the gun's rounds a second; without it, as before the follow-up, a shot now and then). A
+  // rotary gun (40 a second and up) is one ripping loop held up by its rounds and gone 0.12 s after the last; any other
+  // gun a shot a round, at most 24 a second however many guns fire (each a little quieter the faster they come).
+  gun(big, rate) {
+    const r = +rate || 0;
+    if (r >= 40 && this.loop('gunl', 'gatling', 0.6, clamp(r / 55, 0.85, 1.15))) {
+      const g = this.vox.gunl.g.gain, t = this.ctx.currentTime;
+      if (this.aims) delete this.aims.gunlg;
+      g.cancelScheduledValues(t); g.setTargetAtTime(0.6, t, 0.015); g.setTargetAtTime(0, t + 0.12, 0.05);
+      this.oneOff(0.5);
+      return;
+    }
+    if (r > 0) { const now = performance.now(); if (now - (this._gunAt || 0) < 1000 / 24) return; this._gunAt = now; }
+    const k = r > 0 ? clamp(Math.sqrt(8 / r), 0.6, 1) : 1;
+    if (this.play(big ? 'autocan' : this.pick('gun', 'gun_big') || 'gun', (big ? 0.29 : 0.21) * k, { rate: (big ? 1.05 : 1.15) + 0.1 * Math.random(), dur: big ? 0.5 : 0.3 })) return;
+    this.burst(big ? 0.12 : 0.06, big ? 700 : 1400, (big ? 0.55 : 0.32) * k, 'bandpass');
   },
+  // countermeasures and launches out of the craft (each with its old voice as the fallback): a flare cartridge's pop and
+  // fizz, a chaff bundle's thump, a rocket off its rail, a smoke grenade's launcher, a ship's decoy rockets
+  flare() { if (this.play('flare', 0.09, { rate: 0.95 + 0.1 * Math.random(), dur: 0.7 })) return; this.burst(0.2, 2400, 0.3, 'highpass'); },
+  chaff() { if (this.play('pop', 0.15, { rate: 1.25 + 0.1 * Math.random() })) return; this.burst(0.15, 1100, 0.3, 'bandpass'); },
+  rocket() { if (this.has('ignite', 'pop')) { this.play('pop', 0.12, { rate: 0.9 }); this.play('ignite', 0.2, { rate: 1.25 + 0.1 * Math.random(), dur: 0.9 }); return; } this.burst(0.25, 1200, 0.4, 'bandpass'); },
+  smoke() { if (this.play('pop', 0.19, { rate: 0.85 + 0.1 * Math.random() })) return; this.burst(0.25, 700, 0.5, 'bandpass'); },
+  decoy() { if (this.has('pop', 'flare')) { this.play('pop', 0.16, { rate: 0.75 }); this.play('flare', 0.12, { at: 0.05, rate: 0.85, dur: 0.8 }); return; } this.burst(0.25, 1200, 0.4, 'bandpass'); },
   missile() { if (this.play('launch', 0.3, { rate: 1.05 + 0.1 * Math.random(), dur: 2.6 })) return; this.burst(1.1, 900, 0.6, 'bandpass'); this.burst(0.3, 300, 0.5); },
   hit() { const n = this.pick('ping1', 'ping2', 'ricochet'); if (n && this.play(n, 0.09, { rate: 0.9 + 0.25 * Math.random(), dur: 0.35 })) return; this.burst(0.05, 3200, 0.3, 'highpass'); },
   // A tank gun's report: a blast of noise through a lowpass that closes, over a 60 Hz thump, deeper and longer the bigger
@@ -327,9 +348,13 @@ const Sound = {
     src.connect(f); f.connect(g); g.connect(this.master);
     src.start(t, Math.random()); src.stop(t + dur + 0.02);
   },
-  // the seeker's growl and lock tone: a sine, not the square beep
+  // The electronic tones (the seeker's growl and lock tone, the radar's chirps, the warnings' beeps) are a real one: a
+  // recorded warning beeper's 1.1 kHz note (beep), played at the pitch asked (rate f/1110) and cut to the length asked.
+  // Without it, the old oscillators: tone a sine, beep a square.
+  BEEP_F: 1110,
   tone(f = 1000, dur = 0.12, vol = 0.05) {
     if (!this.ctx) return;
+    if (this.play('beep', vol * 1.2, { rate: clamp(f / this.BEEP_F, 0.25, 2), dur: dur + 0.02 })) return;
     this.oneOff(dur);
     const ctx = this.ctx, t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
     o.type = 'sine'; o.frequency.value = f;
@@ -338,12 +363,18 @@ const Sound = {
   },
   beep(f = 880) {
     if (!this.ctx) return;
+    if (this.play('beep', 0.094, { rate: clamp(f / this.BEEP_F, 0.25, 2), dur: 0.17 })) return;
     this.oneOff(0.18);
     const ctx = this.ctx, t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
     o.type = 'square'; o.frequency.value = f;
     g.gain.setValueAtTime(0.06, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
     o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.18);
   },
+  // A plane's stall warning: the recorded voice of a real one (a cockpit's "STALL"); how long until the next (s). Without
+  // the recording, the old 880 Hz beep, every 0.35 s.
+  stall() { if (this.play('stall', 0.14)) return 1.1; this.beep(880); return 0.35; },
+  // a ship's alarm for a torpedo coming (a klaxon's blare, the recording of a real one) or a missile (the warning beeps)
+  alarm(torp) { if (torp && this.play('klaxon', 0.087)) return; this.beep(torp ? 640 : 1500); },
   // Sonic boom: the double crack of an N-wave (bow and tail shocks), then a rolling rumble.
   boom(k = 1) {
     if (!this.ctx) return;
@@ -382,10 +413,12 @@ const Sound = {
     this.glide('bf', this.buzzF.frequency, 380 + 400 * (k / 0.05), 0.2, 2);
   },
   chirp() { this.tone(900, 0.08, 0.06); setTimeout(() => this.tone(1200, 0.08, 0.06), 80); },
-  // an anti-drone laser burning near the camera: a thin high whine (one oscillator, made on first use; 0 stops it)
+  // an anti-drone laser burning near the camera: its power plant's hum (a recorded transformer's, up an octave) or, without
+  // it, a thin high whine (one oscillator, made on first use); 0 stops it
   laser(level) {
     if (!this.ctx) return;
     const k = clamp(+level || 0, 0, 0.1);
+    if (this.loop('las', 'hum', k * 3.2, 1.9 + 3 * k, 6000)) { if (this.lasG) this.glide('ls', this.lasG.gain, 0, 0.05, 1e-4); return; }
     if (!this.lasG) {
       if (!(k > 0)) return;
       const ctx = this.ctx, o = ctx.createOscillator(), g = ctx.createGain();
@@ -406,7 +439,7 @@ const Sound = {
   // or every loop at once, the mix still peaks under 1 (test/browser/ship-flight.mjs measures them).
   // seaOn: any of them still playing (Flight.update keeps asking while so).
   seaOn: false,
-  SEA_REC: { diesel: 1.48, turbine: 1.0, petrol: 1.4, hiss: 0.66, gurgle: 1.17, ciws: 1.1 }, // (each recording's gain at full: set by ear-equivalent loudness against the old voices, test/browser/sounds.mjs)
+  SEA_REC: { diesel: 1.48, turbine: 1.0, petrol: 1.4, hiss: 0.66, gurgle: 1.17, ciws: 1.2 }, // (each recording's gain at full: set by ear-equivalent loudness against the old voices, test/browser/sounds.mjs)
   SEA: { diesel: 1.6, turbine: 1.5, whine: 0.11, petrol: 0.24, hiss: 0.25, gurgle: 1.2, ciws: 1.0, gun: 0.4, sum: 2.6 }, // (each voice's gain at full; sum: theirs together at most)
   sea(L) {
     if (!this.ctx) { this.seaOn = false; return; }
@@ -492,6 +525,16 @@ const Sound = {
     const hit = (dt, dur, f, type, vol) => { const src = ctx.createBufferSource(); src.buffer = this.noise; const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t + dt); g.gain.linearRampToValueAtTime(vol * fall, t + dt + 0.01); g.gain.exponentialRampToValueAtTime(0.001, t + dt + dur); src.connect(fl); fl.connect(g); g.connect(this.master); src.start(t + dt, Math.random()); src.stop(t + dt + dur + 0.05); };
     if (!drop) hit(0, 0.3, 380, 'lowpass', 0.7);
     hit(drop ? 0 : 0.35, 0.6, 1500, 'bandpass', 0.35);
+  },
+  // a column of water (a naval shell into the sea, a torpedo's burst), k its size (0.5..6), dist m from the camera: the
+  // splash's recording, bigger lower and longer, quieter and later further off (nothing past 2.5 km); and a craft
+  // ditching (k 3, beside it). Unheard before the sounds follow-up.
+  splash(k = 1, dist = 0) {
+    const d = Math.max(0, +dist || 0), s = clamp(+k || 1, 0.5, 6);
+    if (!this.ctx || d > 2500) return;
+    const H = this.far(d, 150 + 60 * s);
+    if (this.play('splash', (0.1 + 0.05 * s) * H.fall, { at: H.at, lp: H.lp, rate: clamp(1.15 - 0.08 * s, 0.6, 1.1) })) return;
+    this.burst(0.4 + 0.1 * s, 900, (0.15 + 0.05 * s) * H.fall, 'bandpass');
   },
   // a hull holed: a deep clang of steel (inharmonic low partials and a crack of noise), k its size (0.2..2), dist m from the
   // camera (quieter and later further off; ship.js asks within 1.5 km, nothing past 3 km whoever asks); at most three a second
