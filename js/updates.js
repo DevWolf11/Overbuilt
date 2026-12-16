@@ -16,6 +16,11 @@ const UPDATE_ERAS = [
 const updateEra = (u) => UPDATE_ERAS.find((e) => u.pr >= e.from) || UPDATE_ERAS[UPDATE_ERAS.length - 1];
 
 const UPDATES = [
+  { pr: 61, date: '2026-12-17', tag: 'Secret', title: 'Something buried', short: 'Something old is hidden in the game. Have a look around.',
+    full: [
+      `**A secret.** Before Overbuilt, before the rockets even, this place held a different game. It never really left: it's tucked away somewhere in the menus, waiting for someone to knock enough times.`,
+      `**It costs nothing.** Nothing of it loads until you find it and choose to play, so Overbuilt is exactly as fast, small and offline-ready as before.`,
+    ] },
   { pr: 60, date: '2026-12-16', tag: 'Updates', title: 'The updates log', short: 'Every update the game has had, in one place, opened from the home screen.',
     full: [
       `**Updates.** A new Updates button on the home screen opens a log of every update the game has ever had, newest first: sixty of them, back to the day it was a rocket game, and before that a different game altogether.`,

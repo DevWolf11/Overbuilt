@@ -271,6 +271,7 @@ const App = {
     $('#home-newtag').setAttribute('aria-label', `New: ${news.title}`);
     for (const id of ['#home-new', '#home-newtag']) $(id).addEventListener('click', () => this.showUpdates(news.pr));
     $('#home-updates').addEventListener('click', () => this.showUpdates());
+    this.bindEgg();
     // solo play, one tap from home (the multiplayer screen's own practice buttons do the same)
     $('#home-practice').addEventListener('click', () => { if (!MPUI.connecting && !MP.active) MPUI.practice(); });
     $('#home-practice-naval').addEventListener('click', () => { if (!MPUI.connecting && !MP.active) MPUI.practiceNaval(); });
@@ -391,6 +392,35 @@ const App = {
   },
 
   // ---------------------------------------------------------------- menus
+  // The easter egg: tap the home's OVERBUILT logo ten times, each within 1.5 s of the last (a jolt each; from the seventh,
+  // a countdown), and the game this repository held before Overbuilt, Cam-Strike, is offered. It lives apart in
+  // cam-strike/ (its own page, its own ES modules and three.js, nothing in SHELL, passed over by sw.js): nothing of it
+  // loads until Play takes the player there, and the way back is its menu's Back to Overbuilt. From file:// its modules
+  // can't load, so it says so.
+  bindEgg() {
+    const logo = $('#home .logo');
+    if (!logo) return;
+    let taps = 0, last = 0;
+    logo.addEventListener('click', () => {
+      const now = performance.now();
+      taps = now - last < 1500 ? taps + 1 : 1; last = now;
+      logo.classList.remove('knock'); void logo.offsetWidth; logo.classList.add('knock');
+      if (taps >= 10) { taps = 0; this.showEgg(); } else if (taps >= 7) UI.toast(`${10 - taps} more…`);
+    });
+  },
+  showEgg() {
+    Sound.unlock(); Sound.boom(0.4);
+    const local = location.protocol === 'file:', off = navigator.onLine === false;
+    const body = el('div', { class: 'egg' },
+      el('p', { text: 'Before Overbuilt was a game about building machines, this place held a different game: Cam-Strike, a 5v5 bomb-defusal shooter with bots, four maps, grenades and online play. It was retired on 16 October 2026 when the rocket game moved in, but it never really left.' }),
+      el('p', { text: local ? 'It needs the website version of the game to run (it can\'t start from a file on your device).'
+        : off ? 'It needs a connection the first time: it isn\'t kept offline the way Overbuilt is.'
+        : 'It\'s exactly as it was left. It loads on its own page (about 30 MB, only now), and its menu has a way back. Overbuilt is untouched.' }));
+    const go = () => { location.href = 'cam-strike/index.html'; };
+    UI.modal({ kicker: 'You found something', title: 'Cam-Strike', body,
+      actions: local ? [{ label: 'Close', primary: true }] : [{ label: 'Not now' }, { label: 'Play Cam-Strike', primary: true, onClick: go }] });
+  },
+
   // the updates log, in the sheet: a section an era (UPDATE_ERAS, the rail), an entry an update (UPDATES, newest first),
   // each a <details>: shut, its date, title and one line; open, the whole story. at: the pr to open (the home's news line
   // opens the newest), scrolled to under its era's heading. All by textContent: the log is data, never HTML.

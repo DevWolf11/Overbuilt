@@ -1,6 +1,6 @@
 // Offline support: always try the network first so updates show up on the next load, and fall back to
 // the cached copy when offline.
-const CACHE = 'overbuilt-v66';
+const CACHE = 'overbuilt-v67';
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-tab.svg',
   'js/util.js', 'js/space.js', 'js/terrain.js', 'js/props.js', 'js/parts.js', 'js/vessel.js', 'js/gear.js', 'js/aim.js', 'js/armour.js', 'js/ui.js', 'js/audio.js',
@@ -32,8 +32,12 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
+// Cam-Strike, the easter egg (cam-strike/), is none of this worker's business: never cached (30 MB nobody asked to keep),
+// never answered from the cache (offline it fails as any page would, not as Overbuilt's home)
+const EGG = new URL('cam-strike/', self.registration.scope).pathname;
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
+  if (new URL(e.request.url).pathname.startsWith(EGG)) return;
   e.respondWith(
     fetch(e.request).then((res) => {
       if (res.ok && new URL(e.request.url).origin === location.origin) {
