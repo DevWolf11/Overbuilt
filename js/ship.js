@@ -5030,7 +5030,10 @@ const Ship = (() => {
   // her trim for the diagram (rad, + bow down): v.trim folded into −90°..90° (its atan2 over her up read 151° for a
   // capsized hull lying level fore and aft: 29°)
   function trimOf(v) { const t = v.trim || 0; return Math.abs(t) > Math.PI / 2 ? Math.sign(t) * (Math.PI - Math.abs(t)) : t; }
-  const DC_ = '#ffffff', SEA_ = 'rgba(52, 140, 214, ', HULL_ = 'rgba(150, 185, 230, 0.16)', EDGE_ = 'rgba(219, 228, 240, 0.6)';
+  // (the Field HUD's palette, util.js HUDC, read as drawn: her outline and the damage-control parties paper, the sea's line
+  // steel, the water in her a muted sea blue (WATER_: flooded past what her pumps hold, and less), holes hot lamp, fires
+  // flame and yellow, a compartment taking water yellow)
+  const WATER_ = ['#3f7596', '#5089aa'];
   // where fire p burns on her (part space): a hull's where it was lit (fireSpot), anything else its middle
   const _fsp = v3();
   function fireAt(p) { return p.def.shull ? fireSpot(p, _fsp) : ((_fsp.x = p.x), (_fsp.y = p.y), (_fsp.z = partZ(p)), _fsp); }
@@ -5078,13 +5081,13 @@ const Ship = (() => {
     const c0 = v.com, Ub = S.Ub, au = Ub.x * S.ay.x + Ub.y * S.ay.y, cU = c0.x * Ub.x + c0.y * Ub.y + (c0.z || 0) * Ub.z, tt = Math.tan(HD.trim);
     if (!v.fate && Math.abs(au) > 0.3 && Number.isFinite(HD.h0)) {
       const wu = (a) => (cU - HD.h0) / au + a * tt, ya = Y(wu(G.a0 - pad / kx)), yb = Y(wu(G.a1 + pad / kx));
-      g.fillStyle = SEA_ + '0.16)';
+      g.fillStyle = HUDC.a(HUDC.friend, 0.16);
       g.beginPath(); g.moveTo(0, ya); g.lineTo(W, yb); g.lineTo(W, H); g.lineTo(0, H); g.closePath(); g.fill();
-      g.strokeStyle = SEA_ + '0.8)'; g.lineWidth = small ? 0.8 : 1;
+      g.strokeStyle = HUDC.a(HUDC.friend, 0.8); g.lineWidth = small ? 0.8 : 1;
       g.beginPath(); g.moveTo(0, ya); g.lineTo(W, yb); g.stroke();
     }
     // the hull, and each compartment's water from its bottom: W/V of its height
-    for (const q of G.polys) { path(q.P); g.fillStyle = q.p.broken ? 'rgba(255, 93, 93, 0.3)' : HULL_; g.fill(); }
+    for (const q of G.polys) { path(q.P); g.fillStyle = q.p.broken ? HUDC.a(HUDC.foe, 0.3) : HUDC.a(HUDC.text, 0.14); g.fill(); }
     for (const q of G.comps) {
       if (!q.poly) continue;
       const c = q.c, f = clamp(c.W / Math.max(c.V, 1e-6), 0, 1), x0 = X(q.a0), x1 = X(q.a1);
@@ -5094,23 +5097,23 @@ const Ship = (() => {
         for (let i = 0; i < m; i++) { const a = P[2 * i]; if (a < q.a0 - 0.01 || a > q.a1 + 0.01) continue; const y = Y(P[2 * i + 1]); if (y > lo) lo = y; if (y < hi) hi = y; }
         if (lo > hi) {
           g.save(); path(P); g.clip();
-          g.fillStyle = f > SHIP.DC.full ? '#2f7fd0' : '#3d8fd6';
+          g.fillStyle = f > SHIP.DC.full ? WATER_[0] : WATER_[1];
           const hgt = Math.max((lo - hi) * f, c.W > SHIP.FLOOD.wMin ? (small ? 1.5 : 2) : 0); // (any water past what her pumps keep down shows)
           g.fillRect(x0, lo - hgt, x1 - x0, hgt + 1);
           g.restore();
         }
       }
     }
-    g.lineWidth = small ? 0.75 : 1; g.strokeStyle = EDGE_;
+    g.lineWidth = small ? 0.75 : 1; g.strokeStyle = HUDC.a(HUDC.text, 0.6);
     for (const q of G.polys) { path(q.P); g.stroke(); }
     for (const q of G.comps) { // (a compartment taking water: its stretch of her outline amber, blinking)
       if (!q.poly || !rising(q.c)) continue;
       g.save(); g.beginPath(); g.rect(X(q.a0), 0, X(q.a1) - X(q.a0), H); g.clip();
-      path(q.poly.P); g.strokeStyle = fl ? '#ffb547' : 'rgba(255, 181, 71, 0.45)'; g.lineWidth = small ? 1.5 : 2; g.stroke();
+      path(q.poly.P); g.strokeStyle = fl ? HUDC.warn : HUDC.a(HUDC.warn, 0.45); g.lineWidth = small ? 1.5 : 2; g.stroke();
       g.restore();
     }
     // the bulkheads (between compartments of one hull part), and the numbers from the bow (on a desktop, where they fit)
-    g.strokeStyle = 'rgba(219, 228, 240, 0.4)';
+    g.strokeStyle = HUDC.a(HUDC.text, 0.4);
     for (const q of G.comps) {
       if (!q.poly) continue;
       for (const a of [q.a0, q.a1]) {
@@ -5131,8 +5134,8 @@ const Ship = (() => {
         const t = String(q.no), x0 = X(q.a0), x1 = X(q.a1), am = (q.a0 + q.a1) / 2, yd = Y(deckU(q.poly, am)), yk = Y(G.u0);
         if (x1 - x0 < g.measureText(t).width + 2 || yk - yd < 12) continue;
         const y = Math.min(yd + 2.5, H - 9);
-        g.strokeStyle = 'rgba(10, 14, 20, 0.85)'; g.strokeText(t, (x0 + x1) / 2, y);
-        g.fillStyle = 'rgba(233, 237, 241, 0.9)'; g.fillText(t, (x0 + x1) / 2, y);
+        g.strokeStyle = HUDC.a(HUDC.ink, 0.85); g.strokeText(t, (x0 + x1) / 2, y);
+        g.fillStyle = HUDC.a(HUDC.text, 0.9); g.fillText(t, (x0 + x1) / 2, y);
         nums.add(q.no); at.push([q.no, (x0 + x1) / 2, y, yd]);
       }
     }
@@ -5140,14 +5143,14 @@ const Ship = (() => {
     const dot = (x, y, r, fill, stroke) => { g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1; g.stroke(); } };
     for (const p of S.hulls) if (p.holes) for (const h of p.holes) {
       const r = clamp(Math.sqrt(h.a) * 2.2, small ? 1 : 1.4, small ? 2 : 3.2), x = X(_ha(S, h.x, h.y)), y = Y(_hu(S, h.x, h.y));
-      if ((h.fix || 0) >= 1) dot(x, y, r, null, 'rgba(255, 93, 93, 0.45)'); else dot(x, y, r, '#ff5d5d', 'rgba(10, 14, 20, 0.6)');
+      if ((h.fix || 0) >= 1) dot(x, y, r, null, HUDC.a(HUDC.foe, 0.45)); else dot(x, y, r, HUDC.foe, HUDC.a(HUDC.ink, 0.6));
     }
-    for (const p of v.parts) if (p.fire > 0) { const P = fireAt(p); dot(X(_ha(S, P.x, P.y)), Y(_hu(S, P.x, P.y)), small ? 2 : 3, fl ? '#ff8a2a' : '#ffd23f', 'rgba(10, 14, 20, 0.6)'); }
+    for (const p of v.parts) if (p.fire > 0) { const P = fireAt(p); dot(X(_ha(S, P.x, P.y)), Y(_hu(S, P.x, P.y)), small ? 2 : 3, fl ? HUDC.fire : HUDC.warn, HUDC.a(HUDC.ink, 0.6)); }
     if (S.dc && !v.fate) for (const e of S.dc) {
       if (!v.byId.has(e.host.id) || e.host.broken) continue;
       const x = X(e.s), y = Y(G.u0 + D * 0.4);
-      dot(x, y, small ? 1.4 : 1.8, DC_, null);
-      if (e.at && !small) dot(x, y, 3.6, null, 'rgba(255, 255, 255, 0.8)');
+      dot(x, y, small ? 1.4 : 1.8, HUDC.text, null);
+      if (e.at && !small) dot(x, y, 3.6, null, HUDC.a(HUDC.text, 0.8));
     }
     // the line under it: heel and trim (eased), or her fate
     const lost = !!v.fate, hd = Math.round(HD.heel * deg), td = Math.round(HD.trim * deg);

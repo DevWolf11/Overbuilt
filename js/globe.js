@@ -109,7 +109,7 @@ const GlobeView = {
       return P;
     };
     const onScreen = (m = 0) => P.ok && P.x > -m && P.x < Wd + m && P.y > -m && P.y < Hd + m;
-    const font = (w, px, fam = '"Chakra Petch", system-ui, sans-serif') => `${w} ${px * dpr}px ${fam}`;
+    const font = (w, px, fam = '"Barlow Condensed", system-ui, sans-serif') => `${w} ${px * dpr}px ${fam}`; // (the Field HUD's faces and palette: util.js HUDC)
     const mapped = b === EARTH && EARTH.mapped;
     const sim = {};
     const surf = (lon, lat) => { // real degrees -> sim unit vector (times R)
@@ -151,7 +151,7 @@ const GlobeView = {
       for (let lon = -180; lon < 180; lon += step) { const p = []; for (let lat = -88; lat <= 88; lat += k) p.push(...surf(lon, lat)); ls.push([p, lon === 0]); }
       this.grid = { b, step, ls };
     }
-    for (const [p, main] of this.grid.ls) line(p, main ? 'rgba(255,255,255,0.32)' : 'rgba(255,255,255,0.13)', main ? 1.1 : 0.8);
+    for (const [p, main] of this.grid.ls) line(p, main ? HUDC.a(HUDC.text, 0.32) : HUDC.a(HUDC.text, 0.13), main ? 1.1 : 0.8);
 
     const labels = [];
     const free = (x, y, w, h) => { // keep labels from piling up
@@ -161,7 +161,7 @@ const GlobeView = {
     };
     const text = (s, x, y, color, f, align = 'left', shadow = true) => {
       ctx.font = f; ctx.textAlign = align;
-      if (shadow) { ctx.lineWidth = 3 * dpr; ctx.strokeStyle = 'rgba(4,8,16,0.75)'; ctx.strokeText(s, x, y); }
+      if (shadow) { ctx.lineWidth = 3 * dpr; ctx.strokeStyle = HUDC.a(HUDC.ink, 0.75); ctx.strokeText(s, x, y); }
       ctx.fillStyle = color; ctx.fillText(s, x, y);
     };
 
@@ -174,7 +174,7 @@ const GlobeView = {
       const g = [];
       for (let i = 0; i < tr.length; i += 3) g.push(...(orbital ? [tr[i], tr[i + 1], tr[i + 2]] : toGround(tr[i], tr[i + 1], tr[i + 2])));
       g.push(...(orbital ? [v.x, v.y, v.z] : toGround(v.x, v.y, v.z)));
-      line(g, 'rgba(255,255,255,0.55)', 1.6);
+      line(g, HUDC.a(HUDC.text, 0.55), 1.6);
     }
     const ahead = [];
     if (orbital && F.prediction && !grounded) {
@@ -182,7 +182,7 @@ const GlobeView = {
         if (patch.body !== b || patch.o.degenerate) return;
         const pts = this.patch3D(patch);
         line(pts, PATCH_COLORS[Math.min(i, PATCH_COLORS.length - 1)], i ? 1.6 : 2.2);
-        if (patch.end === 'impact') { const s = stateAt(patch.o, patch.tEnd - patch.t0); ahead.push({ p: [s.x, s.y, s.z], text: 'Impact', color: '#ff5d5d', cross: true }); }
+        if (patch.end === 'impact') { const s = stateAt(patch.o, patch.tEnd - patch.t0); ahead.push({ p: [s.x, s.y, s.z], text: 'Impact', color: HUDC.foe, cross: true }); }
       });
     } else if (v.kind !== 'rocket') {
       // a great circle along the ground track, with a tick for each minute at this speed
@@ -201,10 +201,10 @@ const GlobeView = {
         const s = (span * i) / 80 / R, c = Math.cos(s), sn = Math.sin(s);
         pts.push(R * (c * n.x + sn * t.x), R * (c * n.y + sn * t.y), R * (c * n.z + sn * t.z));
       }
-      line(pts, 'rgba(255,181,71,0.9)', 2, [7, 6]);
+      line(pts, HUDC.a(HUDC.warn, 0.9), 2, [7, 6]);
       if (gs > 5) for (let m = 1; m * 60 * gs < span; m++) {
         const s = (m * 60 * gs) / R, c = Math.cos(s), sn = Math.sin(s);
-        ahead.push({ p: [R * (c * n.x + sn * t.x), R * (c * n.y + sn * t.y), R * (c * n.z + sn * t.z)], text: m % 5 === 0 || m === 1 ? `${m} min` : '', color: '#ffb547', tick: true });
+        ahead.push({ p: [R * (c * n.x + sn * t.x), R * (c * n.y + sn * t.y), R * (c * n.z + sn * t.z)], text: m % 5 === 0 || m === 1 ? `${m} min` : '', color: HUDC.warn, tick: true });
       }
     }
 
@@ -215,9 +215,9 @@ const GlobeView = {
       const pa = EARTH.padAngle;
       proj(R * Math.cos(pa), R * Math.sin(pa), 0);
       if (onScreen(20)) {
-        ctx.fillStyle = '#ffb547'; ctx.strokeStyle = '#04060c'; ctx.lineWidth = 1.5 * dpr;
+        ctx.fillStyle = HUDC.warn; ctx.strokeStyle = HUDC.ink; ctx.lineWidth = 1.5 * dpr;
         ctx.beginPath(); ctx.moveTo(P.x, P.y - 6 * dpr); ctx.lineTo(P.x + 6 * dpr, P.y); ctx.lineTo(P.x, P.y + 6 * dpr); ctx.lineTo(P.x - 6 * dpr, P.y); ctx.closePath(); ctx.fill(); ctx.stroke();
-        text('SPACE CENTRE', P.x + 10 * dpr, P.y + 4 * dpr, '#ffb547', font(700, 11));
+        text('SPACE CENTRE', P.x + 10 * dpr, P.y + 4 * dpr, HUDC.warn, font(700, 11));
         labels.push([P.x - 8 * dpr, P.y - 12 * dpr, 120 * dpr, 22 * dpr]);
       }
       // countries and seas, biggest first, while they're large enough to mean something
@@ -233,8 +233,8 @@ const GlobeView = {
           ctx.font = r.sea ? font('italic 500', 12) : font(600, 11);
           const w = ctx.measureText(name).width + (r.sea ? 0 : name.length * 1.5 * dpr);
           if (!free(P.x - w / 2, P.y - 10 * dpr, w, 14 * dpr)) continue;
-          if (r.sea) text(name, P.x, P.y, 'rgba(160,205,240,0.85)', font('italic 500', 12), 'center', false);
-          else { ctx.letterSpacing = `${1.5 * dpr}px`; text(name, P.x, P.y, 'rgba(240,236,224,0.82)', font(600, 11), 'center'); ctx.letterSpacing = '0px'; }
+          if (r.sea) text(name, P.x, P.y, HUDC.a(HUDC.friend, 0.85), font('italic 500', 12), 'center', false);
+          else { ctx.letterSpacing = `${1.5 * dpr}px`; text(name, P.x, P.y, HUDC.a(HUDC.text, 0.82), font(600, 11), 'center'); ctx.letterSpacing = '0px'; }
           if (placedR.push(r) > 24) break;
         }
       }
@@ -249,10 +249,10 @@ const GlobeView = {
           ctx.font = font(c[2] > 1e6 ? 600 : 500, c[2] > 1e6 ? 12 : 11);
           const w = ctx.measureText(c[0]).width;
           if (!free(P.x - 4 * dpr, P.y - 8 * dpr, w + 12 * dpr, 14 * dpr)) continue;
-          ctx.fillStyle = c[5] ? '#ffffff' : 'rgba(235,240,248,0.9)';
+          ctx.fillStyle = c[5] ? HUDC.text : HUDC.a(HUDC.text, 0.9);
           ctx.beginPath(); ctx.arc(P.x, P.y, (c[5] ? 3 : 2.2) * dpr, 0, TAU); ctx.fill();
-          if (c[5]) { ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 1 * dpr; ctx.beginPath(); ctx.arc(P.x, P.y, 5 * dpr, 0, TAU); ctx.stroke(); }
-          text(c[0], P.x + 7 * dpr, P.y + 4 * dpr, 'rgba(240,244,250,0.95)', ctx.font);
+          if (c[5]) { ctx.strokeStyle = HUDC.a(HUDC.text, 0.8); ctx.lineWidth = 1 * dpr; ctx.beginPath(); ctx.arc(P.x, P.y, 5 * dpr, 0, TAU); ctx.stroke(); }
+          text(c[0], P.x + 7 * dpr, P.y + 4 * dpr, HUDC.a(HUDC.text, 0.95), ctx.font);
           if (++shown >= clamp(Math.round(limb / (14 * dpr)), 8, 36)) break;
         }
       }
@@ -280,17 +280,17 @@ const GlobeView = {
       ex = P.x - x0; ey = P.y - y0;
       const rot = Math.atan2(ex, -ey);
       const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 300);
-      ctx.strokeStyle = `rgba(255,255,255,${0.25 + 0.3 * pulse})`; ctx.lineWidth = 1.5 * dpr;
+      const pc = hexToRgb(HUDC.text); ctx.strokeStyle = `rgba(${pc[0]},${pc[1]},${pc[2]},${0.25 + 0.3 * pulse})`; ctx.lineWidth = 1.5 * dpr;
       ctx.beginPath(); ctx.arc(x0, y0, (13 + 4 * pulse) * dpr, 0, TAU); ctx.stroke();
       ctx.save(); ctx.translate(x0, y0); ctx.rotate(rot);
-      ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#04060c'; ctx.lineWidth = 1.5 * dpr;
+      ctx.fillStyle = HUDC.text; ctx.strokeStyle = HUDC.ink; ctx.lineWidth = 1.5 * dpr;
       ctx.beginPath(); ctx.moveTo(0, -10 * dpr); ctx.lineTo(7 * dpr, 8 * dpr); ctx.lineTo(0, 4 * dpr); ctx.lineTo(-7 * dpr, 8 * dpr); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.restore();
     }
     // other craft
     for (const o of F.vessels) {
       if (o === v || o.body !== b || !o.control) continue;
-      const col = o.remote ? MP.mapColor(o) : !o.ai || o.ai.ally ? '#62d0ff' : (o.ai.ground && typeof GroundAI !== 'undefined' && GroundAI.battle) || (o.ai.nb && typeof Ship !== 'undefined' && Ship.battle) ? null : '#ff5d5d'; // enemy fighters and range targets in red; other players by team (a Practice Battle: allies blue, the enemy off the map, as in a room; [WP10b] the Naval Practice battle's too)
+      const col = o.remote ? MP.mapColor(o) : !o.ai || o.ai.ally ? HUDC.friend : (o.ai.ground && typeof GroundAI !== 'undefined' && GroundAI.battle) || (o.ai.nb && typeof Ship !== 'undefined' && Ship.battle) ? null : HUDC.foe; // enemy fighters and range targets in red; other players by team (a Practice Battle: allies blue, the enemy off the map, as in a room; [WP10b] the Naval Practice battle's too)
       if (!col) continue; // (enemy players stay off the map in a battle)
       if (o.ai && o.ai.drone && !o.ai.ally && !(typeof Drone !== 'undefined' && Drone.marked(v, o))) continue; // (an enemy drone only while seen: by eye at 400 m, or a drone sensor's mark; P4-CTR-6)
       proj(...toGround(o.x, o.y, o.z));
@@ -301,9 +301,9 @@ const GlobeView = {
     // ---- scale bar
     const mpp = (this.alt * 2 * T) / Hd, raw = mpp * 110 * dpr, pow = 10 ** Math.floor(Math.log10(raw)), nice = [1, 2, 5, 10].map((q) => q * pow).filter((q) => q <= raw).pop() || pow, bw = nice / mpp;
     const bx = Wd - bw - 18 * dpr, by = Hd - 128 * dpr;
-    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.5 * dpr;
+    ctx.strokeStyle = HUDC.a(HUDC.text, 0.85); ctx.lineWidth = 1.5 * dpr;
     ctx.beginPath(); ctx.moveTo(bx, by - 5 * dpr); ctx.lineTo(bx, by); ctx.lineTo(bx + bw, by); ctx.lineTo(bx + bw, by - 5 * dpr); ctx.stroke();
-    text(fmt.dist(nice), bx + bw / 2, by - 8 * dpr, 'rgba(255,255,255,0.9)', font(500, 11, '"IBM Plex Mono", ui-monospace, monospace'), 'center');
+    text(fmt.dist(nice), bx + bw / 2, by - 8 * dpr, HUDC.a(HUDC.text, 0.9), font(500, 11, '"IBM Plex Mono", ui-monospace, monospace'), 'center');
     this.updateInfo(F);
     return true;
   },

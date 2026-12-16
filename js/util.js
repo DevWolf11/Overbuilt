@@ -160,6 +160,55 @@ const Budget = {
   over(cost) { return this.on && cost > this.funds; },
 };
 
+// The HUD's canvas palette (the Field HUD, phase B): what every canvas over the 3D view draws with (the gun sights, the
+// air marks and scopes, the maps, the banners, the diagrams, the landing aid), by meaning. text bone paper (the Aim circle,
+// plain marks), dim and faint paper, label khaki (kickers, rims), warn signal yellow (caution, g, lead, fire now), lock
+// lamp green (lock, in range, OK; bluer than --go, so a colour-blind eye still tells it from the yellow), foe hot lamp
+// (enemy, danger, over the view), foeT the same as text on a panel, friend light steel (us, our side, unarmed), sel sand,
+// fire a flame orange (a part burning), hot the hot plate; well, plate, rim the scopes' and boxes' fills and edge; ink the
+// dark under-stroke every mark keeps (a(ink, alpha)). Filled once from the HUD's scoped tokens on the first flight frame
+// (read, as Builder.theme reads the blueprint's); the literals are the same values, for node (no DOM) and for what draws
+// before a flight (the spawn and start maps): keep them in step with style.css's FIELD HUD tokens. Fonts keep the old
+// strings' shape, '<weight> <N>px "<family>", <fallbacks>', at the same N.
+const HUDC = {
+  text: '#ebe4cd', dim: '#b4ad94', faint: '#827d68', label: '#c9b583', warn: '#e2b52a', lock: '#98d890', foe: '#e0735a', foeT: '#f09a84',
+  friend: '#9cc6dc', sel: '#d4c799', fire: '#ec8a3c', hot: '#b8432c', ink: '#070806',
+  well: 'rgba(11, 12, 9, 0.72)', plate: 'rgba(17, 19, 14, 0.84)', rim: 'rgba(201, 181, 131, 0.35)',
+  got: false, _a: {},
+  read() {
+    this.got = true;
+    let cs = null;
+    try { const e = document.getElementById('flight-ui'); cs = e && getComputedStyle(e); } catch (e) { cs = null; }
+    if (!cs) return this;
+    const hex = (k, d) => { const x = cs.getPropertyValue(k).trim().toLowerCase(); return /^#[0-9a-f]{6}$/.test(x) ? x : d; };
+    const any = (k, d) => { const x = cs.getPropertyValue(k).trim(); return /^(#|rgba?\()/.test(x) ? x : d; };
+    this.text = hex('--paper', this.text); this.dim = hex('--paper-2', this.dim); this.faint = hex('--paper-3', this.faint); this.label = hex('--khaki', this.label);
+    this.warn = hex('--yellow', this.warn); this.lock = hex('--hud-lock', this.lock); this.foe = hex('--hud-foe', this.foe); this.foeT = hex('--hud-foe-t', this.foeT);
+    this.friend = hex('--hud-friend', this.friend); this.sel = hex('--sand', this.sel); this.hot = hex('--hot', this.hot); this.ink = hex('--line', this.ink);
+    this.well = any('--hud-well', this.well); this.plate = any('--panel', this.plate);
+    return this;
+  },
+  // a palette colour (a 6-digit hex) at an alpha, one string per pair, kept
+  a(c, al) {
+    const m = this._a[c] || (this._a[c] = {});
+    let s = m[al];
+    if (!s) { const r = hexToRgb(c); s = m[al] = `rgba(${r[0]}, ${r[1]}, ${r[2]}, ${al})`; }
+    return s;
+  },
+  // a canvas label over the 3D view, filled over a dark rim (the marks' own ink at 0.6, a round join, no blur) so it reads
+  // over a pale sky: one strokeText more, the stroke's state put back after it
+  rim(ctx, t, x, y, w = 3) {
+    const s = ctx.strokeStyle, l = ctx.lineWidth, j = ctx.lineJoin;
+    ctx.lineWidth = w; ctx.lineJoin = 'round'; ctx.strokeStyle = this.a(this.ink, 0.6); ctx.strokeText(t, x, y);
+    ctx.strokeStyle = s; ctx.lineWidth = l; ctx.lineJoin = j;
+    ctx.fillText(t, x, y);
+  },
+  font: {
+    mono: (px, w = 600) => `${w} ${px}px "IBM Plex Mono", ui-monospace, monospace`,
+    cond: (px, w = 700) => `${w} ${px}px "Barlow Condensed", system-ui, sans-serif`,
+  },
+};
+
 // Tiny DOM helpers
 const $ = (sel) => document.querySelector(sel);
 function el(tag, attrs, ...children) {

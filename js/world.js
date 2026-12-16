@@ -1078,12 +1078,12 @@ const World = {
 
   markersFor(v, F, bp, mark) {
     if (!v.landed && v.speed() > 1 && !F.flyAim) { // (a plane in Aim shows only its circle and its one cross, as War Thunder's: the play-test after PR #40 counted three marks)
-      mark(v.vx, v.vy, 'pro', 'rgba(185,255,120,0.85)', v.vz);
-      mark(-v.vx, -v.vy, 'retro', 'rgba(185,255,120,0.55)', -v.vz);
+      mark(v.vx, v.vy, 'pro', HUDC.a(HUDC.lock, 0.85), v.vz); // (the Field HUD's palette: lamp green, the target signal yellow; the 2D view's the same)
+      mark(-v.vx, -v.vy, 'retro', HUDC.a(HUDC.lock, 0.55), -v.vz);
     }
     if (F.target && F.target !== v.body) {
       const tp = bodyPos(F.target, F.time);
-      mark(tp.x - (bp.x + v.x), tp.y - (bp.y + v.y), 'target', 'rgba(232,120,255,0.85)', -v.z);
+      mark(tp.x - (bp.x + v.x), tp.y - (bp.y + v.y), 'target', HUDC.a(HUDC.warn, 0.85), -v.z);
     }
   },
 
@@ -1103,7 +1103,7 @@ const World = {
   },
 
   findRing(ctx, x, y, dpr) {
-    ctx.strokeStyle = '#ffb547'; ctx.lineWidth = 1.5 * dpr;
+    ctx.strokeStyle = HUDC.warn; ctx.lineWidth = 1.5 * dpr;
     ctx.beginPath(); ctx.arc(x, y, 7 * dpr, 0, TAU); ctx.stroke();
   },
 };

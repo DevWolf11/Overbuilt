@@ -5,8 +5,10 @@
    chamfered corners and faint rivets, stencil lettering, typewriter labels, survey contours underneath, the game's own
    blueprint art on the plates with one soft shadow. Hazard yellow once a screen (the primary action), signal red for
    playing, lamp green for ready. Nothing tilts, bounces or loops; every texture is static (one 73 KB contour image, an SVG
-   grain rasterised once). The flight HUD keeps its own tokens below (--void, --hud-line, --amber, --cyan, --display, --mono).
-   The 2D blueprint reads --bp-* from here too (Builder.theme). */
+   grain rasterised once). The in-game HUD takes these tokens too, scoped: its own older tokens below (--panel, --hud-line,
+   --amber, --cyan, --danger, ...) are redefined with Field values on the HUD's containers only, in the "FIELD HUD" section
+   at the end of this file (which also overrides the HUD's hard-coded colours, one old selector at a time), so the menus
+   and the builder that share those names keep theirs. The 2D blueprint reads --bp-* from here too (Builder.theme). */
 :root {
   /* ground: olive-black field kit, from the page to the raised plate; edges and wells */
   --ink: #11130e; --ink-2: #181b13; --ink-3: #21251a; --ink-4: #31372a;
@@ -2912,3 +2914,524 @@ body.calm :is(#home, #mp-ui, #modal, #toasts, #build-ui) *, body.calm :is(#home,
 .chip-hint { background: var(--grain), var(--ink-2); border: 1px solid var(--rim); border-radius: 0; font-family: var(--cond); font-weight: 600; letter-spacing: .04em; }
 .sel-box { border: 1px dashed var(--yellow); }
 .more-pop { background: var(--grain), var(--ink-2); border: 1px solid var(--rim); border-radius: 0; box-shadow: var(--drop); }
+
+/* ================================================================== FIELD HUD
+   The in-game HUD in the menus' Field look (brief: one visual language from home to cockpit), done by scoping, never by
+   editing the rules above: the HUD's own tokens (the second :root: --panel, --hud-line, --amber, --cyan, ...) are
+   redefined on the HUD's containers only, so every old rule that reads them takes Field values there and nowhere else
+   (the builder's and the menus' uses of the same names keep theirs); then each hard-coded literal of the old HUD gets an
+   override here under :where(#flight-ui) (no specificity of its own: each override is its old rule's selector, later in
+   the file), so the old rules stay byte for byte. What a restyle may never move, it doesn't: no padding, size, border
+   width, gap or position changes (the layout editor's saved places and Controls.fit's rects are the same to the pixel:
+   test/browser/hud-skin.mjs), and where a font change would resize a box its old size is pinned (min-width, line-height).
+   The HUD stays a HUD: translucent olive ink (never opaque, never navy), khaki corner brackets on panels, chamfers only on
+   what the layout editor doesn't move (a clip-path would eat the editor's outlines), Barlow Condensed for labels and
+   buttons, Plex Mono for numbers, sand for selected, yellow once a screen as a fill. Battery: no blur, no filters, no
+   blend modes, no grain or sheen textures on the moving view's layers, no new animations (the old pulses only).
+   Phase A1: ground and sea (the flight data, the helm, the lever, the thumb buttons, FIRE, the stick, the shell chips, the
+   stage box, the minimap's frame, the range's bars, the alert strip, the top-right buttons, the warp, the tip). */
+:is(#flight-ui, #mp-bar, #mp-feed, #mp-score, #mp-hud-chat, #gai-bar, #naval-bar, #ctl-edit-bar, #gtac, #key-hints) {
+  --panel: rgba(17, 19, 14, 0.84); --panel-solid: #181b13;
+  --hud-line: rgba(235, 228, 205, 0.12); --line-strong: rgba(235, 228, 205, 0.22);
+  --text: var(--paper); --muted: var(--paper-2);
+  --amber: var(--yellow); --amber-deep: var(--yellow-2);
+  --cyan: #9cc6dc; --danger: #f09a84; --good: #98d890;
+  /* HUD-only: a raised plate, a well, the lamps (lock, foe over the view, foe as text on a panel, friend), selected. The
+     canvases draw with the same values (util.js HUDC, read from here on the first flight frame, its literals the same for
+     node and for what draws before one: the spawn and start maps): change a lamp here, change it there. The lock lamp is a
+     green bluer than --go's, kept apart from the signal yellow for a colour-blind eye (in range against gun in, on glide
+     against high). */
+  --hud-plate: rgba(33, 37, 26, 0.88); --hud-well: rgba(11, 12, 9, 0.72); --hud-disc: rgba(17, 19, 14, 0.84);
+  --hud-lock: #98d890; --hud-foe: #e0735a; --hud-foe-t: #f09a84; --hud-friend: #9cc6dc;
+  --hud-sel: linear-gradient(180deg, var(--sand-hi), var(--sand-2)); --hud-sel-text: var(--on-light);
+  --hud-fire: rgba(143, 50, 32, 0.88); --hud-cut: 5px;
+  --hud-rim: inset 0 0 0 1px rgba(var(--paper-rgb), 0.14);
+  /* Condensed, falling back to the old HUD face's own fallbacks (not --cond's wider ones): with the web fonts blocked (a
+     school network, a first offline start) a label takes the face the old one fell back to, so no box comes out wider */
+  --hud-cond: "Barlow Condensed", 'Segoe UI', system-ui, sans-serif;
+  color: var(--text);
+}
+/* (in flight the old rules put the navy back on each piece: body.flying's --panel) */
+body.flying:not(.mapping) #flight-ui :is(.btn, .panel, .round, .stage-box, .sas, .joy, .pill, .ammo-chip, .gmap, .ammo-stack, .gbtn, .key-hints),
+body.flying:not(.mapping) :is(#mp-bar, #mp-bar .btn, #mp-score) { --panel: rgba(17, 19, 14, 0.84); }
+
+/* ---- buttons: small chamfered plates (only what the editor never moves is a .btn: the top right, the warp, Max and Cut,
+   the bars' Respawn, the tactical map's) */
+:where(#flight-ui) .btn {
+  --bc: var(--hud-plate); --cut: var(--hud-cut);
+  font-family: var(--hud-cond); font-weight: 600; letter-spacing: 0.06em; color: var(--paper);
+  background: var(--bc); border-color: transparent; border-radius: 0; clip-path: var(--chamfer);
+  box-shadow: var(--edge), var(--hud-rim);
+}
+:where(#flight-ui) .btn:hover { border-color: transparent; box-shadow: var(--edge), inset 0 0 0 1px var(--sand-2); }
+:where(#flight-ui) .btn:focus-visible { outline: 2px solid var(--yellow); outline-offset: -4px; }
+:where(#flight-ui) .btn.primary { --bc: var(--yellow); color: var(--on-light); border-color: transparent; }
+:where(#flight-ui) .btn.primary:hover { background: var(--sand-hi); }
+:where(#flight-ui) :is(.btn.on, .btn.toggle[aria-pressed="true"]) { background: var(--hud-sel); color: var(--hud-sel-text); border-color: transparent; }
+/* (Condensed is narrower than the old face: each text button keeps its old width, whatever fonts loaded, through a ghost
+   of its old label in the old face (laid out, never seen) in the row under the label, in the label's column: the column is
+   as wide as the old label was, the new one centred in it, so the button, the row and Controls.fit's rects are where they
+   were, with the web fonts or without them (a px pin measured with them would be wrong without them). The ghost follows
+   the label: Flank and Stop on a ship, the arrows on a drone's climb lever, Globe or System on the map) */
+:where(#flight-ui) :is(#btn-recover, #btn-mapview, #btn-map, #btn-tmax, #btn-tcut) {
+  display: inline-grid; grid-template-columns: auto; justify-content: center; align-content: center; justify-items: center; align-items: center; row-gap: 0;
+}
+:where(#flight-ui) #btn-map { grid-template-columns: auto auto; }
+:where(#flight-ui) :is(#btn-recover, #btn-mapview, #btn-map, #btn-tmax, #btn-tcut)::after {
+  grid-row: 2; grid-column: 1; height: 0; visibility: hidden; pointer-events: none;
+  font-family: 'Chakra Petch', 'Segoe UI', system-ui, sans-serif; font-weight: 600; letter-spacing: 0.06em;
+}
+:where(#flight-ui) #btn-recover::after { content: 'Recover'; }
+:where(#flight-ui) #btn-map::after { content: 'Map'; grid-column: 2; }
+:where(#flight-ui) #btn-mapview::after { content: 'Globe'; }
+:where(#flight-ui):has(> #map-legend.globe) #btn-mapview::after { content: 'System'; }
+:where(#flight-ui) #btn-tmax::after { content: 'Max'; } :where(#flight-ui) #btn-tcut::after { content: 'Cut'; }
+body.drone-level :where(#flight-ui) #btn-tmax::after { content: '\25B2'; } body.drone-level :where(#flight-ui) #btn-tcut::after { content: '\25BC'; }
+body.ship :where(#flight-ui) #btn-tmax::after { content: 'Flank'; } body.ship :where(#flight-ui) #btn-tcut::after { content: 'Stop'; }
+
+/* ---- the flight data: an ink panel with brackets; a khaki typewriter kicker for the body and state, the craft's name in
+   Condensed, the place in Barlow, labels typed in khaki, values in Plex */
+:where(#flight-ui) .telemetry {
+  background: var(--brackets), linear-gradient(180deg, rgba(var(--paper-rgb), 0.035), transparent 40%), var(--panel);
+  border-color: rgba(var(--paper-rgb), 0.12); border-radius: var(--r-m);
+}
+/* (the body's line keeps the old face for now: it wraps ("EARTH ·" over "LANDED") where the old face did, and a narrower
+   face wrapping less would make the panel shorter, so Controls.fit's rects would move) */
+:where(#flight-ui) .t-body { color: var(--khaki); }
+:where(#flight-ui) .t-vessel { font-family: var(--hud-cond); font-weight: 700; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--paper); }
+:where(#flight-ui) .t-where { font-family: var(--font); font-weight: 500; font-size: 12px; letter-spacing: 0.01em; color: var(--paper-2); }
+:where(#flight-ui) .t-grid dt { font-family: var(--mono); font-weight: 600; letter-spacing: 0.12em; color: var(--khaki); }
+:where(#flight-ui) .t-heat { font-family: var(--mono); font-weight: 600; color: var(--khaki); }
+:where(#flight-ui) .heat-bar { border-radius: 0; background: var(--hud-well); box-shadow: inset 0 0 0 1px rgba(var(--paper-rgb), 0.1); }
+:where(#flight-ui) .heat-fill { background: linear-gradient(to right, var(--yellow), var(--hot)); }
+:where(#flight-ui) .t-target { color: var(--yellow); }
+:where(#flight-ui) .t-mach.sonic dd { color: var(--hud-friend); text-shadow: 0 0 8px rgba(156, 198, 220, 0.6); }
+
+/* ---- the helm (Ship.hud): the telegraph's rungs in a well, the order rung sand (astern steel), the order in Condensed */
+:where(#flight-ui) .sh-rungs i { border-radius: 0; background: var(--hud-well); box-shadow: inset 0 0 0 1px rgba(var(--paper-rgb), 0.1); }
+:where(#flight-ui) .sh-rungs i.stop { background: rgba(var(--paper-rgb), 0.42); }
+:where(#flight-ui) .sh-rungs i.on { background: var(--sand); box-shadow: none; }
+:where(#flight-ui) .sh-rungs i.on.astern { background: var(--hud-friend); }
+:where(#flight-ui) .sh-order { font-family: var(--hud-cond); font-size: 12px; letter-spacing: 0.04em; color: var(--yellow); }
+:where(#flight-ui) .sh-mode.on, :where(#flight-ui) .sh-kit .on, :where(#flight-ui) .sh-air { color: var(--hud-lock); }
+:where(#flight-ui) .sh-kit .off { color: var(--hud-foe-t); }
+:where(#flight-ui) .sh-bar { border-radius: 0; background: var(--hud-well); border-color: rgba(var(--paper-rgb), 0.12); }
+:where(#flight-ui) .sh-bar::after { background: rgba(var(--paper-rgb), 0.6); }
+:where(#flight-ui) .sh-fill { border-radius: 0; background: rgba(var(--yellow-rgb), 0.85); }
+:where(#flight-ui) .sh-cmd { border-radius: 0; background: var(--paper); }
+:where(#flight-ui) .sh-hl.lost { font-family: var(--hud-cond); color: var(--hud-foe-t); }
+
+/* ---- the lever (the throttle, a ship's telegraph): a square well with khaki ticks, a flat yellow fill with a lit top edge
+   (no gloss), astern steel; Max and Cut (FLANK and STOP) small plates */
+:where(#flight-ui) .throttle-track { background: var(--hud-well); border-color: rgba(var(--paper-rgb), 0.16); border-radius: var(--r-s); box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.6); }
+:where(#flight-ui) .throttle-fill { background: rgba(var(--yellow-rgb), 0.8); box-shadow: inset 0 1px 0 rgba(255, 238, 190, 0.9); }
+:where(#flight-ui) .throttle-ticks { background: repeating-linear-gradient(to top, transparent 0, transparent calc(25% - 1px), rgba(var(--khaki-rgb), 0.35) calc(25% - 1px), rgba(var(--khaki-rgb), 0.35) 25%); }
+body.ship :where(#flight-ui) .throttle-ticks { background: repeating-linear-gradient(to top, transparent 0, transparent calc(100% / 7 - 1px), rgba(var(--khaki-rgb), 0.35) calc(100% / 7 - 1px), rgba(var(--khaki-rgb), 0.35) calc(100% / 7)); }
+body.ship :where(#flight-ui) .throttle-track::after, body.drone-level :where(#flight-ui) .throttle-track::after { background: rgba(var(--paper-rgb), 0.9); }
+body.ship :where(#flight-ui) .throttle-fill.astern { background: rgba(156, 198, 220, 0.85); }
+:where(#flight-ui) .throttle-label { background: var(--panel); border-color: rgba(var(--paper-rgb), 0.14); border-radius: var(--r-s); color: var(--paper); text-transform: uppercase; }
+:where(#flight-ui) .throttle-box .btn { text-transform: uppercase; }
+
+/* ---- the stage box: a panel with brackets, the fuel in a well, STAGE the yellow plate with a hazard band at its foot
+   (the screen's one), spent an ink plate; on the ground the compact Stage pill alone, the same plate smaller */
+:where(#flight-ui) .stage-box { background: var(--brackets), var(--panel); border-color: rgba(var(--paper-rgb), 0.12); border-radius: var(--r-m); }
+body.ground.g-stages :where(#flight-ui) .stage-box { background: none; }
+:where(#flight-ui) .fuel-bar { border-radius: 0; background: var(--hud-well); box-shadow: inset 0 0 0 1px rgba(var(--paper-rgb), 0.1); }
+:where(#flight-ui) .stage-num { font-family: var(--mono); font-weight: 600; letter-spacing: 0.12em; color: var(--khaki); }
+:where(#flight-ui) .stage-btn {
+  --cut: 8px; border-radius: 0; clip-path: var(--chamfer); font-family: var(--stencil); font-weight: 800; font-size: 22px; letter-spacing: 0.08em; color: var(--on-light);
+  background: var(--hazard) left bottom / 100% 5px no-repeat, var(--yellow); box-shadow: var(--edge);
+}
+/* (the stencil face only at 22 px and over: the 64 px desktop slab; the phone's 58 px and a short screen's 48 px slabs keep
+   their old sizes in Condensed 700. The button's box is fixed, so its face and size move nothing) */
+@media (max-height: 500px) { :where(#flight-ui) .stage-btn { font-family: var(--hud-cond); font-weight: 700; font-size: 20px; } }
+@media (max-width: 760px) { :where(#flight-ui) .stage-btn { font-family: var(--hud-cond); font-weight: 700; font-size: 18px; } }
+:where(#flight-ui) .stage-btn:active { background: var(--hazard) left bottom / 100% 5px no-repeat, var(--sand-hi); }
+:where(#flight-ui) .stage-btn:focus-visible { outline: 2px solid var(--on-light); outline-offset: -6px; }
+:where(#flight-ui) .stage-btn:disabled { background: var(--hud-plate); color: var(--paper-2); box-shadow: var(--edge), var(--hud-rim); }
+body.ground.g-stages :where(#flight-ui) .stage-btn { --cut: 6px; font-family: var(--hud-cond); font-weight: 700; font-size: 16px; }
+/* (compact, after the owner's "too big, uses too much space for useless things" and "staging is mostly only for rockets".
+   A rocket's box: one head line, the stage's number on the left and its fuel on the right, the fuel's bar, what STAGE does
+   next on one line, and a 44 px plate (a thumb's target on any screen); on the pad (no engine lit) no fuel line or bar,
+   with nothing left to stage (.done) the fuel line alone, and with nothing burning either no box (.none). Any other
+   craft's box (.veh) is one 44 px plate and nothing round it: the word of what it does, START ENGINE (the yellow plate,
+   with its hazard band: something to start or drop), or the engine's switch (.eng: an ink plate, a lamp-green tick lit
+   while it runs, ENGINE OFF; .off: the tick dark, ENGINE ON), its fuel at its right and in a thin bar along its foot.
+   No box at all with nothing to stage or switch (a buggy). The layout editor shows the box whatever it is (.none is
+   only out of the editor), so a saved layout places it; it keeps its corner (bottom right), so a moved box lands where
+   it was. The fuel and stage rows are flattened into the grid (display: contents), so no markup moved) */
+body:not(.ground) :where(#flight-ui) .stage-box { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 5px 8px; padding: 8px; }
+body:not(.ground) :where(#flight-ui) :is(.stage-box .fuel, .stage-box .stage-info) { display: contents; }
+body:not(.ground) :where(#flight-ui) .stage-num { grid-area: 1 / 1; white-space: nowrap; }
+body:not(.ground) :where(#flight-ui) .fuel-label { grid-area: 1 / 2; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body:not(.ground) :where(#flight-ui) .fuel-bar { grid-area: 2 / 1 / 3 / -1; align-self: center; height: 5px; }
+body:not(.ground) :where(#flight-ui) .stage-next { grid-area: 3 / 1 / 4 / -1; text-align: left; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body:not(.ground) :where(#flight-ui) .stage-next:empty { display: none; }
+body:not(.ground) :where(#flight-ui) .stage-btn { grid-area: 4 / 1 / 5 / -1; height: 44px; margin-top: 1px; }
+body:not(.ground) :where(#flight-ui) .stage-box.nofuel :is(.fuel-bar, .fuel-label) { display: none; }
+body:not(.ground):not(.ctl-edit) :where(#flight-ui) .stage-box.done .stage-btn { display: none; }
+body:not(.ctl-edit) #flight-ui .stage-box.none { display: none; }
+/* (any other craft's: the plate is the box) */
+body:not(.ground) :where(#flight-ui) .stage-box.veh { display: block; width: 200px; padding: 0; background: none; border: 0; }
+@media (max-width: 760px), (max-height: 500px) { body:not(.ground) :where(#flight-ui) .stage-box.veh { width: 168px; } }
+body:not(.ground) :where(#flight-ui) .stage-box.veh :is(.stage-num, .stage-next) { display: none; }
+body:not(.ground) :where(#flight-ui) .stage-box.veh .stage-btn { display: block; position: relative; margin: 0; padding: 0 12px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-family: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", "Liberation Sans Narrow", 'Segoe UI', system-ui, sans-serif; font-weight: 700; font-size: 17px; letter-spacing: 0.06em; }
+/* (the word ends in … at its content box, never under the fuel figure beside it when the web font hasn't come: a wider
+   face. Narrow faces first in the fallback, so it seldom has to) */
+body:not(.ground) :where(#flight-ui) .stage-box.veh:not(.nofuel) .stage-btn { padding-right: 62px; }
+body:not(.ground) :where(#flight-ui) .stage-box.veh :is(.fuel-label, .fuel-bar) { position: absolute; z-index: 1; pointer-events: none; }
+body:not(.ground) :where(#flight-ui) .stage-box.veh .fuel-label { right: 12px; top: 0; line-height: 44px; font-size: 11px; color: var(--on-light); }
+body:not(.ground) :where(#flight-ui) .stage-box.veh .fuel-bar { left: 12px; right: 12px; bottom: 7px; height: 3px; }
+body:not(.ground) :where(#flight-ui) .stage-box.veh:not(.eng) .fuel-bar { background: rgba(20, 22, 15, 0.25); box-shadow: none; }
+body:not(.ground) :where(#flight-ui) .stage-box.veh:not(.eng) .stage-btn { background: var(--hazard) left bottom / 100% 4px no-repeat, var(--yellow); }
+body:not(.ground) :where(#flight-ui) .stage-box.veh:not(.eng):not(.nofuel) .stage-btn { background: var(--yellow); } /* (the fuel's bar takes the band's place) */
+body:not(.ground) :where(#flight-ui) .stage-box.veh:not(.eng) .fuel-fill { background: var(--on-light); }
+/* (the engine's switch: the quieter plate; the tick lit while it runs; off, the tick an empty square and the word warm) */
+:where(#flight-ui) .stage-box.eng .stage-btn { background: var(--hud-plate); color: var(--paper); box-shadow: var(--edge), var(--hud-rim); }
+/* (a box with nothing to do: the craft destroyed, or a placeholder in the layout editor; the dark plate with paper text,
+   as a disabled STAGE always was, not grey on the yellow) */
+body #flight-ui .stage-box .stage-btn:disabled { background: var(--hud-plate); color: var(--paper-2); box-shadow: var(--edge), var(--hud-rim); }
+body #flight-ui .stage-box .stage-btn:disabled::before { content: none; }
+:where(#flight-ui) .stage-box.eng .stage-btn:active { background: var(--ink-4); }
+:where(#flight-ui) .stage-box.eng .stage-btn:focus-visible { outline-color: var(--paper); }
+body:not(.ground) :where(#flight-ui) .stage-box.eng .stage-btn { padding-left: 30px; }
+:where(#flight-ui) .stage-box.eng .stage-btn::before { content: ''; position: absolute; left: 12px; top: 50%; width: 9px; height: 9px; margin-top: -5px;
+  background: var(--hud-lock); box-shadow: 0 0 6px rgba(152, 216, 144, 0.7); }
+:where(#flight-ui) .stage-box.eng.off .stage-btn { color: var(--yellow); }
+:where(#flight-ui) .stage-box.eng.off .stage-btn::before { background: none; box-shadow: inset 0 0 0 2px var(--paper-3); }
+body:not(.ground) :where(#flight-ui) .stage-box.eng .fuel-label { color: var(--paper-2); }
+/* (on the ground the pill says the same word: as wide as its word) */
+body.ground.g-stages :where(#flight-ui) .stage-box.veh .stage-btn { width: auto; min-width: 88px; padding: 0 12px; white-space: nowrap; }
+body.ground.g-stages :where(#flight-ui) .stage-box.eng .stage-btn { padding-left: 28px; }
+
+/* ---- the thumb buttons stay round (thumb targets: the stick and the trigger read better as discs), painted as Field kit:
+   an ink disc, a paper rim and a dark seam, a khaki notch at twelve o'clock, Condensed labels; on or armed lamp green,
+   caution a yellow ring, held or locked a sand disc */
+:where(#flight-ui) .round {
+  background: linear-gradient(rgba(var(--khaki-rgb), 0.85), rgba(var(--khaki-rgb), 0.85)) center top 2px / 2px 5px no-repeat, var(--hud-disc);
+  border-color: rgba(7, 8, 6, 0.8); color: var(--paper);
+  box-shadow: var(--hud-rim), inset 0 -2px 0 rgba(0, 0, 0, 0.3);
+}
+:where(#flight-ui) :is(.round.brake, .round.fire, .round.cm, .round.gbtn, .round.small-round) { font-family: var(--hud-cond); font-weight: 700; text-transform: uppercase; }
+:where(#flight-ui) :is(.round.held, .round:active) { background: var(--hud-sel); border-color: rgba(7, 8, 6, 0.8); color: var(--hud-sel-text); }
+:where(#flight-ui) .round.brake { font-size: 13px; letter-spacing: 0.08em; }
+:where(#flight-ui) :is(.round.brake.held, .round.brake:active) { background: var(--hud-fire); border-color: rgba(60, 16, 8, 0.85); color: var(--hot-text); }
+:where(#flight-ui) .round.fire { background: var(--hud-fire); border-color: rgba(60, 16, 8, 0.85); color: var(--hot-text); letter-spacing: 0.12em; box-shadow: inset 0 0 0 1px rgba(246, 239, 220, 0.2), inset 0 -3px 0 rgba(0, 0, 0, 0.25); }
+:where(#flight-ui) :is(.round.fire.held, .round.fire:active) { background: rgba(118, 38, 22, 0.95); color: var(--hot-text); }
+:where(#flight-ui) .round.cm { color: var(--yellow); border-color: rgba(var(--yellow-rgb), 0.75); }
+:where(#flight-ui) :is(.round.cm.held, .round.cm:active) { color: var(--hud-sel-text); border-color: rgba(7, 8, 6, 0.8); }
+:where(#flight-ui) .gbtn { font-family: var(--hud-cond); letter-spacing: 0.08em; }
+:where(#flight-ui) .g-sight[aria-pressed="true"] { background: var(--hud-sel); border-color: rgba(7, 8, 6, 0.8); color: var(--hud-sel-text); }
+:where(#flight-ui) .g-lock { color: var(--hud-lock); border-color: rgba(152, 216, 144, 0.55); }
+:where(#flight-ui) .g-lock[aria-pressed="true"] { background: var(--hud-sel); border-color: rgba(7, 8, 6, 0.8); color: var(--hud-sel-text); }
+:where(#flight-ui) .g-drone .badge, :where(#flight-ui) :is(.g-ship, .g-air) .sb-sub { color: var(--paper-2); }
+:where(#flight-ui) :is(.round.held, .round:active):not([aria-pressed="true"]) :is(.badge, .sb-sub) { color: var(--hud-sel-text); }
+:where(#flight-ui) .g-drone[aria-pressed="true"] { background: var(--hud-disc); border-color: var(--hud-lock); color: var(--hud-lock); box-shadow: inset 0 0 0 2px rgba(152, 216, 144, 0.8); }
+:where(#flight-ui) .g-ship[aria-pressed="true"] { background: var(--hud-disc); border-color: var(--hud-lock); color: var(--hud-lock); box-shadow: inset 0 0 0 2px rgba(152, 216, 144, 0.8); }
+:where(#flight-ui) #btn-sdc[aria-pressed="true"] { background: var(--hud-disc); border-color: var(--yellow); color: var(--yellow); box-shadow: inset 0 0 0 2px rgba(var(--yellow-rgb), 0.8); }
+:where(#flight-ui) #btn-sdc[aria-pressed="true"] .sb-sub { color: var(--yellow); }
+:where(#flight-ui) .g-air[aria-pressed="true"] { border-color: var(--hud-lock); color: var(--hud-lock); box-shadow: inset 0 0 0 2px rgba(152, 216, 144, 0.8); }
+:where(#flight-ui) .g-air[aria-expanded="true"] { background: rgba(38, 46, 20, 0.9); }
+:where(#flight-ui) .air-pad { border-radius: var(--r-m); background: var(--brackets), var(--hud-well); border-color: rgba(var(--paper-rgb), 0.14); }
+:where(#flight-ui) .air-pad .gbtn[aria-pressed="true"] { background: var(--hud-disc); border-color: var(--hud-lock); color: var(--hud-lock); box-shadow: inset 0 0 0 2px rgba(152, 216, 144, 0.8); }
+
+/* ---- the stick: a well disc with khaki cross hairs, a sand knob with an ink centre; held, a sand ring (no glow) */
+:where(#flight-ui) .joy { background: radial-gradient(circle, rgba(var(--paper-rgb), 0.04) 0 34%, transparent 35%), var(--hud-well); border-color: rgba(var(--paper-rgb), 0.2); box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.5); }
+:where(#flight-ui) .joy::before, :where(#flight-ui) .joy::after { background: rgba(var(--khaki-rgb), 0.4); }
+:where(#flight-ui) .joy-knob {
+  background: radial-gradient(circle, var(--ink) 0 3px, transparent 3.5px), linear-gradient(180deg, rgba(224, 212, 168, 0.88), rgba(169, 155, 108, 0.88));
+  border-color: rgba(7, 8, 6, 0.65); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+:where(#flight-ui) .joy.held .joy-knob { background: radial-gradient(circle, var(--ink) 0 3px, transparent 3.5px), linear-gradient(180deg, var(--sand-hi), var(--sand-lo)); }
+:where(#flight-ui) #joy.held { border-color: rgba(212, 199, 153, 0.5); box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.5), 0 0 0 4px rgba(212, 199, 153, 0.12); }
+:where(#flight-ui) #joy.held::before, :where(#flight-ui) #joy.held::after { background: rgba(212, 199, 153, 0.5); }
+
+/* ---- the shell chips: ink tiles in Condensed (inside the stack the editor moves, so they may be cut), selected a sand
+   plate, the next one queued ringed yellow */
+:where(#flight-ui) .ammo-chip {
+  --cut: var(--hud-cut); clip-path: var(--chamfer); border-radius: 0; border-color: transparent;
+  background: var(--hud-plate); color: var(--paper-2); box-shadow: var(--edge), var(--hud-rim);
+  font-family: var(--hud-cond); font-size: 13px; letter-spacing: 0.06em;
+}
+:where(#flight-ui) .ammo-chip[aria-pressed="true"] { background: var(--hud-sel); color: var(--hud-sel-text); border-color: transparent; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -2px 0 rgba(0, 0, 0, 0.2); }
+:where(#flight-ui) .ammo-chip:focus-visible { outline: 2px solid var(--yellow); outline-offset: -4px; }
+:where(#flight-ui) .ammo-chip.queued { color: var(--yellow); border-color: transparent; box-shadow: var(--edge), inset 0 0 0 1px var(--yellow); }
+:where(#flight-ui) .ammo-chip[aria-pressed="true"].queued { color: var(--hud-sel-text); box-shadow: inset 0 0 0 2px var(--yellow-2); }
+@media (pointer: fine) { :where(#flight-ui) .ammo-chip { font-size: 12px; } }
+@media (max-width: 760px) and (max-height: 700px) { :where(#flight-ui) .ammo-chip { font-size: 12px; } }
+@media (max-height: 500px) { :where(#flight-ui) .ammo-chip { font-size: 12px; } }
+
+/* ---- square tags: the sight's zero, the JAM chip (hot) */
+:where(#flight-ui) .g-range { border-radius: var(--r-s); background: var(--panel); border-color: rgba(var(--paper-rgb), 0.18); color: var(--paper); }
+:where(#flight-ui) .jam-chip { border-radius: var(--r-s); background: var(--hud-fire); border-color: rgba(224, 115, 90, 0.8); color: var(--hot-text); }
+
+/* ---- the minimap's frame (its picture is the canvas's) */
+:where(#flight-ui) .gmap { border-radius: var(--r-m); border-color: rgba(var(--khaki-rgb), 0.45); box-shadow: 0 0 0 1px rgba(7, 8, 6, 0.55); }
+
+/* ---- the range's and the practice battles' bars (#gai-bar, #naval-bar): the lobby's strip, tickets and zones in the
+   team colours as square badges */
+:where(#flight-ui) .gai-bar { background: var(--brackets), var(--panel); border-color: rgba(var(--paper-rgb), 0.12); border-radius: var(--r-m); }
+:where(#flight-ui) .gai-zones b { border-radius: var(--r-xs); font-family: var(--hud-cond); font-size: 13px; color: var(--paper-2); border-color: rgba(var(--paper-rgb), 0.22); }
+:where(#flight-ui) .gai-zones b.own { color: var(--on-light); background: var(--hud-friend); border-color: var(--hud-friend); }
+:where(#flight-ui) .gai-zones b.foe { color: var(--hot-text); background: var(--hot); border-color: var(--hot); }
+:where(#flight-ui) .gai-zones b.taking { color: var(--yellow); border-color: var(--yellow); }
+
+/* ---- the alert strip: a warning an ink plate with a yellow bar, critical the hot plate (its pulse kept), the end of a life
+   an ink plate with a hazard edge (a tap target, as before) */
+:where(#flight-ui) .flight-alert {
+  border-radius: 0; font-family: var(--hud-cond); letter-spacing: 0.12em; color: var(--paper);
+  background: rgba(17, 19, 14, 0.9); border-color: rgba(var(--paper-rgb), 0.16); box-shadow: inset 4px 0 0 var(--yellow);
+}
+:where(#flight-ui) .flight-alert.critical { color: var(--hot-text); background: rgba(150, 52, 32, 0.94); border-color: var(--hot-lamp); box-shadow: none; }
+:where(#flight-ui) .flight-alert.lost {
+  color: var(--paper); border-color: rgba(var(--paper-rgb), 0.22); box-shadow: none;
+  background: var(--hazard) left top / 6px 100% no-repeat, rgba(17, 19, 14, 0.92);
+}
+
+/* ---- the warp: one well, its buttons plates, a Plex readout (steel on rails) */
+:where(#flight-ui) .warp { background: var(--hud-well); box-shadow: inset 0 0 0 1px rgba(var(--paper-rgb), 0.08); }
+:where(#flight-ui) .warp-label { border-radius: 0; background: rgba(7, 8, 6, 0.55); border-color: rgba(var(--paper-rgb), 0.12); color: var(--paper); }
+:where(#flight-ui) .warp.rails .warp-label { color: var(--hud-friend); border-color: rgba(156, 198, 220, 0.55); }
+
+/* ---- the tip: the Field toast's plate (ink, a paper rim, a khaki bar), TIP a typewriter kicker, the text in Barlow */
+:where(#flight-ui) .hint {
+  border-radius: var(--r-s); font-family: var(--font); font-weight: 400; color: var(--paper);
+  background: rgba(33, 37, 26, 0.92); border-color: rgba(var(--paper-rgb), 0.14); box-shadow: inset 3px 0 0 var(--khaki);
+}
+:where(#flight-ui) .hint::before { content: 'TIP\2002'; font: 600 10px var(--mono); letter-spacing: 0.18em; color: var(--khaki); }
+
+/* ---- the old face's line boxes, kept: a text in a box whose height comes from its line (the craft's name, the place, the
+   helm's order, the stage's number, a zone's letter) gets its new face with no line of its own (line-height 0) beside an
+   invisible zero-width strut in the old face at the old size (the ::before), so the line is exactly as tall as it was at
+   every UI size, whatever the two faces' heights (Condensed's line is shorter, and zoomed each face rounds its own way).
+   An empty one gets no strut: it had no line, and must stay 0 px tall */
+:where(#flight-ui) :is(.t-vessel, .t-where, .sh-order, .stage-num, .gai-zones b) { line-height: 0; }
+:where(#flight-ui) :is(.t-vessel, .t-where, .sh-order, .stage-num, .gai-zones b):not(:empty)::before {
+  content: 'x'; content: 'x' / ''; display: inline-block; width: 0; color: transparent; visibility: hidden; pointer-events: none;
+  font-family: 'Chakra Petch', 'Segoe UI', system-ui, sans-serif; font-weight: 600; line-height: normal; letter-spacing: 0; text-transform: none;
+}
+:where(#flight-ui) :is(.t-vessel, .t-where)::before { font-size: 11px; }
+:where(#flight-ui) :is(.sh-order, .gai-zones b)::before { font-size: 12px; }
+:where(#flight-ui) .stage-num::before { font-size: 10px; }
+/* (the helm's lost line, "ABANDON SHIP", is a flex row of two spans with a 6 px gap: its strut is a flex item of no width
+   that gives the gap back, in the old face at the old size, so the line, and the flight data's panel round it, are as tall
+   as before) */
+:where(#flight-ui) .sh-hl.lost::before {
+  content: 'x'; content: 'x' / ''; width: 0; margin-right: -6px; color: transparent; visibility: hidden; pointer-events: none;
+  font: 700 12px 'Chakra Petch', 'Segoe UI', system-ui, sans-serif; letter-spacing: 0; text-transform: none;
+}
+
+/* ================================================================== FIELD HUD, phase A2: the air, space and room HUD
+   The same rules as above (geometry frozen, Field paint), for what flies: the autopilot's grid, flaps and gear, the
+   weapon chip and the RDR tag, the catapult and SHIP, a drone's lever, a desktop's key hints, the layout editor's bar and
+   marks, the tactical map's sheet, the map's legend, and a room's bar, kill feed, scoreboard and chat (#mp-bar in the
+   hangar too, where it sits outside #build-ui). No blur anywhere in the HUD, moving view or not (cheaper, and the
+   panels are opaque enough to read without it). */
+:is(#flight-ui, #mp-bar, #mp-feed, #mp-score, #mp-hud-chat, #ctl-edit-bar, #key-hints) :is(.btn, .panel, .pill, .sas, .round, .kf),
+:is(#mp-bar, #mp-score, #ctl-edit-bar, #flight-ui .panel) { backdrop-filter: none; -webkit-backdrop-filter: none; }
+
+/* ---- overlay labels: a label whose text the game writes (Gear up, Flaps 25 %, the weapon's name, the room's phase) keeps
+   its old face and size, transparent, so its box is exactly what it was with the web fonts or without them; its new face is
+   drawn over it from data-g (the same text: flight.js set() and mpui.js keep it), centred in that box, laid out by nothing.
+   Labels the game never writes (the key hints' head) take their words from CSS the same way. With the web fonts blocked
+   the new face falls back to the old one's own fallbacks, so an overlay at its box's own size and tracking fits its box
+   exactly; one drawn bigger than its box must have room beside it (flaps and gear, the weapon's name: their padding).
+   (content's "/ ''": nothing for a screen reader, which reads the label itself) */
+:where(#flight-ui) :is(#btn-flaps, #btn-gear, #w-name), :where(#mp-bar) #mp-phase, :where(#mp-score) h3[data-g], :where(#flight-ui) .kh-head { position: relative; color: transparent; }
+:where(#flight-ui) :is(#btn-flaps, #btn-gear, #w-name)::after, :where(#mp-bar) #mp-phase::after, :where(#mp-score) h3[data-g]::after, :where(#flight-ui) .kh-head::after {
+  content: attr(data-g); content: attr(data-g) / ''; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  white-space: nowrap; pointer-events: none; font-family: var(--hud-cond); font-weight: 700; color: var(--paper);
+}
+
+/* ---- the autopilot's grid: an ink tray with brackets, square cells (each a faint well with a hairline), the mode on a
+   sand plate with an ink icon (every icon is a currentColor stroke: it inverts whole) */
+:where(#flight-ui) .sas { border-radius: var(--r-m); background: var(--brackets), var(--panel); border-color: rgba(var(--paper-rgb), 0.12); }
+:where(#flight-ui) .sas-btn { border-radius: 0; color: var(--paper-2); background: rgba(11, 12, 9, 0.4); box-shadow: inset 0 0 0 1px rgba(var(--paper-rgb), 0.07); }
+:where(#flight-ui) .sas-btn:hover { color: var(--paper); }
+:where(#flight-ui) .sas-btn[aria-pressed="true"] { color: var(--hud-sel-text); background: var(--hud-sel); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -2px 0 rgba(0, 0, 0, 0.2); }
+:where(#flight-ui) .sas-btn:focus-visible { outline: 2px solid var(--yellow); outline-offset: -3px; }
+
+/* ---- flaps and gear: small cut tags, "on" (gear down, flaps out) sand; the label an overlay in Condensed */
+:where(#flight-ui) :is(#btn-flaps, #btn-gear) {
+  --cut: 4px; clip-path: var(--chamfer); border-radius: 0; border-color: transparent; background: var(--hud-plate); box-shadow: var(--edge), var(--hud-rim);
+}
+:where(#flight-ui) :is(#btn-flaps, #btn-gear)::after { font-size: 12px; letter-spacing: 0.08em; color: var(--paper-2); }
+:where(#flight-ui) :is(#btn-flaps, #btn-gear).on { background: var(--hud-sel); border-color: transparent; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -2px 0 rgba(0, 0, 0, 0.2); }
+:where(#flight-ui) :is(#btn-flaps, #btn-gear).on::after { color: var(--hud-sel-text); }
+:where(#flight-ui) :is(#btn-flaps, #btn-gear):focus-visible { outline: 2px solid var(--yellow); outline-offset: -4px; }
+
+/* ---- the weapon chip (the editor moves it: its cut plate is a ::before, the chip itself unclipped so the editor's outline
+   shows): the weapon's name in Condensed yellow, its counts in Plex; locked, a lamp-green ring and name */
+:where(#flight-ui) .weapon-chip { position: relative; isolation: isolate; background: none; border-color: transparent; border-radius: 0; color: var(--paper); }
+:where(#flight-ui) .weapon-chip::before {
+  content: ''; position: absolute; inset: -1px; z-index: -1; pointer-events: none; --cut: var(--hud-cut);
+  clip-path: var(--chamfer); background: var(--hud-plate); box-shadow: var(--edge), var(--hud-rim);
+}
+:where(#flight-ui) .weapon-chip #w-name, :where(#flight-ui) .weapon-chip.lock #w-name { color: transparent; }
+:where(#flight-ui) #w-name::after { font-size: 14px; letter-spacing: 0.08em; color: var(--yellow); }
+:where(#flight-ui) #w-ammo { color: var(--paper-2); }
+:where(#flight-ui) .weapon-chip.lock { border-color: transparent; }
+:where(#flight-ui) .weapon-chip.lock::before { box-shadow: inset 0 0 0 2px var(--hud-lock), inset 0 0 0 3px rgba(7, 8, 6, 0.55), var(--edge); }
+:where(#flight-ui) .weapon-chip.lock #w-name::after { color: var(--hud-lock); }
+:where(#flight-ui) .weapon-chip:focus-visible { outline: 2px solid var(--yellow); outline-offset: -4px; }
+
+/* ---- the RDR tag: square, lamp green when on, dim off, hot knocked out; the hold's ring (its ::after, filling as the hold
+   runs) sand */
+:where(#flight-ui) .radar-pill { border-radius: var(--r-s); background: var(--hud-plate); border-color: rgba(var(--paper-rgb), 0.16); color: var(--hud-lock); box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.22); }
+:where(#flight-ui) .radar-pill::after { border-color: var(--sand); }
+:where(#flight-ui) .radar-pill.off { color: var(--paper-2); }
+:where(#flight-ui) .radar-pill.out { color: var(--hud-foe-t); }
+
+/* ---- a carrier's plane: LAUNCH the yellow disc (the screen's one yellow fill; its old pulse kept), SHIP a steel ring */
+:where(#flight-ui) .round.catapult { font-family: var(--hud-cond); font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; background: var(--yellow); color: var(--on-light); border-color: rgba(7, 8, 6, 0.8); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -3px 0 rgba(0, 0, 0, 0.22); }
+:where(#flight-ui) .round.ship-back { font-family: var(--hud-cond); font-weight: 700; letter-spacing: 0.08em; color: var(--hud-friend); border-color: rgba(156, 198, 220, 0.6); }
+:where(#flight-ui) .round.ship-back:is(.held, :active) { color: var(--hud-sel-text); border-color: rgba(7, 8, 6, 0.8); }
+/* (her AIR button held while its pad is open: the sand of any press, not the open pad's dark fill) */
+:where(#flight-ui) .g-air[aria-expanded="true"]:is(.held, :active) { background: var(--hud-sel); }
+
+/* ---- a drone's climb lever: its hold line a sand handle (a dark seam under it), ▲ and ▼ held a sand plate */
+body.drone-level :where(#flight-ui) .throttle-track::after { background: var(--sand); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.6), 0 -1px 0 rgba(0, 0, 0, 0.6); }
+body.drone-level :where(#flight-ui) .throttle-box :is(#btn-tmax, #btn-tcut).held { background: var(--hud-sel); color: var(--hud-sel-text); border-color: transparent; }
+
+/* ---- the map's legend: a small panel */
+:where(#flight-ui) .map-legend { border-radius: var(--r-m); border-color: rgba(var(--paper-rgb), 0.12); color: var(--paper); }
+:where(#flight-ui) .sw { border-radius: 0; }
+
+/* ---- a desktop's key hints: a panel with brackets, the head a Condensed khaki kicker, the keys the pause menu's keycaps
+   (dark caps with a lit top and a hard foot: the same widths as before, 1 px sides and a 2 px foot) */
+:where(#flight-ui) .key-hints { border-radius: var(--r-m); background: var(--brackets), var(--panel); border-color: rgba(var(--paper-rgb), 0.12); }
+:where(#flight-ui) .kh-head::after { content: 'Keys \25BE'; content: 'Keys \25BE' / ''; justify-content: flex-start; font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--khaki); }
+:where(#flight-ui) .kh-head[aria-expanded="false"]::after { content: 'Keys \25B8'; content: 'Keys \25B8' / ''; }
+:where(#flight-ui) .kh-head:hover { color: transparent; }
+:where(#flight-ui) .kh-head:hover::after { color: var(--sand-hi); }
+:where(#flight-ui) .kh-list span:last-child { color: var(--paper-2); }
+:where(#flight-ui) .kh-list kbd {
+  border-radius: var(--r-s); border-color: rgba(0, 0, 0, 0.6); border-bottom-color: #050604; color: var(--paper);
+  background: linear-gradient(180deg, #2c3123, #1c2016); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+/* ---- the layout editor: its bar an ink panel with brackets, which controls a Field segment (sand chosen), the sliders
+   yellow; the marks round the controls yellow dashes (the stick's zone khaki) */
+:where(#ctl-edit-bar) { color: var(--paper); }
+:where(#ctl-edit-bar).panel { background: var(--brackets), rgba(17, 19, 14, 0.92); border-color: rgba(var(--paper-rgb), 0.14); border-radius: var(--r-m); }
+:where(#ctl-edit-bar) .ce-head b { font-family: var(--mono); font-weight: 600; font-size: 11px; letter-spacing: 0.18em; color: var(--khaki); }
+:where(#ctl-edit-bar) .ce-sel b { font-family: var(--hud-cond); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--paper); }
+:where(#ctl-edit-bar) .ce-tip { color: var(--paper-2); } /* (its face kept: the bar's height is its wrapped lines) */
+:where(#ctl-edit-bar) .ce-slider { font-family: var(--hud-cond); font-weight: 600; letter-spacing: 0.04em; color: var(--paper-2); }
+:where(#ctl-edit-bar) .ce-slider input { accent-color: var(--yellow); }
+:where(#ctl-edit-bar) .ce-seg { border-radius: var(--r-m); background: var(--well); border-color: transparent; box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(var(--paper-rgb), 0.07); }
+:where(#ctl-edit-bar) .ce-seg .kind-btn { border-radius: var(--r-s); border-color: transparent; color: var(--paper-2); font: 600 10px var(--hud-cond); letter-spacing: 0.08em;
+  display: block; text-align: center; white-space: nowrap; line-height: 0; }
+/* (each segment button as wide and as tall as its old label: a strut of the old face beside the new label (its line), and
+   a ghost of the old label in the old face under it, as wide as it was and no height (its width)) */
+:where(#ctl-edit-bar) .ce-seg .kind-btn::before {
+  content: 'x'; content: 'x' / ''; display: inline-block; width: 0; visibility: hidden; pointer-events: none;
+  font: 600 10px 'Chakra Petch', 'Segoe UI', system-ui, sans-serif; line-height: normal; letter-spacing: 0; text-transform: none;
+}
+:where(#ctl-edit-bar) .ce-seg .kind-btn::after {
+  display: block; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; font: 600 10px 'Chakra Petch', 'Segoe UI', system-ui, sans-serif; letter-spacing: 0.08em;
+}
+:where(#ctl-edit-bar) .ce-seg .kind-btn:nth-child(1)::after { content: 'Rockets & planes'; content: 'Rockets & planes' / ''; }
+:where(#ctl-edit-bar) .ce-seg .kind-btn:nth-child(2)::after { content: 'Armour'; content: 'Armour' / ''; }
+:where(#ctl-edit-bar) .ce-seg .kind-btn:hover { color: var(--paper); background: rgba(var(--paper-rgb), 0.05); }
+:where(#ctl-edit-bar) .ce-seg .kind-btn[aria-checked="true"] { color: var(--on-light); border-color: transparent; background: linear-gradient(180deg, var(--sand-hi), var(--sand-2)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -2px 0 rgba(0, 0, 0, 0.18); }
+:where(#ctl-edit-bar) .ce-seg .kind-btn:focus-visible { outline: 2px solid var(--yellow); outline-offset: 1px; }
+body.ctl-edit :is(#joy, #sas-bar, #flight-ui .air-btns, #flight-ui .roll-btns, #btn-brake, #flight-ui .throttle-box, #flight-ui .stage-box, #btn-fire, #btn-cm, #btn-weapon, #btn-catapult,
+  #btn-sight, #btn-mg, #btn-lock, #ammo-stack, #btn-range, #gmap, #key-hints, #btn-radar) { outline-color: rgba(var(--yellow-rgb), 0.85); }
+body.ctl-edit #btn-ship, body.ctl-edit #btn-drone, body.ctl-edit.ship :is(#btn-awing, #air-pad), body.ctl-edit.ship :is(#btn-shold, #btn-sdc, #btn-sciws) { outline-color: rgba(var(--yellow-rgb), 0.85); }
+body.ctl-edit #joy-zone { outline-color: rgba(var(--khaki-rgb), 0.45); background: rgba(var(--khaki-rgb), 0.05); }
+
+/* ---- buttons outside #flight-ui: the room's bar and the editor's bar take the HUD's plates (a menu-like row: they never
+   move, so they may be cut) */
+:where(#mp-bar, #ctl-edit-bar) .btn {
+  --bc: var(--hud-plate); --cut: var(--hud-cut);
+  font-family: var(--hud-cond); font-weight: 600; letter-spacing: 0.06em; color: var(--paper);
+  background: var(--bc); border-color: transparent; border-radius: 0; clip-path: var(--chamfer); box-shadow: var(--edge), var(--hud-rim);
+}
+:where(#mp-bar, #ctl-edit-bar) .btn:hover { border-color: transparent; box-shadow: var(--edge), inset 0 0 0 1px var(--sand-2); }
+:where(#mp-bar, #ctl-edit-bar) .btn:focus-visible { outline: 2px solid var(--yellow); outline-offset: -4px; }
+:where(#mp-bar, #ctl-edit-bar) .btn.primary { --bc: var(--yellow); color: var(--on-light); }
+:where(#mp-bar, #ctl-edit-bar) .btn.primary:hover { background: var(--sand-hi); }
+:where(#mp-bar, #ctl-edit-bar) .btn.danger { color: var(--hud-foe-t); border-color: transparent; box-shadow: var(--edge), inset 0 0 0 1px rgba(224, 115, 90, 0.75); }
+:where(#mp-bar, #ctl-edit-bar) .btn.danger:hover { box-shadow: var(--edge), inset 0 0 0 1px var(--hud-foe-t); }
+/* (their labels in Condensed, each button as wide as its old label: A1's ghost, the old label in the old face under the new
+   one in its column, laid out and never seen; the words follow the state the game sets them by) */
+:where(#mp-bar) :is(#mp-spawn-btn, #mp-score-btn, #mp-ready-btn), :where(#ctl-edit-bar) :is(.ce-head .btn.primary, .ce-sel .btn, .ce-foot .btn.danger) {
+  display: inline-grid; grid-template-columns: auto; justify-content: center; align-content: center; justify-items: center; align-items: center; row-gap: 0;
+}
+:where(#mp-bar) :is(#mp-spawn-btn, #mp-score-btn, #mp-ready-btn)::after, :where(#ctl-edit-bar) :is(.ce-head .btn.primary, .ce-sel .btn, .ce-foot .btn.danger)::after {
+  grid-row: 2; grid-column: 1; height: 0; visibility: hidden; pointer-events: none;
+  font-family: 'Chakra Petch', 'Segoe UI', system-ui, sans-serif; font-weight: 600; letter-spacing: 0.06em;
+}
+:where(#mp-bar) #mp-spawn-btn::after { content: 'Spawn'; content: 'Spawn' / ''; }
+:where(#mp-bar).ground #mp-spawn-btn::after { content: 'Respawn'; content: 'Respawn' / ''; }
+:where(#mp-bar) #mp-score-btn::after { content: 'Score'; content: 'Score' / ''; }
+:where(#mp-bar) #mp-ready-btn::after { content: 'Ready'; content: 'Ready' / ''; }
+:where(#mp-bar) #mp-ready-btn[aria-pressed="true"]::after { content: 'Ready \2713'; content: 'Ready \2713' / ''; }
+:where(#ctl-edit-bar) .ce-head .btn.primary::after { content: 'Done'; content: 'Done' / ''; }
+:where(#ctl-edit-bar) .ce-sel .btn::after { content: 'Reset this'; content: 'Reset this' / ''; }
+:where(#ctl-edit-bar) .ce-foot .btn.danger::after { content: 'Reset to default'; content: 'Reset to default' / ''; }
+:where(#ctl-edit-bar) .ce-foot .btn.danger[data-armed]::after { content: 'Tap again: all of them'; content: 'Tap again: all of them' / ''; }
+:where(#mp-bar) #mp-ready-btn[aria-pressed="true"] { background: var(--hud-lock); color: var(--on-light); }
+
+/* ---- the tactical map: an ink sheet (its map is the canvas's), the info typed in khaki-grey, plate buttons */
+:where(#flight-ui) .gtac { background: rgba(17, 19, 14, 0.94); }
+:where(#flight-ui) .gtac-info { color: var(--paper-2); }
+
+/* ---- a room's bar (in flight and in the hangar): the lobby's strip; the phase a Condensed yellow overlay, the timer Plex,
+   the track a well, tickets and zones in the HUD's team colours as square badges, the lineup's slots plates */
+:where(#mp-bar).panel { background: var(--brackets), var(--panel); border-color: rgba(var(--paper-rgb), 0.12); border-radius: var(--r-m); color: var(--paper); }
+:where(#mp-bar) #mp-phase::after { justify-content: flex-start; align-items: baseline; font-size: 1em; letter-spacing: 0.14em; text-transform: uppercase; color: var(--yellow); }
+:where(#mp-bar) .mp-bar-track { border-radius: 0; background: var(--hud-well); box-shadow: inset 0 0 0 1px rgba(var(--paper-rgb), 0.08); }
+:where(#mp-bar) .mp-bar-info { color: var(--paper-2); }
+:where(#mp-bar) .mp-zone { border-radius: var(--r-xs); background: var(--hud-well); border-color: rgba(var(--paper-rgb), 0.22); }
+:where(#mp-bar) .mp-zone.us { border-color: var(--hud-friend); }
+:where(#mp-bar) .mp-zone.them { border-color: var(--hud-foe); }
+:where(#mp-bar) .mp-zone b { font-family: var(--hud-cond); font-size: 12px; color: var(--paper); }
+:where(#mp-bar) :is(.mp-zone, .mp-cap-track) i.us { background: rgba(156, 198, 220, 0.5); }
+:where(#mp-bar) :is(.mp-zone, .mp-cap-track) i.them { background: rgba(224, 115, 90, 0.55); }
+:where(#mp-bar) .mp-cap-track { border-radius: 0; background: var(--hud-well); }
+:where(#mp-bar) .mp-slot { border-radius: var(--r-s); background: var(--hud-plate); border-color: rgba(var(--paper-rgb), 0.16); font-family: var(--hud-cond); letter-spacing: 0.04em; color: var(--paper); }
+:where(#mp-bar) .mp-slot small { color: var(--yellow); }
+
+/* ---- the kill feed: cut ink chips, names in their team's colour */
+:where(#mp-feed).mp-feed .kf { --cut: 4px; clip-path: var(--chamfer); border-radius: 0; border-color: transparent; background: var(--panel); box-shadow: var(--edge), var(--hud-rim); font-family: var(--hud-cond); color: var(--paper); }
+:where(#mp-feed).mp-feed .kf .how { color: var(--paper-2); }
+
+/* (the old face's line kept beside the new one: a zero-width strut in the old face at the old size, so a chip's or a
+   cell's line is as tall as it was; Condensed's own line is shorter and sits inside it) */
+:where(#mp-feed).mp-feed .kf::before, :where(#mp-score) .dv-table :is(th, td:where(:first-child))::before {
+  content: 'x'; content: 'x' / ''; display: inline-block; width: 0; visibility: hidden; pointer-events: none;
+  font: 600 12px 'Chakra Petch', 'Segoe UI', system-ui, sans-serif; line-height: normal; letter-spacing: 0; text-transform: none;
+}
+:where(#mp-score) .dv-table th::before { font-size: 10px; }
+:where(#mp-score) .dv-table :is(th, td:where(:first-child)) { line-height: 0; } /* (one line each: nowrap) */
+
+/* ---- the scoreboard: an ink panel with brackets, its head a typed khaki kicker, names in Condensed, the rows in team
+   colours */
+:where(#mp-score).panel { background: var(--brackets), rgba(17, 19, 14, 0.92); border-color: rgba(var(--paper-rgb), 0.14); border-radius: var(--r-m); color: var(--paper); }
+:where(#mp-score).mp-score h3:not([data-g]) { color: var(--khaki); }
+/* (its words drawn over it from data-g, mpui.js: at its own size and tracking, so it wraps, if ever, where it did) */
+:where(#mp-score) h3[data-g]::after { justify-content: flex-start; white-space: normal; text-align: left; font-size: 1em; letter-spacing: inherit; text-transform: uppercase; color: var(--khaki); }
+:where(#mp-score) .dv-table th { font-family: var(--hud-cond); font-weight: 600; font-size: 11px; color: var(--khaki); border-bottom-color: rgba(var(--paper-rgb), 0.16); }
+:where(#mp-score) .dv-table td { border-bottom-color: rgba(var(--paper-rgb), 0.07); }
+:where(#mp-score) :is(.dv-table th:first-child, .dv-table td:first-child) { font-family: var(--hud-cond); font-weight: 600; letter-spacing: 0.02em; }
+
+/* ---- the chat over the view: Barlow, the dark under-glow kept (it reads over sky and sea), names in team colours; the
+   input the Field well */
+:where(#mp-hud-chat) .mp-hud-log { color: var(--paper); } /* (its face kept: a message's lines are as tall as they were, wrapped or not) */
+:where(#mp-hud-chat) .mp-hud-log b { font-family: var(--hud-cond); font-weight: 700; letter-spacing: 0.02em; line-height: 0; } /* (no line of its own: each line the message's, in its old face) */
+:where(#mp-hud-chat) input { color: var(--paper); background: linear-gradient(180deg, rgba(0, 0, 0, 0.35), transparent 40%), var(--well-2); border-color: var(--rim-2); border-style: solid; border-radius: var(--r-s); box-shadow: var(--well-in); font-family: var(--font); }
+:where(#mp-hud-chat) input::placeholder { color: var(--paper-3); }
+:where(#mp-hud-chat) input:focus { outline: none; border-color: var(--yellow); box-shadow: var(--well-in), 0 0 0 1px var(--yellow); }
+
+/* ================================================================== FIELD HUD, phase B: the canvases
+   Every canvas over the 3D view (the gun sights, the air marks, the radar and warning scopes, the minimap and the tactical
+   map, the hit banners, the landing aid, the room's tags and scope, the ship's hull diagram) draws from one palette,
+   HUDC (util.js), filled from this section's tokens on the first flight frame: paper marks, lamp-green lock, yellow
+   caution, hot-lamp enemy, steel friend, each over its old dark under-stroke; Barlow Condensed for the old Chakra labels
+   at the same size. The drone's goggles keep theirs. The spawn and start maps are drawn with the same palette; their
+   frame, behind the picture while it bakes, is the Field well (not the old navy): the one rule here that reaches past the
+   HUD, on purpose, into the Sandbox Start and battle spawn modals (the brief's row 28; only paint, the 1 px border kept). */
+.spawn-wrap { background: var(--well-2); border-color: rgba(var(--paper-rgb), 0.16); border-radius: var(--r-m); }

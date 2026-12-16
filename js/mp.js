@@ -2218,8 +2218,8 @@ const MP = {
   },
   // the colour another player's craft has on the map and globe: team mates, everyone in the sandbox; enemies hidden
   mapColor(g) {
-    if (!this.pvp) return '#ffb547';
-    return !this.ffa() && this.teamOf(g.remote) === this.teamOf(Net.me) ? '#62d0ff' : null;
+    if (!this.pvp) return HUDC.warn; // (the map's and the globe's: the Field palette)
+    return !this.ffa() && this.teamOf(g.remote) === this.teamOf(Net.me) ? HUDC.friend : null;
   },
   ghosts() { const out = []; for (const [, P] of this.peers) if (P.ghost && !P.ghost.dead && P.ghost.parts.length) out.push(P.ghost); return out; },
 

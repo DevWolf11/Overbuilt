@@ -1,7 +1,8 @@
 'use strict';
 // Map view: the whole solar system, predicted trajectories, targets and other vessels.
 
-const PATCH_COLORS = ['#ffb547', '#62d0ff', '#b48cff', '#7dffb0'];
+// (the Field palette, util.js HUDC: the path signal yellow, then pale blue, sand and orange; the target lamp green, as a lock)
+const PATCH_COLORS = [HUDC.warn, HUDC.friend, HUDC.sel, HUDC.fire];
 
 const MapView = {
   scale: 0.0005,
@@ -67,9 +68,9 @@ const MapView = {
 
   drawBackdrop(ctx, Wd, Hd, dpr, c, S) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#04060c'; ctx.fillRect(0, 0, Wd, Hd);
+    ctx.fillStyle = HUDC.ink; ctx.fillRect(0, 0, Wd, Hd);
     World.drawStars(ctx, Wd, Hd, 0.45, 0, 0);
-    ctx.strokeStyle = 'rgba(98,208,255,0.045)'; ctx.lineWidth = 1;
+    ctx.strokeStyle = HUDC.a(HUDC.label, 0.06); ctx.lineWidth = 1;
     const step = Math.pow(10, Math.floor(Math.log10((200 * dpr) / S)));
     const X = (x) => Wd / 2 + (x - c.x) * S, Y = (y) => Hd / 2 - (y - c.y) * S;
     const gx0 = Math.floor((c.x - Wd / 2 / S) / step) * step, gy0 = Math.floor((c.y - Hd / 2 / S) / step) * step;
@@ -82,7 +83,7 @@ const MapView = {
 
   drawSystem(ctx, Wd, Hd, dpr, time, c, S, opts = {}) {
     const { X, Y } = this.drawBackdrop(ctx, Wd, Hd, dpr, c, S);
-    const font = (w, px) => `${w} ${px * dpr}px "Chakra Petch", system-ui, sans-serif`;
+    const font = (w, px) => HUDC.font.cond(px * dpr, w);
     // orbits and spheres of influence
     for (const b of BODIES) {
       if (!b.parent) continue;
@@ -90,13 +91,13 @@ const MapView = {
       const rr = b.orbitRadius * S;
       if (rr < 4 * dpr || rr > 4e6) continue;
       const hl = opts.target === b;
-      ctx.strokeStyle = hl ? 'rgba(232,120,255,0.55)' : 'rgba(160,175,200,0.22)';
+      ctx.strokeStyle = hl ? HUDC.a(HUDC.lock, 0.6) : HUDC.a(HUDC.dim, 0.24);
       ctx.lineWidth = (hl ? 1.6 : 1) * dpr;
       ctx.beginPath(); ctx.arc(X(pp.x), Y(pp.y), rr, 0, TAU); ctx.stroke();
       const p = bodyPos(b, time), sr = b.soi * S;
       if (sr > 14 * dpr && sr < 4e6) {
         ctx.setLineDash([4 * dpr, 6 * dpr]);
-        ctx.strokeStyle = hl ? 'rgba(232,120,255,0.5)' : 'rgba(160,175,200,0.28)';
+        ctx.strokeStyle = hl ? HUDC.a(HUDC.lock, 0.5) : HUDC.a(HUDC.dim, 0.3);
         ctx.beginPath(); ctx.arc(X(p.x), Y(p.y), sr, 0, TAU); ctx.stroke();
         ctx.setLineDash([]);
       }
@@ -116,13 +117,13 @@ const MapView = {
       // label when it can be told apart from its parent
       const showLabel = !b.parent || b.orbitRadius * S > 26 * dpr || opts.target === b || opts.focus === b;
       if (showLabel) {
-        ctx.fillStyle = opts.target === b ? '#e878ff' : 'rgba(220,228,240,0.85)';
+        ctx.fillStyle = opts.target === b ? HUDC.lock : HUDC.a(HUDC.text, 0.85);
         ctx.font = font(600, 11);
         ctx.textAlign = 'center';
         ctx.fillText(b.name.toUpperCase(), x, y + Math.max(r, 4 * dpr) + 14 * dpr);
       }
       if (opts.target === b) {
-        ctx.strokeStyle = '#e878ff'; ctx.lineWidth = 1.5 * dpr;
+        ctx.strokeStyle = HUDC.lock; ctx.lineWidth = 1.5 * dpr;
         const rr = Math.max(r, 4 * dpr) + 6 * dpr;
         ctx.beginPath(); ctx.arc(x, y, rr, 0, TAU); ctx.stroke();
       }
@@ -165,15 +166,15 @@ const MapView = {
         }
         if (patch.end === 'encounter') {
           const m = bodyPos(patch.next, patch.tEnd);
-          ctx.strokeStyle = 'rgba(98,208,255,0.55)'; ctx.lineWidth = 1 * dpr;
+          ctx.strokeStyle = HUDC.a(HUDC.friend, 0.6); ctx.lineWidth = 1 * dpr;
           ctx.setLineDash([3 * dpr, 4 * dpr]);
           ctx.beginPath(); ctx.arc(X(m.x), Y(m.y), Math.max(patch.next.radius * S, 4 * dpr), 0, TAU); ctx.stroke();
           ctx.setLineDash([]);
-          labels.push({ x: m.x, y: m.y, text: `${patch.next.name} encounter`, color: '#62d0ff', dot: false, dy: -1 });
+          labels.push({ x: m.x, y: m.y, text: `${patch.next.name} encounter`, color: HUDC.friend, dot: false, dy: -1 });
         }
         if (patch.end === 'impact') {
           const s = stateAt(o, patch.tEnd - patch.t0);
-          labels.push({ x: origin.x + s.x, y: origin.y + s.y, text: 'Impact', color: '#ff5d5d', cross: true });
+          labels.push({ x: origin.x + s.x, y: origin.y + s.y, text: 'Impact', color: HUDC.foe, cross: true });
         }
       });
     }
@@ -181,16 +182,16 @@ const MapView = {
     if (F.approach && F.approach.pos) {
       const a = F.approach;
       ctx.setLineDash([2 * dpr, 4 * dpr]);
-      ctx.strokeStyle = 'rgba(232,120,255,0.7)'; ctx.lineWidth = 1.2 * dpr;
+      ctx.strokeStyle = HUDC.a(HUDC.lock, 0.7); ctx.lineWidth = 1.2 * dpr;
       ctx.beginPath(); ctx.moveTo(X(a.pos.x), Y(a.pos.y)); ctx.lineTo(X(a.tpos.x), Y(a.tpos.y)); ctx.stroke();
       ctx.setLineDash([]);
       ctx.beginPath(); ctx.arc(X(a.tpos.x), Y(a.tpos.y), Math.max(F.target.radius * S, 4 * dpr), 0, TAU); ctx.stroke();
-      labels.push({ x: a.pos.x, y: a.pos.y, text: `Closest ${fmt.dist(a.dist)}`, color: '#e878ff' });
+      labels.push({ x: a.pos.x, y: a.pos.y, text: `Closest ${fmt.dist(a.dist)}`, color: HUDC.lock });
     }
     // other vessels
     for (const d of F.vessels) {
       if (d === v) continue;
-      const mc = d.remote ? MP.mapColor(d) : '#62d0ff';
+      const mc = d.remote ? MP.mapColor(d) : HUDC.friend;
       if (!mc) continue; // an enemy player in a battle: not on the map
       const p = F.absPos(d);
       const sx = X(p.x), sy = Y(p.y);
@@ -200,7 +201,7 @@ const MapView = {
         ctx.font = `500 ${10 * dpr}px "IBM Plex Mono", ui-monospace, monospace`; ctx.textAlign = 'left';
         ctx.fillText(d.name, sx + 8 * dpr, sy + 4 * dpr);
       } else {
-        ctx.fillStyle = 'rgba(180,190,205,0.5)';
+        ctx.fillStyle = HUDC.a(HUDC.dim, 0.5);
         ctx.fillRect(sx - 1.5 * dpr, sy - 1.5 * dpr, 3 * dpr, 3 * dpr);
       }
     }
@@ -226,7 +227,7 @@ const MapView = {
     const sx = X(vp.x), sy = Y(vp.y);
     ctx.save();
     ctx.translate(sx, sy); ctx.rotate(-v.rot);
-    ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#04060c'; ctx.lineWidth = 1.5 * dpr;
+    ctx.fillStyle = HUDC.text; ctx.strokeStyle = HUDC.ink; ctx.lineWidth = 1.5 * dpr;
     ctx.beginPath(); ctx.moveTo(0, -9 * dpr); ctx.lineTo(6 * dpr, 7 * dpr); ctx.lineTo(0, 4 * dpr); ctx.lineTo(-6 * dpr, 7 * dpr); ctx.closePath();
     ctx.fill(); ctx.stroke();
     ctx.restore();

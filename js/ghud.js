@@ -7,8 +7,12 @@
 
 const GHUD = (() => {
   const RAY = { o: v3(), d: v3() }, Q = { x: 0, y: 0, behind: true }, A1 = v3(), A2 = v3(), LOC = {}, MZ = v3(), BD = v3();
-  const COL = { friend: '#62d0ff', enemy: '#ff5d5d', none: '#d4dce6', hud: '#e9edf1', ok: '#7dffb0', amber: '#ffb547', warn: '#ffd23f', grey: '#aab4bf' };
-  const MONO = '600 12px "IBM Plex Mono", ui-monospace, monospace', BOLD = '700 15px "Chakra Petch", system-ui, sans-serif';
+  // the Field HUD's palette (util.js HUDC), read as drawn: us steel, them hot lamp, a neutral zone dim paper, marks paper,
+  // lock and OK lamp green, caution yellow; the diagram's parts in olive greys (DG)
+  const COL = { get friend() { return HUDC.friend; }, get enemy() { return HUDC.foe; }, get none() { return HUDC.dim; }, get hud() { return HUDC.text; },
+    get ok() { return HUDC.lock; }, get amber() { return HUDC.warn; }, get warn() { return HUDC.warn; }, get grey() { return HUDC.dim; } };
+  const DG = { track: '#3a3f31', turret: '#8c8a78', inner: '#5a5c4a', hull: '#6e6f5b', dead: '#23261c' };
+  const MONO = '600 12px "IBM Plex Mono", ui-monospace, monospace', BOLD = HUDC.font.cond(15), BIG = HUDC.font.cond(20), ZONE = HUDC.font.cond(12);
   const DEG = Math.PI / 180;
   // what the screen holds (place), the aim's last full look, the damage diagram's and the minimap's pictures, spots
   const S = { aimAt: -1e9, P: null, placeAt: -1e9, W: 0, H: 0, drop: 0, dropKey: '', dropR: 0, diag: null, diagKey: '', map: null, mapKey: '', mapAt: -1e9,
@@ -207,7 +211,7 @@ const GHUD = (() => {
   const pr = (x, y, z) => Render3D.projectTo(BPX + x, BPY + y, z, Q);
   const CROSS = [[-1, 0], [1, 0], [0, -1], [0, 1]], TICKS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
   function crosshair(ctx, x, y) {
-    ctx.strokeStyle = 'rgba(8, 11, 16, 0.55)'; ctx.lineWidth = 3.5;
+    ctx.strokeStyle = HUDC.a(HUDC.ink, 0.55); ctx.lineWidth = 3.5;
     ctx.beginPath();
     for (const [a, b] of CROSS) { ctx.moveTo(x + a * 5, y + b * 5); ctx.lineTo(x + a * 13, y + b * 13); }
     ctx.stroke();
@@ -237,12 +241,12 @@ const GHUD = (() => {
       return;
     }
     const ok = !st.limited && st.err < 0.3 * DEG && blk < 0, x = s.x, y = s.y;
-    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(8, 11, 16, 0.5)';
+    ctx.lineWidth = 4; ctx.strokeStyle = HUDC.a(HUDC.ink, 0.75); // (a firmer rim than the old one: the lamp green is nearer the grass's olive than the old mint)
     ctx.beginPath(); ctx.arc(x, y, 9, 0, TAU); ctx.stroke();
     ctx.lineWidth = 1.5; ctx.strokeStyle = st.limited ? COL.enemy : blk > 0 ? COL.amber : ok ? COL.ok : COL.hud;
     ctx.beginPath(); ctx.arc(x, y, 9, 0, TAU); ctx.stroke();
     if (st.limited || blk > 0) { ctx.beginPath(); ctx.moveTo(x - 5, y - 5); ctx.lineTo(x + 5, y + 5); ctx.moveTo(x + 5, y - 5); ctx.lineTo(x - 5, y + 5); ctx.stroke(); }
-    if (blk > 0 && !st.limited) { ctx.font = MONO; ctx.fillStyle = COL.amber; ctx.textAlign = 'left'; ctx.fillText('Blocked', x + 16, y + 4); ctx.textAlign = 'center'; } // (the round would hit the ground there: a crest the camera sees over)
+    if (blk > 0 && !st.limited) { ctx.font = MONO; ctx.fillStyle = COL.amber; ctx.textAlign = 'left'; HUDC.rim(ctx, 'Blocked', x + 16, y + 4); ctx.textAlign = 'center'; } // (the round would hit the ground there: a crest the camera sees over)
     if (st.reload < 1) { // (the reload: a ring that fills)
       ctx.lineWidth = 2.5; ctx.strokeStyle = COL.amber;
       ctx.beginPath(); ctx.arc(x, y, 13, -Math.PI / 2, -Math.PI / 2 + TAU * st.reload); ctx.stroke();
@@ -274,7 +278,7 @@ const GHUD = (() => {
   const lrf = (v) => { if (v._lrfN !== v.parts.length) { v._lrfN = v.parts.length; v._lrf = v.parts.find((p) => p.def.lrf || (p.def.trackRadar && p.def.trackRadar.sea)) || null; } return !!v._lrf && !v._lrf.broken; }; // ([WP9] a ship's fire-control radar ranges her guns)
   // text with a dark rim (Combat's hudText), counted as two calls
   function text(ctx, t, x, y) {
-    ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(8, 11, 16, 0.6)'; ctx.strokeText(t, x, y);
+    ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = HUDC.a(HUDC.ink, 0.6); ctx.strokeText(t, x, y);
     ctx.fillText(t, x, y);
   }
   // lead diamond, radar lock box, GUIDING, the rocket strike
@@ -292,10 +296,10 @@ const GHUD = (() => {
         if (!s.behind) {
           const k = st.lock ? 12 : 26 - 14 * st.locking;
           ctx.strokeStyle = st.lock ? COL.ok : COL.hud; ctx.strokeRect(s.x - k, s.y - k, 2 * k, 2 * k);
-          ctx.font = MONO; ctx.fillStyle = ctx.strokeStyle; ctx.fillText(st.lock ? 'LOCK' : 'LOCKING', s.x, s.y - k - 5);
+          ctx.font = MONO; ctx.fillStyle = ctx.strokeStyle; HUDC.rim(ctx, st.lock ? 'LOCK' : 'LOCKING', s.x, s.y - k - 5);
         }
       }
-    } else if (st.lockOn) { ctx.font = MONO; ctx.fillStyle = COL.grey; ctx.fillText('RADAR · LOOKING', cx, cy - 44); }
+    } else if (st.lockOn) { ctx.font = MONO; ctx.fillStyle = COL.grey; HUDC.rim(ctx, 'RADAR · LOOKING', cx, cy - 44); }
     if (st.guiding > 0) { ctx.font = BOLD; ctx.fillStyle = COL.warn; text(ctx, st.guidePast ? 'GUIDING' : `GUIDING ${st.guiding.toFixed(1)} s`, cx, cy - 64); } // (past the aim point: no seconds to go)
     const sk = st.strike;
     if (sk && (F.aim.indirect || st.kind === 'rocket')) {
@@ -308,14 +312,14 @@ const GHUD = (() => {
   }
   // the shooter's result (§6.8): a line 48 px over the crosshair for 1.4 s, four ticks on it; knocked out; when we are
   // hit, a red arc on the screen's edge toward the shooter for 2 s
-  const RES = { ric: ['Ricochet!', '#ffd23f'], nopen: ['Did not penetrate', '#b9c2cc'], hit: ['Hit', '#ffb547'], pen: ['Penetration', '#ff5d5d'] };
+  const RES = { ric: ['Ricochet!', 'warn'], nopen: ['Did not penetrate', 'dim'], hit: ['Hit', 'sel'], pen: ['Penetration', 'foe'] }; // (HUDC's names)
   const WHAT = { TRACK: 'tracks', WHEEL: 'wheels', ENGINE: 'engine', GUN: 'gun', RING: 'turret ring', RADAR: 'radar', SIGHT: 'sight', LAUNCHER: 'launcher', AMMO: 'ammo', FUEL: 'fuel', TROOPS: 'troops' };
   function resultText(sh) {
     const R = RES[sh.r];
     if (!R) return null;
-    if (sh.r === 'pen') return [`Penetration${sh.crew ? ` · ${sh.crew} crew` : ''}`, R[1]];
-    if (sh.r === 'hit') { const w = sh.what.filter((x) => WHAT[x]).map((x) => WHAT[x]); return [w.length ? `Hit · ${w.slice(0, 2).join(', ')}` : 'Hit', R[1]]; }
-    return R;
+    if (sh.r === 'pen') return [`Penetration${sh.crew ? ` · ${sh.crew} crew` : ''}`, HUDC[R[1]]];
+    if (sh.r === 'hit') { const w = sh.what.filter((x) => WHAT[x]).map((x) => WHAT[x]); return [w.length ? `Hit · ${w.slice(0, 2).join(', ')}` : 'Hit', HUDC[R[1]]]; }
+    return [R[0], HUDC[R[1]]];
   }
   function hits(ctx, F, v, cx, cy, W, H, t) {
     const fb = Armour.fb;
@@ -330,7 +334,7 @@ const GHUD = (() => {
         ctx.stroke(); ctx.globalAlpha = 1;
       }
     }
-    if (fb.ko && t - fb.ko.t < 2.2 && t >= fb.ko.t) { ctx.font = '700 20px "Chakra Petch", system-ui, sans-serif'; ctx.fillStyle = COL.enemy; text(ctx, fb.ko.text, cx, cy - 74); }
+    if (fb.ko && t - fb.ko.t < 2.2 && t >= fb.ko.t) { ctx.font = BIG; ctx.fillStyle = COL.warn; text(ctx, fb.ko.text, cx, cy - 74); } // (a kill of ours: signal yellow)
     // the arcs: the shooter's bearing in the view (right of the camera's line is clockwise)
     if (fb.hurt.length && F.aimDir) {
       const r0 = Math.hypot(v.x, v.y, v.z) || 1, ux = v.x / r0, uy = v.y / r0, uz = v.z / r0, D = F.aimDir;
@@ -341,7 +345,7 @@ const GHUD = (() => {
         const age = t - h.t;
         if (age < 0 || age > 2) continue;
         const a = Math.atan2(h.d.x * rx + h.d.y * ry + h.d.z * rz, h.d.x * D.x + h.d.y * D.y + h.d.z * D.z) - Math.PI / 2;
-        ctx.strokeStyle = `rgba(255, 70, 60, ${(0.85 * (1 - age / 2)).toFixed(2)})`;
+        ctx.strokeStyle = HUDC.a(HUDC.foe, +(0.85 * (1 - age / 2)).toFixed(2));
         ctx.beginPath(); ctx.arc(cx, cy, Rr, a - 0.28, a + 0.28); ctx.stroke();
       }
     }
@@ -358,21 +362,21 @@ const GHUD = (() => {
   function fireRing(ctx, st) {
     const f = S.P && S.P.fire;
     if (!f || !(st.reload < 1)) return;
-    ctx.lineWidth = 3; ctx.strokeStyle = COL.amber;
+    ctx.lineWidth = 3; ctx.strokeStyle = COL.hud; // (paper over FIRE's hot disc)
     ctx.beginPath(); ctx.arc(f.x, f.y, f.r + 4, -Math.PI / 2, -Math.PI / 2 + TAU * st.reload); ctx.stroke();
   }
   // In the gunner's sight: a thin cross with gaps, mil ticks along the level, the zoom; Realistic, the stadia: the drop
   // of the shell loaded at each 200 m (100 m ticks) on a ladder under the middle, the sight's zero marked
   function sightMarks(ctx, W, H, F, v, st) {
     const cx = W / 2, cy = H / 2, px = (H / 2) / Math.tan((25 / F.zoom) * DEG); // (pixels a radian)
-    ctx.strokeStyle = 'rgba(12, 16, 12, 0.85)'; ctx.lineWidth = 1.4;
+    ctx.strokeStyle = HUDC.a(HUDC.ink, 0.85); ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.moveTo(cx - W, cy); ctx.lineTo(cx - 18, cy); ctx.moveTo(cx + 18, cy); ctx.lineTo(cx + W, cy);
     ctx.moveTo(cx, cy + 18); ctx.lineTo(cx, cy + H);
     for (let m = 5; m <= 40; m += 5) { const x = m * 1e-3 * px; if (x > W / 2) break; const k = m % 10 ? 4 : 8; ctx.moveTo(cx + x, cy - k); ctx.lineTo(cx + x, cy); ctx.moveTo(cx - x, cy - k); ctx.lineTo(cx - x, cy); }
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(12, 16, 12, 0.9)'; ctx.beginPath(); ctx.moveTo(cx - 9, cy + 9); ctx.lineTo(cx, cy); ctx.lineTo(cx + 9, cy + 9); ctx.stroke(); // (the chevron)
-    ctx.font = MONO; ctx.fillStyle = 'rgba(12, 16, 12, 0.85)'; ctx.textAlign = 'left';
+    ctx.strokeStyle = HUDC.a(HUDC.ink, 0.9); ctx.beginPath(); ctx.moveTo(cx - 9, cy + 9); ctx.lineTo(cx, cy); ctx.lineTo(cx + 9, cy + 9); ctx.stroke(); // (the chevron)
+    ctx.font = MONO; ctx.fillStyle = HUDC.a(HUDC.ink, 0.85); ctx.textAlign = 'left';
     ctx.fillText(`${F.zoom}×`, cx + 24, cy - 12);
     const sh = st && st.shells[st.sel];
     if (sh && Aim.realistic()) { // (each range's drop against the zero's: how far under the chevron to put the target)
@@ -418,12 +422,12 @@ const GHUD = (() => {
       const r0 = Math.hypot(o.x, o.y, o.z) || 1, k = (o.bounds ? o.bounds.maxY - o.com.y : 2) + 1.2;
       const s = pr(o.x + (o.x / r0) * k, o.y + (o.y / r0) * k, o.z + (o.z / r0) * k);
       if (s.behind) continue;
-      if (wreck) { ctx.strokeStyle = 'rgba(200, 200, 200, 0.45)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(s.x - 4, s.y - 4); ctx.lineTo(s.x + 4, s.y + 4); ctx.moveTo(s.x + 4, s.y - 4); ctx.lineTo(s.x - 4, s.y + 4); ctx.stroke(); continue; }
+      if (wreck) { ctx.strokeStyle = HUDC.a(HUDC.dim, 0.45); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(s.x - 4, s.y - 4); ctx.lineTo(s.x + 4, s.y + 4); ctx.moveTo(s.x + 4, s.y - 4); ctx.lineTo(s.x - 4, s.y + 4); ctx.stroke(); continue; }
       const col = fr ? COL.friend : COL.enemy, q = d > 1500 ? 6 : 5;
       ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(s.x, s.y - q); ctx.lineTo(s.x + q, s.y); ctx.lineTo(s.x, s.y + q); ctx.lineTo(s.x - q, s.y); ctx.closePath();
       if (fr) ctx.fill(); else ctx.stroke();
-      if (d > 120) { ctx.font = '500 10px "IBM Plex Mono", monospace'; ctx.fillText(fmt.dist(d), s.x, s.y - 9); }
+      if (d > 120) { ctx.font = '500 10px "IBM Plex Mono", monospace'; HUDC.rim(ctx, fmt.dist(d), s.x, s.y - 9, 2.5); }
       if (!fr) { const T = S.tags[S.nTags] || (S.tags[S.nTags] = { x: 0, y: 0, o: null }); T.x = s.x; T.y = s.y; T.o = o; S.nTags++; }
     }
   }
@@ -438,11 +442,11 @@ const GHUD = (() => {
       if (s.behind || s.x < -20 || s.x > S.W + 20 || s.y < -20 || s.y > S.H + 20) continue;
       const d = Math.hypot(x - v.x, y - v.y, zz - v.z), own = z.own, p = z.p || 0, r = 11;
       ctx.globalAlpha = Math.hypot(s.x - S.W / 2, s.y - S.H / 2) < 44 ? 0.35 : 1; // (faded under the crosshair, so it stays clear to aim)
-      ctx.lineWidth = 2; ctx.fillStyle = 'rgba(8, 13, 24, 0.72)'; ctx.strokeStyle = ZC(own);
+      ctx.lineWidth = 2; ctx.fillStyle = HUDC.well; ctx.strokeStyle = ZC(own);
       ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, TAU); ctx.fill(); ctx.stroke();
       if (Math.abs(p) > 0.02 && Math.abs(p) < 0.999) { ctx.strokeStyle = p < 0 ? (myTeam() === 0 ? COL.friend : COL.enemy) : myTeam() === 1 ? COL.friend : COL.enemy; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(s.x, s.y, r + 3, -Math.PI / 2, -Math.PI / 2 + TAU * Math.abs(p)); ctx.stroke(); }
-      ctx.font = '700 12px "Chakra Petch", system-ui, sans-serif'; ctx.fillStyle = ZC(own); ctx.fillText(z.id, s.x, s.y + 4);
-      ctx.font = '500 10px "IBM Plex Mono", monospace'; ctx.fillStyle = COL.hud; ctx.fillText(fmt.dist(d), s.x, s.y + r + 13);
+      ctx.font = ZONE; ctx.fillStyle = ZC(own); ctx.fillText(z.id, s.x, s.y + 4);
+      ctx.font = '500 10px "IBM Plex Mono", monospace'; ctx.fillStyle = COL.hud; HUDC.rim(ctx, fmt.dist(d), s.x, s.y + r + 13, 2.5);
     }
     ctx.globalAlpha = 1;
   }
@@ -485,8 +489,8 @@ const GHUD = (() => {
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     const g = c.getContext('2d');
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.fillStyle = 'rgba(8, 13, 24, 0.62)'; g.strokeStyle = 'rgba(150, 185, 230, 0.25)'; g.lineWidth = 1;
-    roundRect(g, 0.5, 0.5, P.w - 1, P.h - 1, 6); g.fill(); g.stroke();
+    g.fillStyle = 'rgba(17, 19, 14, 0.66)'; g.strokeStyle = 'rgba(201, 181, 131, 0.3)'; g.lineWidth = 1; // (the Field HUD's ink and khaki rim)
+    roundRect(g, 0.5, 0.5, P.w - 1, P.h - 1, 3); g.fill(); g.stroke();
     // the top view's extent (part space: x the hull's length, z across)
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (const p of v.parts) {
@@ -499,17 +503,17 @@ const GHUD = (() => {
     const ox = areaW / 2 + 2, oy = P.h / 2;
     const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, X = (z) => ox + (z - mz) * k, Y = (x) => oy - (x - mx) * k;
     const now = performance.now();
-    const colOf = (p, base) => { const hp = Combat.hpFrac(p); if (p.fire > 0) return Math.floor(now / 250) % 2 ? '#ff8a2a' : '#ffd23f'; if (p.broken) return '#ff5d5d'; if (p.def.module && hp < 0.5) return '#ffb547'; return base; };
+    const colOf = (p, base) => { const hp = Combat.hpFrac(p); if (p.fire > 0) return Math.floor(now / 250) % 2 ? HUDC.fire : HUDC.text; /* (burning: flame and paper by turns, never the yellow of a module hurt) */ if (p.broken) return HUDC.foe; if (p.def.module && hp < 0.5) return HUDC.warn; return base; };
     for (let pass = 0; pass < 4; pass++) for (const p of v.parts) { // (the hull, its modules, the turret, its modules)
       const d = p.def, gp = v.tgOf && v.tgOf.get(p.id);
       if (!!gp !== pass > 1 || !!d.inner !== (pass & 1) > 0 || (d.inner && !d.module) || (d.weapon && d.aim && d.weapon.kind !== 'smoke')) continue;
       const hw = (d.w / 2) * k, hd = ((d.depth || d.w) / 2) * k, Z = partZ(p);
       g.save();
       if (gp) { let psi = 0; for (let q = gp; q; q = q.parent) psi += q.ring.aimYaw || 0; g.translate(X(gp.c.z), Y(gp.c.x)); g.rotate(psi); g.translate(-X(gp.c.z), -Y(gp.c.x)); }
-      g.fillStyle = colOf(p, d.track || d.awheel ? '#47505b' : gp ? '#93a1af' : d.inner ? '#5d6976' : '#6f7c8a');
+      g.fillStyle = colOf(p, d.track || d.awheel ? DG.track : gp ? DG.turret : d.inner ? DG.inner : DG.hull);
       g.globalAlpha = d.inner ? 0.9 : 0.92;
       g.fillRect(X(Z) - hd, Y(p.x) - hw, 2 * hd, 2 * hw);
-      if (!d.inner) { g.globalAlpha = 1; g.strokeStyle = 'rgba(10, 14, 20, 0.7)'; g.lineWidth = 1; g.strokeRect(X(Z) - hd + 0.5, Y(p.x) - hw + 0.5, 2 * hd - 1, 2 * hw - 1); }
+      if (!d.inner) { g.globalAlpha = 1; g.strokeStyle = HUDC.a(HUDC.ink, 0.7); g.lineWidth = 1; g.strokeRect(X(Z) - hd + 0.5, Y(p.x) - hw + 0.5, 2 * hd - 1, 2 * hw - 1); }
       g.restore();
     }
     g.globalAlpha = 1;
@@ -519,12 +523,12 @@ const GHUD = (() => {
       const w = p.def.weapon;
       if (!w || w.kind === 'smoke') continue;
       const tr = Aim.localTrunnion(v, p, A2), dir = Aim.localDir(v, p, BD), L = barrel(p);
-      g.strokeStyle = p.broken ? '#ff5d5d' : '#dfe6ee';
+      g.strokeStyle = p.broken ? HUDC.foe : HUDC.text;
       g.beginPath(); g.moveTo(X(tr.z), Y(tr.x)); g.lineTo(X(tr.z + dir.z * L), Y(tr.x + dir.x * L)); g.stroke();
     }
     // the view: a thin wedge from the turret (or the middle)
     const ref = (v.tg && v.tg[0]) ? v.tg[0].c : { x: mx, z: mz }, a = hullYaw(F, v), cxw = X(ref.z), cyw = Y(ref.x), Lw = Math.min(P.h, areaW) * 0.48;
-    g.fillStyle = 'rgba(255, 255, 255, 0.16)';
+    g.fillStyle = HUDC.a(HUDC.text, 0.16);
     g.beginPath(); g.moveTo(cxw, cyw); g.arc(cxw, cyw, Lw, a - Math.PI / 2 - 0.22, a - Math.PI / 2 + 0.22); g.closePath(); g.fill();
     // the crew: pips, and a count
     const C = Armour.crewOf(v), crew = (C && C.crew) || [];
@@ -534,13 +538,13 @@ const GHUD = (() => {
       const h = e.host, M = e.i >= 0 && h.def.mods ? h.def.mods[e.i] : null, o = A2;
       if (M) { aimPt(h, M.at[0] * h.def.w, M.at[1] * h.def.h, o); o.z += M.at[2] * partDepth(h); } else { o.x = e.part.x; o.y = e.part.y; o.z = partZ(e.part); }
       Aim.pose(v, M ? h : e.part, o, o);
-      g.fillStyle = e.alive ? '#7dffb0' : '#20262d'; g.strokeStyle = 'rgba(0, 0, 0, 0.7)'; g.lineWidth = 1;
+      g.fillStyle = e.alive ? HUDC.lock : DG.dead; g.strokeStyle = HUDC.a(HUDC.ink, 0.7); g.lineWidth = 1;
       g.beginPath(); g.arc(X(o.z), Y(o.x), 2.3, 0, TAU); g.fill(); g.stroke();
     }
     // what's wrong, in words
     g.textAlign = 'left'; g.font = `600 ${small ? 9 : 10}px "IBM Plex Mono", ui-monospace, monospace`; // (CREW 4/4 fits the small one)
     const tx = areaW + 4, all = Math.max(crew.length, v._crewN || 0); // (against the crew it set out with; none: no line, as on a technical)
-    g.fillStyle = alive < all ? '#ffb547' : '#c9d3de';
+    g.fillStyle = alive < all ? HUDC.warn : HUDC.label; // (the khaki kicker; yellow with crew lost)
     if (all) { if (sea) g.fillText(`CREW ${alive}/${all}`, tx, 15, P.w - tx - 3); else g.fillText(`CREW ${alive}/${all}`, tx, 15); } // ([WP12] a ship's crew: never past the box)
     let y = 28;
     const seen = new Set();
@@ -550,7 +554,7 @@ const GHUD = (() => {
       const bad = p.broken || p.fire > 0 || ((m === 'engine' || m === 'ring') && Combat.hpFrac(p) < 0.5);
       if (!bad) continue;
       seen.add(m);
-      g.fillStyle = p.fire > 0 ? '#ff8a2a' : p.broken ? '#ff5d5d' : '#ffb547';
+      g.fillStyle = p.fire > 0 ? HUDC.fire : p.broken ? HUDC.foe : HUDC.warn;
       const t = (p.fire > 0 ? 'FIRE ' : '') + (WHAT[(m === 'breech' ? 'GUN' : m.toUpperCase())] || m).toUpperCase();
       if (sea) g.fillText(t, tx, y, P.w - tx - 3); else g.fillText(t, tx, y); // ([WP12] a ship's: never past the box)
       y += 12;
@@ -604,9 +608,9 @@ const GHUD = (() => {
         const t = s.k === 'stor' && s.tgt && !s.tgt.dead && Number.isFinite(s.tgt.x) ? s.tgt : null;
         if (t) { TP.x = t.x - s.x; TP.y = t.y - s.y; TP.z = t.z - s.z; const kk = TP.x * ux + TP.y * uy + TP.z * uz; TP.x -= ux * kk; TP.y -= uy * kk; TP.z -= uz * kk; l = Math.hypot(TP.x, TP.y, TP.z); if (l > 1) { n = Math.min(n, l); TQ.x = TP.x / l; TQ.y = TP.y / l; TQ.z = TP.z / l; } }
         else if (s.k === 'stor' && s.gyro && (s.t - (s.t0 || 0)) > 1) { const g = s.gyro, kk = g.x * ux + g.y * uy + g.z * uz; TP.x = g.x - ux * kk; TP.y = g.y - uy * kk; TP.z = g.z - uz * kk; l = Math.hypot(TP.x, TP.y, TP.z); if (l > 1e-6) { TQ.x = TP.x / l; TQ.y = TP.y / l; TQ.z = TP.z / l; } }
-        if (n > 5) { run(s, TQ, n, 'rgba(8, 11, 16, 0.5)', null, 3.5); run(s, TQ, n, t ? COL.ok : COL.friend, null, 1.6); }
+        if (n > 5) { run(s, TQ, n, HUDC.a(HUDC.ink, 0.5), null, 3.5); run(s, TQ, n, t ? COL.ok : COL.friend, null, 1.6); }
       } else {
-        run(s, TQ, HU.track, 'rgba(8, 11, 16, 0.45)', [7, 6], 3.2);
+        run(s, TQ, HU.track, HUDC.a(HUDC.ink, 0.45), [7, 6], 3.2);
         run(s, TQ, HU.track, COL.enemy, [7, 6], 1.6);
         const r0 = Math.hypot(s.x, s.y, s.z) || 1, q = pr((s.x * R) / r0, (s.y * R) / r0, (s.z * R) / r0);
         if (!q.behind) { ctx.setLineDash([]); ctx.strokeStyle = COL.enemy; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(q.x, q.y, 7, 0, TAU); ctx.stroke(); }
@@ -625,7 +629,7 @@ const GHUD = (() => {
     const fb = typeof Death !== 'undefined' && Death.fb, ko = Armour.fb.ko;
     if (!fb || !SEA_WORDS.has(fb.text) || !(t >= fb.t && t - fb.t < fb.life) || (ko && t >= ko.t && t - ko.t < 2.2)) return;
     ctx.save(); ctx.globalAlpha = clamp(3 * (fb.life - (t - fb.t)), 0, 1);
-    ctx.font = '700 20px "Chakra Petch", system-ui, sans-serif'; ctx.fillStyle = fb.col || COL.enemy; ctx.textAlign = 'center';
+    ctx.font = BIG; ctx.fillStyle = fb.col || COL.warn; ctx.textAlign = 'center';
     const w = ctx.measureText(fb.text).width, now = performance.now();
     if (SB.t !== fb.t || SB.w !== w || now - SB.at > 250) {
       SB.t = fb.t; SB.w = w; SB.at = now;
@@ -659,9 +663,9 @@ const GHUD = (() => {
     const P = S.P && S.P.scope;
     if (!P) return;
     const R = P.R, cx = P.x, cy = P.y, K = R / (st.scopeR || 10000);
-    ctx.fillStyle = 'rgba(8, 13, 24, 0.72)'; ctx.strokeStyle = 'rgba(125, 255, 176, 0.35)'; ctx.lineWidth = 1;
+    ctx.fillStyle = HUDC.well; ctx.strokeStyle = HUDC.rim; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.arc(cx, cy, R / 2, 0, TAU); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.sin(st.sweep) * R, cy - Math.cos(st.sweep) * R); ctx.stroke();
+    ctx.strokeStyle = HUDC.a(HUDC.lock, 0.5); ctx.beginPath(); ctx.arc(cx, cy, R / 2, 0, TAU); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.sin(st.sweep) * R, cy - Math.cos(st.sweep) * R); ctx.stroke();
     ctx.fillStyle = COL.ok;
     const now = F.time;
     for (const b of st.scope) {
@@ -671,8 +675,9 @@ const GHUD = (() => {
       ctx.fillRect(cx + Math.sin(b.a) * rr - 2, cy - Math.cos(b.a) * rr - 2, 4, 4);
     }
     ctx.globalAlpha = 1;
-    ctx.font = '600 9px "IBM Plex Mono", ui-monospace, monospace'; ctx.fillStyle = 'rgba(125, 255, 176, 0.75)';
-    ctx.fillText(`RADAR ${Math.round((st.scopeR || 0) / 1000)} km`, cx, cy + R + 11);
+    const lbl = `RADAR ${Math.round((st.scopeR || 0) / 1000)} km`, hw = lbl.length * 2.75 + 2; // (on a small ink plate, as the air radar's label)
+    ctx.font = '600 9px "IBM Plex Mono", ui-monospace, monospace'; ctx.fillStyle = HUDC.plate; ctx.fillRect(cx - hw - 2, cy + R + 2, 2 * hw + 4, 12);
+    ctx.fillStyle = HUDC.lock; ctx.fillText(lbl, cx, cy + R + 11);
   }
 
   // ---------------------------------------------------------------- where things go (§9.5), once a second
@@ -827,19 +832,19 @@ const GHUD = (() => {
     S.mapKey = key; S.mapAt = now;
     const g = c.getContext('2d'), dpr = App.dpr || 1;
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, c.height);
-    g.fillStyle = 'rgba(8, 13, 24, 0.72)'; g.fillRect(0, 0, w, c.height);
-    if (fr.B) { g.strokeStyle = 'rgba(255, 181, 71, 0.55)'; g.lineWidth = dpr; g.strokeRect(X(fr.B.e0), Y(fr.B.z0), (fr.B.e1 - fr.B.e0) * K, (fr.B.z1 - fr.B.z0) * K); }
+    g.fillStyle = HUDC.well; g.fillRect(0, 0, w, c.height); // (the Field HUD's well)
+    if (fr.B) { g.strokeStyle = HUDC.a(HUDC.label, 0.55); g.lineWidth = dpr; g.strokeRect(X(fr.B.e0), Y(fr.B.z0), (fr.B.e1 - fr.B.e0) * K, (fr.B.z1 - fr.B.z0) * K); }
     if (O && O.zones) for (const z of O.zones) {
-      g.strokeStyle = ZC(z.own); g.fillStyle = z.own < 0 ? 'rgba(212, 220, 230, 0.18)' : z.own === myTeam() ? 'rgba(98, 208, 255, 0.25)' : 'rgba(255, 93, 93, 0.25)'; g.lineWidth = 1.5 * dpr;
+      g.strokeStyle = ZC(z.own); g.fillStyle = HUDC.a(z.own < 0 ? HUDC.dim : z.own === myTeam() ? HUDC.friend : HUDC.foe, z.own < 0 ? 0.18 : 0.25); g.lineWidth = 1.5 * dpr;
       g.beginPath(); g.arc(X(z.e), Y(z.z), Math.max(5 * dpr, z.r * K), 0, TAU); g.fill(); g.stroke();
-      g.fillStyle = ZC(z.own); g.font = `700 ${9 * dpr}px "Chakra Petch", system-ui, sans-serif`; g.textAlign = 'center'; g.fillText(z.id, X(z.e), Y(z.z) + 3 * dpr);
+      g.fillStyle = ZC(z.own); g.font = HUDC.font.cond(9 * dpr); g.textAlign = 'center'; g.fillText(z.id, X(z.e), Y(z.z) + 3 * dpr);
     }
     const me = eZ(v);
     // our heading cone (the aim, east = yaw 0, game north is yaw +90°: up)
-    g.fillStyle = 'rgba(255, 255, 255, 0.18)';
+    g.fillStyle = HUDC.a(HUDC.text, 0.18);
     g.beginPath(); g.moveTo(X(me.e), Y(me.z)); g.arc(X(me.e), Y(me.z), 22 * dpr, -yaw - 0.35, -yaw + 0.35); g.closePath(); g.fill();
     for (const u of U) {
-      g.fillStyle = u[2] === 0 ? '#ffffff' : u[2] === 1 ? COL.friend : u[2] === 2 ? COL.enemy : 'rgba(170, 170, 170, 0.6)';
+      g.fillStyle = u[2] === 0 ? HUDC.text : u[2] === 1 ? COL.friend : u[2] === 2 ? COL.enemy : HUDC.a(HUDC.dim, 0.6);
       g.beginPath();
       if (u[3]) { const x = X(u[0]), y = Y(u[1]), r = 2.6 * dpr; g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); } // (a drone)
       else g.arc(X(u[0]), Y(u[1]), (u[2] === 0 ? 3.2 : 2.6) * dpr, 0, TAU);
@@ -849,7 +854,7 @@ const GHUD = (() => {
     for (const L of PG.L) for (const p of L) if (PG.ok(p)) { g.strokeStyle = COL.warn; g.beginPath(); g.arc(X(p.e), Y(p.z), 4 * dpr, 0, TAU); g.stroke(); }
     if (st && st.scope) { // (the radar's sweep, its blips round us)
       const R = st.scopeR * K, f = hullHeading(v);
-      g.strokeStyle = 'rgba(125, 255, 176, 0.4)'; g.beginPath(); g.moveTo(X(me.e), Y(me.z)); g.lineTo(X(me.e) + Math.cos(f - st.sweep) * R, Y(me.z) - Math.sin(f - st.sweep) * R); g.stroke();
+      g.strokeStyle = HUDC.a(HUDC.lock, 0.4); g.beginPath(); g.moveTo(X(me.e), Y(me.z)); g.lineTo(X(me.e) + Math.cos(f - st.sweep) * R, Y(me.z) - Math.sin(f - st.sweep) * R); g.stroke();
       g.fillStyle = COL.ok;
       for (const b of st.scope) g.fillRect(X(me.e) + Math.cos(f - b.a) * b.d * K - 2, Y(me.z) - Math.sin(f - b.a) * b.d * K - 2, 4, 4);
     }
@@ -905,20 +910,20 @@ const GHUD = (() => {
     S.tacKey = key; S.tacAt = now; S.tacXY = { ox, oy, size, fr };
     const g = c.getContext('2d');
     g.setTransform(1, 0, 0, 1, 0, 0);
-    g.fillStyle = '#0b1220'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#0b0c09'; g.fillRect(0, 0, w, h); // (the Field HUD's well: the sheet round it is #gtac's ink)
     if (H.img) { g.imageSmoothingEnabled = true; g.drawImage(H.img, ox, oy, size, size); }
-    if (fr.B) { g.strokeStyle = 'rgba(255, 181, 71, 0.7)'; g.lineWidth = 2 * dpr; g.strokeRect(X(fr.B.e0), Y(fr.B.z0), (fr.B.e1 - fr.B.e0) * K, (fr.B.z1 - fr.B.z0) * K); }
+    if (fr.B) { g.strokeStyle = HUDC.a(HUDC.label, 0.7); g.lineWidth = 2 * dpr; g.strokeRect(X(fr.B.e0), Y(fr.B.z0), (fr.B.e1 - fr.B.e0) * K, (fr.B.z1 - fr.B.z0) * K); }
     g.textAlign = 'center';
     if (O && O.zones) for (const z of O.zones) {
-      g.strokeStyle = ZC(z.own); g.lineWidth = 2 * dpr; g.fillStyle = 'rgba(8, 13, 24, 0.35)';
+      g.strokeStyle = ZC(z.own); g.lineWidth = 2 * dpr; g.fillStyle = HUDC.a(HUDC.ink, 0.35);
       g.beginPath(); g.arc(X(z.e), Y(z.z), Math.max(9 * dpr, z.r * K), 0, TAU); g.fill(); g.stroke();
-      g.fillStyle = ZC(z.own); g.font = `700 ${14 * dpr}px "Chakra Petch", system-ui, sans-serif`; g.fillText(z.id, X(z.e), Y(z.z) + 5 * dpr);
+      g.fillStyle = ZC(z.own); g.font = HUDC.font.cond(14 * dpr); g.fillText(z.id, X(z.e), Y(z.z) + 5 * dpr);
     }
     const me = eZ(v);
-    g.fillStyle = 'rgba(255, 255, 255, 0.2)';
+    g.fillStyle = HUDC.a(HUDC.text, 0.2);
     g.beginPath(); g.moveTo(X(me.e), Y(me.z)); g.arc(X(me.e), Y(me.z), 60 * dpr, -F.aimYaw - 0.3, -F.aimYaw + 0.3); g.closePath(); g.fill();
     for (const u of U) {
-      g.fillStyle = u[2] === 0 ? '#ffffff' : u[2] === 1 ? COL.friend : u[2] === 2 ? COL.enemy : 'rgba(170, 170, 170, 0.7)'; g.beginPath();
+      g.fillStyle = u[2] === 0 ? HUDC.text : u[2] === 1 ? COL.friend : u[2] === 2 ? COL.enemy : HUDC.a(HUDC.dim, 0.7); g.beginPath();
       if (u[3]) { const x = X(u[0]), y = Y(u[1]), r = 4 * dpr; g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); } // (a drone)
       else g.arc(X(u[0]), Y(u[1]), (u[2] === 0 ? 5 : 4) * dpr, 0, TAU);
       g.fill();

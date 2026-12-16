@@ -352,8 +352,8 @@
 
   <div class="left-controls">
     <div class="air-btns">
-      <button id="btn-flaps" class="pill" hidden title="Flaps (F)" data-k="flaps" data-tip="Flaps ({k})">Flaps</button>
-      <button id="btn-gear" class="pill" hidden title="Gear (G)" data-k="gear" data-tip="Gear ({k})">Gear down</button>
+      <button id="btn-flaps" class="pill" data-g="Flaps" hidden title="Flaps (F)" data-k="flaps" data-tip="Flaps ({k})">Flaps</button>
+      <button id="btn-gear" class="pill" data-g="Gear down" hidden title="Gear (G)" data-k="gear" data-tip="Gear ({k})">Gear down</button>
     </div>
     <div id="sas-bar" class="sas" role="group" aria-label="Autopilot">
       <button class="sas-btn" data-sas="hold" data-icon="sasHold" aria-label="Hold attitude" title="Hold (1)" data-k="sasHold" data-tip="Hold ({k})"></button>
@@ -391,7 +391,7 @@
   <button id="btn-ship" class="round ship-back" hidden data-k="drone" title="Back to the carrier (U)" data-tip="Back to the carrier ({k})" aria-label="Back to the carrier (U)" data-aria="Back to the carrier ({k})">SHIP</button>
   <div id="weapon-box" class="weapon-box" hidden>
     <button id="btn-radar" class="radar-pill" data-k="radarNext" title="Tap: next target (I) · hold: radar on or off" data-tip="Tap: next target ({k}) · hold: radar on or off" aria-label="Radar: next target (I); hold to switch it on or off" data-aria="Radar: next target ({k}); hold to switch it on or off" hidden>RDR</button>
-    <button id="btn-weapon" class="weapon-chip" title="Change weapon (Tab)" data-k="weapon" data-tip="Change weapon ({k})"><span id="w-name">GUN</span><span id="w-ammo">0</span></button>
+    <button id="btn-weapon" class="weapon-chip" title="Change weapon (Tab)" data-k="weapon" data-tip="Change weapon ({k})"><span id="w-name" data-g="GUN">GUN</span><span id="w-ammo">0</span></button>
     <button id="btn-fire" class="round fire" aria-label="Fire (hold V)" title="Fire (hold V)" data-k="fire" data-tip="Fire (hold {k})" data-aria="Fire (hold {k})">Fire</button>
     <button id="btn-cm" class="round cm" aria-label="Countermeasures (K)" title="Flares and chaff (K)" data-k="cm" data-aria="Countermeasures ({k})" hidden>CM</button>
   </div>
@@ -434,7 +434,7 @@
 
 <!-- ============================== MULTIPLAYER OVERLAYS ============================== -->
 <div id="mp-bar" class="mp-bar panel" hidden>
-  <div class="mp-bar-main"><span id="mp-phase" class="mp-phase">Build</span><span id="mp-timer" class="mp-timer">0:00</span></div>
+  <div class="mp-bar-main"><span id="mp-phase" class="mp-phase" data-g="Build">Build</span><span id="mp-timer" class="mp-timer">0:00</span></div>
   <div class="mp-bar-track"><div id="mp-timer-fill" class="mp-bar-fill"></div></div>
   <div class="mp-bar-row">
     <span id="mp-bar-info" class="mp-bar-info"></span>
