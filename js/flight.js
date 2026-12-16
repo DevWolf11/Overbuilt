@@ -1365,10 +1365,18 @@ const Flight = {
     if (v && v.parts.length && !v.dead && !this.paused) { // (dead: crashed in one piece, death.js: quiet, as when every part broke)
       const maxT = v.parts.reduce((s, p) => s + (p.def.thrust || 0) * 1000, 0);
       const air = clamp(airDensity(v.body, v.altitude()) / 0.6, 0, 1);
+      const ek = this.engineKind(v);
       if (v.gear.length && !maxT) { // (running gear: the engine's note rises with the power it gives, idling at 0.3)
         const P = v._kw != null && v._kwN === v.parts.length ? v._kw : (v._kwN = v.parts.length, v._kw = v.parts.reduce((s, p) => s + (p.def.engine ? (p.def.engine.kw || 0) * 1000 : 0), 0));
-        Sound.engine(P > 0 && !v.ko && !this.destroyed ? 0.3 + 0.7 * clamp((v.drivePower || 0) / P, 0, 1) : 0, Math.max(air, 0.6));
-      } else Sound.engine(maxT ? (v.thrust || 0) / maxT : 0, air);
+        Sound.engine(P > 0 && !v.ko && !this.destroyed ? 0.3 + 0.7 * clamp((v.drivePower || 0) / P, 0, 1) : 0, Math.max(air, 0.6), ek);
+      } else if (!maxT && ek === 'car') { // (an old car's driven wheels: the engine idles, and revs with the pedal and the wheels' speed; they were silent)
+        const drv = v.parts.some((p) => p.def.wheel && p.def.wheel.drive);
+        Sound.engine(drv && !v.ko && !this.destroyed ? 0.3 + 0.7 * clamp(Math.max(Math.abs((v.ctl && v.ctl.v) || 0) * 0.6, Math.abs(v.wheelSpeed || 0) / 14), 0, 1) : 0, Math.max(air, 0.6), ek);
+      } else { // (an air-breathing engine lit but giving nothing still idles: its whistle or its rotor's beat)
+        let ab = 0, idle = false;
+        if (ek !== 'rocket') for (const p of v.parts) if (p.def.air && p.active && !p.noAir && !(p.hp != null && Death.partDead(p))) { idle = true; if (p.ab > ab) ab = p.ab; }
+        Sound.engine(maxT ? (v.thrust || 0) / maxT : 0, air, ek, ab, idle && !this.destroyed && v.throttle > 0);
+      }
       Sound.wind(clamp((v.dynP || 0) / 30000, 0, 1) + clamp((v.heatFlux || 0) / 2e8, 0, 1) + (this.destroyed ? 0 : 0.5 * smoothstep(0.97, 1.15, v.overspeed || 0))); // (and a fluttering wing's roar)
       this.soundBarrier(v);
       // stall warning horn
@@ -1735,6 +1743,23 @@ const Flight = {
   // does the craft have any thrust parts (then Shift stays its throttle in aim mode)
   thrusty(v) { if (v._thrN !== v.parts.length) { v._thrN = v.parts.length; v._thr = v.parts.some((p) => p.def.thrust); } return v._thr; },
 
+  // (the sounds update) What the craft's engine sounds like (Sound.engine's recordings): a drone's motors, a tank's or a
+  // car's engine, else whatever gives most of its thrust (jets, fans and ramjets a jet, props, rotors), rockets otherwise.
+  // Kept on the vessel until its parts change.
+  engineKind(v) {
+    if (v._ekN === v.parts.length && v._ek) return v._ek;
+    let k = 'rocket';
+    if (v.kind === 'drone') k = 'drone';
+    else if (v.gear.length && !v.parts.some((p) => p.def.thrust)) k = v.kind === 'tank' || v.gv ? 'tank' : 'car';
+    else {
+      const T = {};
+      for (const p of v.parts) if (p.def.thrust) { const a = p.def.air ? p.def.air.kind : 'rocket'; T[a] = (T[a] || 0) + p.def.thrust; }
+      const best = Object.keys(T).sort((a, b) => T[b] - T[a])[0];
+      k = !best ? (v.kind === 'car' || v.kind === 'tank' ? v.kind : 'rocket') : best === 'prop' ? 'prop' : best === 'rotor' ? 'rotor' : best === 'rocket' ? 'rocket' : 'jet';
+    }
+    v._ekN = v.parts.length; v._ek = k;
+    return k;
+  },
   // Breaking the sound barrier: a boom when the craft first passes Mach 1 in thick enough air.
   soundBarrier(v) {
     const m = effectMach(v), air = airDensity(v.body, v.altitude());
