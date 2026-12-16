@@ -387,8 +387,8 @@ const Combat = (() => {
       if (!net) openDoors(p);
       if (p.shots % (w.blast ? 1 : 2) === 0 && len(wp.x - sim.active.x, wp.y - sim.active.y, wp.z - sim.active.z) < 3000) {
         FX.add({ kind: 'flash', b: v.body, x: wp.x, y: wp.y, z: wp.z, vx: v.vx, vy: v.vy, vz: v.vz, max: 0.05, size: 0.5, grow: 1.2, color: '#ffd27a', alpha: 1 });
-        if (v === sim.active && (p.shots % (w.blast ? 1 : 3) === 0)) Sound.gun(!!w.blast);
       }
+      if (v === sim.active) Sound.gun(!!w.blast, w.rate); // (every round: Sound.gun holds a rotary gun's loop and spaces the rest)
     }
     if (!(p.ammo > 0)) p.cool = 0;
   }
@@ -406,7 +406,7 @@ const Combat = (() => {
     if (A) { s.life = w.life || 9; s.he = w.he ?? 3 * (w.blast || 1); s.spare = v; s.gvp = true; if (w.coast != null) s.coast = w.coast; } // (high explosive: its blast through armour, also on a direct hit; its own launcher spared at the muzzle; gvp: it meets the props)
     S.shots.push(s);
     release(v, p);
-    if (v === sim.active) Sound.burst(0.25, 1200, 0.4, 'bandpass');
+    if (v === sim.active) Sound.rocket();
     if (typeof MP !== 'undefined' && ours(v)) MP.sendShot(s); // (the others fly a copy)
     return s;
   }
@@ -468,7 +468,7 @@ const Combat = (() => {
     }
     if (chaff) out.push({ b: v.body, x: wp.x, y: wp.y, z: wp.z, vx: v.vx * 0.5, vy: v.vy * 0.5, vz: v.vz * 0.5, t: 0, life: 5, chaff: true });
     for (const f of out) { S.flares.push(f); if (typeof MP !== 'undefined') MP.sendFlares(v, f); } // (heat seekers weigh each flare against the craft: decoyed)
-    if (v === sim.active) Sound.burst(0.2, 2400, 0.3, 'highpass');
+    if (v === sim.active) Sound.flare();
     return true;
   }
   // Chaff from a dispenser: one bundle a press, bursting into a cloud that radar missiles may take for the craft
@@ -481,7 +481,7 @@ const Combat = (() => {
     release(v, p); // (a bundle lighter)
     S.flares.push(f);
     if (typeof MP !== 'undefined') MP.sendFlares(v, f);
-    if (v === sim.active) Sound.burst(0.15, 1100, 0.3, 'bandpass');
+    if (v === sim.active) Sound.chaff();
     return true;
   }
   // Countermeasures by hand (key K, or the button), at most every 0.6 s: flares, and a bundle from a chaff dispenser
@@ -548,7 +548,7 @@ const Combat = (() => {
     S.shots.push({ k: 'bullet', b: v.body, x: wp.x + dir.x * 1.5, y: wp.y + dir.y * 1.5, z: wp.z + dir.z * 1.5, vx: v.vx + dx * w.speed, vy: v.vy + dyy * w.speed, vz: v.vz + dz * w.speed,
       t: 0, life: 2.5, dmg: net ? 0 : w.dmg, blast: 0, owner: v, tracer: p.shots % 2 === 0, enemy, net: net ? v.remote : 0 });
     p.ammo--;
-    if (v === F.active && p.shots % 3 === 0) Sound.gun(false);
+    if (v === F.active) Sound.gun(false, w.rate);
   }
 
   // ---------------------------------------------------------------- the player's trigger and lock

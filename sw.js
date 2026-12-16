@@ -1,6 +1,6 @@
 // Offline support: always try the network first so updates show up on the next load, and fall back to
 // the cached copy when offline.
-const CACHE = 'overbuilt-v64';
+const CACHE = 'overbuilt-v65';
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-tab.svg',
   'js/util.js', 'js/space.js', 'js/terrain.js', 'js/props.js', 'js/parts.js', 'js/vessel.js', 'js/gear.js', 'js/aim.js', 'js/armour.js', 'js/ui.js', 'js/audio.js',
@@ -23,6 +23,7 @@ const SHELL = [
   'assets/sfx/jet_ab.mp3', 'assets/sfx/jet_hi.mp3', 'assets/sfx/jet_lo.mp3', 'assets/sfx/launch.mp3', 'assets/sfx/outboard.mp3',
   'assets/sfx/ping1.mp3', 'assets/sfx/ping2.mp3', 'assets/sfx/prop.mp3', 'assets/sfx/ricochet.mp3', 'assets/sfx/rocket.mp3', 'assets/sfx/rotor.mp3',
   'assets/sfx/splash.mp3', 'assets/sfx/tank_hi.mp3', 'assets/sfx/tank_lo.mp3', 'assets/sfx/thud.mp3', 'assets/sfx/wind.mp3',
+  'assets/sfx/beep.mp3', 'assets/sfx/flare.mp3', 'assets/sfx/hum.mp3', 'assets/sfx/klaxon.mp3', 'assets/sfx/pop.mp3', 'assets/sfx/stall.mp3',
 ];
 self.addEventListener('install', (e) => {
   // bypass the browser's HTTP cache so a new version never caches old files

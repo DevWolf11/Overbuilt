@@ -305,5 +305,52 @@
   "t": 7.3,
   "dur": 3.0,
   "fo": 1.2
+ },
+ "stall": {
+  "type": "shot",
+  "src": "stall_412197",
+  "t": 0.62,
+  "win": 0.1,
+  "dur": 0.85,
+  "fo": 0.12
+ },
+ "beep": {
+  "type": "shot",
+  "src": "rev_197166",
+  "t": 0.04,
+  "win": 0.05,
+  "dur": 0.34,
+  "fi": 0.003,
+  "fo": 0.04
+ },
+ "flare": {
+  "type": "shot",
+  "src": "flare_675636",
+  "t": 3.5,
+  "win": 0.2,
+  "dur": 0.9
+ },
+ "pop": {
+  "type": "shot",
+  "src": "m203_162402",
+  "t": 0.0,
+  "win": 0.05,
+  "dur": 0.45
+ },
+ "klaxon": {
+  "type": "shot",
+  "src": "klaxon_514983",
+  "t": 2.0,
+  "onset": false,
+  "dur": 0.75,
+  "fi": 0.03,
+  "fo": 0.15
+ },
+ "hum": {
+  "type": "loop",
+  "src": "hum_453445",
+  "t": 5,
+  "dur": 4,
+  "xf": 0.5
  }
 }

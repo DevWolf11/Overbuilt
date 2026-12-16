@@ -47,3 +47,9 @@ Every sound in this folder is cut from a real recording on [Freesound](https://f
 | bell2 | [#353232](https://freesound.org/people/Sojan/sounds/353232/) | Sojan | Two chimes of a small bell used on ships, (can also be used for old firefighters). |
 | splash | [#436792](https://freesound.org/people/roboroo/sounds/436792/) | roboroo | a larger water splash, recorded on a Zoom H4n |
 | hiss | [#457294](https://freesound.org/people/brunoboselli/sounds/457294/) | brunoboselli | Studio recording of a 10'' inflatable Stand-Up surf board being deflated. I included a roughly designed versio |
+| stall | [#412197](https://freesound.org/people/OutofPhaze/sounds/412197/) | OutofPhaze | Automated warning "stall, stall" in the cockpit of a DHC-6 Twin Otter, recorded off the aircraft's intercom |
+| beep | [#197166](https://freesound.org/people/Disasteradio/sounds/197166/) | Disasteradio | Truck reverse beeper (its 1.1 kHz note is every electronic tone: lock tones, radar chirps, warnings) |
+| flare | [#675636](https://freesound.org/people/craigsmith/sounds/675636/) | craigsmith | Flare gun fires, shells fall to floor (a vintage 35 mm optical sound-effects transfer) |
+| pop | [#162402](https://freesound.org/people/qubodup/sounds/162402/) | qubodup | M203 grenade launcher, rifle training on an aircraft carrier (US Government video, public domain) |
+| klaxon | [#514983](https://freesound.org/people/jameswrowles/sounds/514983/) | jameswrowles | Klaxon HEK E/75 hooter driven from 240 V mains, recorded off axis at about 3 m |
+| hum | [#453445](https://freesound.org/people/kyles/sounds/453445/) | kyles | Hum of an electric transformer in a large room |

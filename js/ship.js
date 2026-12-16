@@ -3861,6 +3861,8 @@ const Ship = (() => {
       FX.add({ kind: 'smoke', b, x: P.x, y: P.y, z: P.z, vx: u.x * up + d.x * s, vy: u.y * up + d.y * s, vz: u.z * up + d.z * s, max: 1.4 + 0.8 * FX.rnd() + 0.25 * k, size: 0.6 * k, grow: 1.8 * k, color: '#eef6fb', alpha: 0.85, heavy: true });
     }
     FX.splash(b, P, u, Math.round(4 + 2 * k));
+    const A = typeof Flight !== 'undefined' && Flight.running ? Flight.active : null; // (heard, from the craft: the sounds follow-up; bodyPos's shared answer left alone)
+    if (A && A.body === b && typeof Sound !== 'undefined' && Sound.splash) Sound.splash(k, Math.hypot(P.x - A.x, P.y - A.y, P.z - A.z));
   }
 
   // ---- torpedoes (§8.5)
@@ -4125,6 +4127,7 @@ const Ship = (() => {
       if (typeof MP !== 'undefined' && MP.sendNoise) MP.sendNoise(v, p, Fd); // [WP11]
       any = true; nz++;
     }
+    if (any && F && v === F.active && !v.ai && typeof Sound !== 'undefined' && Sound.decoy) Sound.decoy(); // (her decoy rockets' launch: unheard before the sounds follow-up)
     if (any && F && v === F.active && !v.ai && F.toast) F.toast(nz ? (cf ? 'Decoys away: chaff, flares and a torpedo noisemaker' : 'Decoys away: a torpedo noisemaker') : 'Decoys away', 'info'); // ([WP11] the noisemaker named only when one went)
     if (any) noiseStep(F, 0);
     return any;
@@ -5216,7 +5219,7 @@ const Ship = (() => {
     AL.out = alertNow(v, S, F, now);
     // (and heard: a missile her radar hears, a fast high beep as a warning receiver's; a torpedo, a slow low one)
     const k = AL.out && AL.out.k;
-    if (k === 'missile' || k === 'torp') { AL.bt = (AL.bt || 0) - dt; if (AL.bt <= 0 && !F.paused && typeof Sound !== 'undefined' && Sound.beep) { Sound.beep(k === 'missile' ? 1500 : 640); AL.bt = k === 'missile' ? 0.25 : 1; } }
+    if (k === 'missile' || k === 'torp') { AL.bt = (AL.bt || 0) - dt; if (AL.bt <= 0 && !F.paused && typeof Sound !== 'undefined' && Sound.beep) { if (Sound.alarm) Sound.alarm(k === 'torp'); else Sound.beep(k === 'missile' ? 1500 : 640); AL.bt = k === 'missile' ? 0.25 : 1; } }
     else AL.bt = 0;
     return AL.out;
   }
