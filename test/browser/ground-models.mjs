@@ -90,8 +90,11 @@ ok('their models and textures are the same either way round (one cache entry)', 
 // 3. draw calls: what the flight view draws for one TK-34, one MA-1 and the drones' two stock tanks, the BMK-2D Nest and the
 // MA-1C Abrahm (every visible mesh, and again for its shadow). A tank's budget is 30; the two with drone kit 34 (the
 // BMK-2 22 + the rack's 10: its tray, posts, lid and three folded quads that hide one by one as they launch; the MA-1 23
-// less its HMG + the cage, the gun's base, turning head, sight and lens, the jammer's 2 and the detector's 4)
-for (const [name, rows, budget] of [['TK-34', TK34, 30], ['MA-1', MA1, 30], ['BMK-2D Nest', 'bmk2d', 34], ['MA-1C Abrahm', 'ma1c', 34]]) {
+// less its HMG + the cage, the gun's base, turning head, sight and lens, the jammer's 2 and the detector's 4). The tank
+// models (js/tankmodels.js) add up to six: a hull, turret or gun in camouflage draws its fittings in a second mesh (their
+// steel and rubber aren't painted), a track its links and its wheels' bolts and sprocket as two phased meshes (one range of
+// each a frame) where its wheels were one textured mesh: 40 for the two with drone kit
+for (const [name, rows, budget] of [['TK-34', TK34, 30], ['MA-1', MA1, 30], ['BMK-2D Nest', 'bmk2d', 40], ['MA-1C Abrahm', 'ma1c', 40]]) {
   r = await ev((rows) => {
     const ps = partsFromDesign(typeof rows === 'string' ? templateRows(TEMPLATES[rows]) : rows), vm = new Parts3D.VesselMesh(ps, {});
     vm.sync({ parts: ps }, { dt: 0.016, time: 1, quality: 'high' });
@@ -125,10 +128,13 @@ r = await ev(() => {
   for (let i = 0; i < 4; i++) vm.sync(v, { dt: 0.016, time: Flight.time, quality: 'high' });
   const pile = Math.max(q1.angleTo(tr.root.quaternion), g1.angleTo(rig.root.quaternion));
   // belts, wheels and the suspension
-  const tk = v.parts.find((p) => p.def.track), trig = vm.items.get(tk), o0 = trig.mats.track.map.offset.x, a0 = trig.mats.rwheel.map.rotation, s0 = trig.sprocket.rotation.z;
-  const susp0 = v.susp; tk.belt = (tk.belt || 0) + 0.4; v.susp = [0.2, 0.2]; // (gear.js's own array goes back after)
+  // (the tank models: the wheels and sprocket turn as phases of one mesh, the links run as phases of another: their ranges)
+  const tk = v.parts.find((p) => p.def.track), trig = vm.items.get(tk), o0 = trig.mats.track.map.offset.x, phs = (by) => trig.meshes.find((m) => m.userData.ph && m.userData.ph.by === by);
+  const ph0 = trig.tm ? { spin: phs('spin').userData.range[0], belt: phs('belt').userData.range[0] } : null, a0 = trig.tm ? 0 : trig.mats.rwheel.map.rotation, s0 = trig.tm ? 0 : trig.sprocket.rotation.z;
+  const susp0 = v.susp; tk.belt = (tk.belt || 0) + 0.15; v.susp = [0.2, 0.2]; // (gear.js's own array goes back after)
   vm.sync(v, { dt: 0.016, time: Flight.time, quality: 'high' });
-  const belt = { offset: trig.mats.track.map.offset.x - o0, wheels: trig.mats.rwheel.map.rotation - a0, sprocket: trig.sprocket.rotation.z - s0, susp: trig.susp.position.y, own: trig.mats.track.map !== vm.items.get(v.parts.filter((p) => p.def.track)[1]).mats.track.map };
+  const belt = { offset: trig.mats.track.map.offset.x - o0, wheels: trig.tm ? phs('spin').userData.range[0] - ph0.spin : trig.mats.rwheel.map.rotation - a0, sprocket: trig.tm ? phs('spin').userData.range[0] - ph0.spin : trig.sprocket.rotation.z - s0,
+    links: trig.tm ? phs('belt').userData.range[0] - ph0.belt : 1, susp: trig.susp.position.y, own: trig.mats.track.map !== vm.items.get(v.parts.filter((p) => p.def.track)[1]).mats.track.map };
   // recoil: back at once, home within 0.7 s
   gun.shotAt = Flight.time - 0.05; vm.sync(v, { dt: 0.016, time: Flight.time, quality: 'high' }); const back = rig.recoil.position.y;
   vm.sync(v, { dt: 0.016, time: Flight.time + 0.8, quality: 'high' }); const home = rig.recoil.position.y;
@@ -150,7 +156,7 @@ r = await ev(() => {
 ok('a turned turret and raised gun: the 3D muzzle is where aim.js puts it (within 1 cm)', r.miss < 0.01, JSON.stringify({ tip: r.tip, want: r.want, miss: r.miss }));
 ok('the turret turns about its ring (its centre stays on the ring\'s axis)', r.off < 0.01, r.off);
 ok('...and stays turned that far frame after frame (the turn does not pile up)', r.pile < 1e-9, r.pile);
-ok('a belt that moves runs its own texture round, turns its wheels and sprocket the same way', r.belt.offset !== 0 && r.belt.wheels !== 0 && Math.sign(r.belt.wheels) === Math.sign(r.belt.sprocket) && r.belt.own, JSON.stringify(r.belt));
+ok('a belt that moves runs its own texture round, runs its links, turns its wheels and sprocket the same way', r.belt.offset !== 0 && r.belt.wheels !== 0 && r.belt.links !== 0 && Math.sign(r.belt.wheels) === Math.sign(r.belt.sprocket) && r.belt.own, JSON.stringify(r.belt));
 ok('the suspension lifts the running gear by its compression past the sag at rest', Math.abs(r.belt.susp - (0.2 - 0.4 * 0.25)) < 1e-6, r.belt.susp);
 ok('a shot kicks the barrel back, and it comes home', r.back < -0.1 && r.home === 0, `${r.back} ${r.home}`);
 ok('a wreck is charred (a third as bright, hardly shiny), and back if it is not', Math.abs(r.charred - 0.35) < 0.01 && r.env <= 0.2 && Math.abs(r.back2 - 1) < 1e-6, `${r.charred} ${r.env} ${r.back2}`);
@@ -211,7 +217,22 @@ const pre = await ev(() => {
   const d = c.getImageData(0, 0, 32, 32).data, mean = [0, 0, 0];
   let a = 0;
   for (let i = 0; i < d.length; i += 4) { const al = d[i + 3] / 255; a += al; for (let k = 0; k < 3; k++) mean[k] += lin(d[i + k] / 255) * al; }
-  const out = { plain, hull: hull.part.id, hullMean: mean.map((x) => (x / a) * hm.color.r) };
+  let hullMean = mean.map((x) => (x / a) * hm.color.r);
+  if (hull.tm) { // (the tank models: the hull's fittings in vertex colours beside its plates' picture, weighted by what each draws)
+    const tw = [0, 0, 0];
+    let tn = 0;
+    for (const m of hull.meshes) {
+      const g = m.geometry, R = m.userData.range || [0, g.index ? g.index.count : g.attributes.position.count], C = g.attributes.color, M = m.material;
+      if (m.userData.ph && !m.userData.phOn) continue;
+      for (let t = R[0]; t < R[0] + R[1]; t++) {
+        const i = g.index ? g.index.getX(t) : t;
+        for (let k = 0; k < 3; k++) tw[k] += (M.map ? hullMean[k] : C.array[i * C.itemSize + k] * M.color.toArray()[k]);
+        tn++;
+      }
+    }
+    hullMean = tw.map((x) => x / tn);
+  }
+  const out = { plain, hull: hull.part.id, hullMean };
   vm.dispose();
   return out;
 });
@@ -240,7 +261,8 @@ ok(`...baked from ${r.s.toFixed(1)} s on (none before 6 s, wall clock), every on
 ok('...and no shader was built for it then (the baked wrecks\' material is compiled while the flight loads)', r.built === 0, r.built);
 const bk = await passes(8);
 ok(`eight baked wrecks cost at most 8 draws more than none (${empty.canvas} -> ${bk.canvas}, unbaked ${unb.canvas}) and at most 8 more shadow draws (${empty.shadow} -> ${bk.shadow}, unbaked ${unb.shadow})`, bk.canvas <= empty.canvas + 8 && bk.shadow <= empty.shadow + 8, { empty, unb, bk });
-// colours: a plain part's run is its charred colour, a third of its paint (0.35 ± 0.01); the hull keeps its picture's tone
+// colours: a plain part's run is its charred colour, a third of its paint (0.35 ± 0.01; two since the tank models: the ring and
+// the coax, the rest being vertex colours); the hull keeps its picture's tone (with the tank models, its fittings' too)
 r = await ev((pre) => {
   const w = window.__wr[0], vm = Render3D.meshOf(w), g = vm.baked.geometry, I = g.index.array, C = g.attributes.color.array, plain = [], hull = [0, 0, 0];
   let nh = 0, bad = 0;
@@ -255,7 +277,7 @@ r = await ev((pre) => {
   }
   return { plain: plain.length, k: [Math.min(...plain), Math.max(...plain)], bad, hull: hull.map((x) => x / nh), want: pre.hullMean };
 }, pre);
-ok(`a baked part in one plain colour is its charred colour: ${r.plain} runs at ${r.k.map((x) => x.toFixed(3)).join('-')} of their paint`, r.plain >= 3 && !r.bad && r.k[0] > 0.34 && r.k[1] < 0.36, r);
+ok(`a baked part in one plain colour is its charred colour: ${r.plain} runs at ${r.k.map((x) => x.toFixed(3)).join('-')} of their paint`, r.plain >= 2 && !r.bad && r.k[0] > 0.34 && r.k[1] < 0.36, r);
 const tone = r.hull.map((x, i) => x / r.want[i]);
 ok('...and a textured one keeps its picture\'s tone, charred (the hull: within 25% of a third of its picture\'s mean, channel by channel)', tone.every((x) => x > 0.75 && x < 1.25), { baked: r.hull, want: r.want, tone });
 // a tap on a baked wreck still finds the part under it (Render3D.pickPart: the run the triangle came from)

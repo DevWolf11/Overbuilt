@@ -2653,12 +2653,15 @@ function skinOf(p) { return p.skin || ownSkin(p.def); }
 // With flat = true, parts are painted without fake cylinder shading (used for 3D textures,
 // where real lighting does the shading). skin: the SKINS entry of the part being drawn, if any
 // (set by drawPart only).
-const PartPaint = { flat: false, skin: null, camoAt: null, xray: null, armour: false, ship: null }; // camoAt: [x, y], where a part drawn at the origin really is (a 3D texture), so its camouflage lines up with its neighbours'
+const PartPaint = { flat: false, skin: null, camoAt: null, xray: null, armour: false, ship: null, bare: false }; // camoAt: [x, y], where a part drawn at the origin really is (a 3D texture), so its camouflage lines up with its neighbours'
 // xray: the builder's X-ray (the design's parts, or true): armour drawn as an outline over a faint fill, what is inside
 // (inner parts, built-in crew and stores) on top; armour: its armour view (plate edges coloured by thickness). The
 // builder sets both around its blueprint only (ground update parts: gvDraw at the end of this file).
 // ship [WP16a]: while the builder's blueprint or World's 2D view draws a design with a ship part, its model context
 // (shipPaintOf: the vessel's { stealth, aegis, no, name }, parts, and of(p) for a part's { nb, bay, egg }); null otherwise
+// bare [tank models]: a 3D texture for a ground part whose fittings are built in 3D (tankmodels.js): its plates, seams,
+// rivets, welds and grime only, every fitting drawn on them (lamps, hooks, tools, boxes, drums, grilles, hatches, slits,
+// ports, the turret's roof fittings) left out
 function darkGradient0(ctx, l, r) { // stealth grey
   if (PartPaint.flat) return '#4b5058';
   const g = ctx.createLinearGradient(l, 0, r, 0);
@@ -5026,55 +5029,57 @@ function gvHull(ctx, p, lw) {
     gvSeam(ctx, lw, [[xe, ys], [xe, t]], true);
     gvSeam(ctx, lw, [[G[0] - k * 1.6, t - k * 0.6], [N[0] - k * 1.6, N[1]]], true);
   }
-  // fittings, by type
-  const up = ys + (t - ys) * 0.5, hr = Math.min(0.09, h * 0.07);
-  if (ty === 'hullLight') {
-    gvGrille(ctx, lw, l + w * 0.05, ys + (t - ys) * 0.22, w * 0.2, (t - ys) * 0.55, 8);
-    gvCable(ctx, lw, l + w * 0.36, l + w * 0.78, up);
-  } else if (ty === 'hullMedium') {
-    for (const f of [0.04, 0.17]) gvDrum(ctx, lw, l + w * f, ys + (t - ys) * 0.14, w * 0.12, (t - ys) * 0.66);
-    gvCable(ctx, lw, l + w * 0.34, l + w * 0.7, up);
-    ctx.lineWidth = Math.max(lw, 0.025); ctx.strokeStyle = gvTone(-0.3); // a handrail for riding infantry
-    ctx.beginPath(); ctx.moveTo(l + w * 0.36, t - 0.1); ctx.lineTo(l + w * 0.66, t - 0.1);
-    for (const f of [0.38, 0.51, 0.64]) { ctx.moveTo(l + w * f, t - 0.1); ctx.lineTo(l + w * f, t); }
-    ctx.stroke();
-  } else if (ty === 'hullHeavy') {
-    gvTool(ctx, lw, l + w * 0.38, l + w * 0.72, ys + (t - ys) * 0.68);
-    gvCable(ctx, lw, l + w * 0.36, l + w * 0.86, ys + (t - ys) * 0.32);
-    gvBox(ctx, lw, l + w * 0.05, ys + (t - ys) * 0.15, w * 0.16, (t - ys) * 0.55);
-    ctx.lineWidth = lw * 0.7; ctx.strokeStyle = 'rgba(12,14,10,0.5)'; // the interlocked plates' joints at the front
-    ctx.beginPath();
-    for (let i = 0; i < 4; i++) { const yy = ys + ((t - ys) * (i + 0.5)) / 4, xx = front(yy) - 0.14; ctx.moveTo(xx, yy - 0.05); ctx.lineTo(xx + 0.07, yy - 0.05); ctx.lineTo(xx + 0.07, yy + 0.05); ctx.lineTo(xx, yy + 0.05); }
-    ctx.stroke();
-  } else if (ty === 'hullMBT') {
-    gvBox(ctx, lw, l + w * 0.03, ys + (t - ys) * 0.2, w * 0.2, (t - ys) * 0.62, -0.05);
-    gvGrille(ctx, lw, l + w * 0.005, b + h * 0.12, w * 0.025, h * 0.3, 2);
-    gvBox(ctx, lw, l + w * 0.62, ys + (t - ys) * 0.25, w * 0.09, (t - ys) * 0.5, -0.1);
-  } else if (ty === 'hullIFV') {
-    for (const f of [0.14, 0.27, 0.4]) gvPort(ctx, lw, l + w * f, ys + (t - ys) * 0.42, Math.min(0.07, h * 0.04));
-    gvSlit(ctx, lw, front(t - 0.16) - 0.36, t - 0.16, 0.18, 0.05);
-    ctx.lineWidth = lw * 0.9; ctx.strokeStyle = 'rgba(255,255,236,0.2)'; // the trim vane, folded on the glacis
-    ctx.beginPath(); ctx.moveTo(N[0] - 0.12, N[1] + 0.02); ctx.lineTo(G[0] - 0.12, G[1] - 0.02); ctx.stroke();
-    gvBox(ctx, lw, l + w * 0.5, ys + (t - ys) * 0.2, w * 0.12, (t - ys) * 0.5, -0.07);
-  } else if (ty === 'hullWheeled') {
-    const dx = x - w * 0.02, dw = w * 0.14; // a side door, its hinges and handle
-    ctx.lineWidth = lw * 0.8; ctx.strokeStyle = 'rgba(12,14,10,0.6)'; ctx.strokeRect(dx - dw / 2, ys - (t - ys) * 0.1, dw, (t - ys) * 0.88);
-    ctx.fillStyle = '#2a2e30'; for (const f of [0.2, 0.62]) ctx.fillRect(dx - dw / 2 - 0.02, ys + (t - ys) * f, 0.05, 0.08);
-    ctx.fillRect(dx + dw * 0.32, ys + (t - ys) * 0.42, 0.04, 0.12);
-    gvSlit(ctx, lw, front(t - 0.15) - 0.42, t - 0.15, 0.2, 0.05);
-    gvBox(ctx, lw, l + w * 0.04, ys + (t - ys) * 0.18, w * 0.13, (t - ys) * 0.55);
-    gvPort(ctx, lw, l + w * 0.3, ys + (t - ys) * 0.45, 0.05);
-  } else if (ty === 'hullCasemate') {
-    gvSlit(ctx, lw, front(t - 0.2) - 0.3, t - 0.2, 0.18, 0.05);
-    gvBox(ctx, lw, l + w * 0.06, ys + (t - ys) * 0.25, w * 0.16, (t - ys) * 0.45);
-    gvTool(ctx, lw, l + w * 0.36, l + w * 0.66, ys + (t - ys) * 0.3);
-    gvRivets(ctx, gvAlong(front(ys + 0.1) - 0.08, ys + 0.1, G[0] - 0.08, t - 0.08, 0.2, 0.05), 0.025); // the bolted-on front plate
+  if (!PartPaint.bare) {
+    // fittings, by type
+    const up = ys + (t - ys) * 0.5, hr = Math.min(0.09, h * 0.07);
+    if (ty === 'hullLight') {
+      gvGrille(ctx, lw, l + w * 0.05, ys + (t - ys) * 0.22, w * 0.2, (t - ys) * 0.55, 8);
+      gvCable(ctx, lw, l + w * 0.36, l + w * 0.78, up);
+    } else if (ty === 'hullMedium') {
+      for (const f of [0.04, 0.17]) gvDrum(ctx, lw, l + w * f, ys + (t - ys) * 0.14, w * 0.12, (t - ys) * 0.66);
+      gvCable(ctx, lw, l + w * 0.34, l + w * 0.7, up);
+      ctx.lineWidth = Math.max(lw, 0.025); ctx.strokeStyle = gvTone(-0.3); // a handrail for riding infantry
+      ctx.beginPath(); ctx.moveTo(l + w * 0.36, t - 0.1); ctx.lineTo(l + w * 0.66, t - 0.1);
+      for (const f of [0.38, 0.51, 0.64]) { ctx.moveTo(l + w * f, t - 0.1); ctx.lineTo(l + w * f, t); }
+      ctx.stroke();
+    } else if (ty === 'hullHeavy') {
+      gvTool(ctx, lw, l + w * 0.38, l + w * 0.72, ys + (t - ys) * 0.68);
+      gvCable(ctx, lw, l + w * 0.36, l + w * 0.86, ys + (t - ys) * 0.32);
+      gvBox(ctx, lw, l + w * 0.05, ys + (t - ys) * 0.15, w * 0.16, (t - ys) * 0.55);
+      ctx.lineWidth = lw * 0.7; ctx.strokeStyle = 'rgba(12,14,10,0.5)'; // the interlocked plates' joints at the front
+      ctx.beginPath();
+      for (let i = 0; i < 4; i++) { const yy = ys + ((t - ys) * (i + 0.5)) / 4, xx = front(yy) - 0.14; ctx.moveTo(xx, yy - 0.05); ctx.lineTo(xx + 0.07, yy - 0.05); ctx.lineTo(xx + 0.07, yy + 0.05); ctx.lineTo(xx, yy + 0.05); }
+      ctx.stroke();
+    } else if (ty === 'hullMBT') {
+      gvBox(ctx, lw, l + w * 0.03, ys + (t - ys) * 0.2, w * 0.2, (t - ys) * 0.62, -0.05);
+      gvGrille(ctx, lw, l + w * 0.005, b + h * 0.12, w * 0.025, h * 0.3, 2);
+      gvBox(ctx, lw, l + w * 0.62, ys + (t - ys) * 0.25, w * 0.09, (t - ys) * 0.5, -0.1);
+    } else if (ty === 'hullIFV') {
+      for (const f of [0.14, 0.27, 0.4]) gvPort(ctx, lw, l + w * f, ys + (t - ys) * 0.42, Math.min(0.07, h * 0.04));
+      gvSlit(ctx, lw, front(t - 0.16) - 0.36, t - 0.16, 0.18, 0.05);
+      ctx.lineWidth = lw * 0.9; ctx.strokeStyle = 'rgba(255,255,236,0.2)'; // the trim vane, folded on the glacis
+      ctx.beginPath(); ctx.moveTo(N[0] - 0.12, N[1] + 0.02); ctx.lineTo(G[0] - 0.12, G[1] - 0.02); ctx.stroke();
+      gvBox(ctx, lw, l + w * 0.5, ys + (t - ys) * 0.2, w * 0.12, (t - ys) * 0.5, -0.07);
+    } else if (ty === 'hullWheeled') {
+      const dx = x - w * 0.02, dw = w * 0.14; // a side door, its hinges and handle
+      ctx.lineWidth = lw * 0.8; ctx.strokeStyle = 'rgba(12,14,10,0.6)'; ctx.strokeRect(dx - dw / 2, ys - (t - ys) * 0.1, dw, (t - ys) * 0.88);
+      ctx.fillStyle = '#2a2e30'; for (const f of [0.2, 0.62]) ctx.fillRect(dx - dw / 2 - 0.02, ys + (t - ys) * f, 0.05, 0.08);
+      ctx.fillRect(dx + dw * 0.32, ys + (t - ys) * 0.42, 0.04, 0.12);
+      gvSlit(ctx, lw, front(t - 0.15) - 0.42, t - 0.15, 0.2, 0.05);
+      gvBox(ctx, lw, l + w * 0.04, ys + (t - ys) * 0.18, w * 0.13, (t - ys) * 0.55);
+      gvPort(ctx, lw, l + w * 0.3, ys + (t - ys) * 0.45, 0.05);
+    } else if (ty === 'hullCasemate') {
+      gvSlit(ctx, lw, front(t - 0.2) - 0.3, t - 0.2, 0.18, 0.05);
+      gvBox(ctx, lw, l + w * 0.06, ys + (t - ys) * 0.25, w * 0.16, (t - ys) * 0.45);
+      gvTool(ctx, lw, l + w * 0.36, l + w * 0.66, ys + (t - ys) * 0.3);
+      gvRivets(ctx, gvAlong(front(ys + 0.1) - 0.08, ys + 0.1, G[0] - 0.08, t - 0.08, 0.2, 0.05), 0.025); // the bolted-on front plate
+    }
+    if (five && st !== 'composite') gvLamp(ctx, lw, G[0] - hr * 1.6, t - hr * 1.3, hr);
+    else if (five) { ctx.fillStyle = '#22262a'; ctx.fillRect(G[0] - 0.22, t - 0.08, 0.14, 0.05); ctx.fillStyle = '#e9e2c4'; ctx.fillRect(G[0] - 0.1, t - 0.075, 0.03, 0.04); }
   }
-  if (five && st !== 'composite') gvLamp(ctx, lw, G[0] - hr * 1.6, t - hr * 1.3, hr);
-  else if (five) { ctx.fillStyle = '#22262a'; ctx.fillRect(G[0] - 0.22, t - 0.08, 0.14, 0.05); ctx.fillStyle = '#e9e2c4'; ctx.fillRect(G[0] - 0.1, t - 0.075, 0.03, 0.04); }
   gvGrime(ctx, l, r, b, t);
   ctx.restore();
-  if (five) { gvHook(ctx, lw, P[1][0] + (N[0] - P[1][0]) * 0.35, b + (N[1] - b) * 0.35, Math.min(0.06, h * 0.04)); gvHook(ctx, lw, l + 0.1, b + h * 0.12, Math.min(0.06, h * 0.04)); }
+  if (five && !PartPaint.bare) { gvHook(ctx, lw, P[1][0] + (N[0] - P[1][0]) * 0.35, b + (N[1] - b) * 0.35, Math.min(0.06, h * 0.04)); gvHook(ctx, lw, l + 0.1, b + h * 0.12, Math.min(0.06, h * 0.04)); }
   ctx.strokeStyle = GV_INK; ctx.lineWidth = lw;
   gvPoly(ctx, P); ctx.stroke();
 }
@@ -5091,48 +5096,49 @@ function gvTurret(ctx, p, lw) {
   ctx.lineWidth = k; ctx.strokeStyle = 'rgba(255,255,236,0.18)';
   ctx.beginPath(); ctx.moveTo(P[n - 1][0], t); for (let i = n - 2; i >= 1; i--) ctx.lineTo(P[i][0], P[i][1]); ctx.stroke();
   ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.moveTo(P[n - 1][0], t); ctx.lineTo(P[0][0], b); ctx.lineTo(P[1][0], b); ctx.stroke();
-  const mid = y + h * 0.08;
+  const mid = y + h * 0.08, F = !PartPaint.bare; // (F: its fittings, unless bare)
   if (st === 'small') {
     gvRivets(ctx, [...gvAlong(back(b + 0.06), b + 0.06, front(b + 0.06) - 0.04, b + 0.06, 0.16, 0.06), ...gvAlong(back(t - 0.06) + 0.04, t - 0.06, front(t - 0.06) - 0.04, t - 0.06, 0.16, 0.06)], 0.018);
-    gvSlit(ctx, lw, front(mid) - 0.32, mid, 0.16, 0.04);
-    gvPort(ctx, lw, l + w * 0.24, y - h * 0.08, 0.045);
+    if (F) gvSlit(ctx, lw, front(mid) - 0.32, mid, 0.16, 0.04);
+    if (F) gvPort(ctx, lw, l + w * 0.24, y - h * 0.08, 0.045);
   } else if (st === 'box') {
     gvSeam(ctx, lw, [[front(t - 0.05) - 0.16, t - 0.02], [front(b + 0.05) - 0.16, b + 0.02]], true);
     gvSeam(ctx, lw, [[l, t - 0.12], [rf - 0.1, t - 0.12]], true);
-    gvSlit(ctx, lw, front(mid) - 0.5, mid, 0.2, 0.05);
-    gvPort(ctx, lw, x - w * 0.02, y - h * 0.12, 0.06);
-    ctx.lineWidth = lw * 0.8; ctx.strokeStyle = 'rgba(12,14,10,0.5)'; ctx.beginPath(); ctx.arc(l + w * 0.22, y, h * 0.2, 0, TAU); ctx.stroke(); // the escape hatch
-    gvRivets(ctx, gvAlong(l + w * 0.22 - h * 0.15, y + h * 0.15, l + w * 0.22 + h * 0.15, y + h * 0.15, 0.1, 0), 0.016);
+    if (F) gvSlit(ctx, lw, front(mid) - 0.5, mid, 0.2, 0.05);
+    if (F) gvPort(ctx, lw, x - w * 0.02, y - h * 0.12, 0.06);
+    if (F) { ctx.lineWidth = lw * 0.8; ctx.strokeStyle = 'rgba(12,14,10,0.5)'; ctx.beginPath(); ctx.arc(l + w * 0.22, y, h * 0.2, 0, TAU); ctx.stroke(); } // the escape hatch
+    if (F) gvRivets(ctx, gvAlong(l + w * 0.22 - h * 0.15, y + h * 0.15, l + w * 0.22 + h * 0.15, y + h * 0.15, 0.1, 0), 0.016);
   } else if (st === 'wedge') {
     gvSeam(ctx, lw, [[back(b + h * 0.2), b + h * 0.2], [front(b + h * 0.2), b + h * 0.2]]);
     gvSeam(ctx, lw, [[x + w * 0.1, b], [x + w * 0.02, t]]); // the cheek's composite block
     ctx.lineWidth = lw * 0.5; ctx.strokeStyle = 'rgba(12,14,10,0.3)';
     for (const e of [0.08, 0.16]) { ctx.beginPath(); ctx.moveTo(front(b) - e, b); ctx.lineTo(P[2][0] - e, P[2][1]); ctx.lineTo(P[3][0] - e * 0.7, t); ctx.stroke(); }
     const x0 = l + w * 0.03, x1 = l + w * 0.3, y0 = b + h * 0.36, y1 = t - h * 0.08; // the bustle rack: rails, bars, and kit strapped in it
-    gvBox(ctx, lw, x0 + 0.06, y0 + 0.02, (x1 - x0) * 0.45, (y1 - y0) * 0.6, -0.14);
-    ctx.fillStyle = '#4c4a3a'; ctx.fillRect(x0 + (x1 - x0) * 0.55, y0 + 0.02, (x1 - x0) * 0.35, (y1 - y0) * 0.45);
-    ctx.lineWidth = Math.max(lw * 0.8, 0.022); ctx.strokeStyle = '#2b2e2c';
-    ctx.beginPath(); ctx.moveTo(x0, y1); ctx.lineTo(x1, y1); ctx.moveTo(x0, y0); ctx.lineTo(x1, y0);
-    for (let i = 0; i <= 6; i++) { const xx = x0 + ((x1 - x0) * i) / 6; ctx.moveTo(xx, y0); ctx.lineTo(xx, y1); }
-    ctx.stroke();
-    gvGrille(ctx, lw, x + w * 0.05, b + h * 0.3, w * 0.1, h * 0.12, 4);
+    if (F) {
+      gvBox(ctx, lw, x0 + 0.06, y0 + 0.02, (x1 - x0) * 0.45, (y1 - y0) * 0.6, -0.14);
+      ctx.fillStyle = '#4c4a3a'; ctx.fillRect(x0 + (x1 - x0) * 0.55, y0 + 0.02, (x1 - x0) * 0.35, (y1 - y0) * 0.45);
+      ctx.lineWidth = Math.max(lw * 0.8, 0.022); ctx.strokeStyle = '#2b2e2c';
+      ctx.beginPath(); ctx.moveTo(x0, y1); ctx.lineTo(x1, y1); ctx.moveTo(x0, y0); ctx.lineTo(x1, y0);
+      for (let i = 0; i <= 6; i++) { const xx = x0 + ((x1 - x0) * i) / 6; ctx.moveTo(xx, y0); ctx.lineTo(xx, y1); }
+      ctx.stroke();
+    }
+    if (F) gvGrille(ctx, lw, x + w * 0.05, b + h * 0.3, w * 0.1, h * 0.12, 4);
   } else if (st === 'open') {
     ctx.fillStyle = gvTone(-0.42); ctx.fillRect(l, t - h * 0.1, w, h * 0.1); // the far wall's inside, over the open top
     gvSeam(ctx, lw, [[l, t - h * 0.1], [rf, t - h * 0.1]]);
     gvRivets(ctx, gvAlong(l + 0.08, b + 0.08, front(b + 0.08) - 0.06, b + 0.08, 0.2, 0.04), 0.02);
-    gvBox(ctx, lw, l + w * 0.04, b + h * 0.2, w * 0.2, h * 0.42, -0.1);
+    if (F) gvBox(ctx, lw, l + w * 0.04, b + h * 0.2, w * 0.2, h * 0.42, -0.1);
   } else if (st === 'aa') {
-    for (let i = 0; i < 3; i++) gvSlit(ctx, lw, l + w * (0.38 + i * 0.13), t - h * 0.16, 0.14, 0.05);
-    ctx.lineWidth = lw * 0.8; ctx.strokeStyle = 'rgba(12,14,10,0.55)'; ctx.strokeRect(l + w * 0.12, b + h * 0.12, w * 0.2, h * 0.62); // a side door
-    ctx.fillStyle = '#2a2e30'; ctx.fillRect(l + w * 0.29, b + h * 0.4, 0.035, 0.1);
-    gvGrille(ctx, lw, l + w * 0.4, b + h * 0.12, w * 0.24, h * 0.18, 7);
+    if (F) for (let i = 0; i < 3; i++) gvSlit(ctx, lw, l + w * (0.38 + i * 0.13), t - h * 0.16, 0.14, 0.05);
+    if (F) { ctx.lineWidth = lw * 0.8; ctx.strokeStyle = 'rgba(12,14,10,0.55)'; ctx.strokeRect(l + w * 0.12, b + h * 0.12, w * 0.2, h * 0.62); ctx.fillStyle = '#2a2e30'; ctx.fillRect(l + w * 0.29, b + h * 0.4, 0.035, 0.1); } // a side door
+    if (F) gvGrille(ctx, lw, l + w * 0.4, b + h * 0.12, w * 0.24, h * 0.18, 7);
     gvSeam(ctx, lw, [[l, t - h * 0.3], [front(t - h * 0.3), t - h * 0.3]]);
   }
   gvGrime(ctx, l, r, b, t, 0.22, 0.5);
   ctx.restore();
   ctx.strokeStyle = GV_INK; ctx.lineWidth = lw;
   gvPoly(ctx, P); ctx.stroke();
-  gvRoof(ctx, p, lw);
+  if (F) gvRoof(ctx, p, lw);
 }
 
 // What stands on a turret's roof, by type (2D and 3D, parts3d.js builds them in its paint): [kind, x as a share of w,
@@ -5180,7 +5186,7 @@ function gvCastPath(ctx, d, x, y) {
   ctx.closePath();
 }
 function gvCast(ctx, p, lw) {
-  const d = p.def, x = p.x, y = p.y, w = d.w, h = d.h, l = x - w / 2, r = x + w / 2, b = y - h / 2, t = y + h / 2, auto = d.style === 'auto';
+  const d = p.def, x = p.x, y = p.y, w = d.w, h = d.h, l = x - w / 2, r = x + w / 2, b = y - h / 2, t = y + h / 2, auto = d.style === 'auto', F = !PartPaint.bare;
   ctx.beginPath(); gvCastPath(ctx, d, x, y); ctx.fillStyle = gvFill(ctx, b, t, l, r); ctx.fill();
   ctx.save(); ctx.clip();
   gvShade(ctx, l, r, b, t);
@@ -5194,9 +5200,9 @@ function gvCast(ctx, p, lw) {
   ctx.strokeStyle = 'rgba(255,255,236,0.16)'; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(l, b + h * 0.1); ctx.lineTo(r, b + h * 0.1); ctx.stroke();
   if (auto) {
     gvSeam(ctx, lw, [[l, y - h * 0.08], [r, y - h * 0.08]]);
-    for (const f of [0.08, 0.2]) gvBox(ctx, lw, l + w * f, b + h * 0.16, w * 0.1, h * 0.32, -0.1); // stowage boxes on its back
-    gvSlit(ctx, lw, x + w * 0.18, y + h * 0.12, 0.16, 0.04);
-  } else {
+    if (F) for (const f of [0.08, 0.2]) gvBox(ctx, lw, l + w * f, b + h * 0.16, w * 0.1, h * 0.32, -0.1); // stowage boxes on its back
+    if (F) gvSlit(ctx, lw, x + w * 0.18, y + h * 0.12, 0.16, 0.04);
+  } else if (F) {
     gvSlit(ctx, lw, x + w * 0.14, y - h * 0.02, 0.18, 0.045);
     gvPort(ctx, lw, x - w * 0.12, y - h * 0.12, 0.05);
     gvRivets(ctx, [[x - w * 0.24, t - h * 0.2], [x + w * 0.2, t - h * 0.2]], 0.03); // the lifting eyes' bosses
@@ -5207,7 +5213,7 @@ function gvCast(ctx, p, lw) {
   ctx.restore();
   ctx.strokeStyle = GV_INK; ctx.lineWidth = lw;
   ctx.beginPath(); gvCastPath(ctx, d, x, y); ctx.stroke();
-  gvRoof(ctx, p, lw);
+  if (F) gvRoof(ctx, p, lw);
 }
 
 // ---- turret rings (tring): a steel band with its bolt ring (revolved in 3D)
@@ -5895,34 +5901,34 @@ function gvPlan(ctx, p, lw) {
     else if (st === 'loader') { ctx.fillStyle = '#3b3f38'; ctx.fillRect(l, n, w, D); ctx.beginPath(); ctx.arc(0, 0, Math.min(w, D) * 0.46, 0, TAU); ctx.fillStyle = '#5b4a2a'; ctx.fill(); ctx.fillStyle = '#c9a24a'; for (let i = 0; i < 22; i++) { const a = (i / 22) * TAU; ctx.beginPath(); ctx.arc(Math.cos(a) * w * 0.36, Math.sin(a) * D * 0.36, 0.05, 0, TAU); ctx.fill(); } }
     return;
   }
-  const P = gvPts(d, 0, 0), m = P.length, xr = P[m - 1][0], xg = P[m - 2][0]; // the roof: from the top rear to its front edge
+  const P = gvPts(d, 0, 0), m = P.length, xr = P[m - 1][0], xg = P[m - 2][0], F = !PartPaint.bare; // the roof: from the top rear to its front edge (F: its fittings, unless bare)
   if (d.shape === 'thull') {
     const xn = P[2][0], xf = Math.max(P[1][0], xn);
     gvSeam(ctx, lw, [[xg, n], [xg, f]], true); if (xn !== xg) gvSeam(ctx, lw, [[xn, n], [xn, f]], true);
     // the engine deck: grilles either side of an access plate
     const e0 = xr + w * 0.03, e1 = xr + w * (st === 'composite' ? 0.26 : 0.3);
-    for (const s of [-1, 1]) gvGrille(ctx, lw, e0, s > 0 ? D * 0.06 : -D * 0.4, e1 - e0, D * 0.34, 9);
-    ctx.fillStyle = gvTone(-0.08); ctx.fillRect(e0, -D * 0.05, e1 - e0, D * 0.1); ctx.strokeRect(e0, -D * 0.05, e1 - e0, D * 0.1);
+    if (F) for (const s of [-1, 1]) gvGrille(ctx, lw, e0, s > 0 ? D * 0.06 : -D * 0.4, e1 - e0, D * 0.34, 9);
+    if (F) { ctx.fillStyle = gvTone(-0.08); ctx.fillRect(e0, -D * 0.05, e1 - e0, D * 0.1); ctx.strokeRect(e0, -D * 0.05, e1 - e0, D * 0.1); }
     ctx.strokeRect(e1 + 0.05, -D * 0.38, w * 0.08, D * 0.76); // the engine bay's hatch plate
     // the crew's hatches: the driver's (on the glacis of a sloped medium hull, in the middle of a modern one) and the
     // radio operator's
     const hr = Math.min(0.3, D * 0.12), xh = xg - hr * 1.6;
-    if (ty === 'hullMedium') { ctx.fillStyle = gvTone(-0.06); ctx.fillRect(xg + (xn - xg) * 0.2, -D * 0.33, (xn - xg) * 0.38, D * 0.22); ctx.strokeRect(xg + (xn - xg) * 0.2, -D * 0.33, (xn - xg) * 0.38, D * 0.22); gvHatch(ctx, lw, xh, D * 0.25, hr); }
+    if (!F) { /* (the hatches are built) */ } else if (ty === 'hullMedium') { ctx.fillStyle = gvTone(-0.06); ctx.fillRect(xg + (xn - xg) * 0.2, -D * 0.33, (xn - xg) * 0.38, D * 0.22); ctx.strokeRect(xg + (xn - xg) * 0.2, -D * 0.33, (xn - xg) * 0.38, D * 0.22); gvHatch(ctx, lw, xh, D * 0.25, hr); }
     else if (st === 'composite') gvHatch(ctx, lw, xh, 0, hr);
     else if (ty === 'hullIFV') { gvHatch(ctx, lw, xh, -D * 0.27, hr); for (const s of [-1, 1]) for (const k of [0.36, 0.5]) { ctx.fillStyle = gvTone(-0.07); ctx.fillRect(xr + w * k, s > 0 ? D * 0.06 : -D * 0.4, w * 0.12, D * 0.34); ctx.strokeRect(xr + w * k, s > 0 ? D * 0.06 : -D * 0.4, w * 0.12, D * 0.34); } }
     else if (ty !== 'hullCasemate') { gvHatch(ctx, lw, xh, -D * 0.25, hr); gvHatch(ctx, lw, xh, D * 0.25, hr); }
     else { gvHatch(ctx, lw, xr + w * 0.42, -D * 0.25, hr); gvHatch(ctx, lw, xr + w * 0.42, D * 0.25, hr); ctx.fillStyle = '#16191c'; ctx.fillRect(xg + 0.05, -D * 0.12, Math.max(0.1, (xn - xg) * 0.25), D * 0.24); } // (the casemate's gun port)
-    if (st !== 'composite') { // headlights and spare track links on the glacis
+    if (F && st !== 'composite') { // headlights and spare track links on the glacis
       for (const s of [-1, 1]) { ctx.fillStyle = '#2d3238'; ctx.fillRect(xn - 0.22, s * D * 0.4 - 0.08, 0.16, 0.16); ctx.fillStyle = '#e9e2c4'; ctx.fillRect(xn - 0.08, s * D * 0.4 - 0.06, 0.04, 0.12); }
       if (ty === 'hullMedium' || ty === 'hullHeavy') { ctx.fillStyle = '#3b4045'; const xm = (xg + xn) / 2; for (let i = 0; i < 4; i++) { ctx.fillRect(xm - 0.08, D * (0.04 + i * 0.07), 0.16, D * 0.05); } }
     }
-    gvRivets(ctx, [[xr + 0.15, n + 0.12], [xr + 0.15, f - 0.12], [xg - 0.15, n + 0.12], [xg - 0.15, f - 0.12]], 0.045); // lifting eyes
+    if (F) gvRivets(ctx, [[xr + 0.15, n + 0.12], [xr + 0.15, f - 0.12], [xg - 0.15, n + 0.12], [xg - 0.15, f - 0.12]], 0.045); // lifting eyes
     if (st === 'rivet') gvRivets(ctx, [...gvAlong(xr, n + 0.07, xf, n + 0.07, 0.22, 0.1), ...gvAlong(xr, f - 0.07, xf, f - 0.07, 0.22, 0.1)], 0.022);
   } else { // a turret's roof: periscopes, vents, lifting eyes; a wedge's blow-out panels; an AA turret's mount for a radar
     gvSeam(ctx, lw, [[xg, n], [xg, f]], true);
     ctx.fillStyle = '#16191c';
-    for (const s of [-1, 1]) ctx.fillRect(xg - 0.32, s * D * 0.34 - 0.05, 0.12, 0.1);
-    gvRivets(ctx, [[xr + 0.12, n + 0.1], [xr + 0.12, f - 0.1], [xg - 0.12, n + 0.1], [xg - 0.12, f - 0.1]], 0.04);
+    if (F) for (const s of [-1, 1]) ctx.fillRect(xg - 0.32, s * D * 0.34 - 0.05, 0.12, 0.1);
+    if (F) gvRivets(ctx, [[xr + 0.12, n + 0.1], [xr + 0.12, f - 0.1], [xg - 0.12, n + 0.1], [xg - 0.12, f - 0.1]], 0.04);
     if (st === 'wedge') for (const s of [-1, 1]) { ctx.fillStyle = gvTone(-0.1); ctx.fillRect(xr + 0.06, s > 0 ? D * 0.04 : -D * 0.36, w * 0.24, D * 0.32); ctx.strokeRect(xr + 0.06, s > 0 ? D * 0.04 : -D * 0.36, w * 0.24, D * 0.32); }
     if (st === 'aa') { ctx.beginPath(); ctx.arc(xr + w * 0.2, 0, D * 0.2, 0, TAU); ctx.strokeStyle = 'rgba(10,12,8,0.6)'; ctx.stroke(); }
     if (st === 'open') { ctx.fillStyle = gvTone(-0.45); ctx.fillRect(l + 0.06, n + 0.06, w - 0.12, D - 0.12); } // (the open top, seen into)
@@ -5932,26 +5938,26 @@ function gvEnd(ctx, p, lw, end) {
   if (CV_KIT.has(p.def.style)) { cvKitEnd(ctx, p, lw, end); return; } // [C1] (a carrier's flight deck)
   if (SH_KIT.has(p.def.style)) { shKitEnd(ctx, p, lw, end); return; } // [WP2] (the ships update's kit)
   if (NV_KIT.has(p.def.style)) { nvKitEnd(ctx, p, lw, end); return; } // [WP9] (its naval weapons)
-  const d = p.def, w = d.w, h = d.h, D = d.depth || w, n = -D / 2, f = D / 2, b = -h / 2, t = h / 2, ty = d.type;
+  const d = p.def, w = d.w, h = d.h, D = d.depth || w, n = -D / 2, f = D / 2, b = -h / 2, t = h / 2, ty = d.type, F = !PartPaint.bare; // (F: its fittings, unless bare)
   ctx.fillStyle = gvFill(ctx, b, t, n, f); ctx.fillRect(n - 0.2, b - 0.2, D + 0.4, h + 0.4);
   gvShade(ctx, n, f, b, t);
   ctx.lineWidth = lw; ctx.strokeStyle = 'rgba(10,12,8,0.55)';
   if (d.shape === 'thull') {
     if (end > 0) { // tow hooks; a heavy hull's upright front plate: the driver's visor
-      for (const s of [-1, 1]) gvHook(ctx, lw, s * D * 0.33, b + h * 0.14, Math.min(0.07, h * 0.05));
-      if (ty === 'hullHeavy' || ty === 'hullCasemate') { gvSlit(ctx, lw, D * 0.12, t - h * 0.24, D * 0.18, h * 0.05); gvPort(ctx, lw, -D * 0.25, t - h * 0.3, Math.min(0.1, D * 0.04)); }
+      if (F) for (const s of [-1, 1]) gvHook(ctx, lw, s * D * 0.33, b + h * 0.14, Math.min(0.07, h * 0.05));
+      if (F && (ty === 'hullHeavy' || ty === 'hullCasemate')) { gvSlit(ctx, lw, D * 0.12, t - h * 0.24, D * 0.18, h * 0.05); gvPort(ctx, lw, -D * 0.25, t - h * 0.3, Math.min(0.1, D * 0.04)); }
       gvSeam(ctx, lw, [[n, b + h * 0.3], [f, b + h * 0.3]]);
     } else { // exhausts, a hatch for the gearbox, tail lights and tow hooks
       const ex = d.style === 'composite' ? 0 : 1;
-      if (ex) for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * D * 0.3, t - h * 0.32, Math.min(0.13, h * 0.1), 0, TAU); ctx.fillStyle = '#3a2f28'; ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(s * D * 0.3, t - h * 0.32, Math.min(0.07, h * 0.05), 0, TAU); ctx.fillStyle = '#121212'; ctx.fill(); }
+      if (!F) { /* (exhausts, the gearbox's hatch, tail lights and hooks are built) */ } else if (ex) for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * D * 0.3, t - h * 0.32, Math.min(0.13, h * 0.1), 0, TAU); ctx.fillStyle = '#3a2f28'; ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(s * D * 0.3, t - h * 0.32, Math.min(0.07, h * 0.05), 0, TAU); ctx.fillStyle = '#121212'; ctx.fill(); }
       else gvGrille(ctx, lw, -D * 0.38, t - h * 0.55, D * 0.76, h * 0.38, 14);
-      if (ty === 'hullMedium') gvHatch(ctx, lw, 0, t - h * 0.4, Math.min(0.32, h * 0.25));
+      if (F && ty === 'hullMedium') gvHatch(ctx, lw, 0, t - h * 0.4, Math.min(0.32, h * 0.25));
       else if (ty === 'hullIFV') for (const s of [-1, 1]) { ctx.strokeRect(s > 0 ? D * 0.04 : -D * 0.36, b + h * 0.15, D * 0.32, h * 0.7); ctx.fillStyle = '#2a2e30'; ctx.fillRect(s * D * 0.08 - 0.03, b + h * 0.45, 0.06, 0.12); } // the troop doors
-      for (const s of [-1, 1]) { ctx.fillStyle = '#c2302a'; ctx.fillRect(s * D * 0.44 - 0.04, t - h * 0.12, 0.08, 0.05); gvHook(ctx, lw, s * D * 0.36, b + h * 0.12, Math.min(0.07, h * 0.05)); }
+      if (F) for (const s of [-1, 1]) { ctx.fillStyle = '#c2302a'; ctx.fillRect(s * D * 0.44 - 0.04, t - h * 0.12, 0.08, 0.05); gvHook(ctx, lw, s * D * 0.36, b + h * 0.12, Math.min(0.07, h * 0.05)); }
     }
   } else if (d.shape === 'tturret') {
-    if (end > 0) { ctx.fillStyle = gvTone(-0.2); ctx.fillRect(-D * 0.22, b + h * 0.15, D * 0.44, h * 0.6); gvSlit(ctx, lw, -D * 0.38, t - h * 0.3, D * 0.1, h * 0.06); } // the gun's port (the mantlet covers it)
-    else if (d.style === 'box' || d.style === 'aa') { gvBox(ctx, lw, -D * 0.4, b + h * 0.15, D * 0.8, h * 0.55); }
+    if (end > 0) { ctx.fillStyle = gvTone(-0.2); ctx.fillRect(-D * 0.22, b + h * 0.15, D * 0.44, h * 0.6); if (F) gvSlit(ctx, lw, -D * 0.38, t - h * 0.3, D * 0.1, h * 0.06); } // the gun's port (the mantlet covers it)
+    else if (!F) { /* (bins, racks and ports are built) */ } else if (d.style === 'box' || d.style === 'aa') { gvBox(ctx, lw, -D * 0.4, b + h * 0.15, D * 0.8, h * 0.55); }
     else if (d.style === 'wedge') { ctx.fillStyle = '#3a3c34'; ctx.fillRect(-D * 0.45, b + h * 0.2, D * 0.9, h * 0.6); }
     else gvPort(ctx, lw, 0, 0, Math.min(0.08, h * 0.08));
   } else if (d.style === 'sight') { ctx.fillStyle = d.thermal ? '#0f1416' : '#16303f'; ctx.fillRect(-D * 0.3, b + h * 0.25, D * 0.6, h * 0.4); ctx.fillStyle = 'rgba(127,216,255,0.4)'; ctx.fillRect(-D * 0.18, b + h * 0.35, D * 0.14, h * 0.15); }

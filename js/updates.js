@@ -16,6 +16,13 @@ const UPDATE_ERAS = [
 const updateEra = (u) => UPDATE_ERAS.find((e) => u.pr >= e.from) || UPDATE_ERAS[UPDATE_ERAS.length - 1];
 
 const UPDATES = [
+  { pr: 62, date: '2026-12-23', tag: 'Tanks', title: 'The tank models', short: 'Every tank rebuilt in 3D after its real machine: wheels, links, hatches, guns.',
+    full: [
+      `**Real-looking tanks.** Every hull, turret, track and main gun is now modelled after the vehicle it stands for. The TK-34 rolls on big Christie wheels and waffled steel links; the Shermin on bogies with return rollers, its driver's hatches raised on the steep glacis; the Tygr on overlapping wheels, with its cupola and stowage bin; the TK-72 carries its snorkel and IR lamp, the Abrahm its baskets, wind mast and sleeved gun, and the air-defence and infantry vehicles their own kit.`,
+      `**Detail everywhere it belongs.** Hatches with hinges and handles, cupolas with vision blocks, periscopes, lifting eyes, headlights, tow hooks and cables, tools, engine grilles, fuel caps, spare track links, bins and baskets; gun mantlets of the right shape, muzzle brakes, fume extractors, thermal sleeves and their clamps. Your own designs get the dressing of their era, and nothing pokes through another part.`,
+      `**It moves.** The track links run round as you drive, and the wheels' bolts and the sprocket's teeth turn with them.`,
+      `**Light on the battery.** Up close you see all of it; farther off the small fittings drop away and then the wheels simplify, so a tank across the valley costs less than the old model did. Nothing about how tanks drive or what shells hit has changed: the armour plates are exactly where they were.`,
+    ] },
   { pr: 61, date: '2026-12-17', tag: 'Secret', title: 'Something buried', short: 'Something old is hidden in the game. Have a look around.',
     full: [
       `**A secret.** Before Overbuilt, before the rockets even, this place held a different game. It never really left: it's tucked away somewhere in the menus, waiting for someone to knock enough times.`,
