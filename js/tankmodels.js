@@ -107,9 +107,28 @@ const TankModels = (() => {
         solid.push({ q, B, ring: r, cyl });
       }
     }
+    // a tracked hull's sponsons: how far out its tracks reach (zo) and their tops (yf), in the hull's frame
+    let sp = null;
+    if (hull) {
+      const half = (hull.def.depth || 2) / 2, tr = parts.filter((q) => q && q.def && q.def.shape === 'ttrack');
+      if (tr.length >= 2) {
+        let zo = Infinity, yf = -Infinity, ok = true;
+        for (const q of tr) { const dz = Math.abs(partZ(q) - zc), D = q.def.depth || 0.5; if (dz - D / 2 < half - 0.08) ok = false; zo = Math.min(zo, dz + D / 2 - 0.02); yf = Math.max(yf, q.y + q.def.h / 2 - hull.y); }
+        if (ok && zo - half > 0.1 && yf > -hull.def.h / 2 + 0.05 && yf < hull.def.h / 2 - 0.2) sp = [Math.round(zo * 100) / 100, Math.round((yf + 0.006) * 1000) / 1000];
+      }
+    }
     for (const p of parts) {
       if (!p || !p.def || !has(p.def)) continue;
-      const d = p.def, side = partZ(p) >= zc ? 1 : -1, c = { look, side, cull: '' }, F = fitsOf(d, c);
+      const d = p.def, side = partZ(p) >= zc ? 1 : -1, c = { look, side, cull: '' };
+      if (p === hull && sp && SPONSON[look] != null) c.sp = sp;
+      if (d.weapon && d.weapon.kind === 'agun' && d.style === 'pintle' && ((p.rot || 0) & 3) === 3) { // (a pintle's post down to what it stands on)
+        const G = gunLayout(d), X = p.x + G.ty, Z = partZ(p), Ye = p.y - d.w / 2;
+        let top = -Infinity;
+        for (const s of solid) { if (s.q === p) continue; const B = s.B; if (X > B[0] && X < B[1] && Z > B[4] && Z < B[5] && B[3] <= Ye + 0.02) top = Math.max(top, B[3]); }
+        const dr = Ye - top;
+        if (dr > 0.01 && dr < 1.5) c.drop = Math.round(dr * 100) / 100;
+      }
+      const F = fitsOf(d, c);
       if (F.length) {
         const r = ringOf(p), rot = ((p.rot || 0) & 3) * (Math.PI / 2), cs = Math.cos(rot), sn = Math.sin(rot), z0 = partZ(p), zm = d.shape === 'twheel' && z0 < 0 ? -1 : 1, cut = [];
         for (const it of F) {
@@ -144,7 +163,7 @@ const TankModels = (() => {
     const r = RECIPE[d.shape];
     if (!r || !c) return '';
     const look = r.look ? c.look || '' : '', side = r.side ? c.side || 1 : '';
-    return look + '|' + side + '|' + (c.cull || '');
+    return look + '|' + side + '|' + (c.cull || '') + (c.sp ? '|' + c.sp.join(',') : '') + (c.drop ? '|d' + c.drop : '');
   }
   function fitsOf(d, c) {
     const r = RECIPE[d.shape];
@@ -566,12 +585,305 @@ const TankModels = (() => {
     return node(pieces(fg), [node([[belt, 'track'], ...pieces(g)], subs, { role: 'susp' })]);
   }
 
+  // ================================================================= the sculpt toolkit
+  // Bodies (hulls and turrets) are sculpted, not extruded: welded ones from flat plates (plate: a convex outer face, its
+  // thickness behind it), cast ones from lofted rings (loft: smooth where the surface curves, a hard edge past a crease,
+  // a cast surface's roughness as a little noise in its radius). Every surface's colour comes from skin(): the paint with
+  // its mottle, rain streaks down the walls, dust on what faces up and mud and grime low down, in vertex colours on a
+  // surface cut fine enough to carry them (sub: the longest edge of a cell), and once a part is built its vertices are
+  // darkened where its own shapes hide them from the sky (aoBake: crevices, under overhangs, round fittings' feet).
+  const vsub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], vadd = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+  const vmul = (a, s) => [a[0] * s, a[1] * s, a[2] * s], vdot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const vcross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const vunit = (a) => { const L = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / L, a[1] / L, a[2] / L]; };
+  const vlerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  // smooth value noise in [0, 1] (trilinear over a lattice of hash3) and a few octaves of it
+  const sstep = (t) => t * t * (3 - 2 * t);
+  function vnoise(x, y, z) {
+    const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z), fx = sstep(x - ix), fy = sstep(y - iy), fz = sstep(z - iz), H = TM().hash3;
+    const l = (a, b, t) => a + (b - a) * t;
+    return l(l(l(H(ix, iy, iz), H(ix + 1, iy, iz), fx), l(H(ix, iy + 1, iz), H(ix + 1, iy + 1, iz), fx), fy),
+      l(l(H(ix, iy, iz + 1), H(ix + 1, iy, iz + 1), fx), l(H(ix, iy + 1, iz + 1), H(ix + 1, iy + 1, iz + 1), fx), fy), fz);
+  }
+  const fbm = (x, y, z) => vnoise(x, y, z) * 0.55 + vnoise(x * 2.07 + 11.3, y * 2.07, z * 2.07) * 0.3 + vnoise(x * 4.3, y * 4.3 + 5.1, z * 4.3) * 0.15;
+  // the paint's skin: c (a colour: the paint unless given) at (x, y, z) facing n. o.g0 / o.g1: the heights (in the part's own
+  // frame) where mud is thickest and where it has faded out; o.dust: dust on what faces up; o.at: the part's offset in
+  // the vessel (its noise continues across parts); o.wear: more streaks and chipping (a worn machine)
+  function skin(K, o = {}, c0 = null) {
+    const P = c0 || K.P, g0 = o.g0 != null ? o.g0 : -1.2, g1 = o.g1 != null ? o.g1 : -0.4, dk = o.dust != null ? o.dust : 0.22, A = o.at || [0, 0, 0], wear = o.wear || 1;
+    const mud = K.mud, dust = K.dust;
+    return (x, y, z, nx, ny, nz) => {
+      const X = x + A[0], Y = y + A[1], Z = z + A[2];
+      let m = 1 + (fbm(X * 0.8, Y * 0.8, Z * 0.8) - 0.5) * 0.34 + (vnoise(X * 6.1, Y * 6.1, Z * 6.1) - 0.5) * 0.08;
+      const vert = 1 - Math.abs(ny);
+      m *= 1 - vert * Math.max(0, vnoise(X * 7 + Z * 7, Y * 0.55, 3.3) - 0.52) * 0.9 * wear; // (rain and oil streaks down the walls)
+      if (ny > 0.5) m *= 1 + (vnoise(X * 3.3 + 9, 1.7, Z * 3.3) - 0.5) * 0.12; // (a deck's faded patches)
+      if (ny < -0.3) m *= 0.86; // (an underside: no sky on it)
+      let r = P[0] * m, g = P[1] * m, b = P[2] * m;
+      const dt = clamp((g1 - y) / (g1 - g0 || 1), 0, 1), dd = dt * dt * (0.5 + 0.5 * fbm(X * 1.9 + 3, Y * 1.9, Z * 1.9));
+      r += (mud[0] - r) * dd * 0.8; g += (mud[1] - g) * dd * 0.8; b += (mud[2] - b) * dd * 0.8;
+      if (ny > 0.35) { const u = ((ny - 0.35) / 0.65) * dk * (0.3 + 0.7 * fbm(X * 1.3 + 7, Y, Z * 1.3)); r += (dust[0] - r) * u; g += (dust[1] - g) * u; b += (dust[2] - b) * u; }
+      const out = [r, g, b];
+      if (P.paint) out.paint = true;
+      return out;
+    };
+  }
+  // a triangle (or many: sub, the longest edge of a cell) facing n
+  function subTri(G, a, b, c, n, col, sub) {
+    const L = Math.max(Math.hypot(...vsub(b, a)), Math.hypot(...vsub(c, b)), Math.hypot(...vsub(a, c))), m = sub ? Math.max(1, Math.ceil(L / sub)) : 1;
+    const flip = vdot(vcross(vsub(b, a), vsub(c, a)), n) < 0, ix = [];
+    for (let i = 0; i <= m; i++) { ix.push([]); for (let j = 0; j <= m - i; j++) { const p = vadd(vadd(a, vmul(vsub(b, a), i / m)), vmul(vsub(c, a), j / m)); ix[i].push(G.v(p, n, col)); } }
+    const T = (p, q, r) => (flip ? G.t(p, r, q) : G.t(p, q, r));
+    for (let i = 0; i < m; i++) for (let j = 0; j < m - i; j++) { T(ix[i][j], ix[i + 1][j], ix[i][j + 1]); if (j < m - i - 1) T(ix[i + 1][j], ix[i + 1][j + 1], ix[i][j + 1]); }
+  }
+  const newell = (pts) => { const n = [0, 0, 0]; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; n[0] += (a[1] - b[1]) * (a[2] + b[2]); n[1] += (a[2] - b[2]) * (a[0] + b[0]); n[2] += (a[0] - b[0]) * (a[1] + b[1]); } return vunit(n); };
+  // a flat convex face (points in order round it, either way), facing out along `out` (or its own normal)
+  function face(G, pts, col, sub, out) {
+    if (pts.length < 3) return;
+    let n = newell(pts);
+    if (out && vdot(n, out) < 0) n = vmul(n, -1);
+    G.region();
+    for (let k = 1; k + 1 < pts.length; k++) subTri(G, pts[0], pts[k], pts[k + 1], n, col, sub);
+  }
+  // a plate: its outer face (convex, facing out), th thick behind it; o.edges: its edges' faces (where it stands proud),
+  // o.back: its inner face too (an open-topped turret's walls)
+  function plate(G, pts, out, th, col, sub, o = {}) {
+    let n = newell(pts);
+    if (out && vdot(n, out) < 0) n = vmul(n, -1);
+    face(G, pts, col, sub, n);
+    if (!o.edges && !o.back) return;
+    const inn = pts.map((p) => vsub(p, vmul(n, th)));
+    if (o.back) face(G, inn, o.backCol || col, sub, vmul(n, -1));
+    if (o.edges) for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length], e = vcross(vsub(b, a), n), c = vmul(vadd(a, b), 0.5), cen = pts.reduce((s, p) => vadd(s, vmul(p, 1 / pts.length)), [0, 0, 0]);
+      face(G, [a, b, inn[(i + 1) % pts.length], inn[i]], o.edgeCol || col, 0, vdot(e, vsub(c, cen)) >= 0 ? e : vmul(e, -1));
+    }
+  }
+  // Chaikin's corner cutting (a closed loop), k times: a cast shape's softened plan
+  function chaikin(pts, k) {
+    let P = pts;
+    for (let n = 0; n < k; n++) { const Q = []; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; Q.push(vlerp(a, b, 0.25), vlerp(a, b, 0.75)); } P = Q; }
+    return P;
+  }
+  // a loft through closed rings of 3D points (the same count each, bottom up): quads between them, each corner's normal the
+  // mean of the faces round it within o.crease (radians) of its own (smooth curves, hard edges), turned to face away from
+  // the middle of its rings (or o.center, a point inside); o.capTop / o.capBot: flat caps; o.inside: facing in
+  function loft(G, R, col, o = {}) {
+    const nr = R.length, N = R[0].length, cr = Math.cos(o.crease != null ? o.crease : 0.6);
+    const cen = R.map((ring) => ring.reduce((s, p) => vadd(s, vmul(p, 1 / N)), [0, 0, 0]));
+    const fn = []; // face normals, outward
+    for (let i = 0; i + 1 < nr; i++) {
+      fn.push([]);
+      for (let j = 0; j < N; j++) {
+        const a = R[i][j], b = R[i][(j + 1) % N], c = R[i + 1][(j + 1) % N], d = R[i + 1][j];
+        let n = vcross(vsub(c, a), vsub(d, b));
+        if (Math.hypot(...n) < 1e-12) n = vcross(vsub(b, a), vsub(d, a));
+        n = vunit(n);
+        const mid = vmul(vadd(vadd(a, b), vadd(c, d)), 0.25), away = vsub(mid, o.center || vlerp(cen[i], cen[i + 1], 0.5));
+        if ((vdot(n, away) < 0) !== !!o.inside) n = vmul(n, -1);
+        fn[i].push(n);
+      }
+    }
+    const cornerN = (i, j, f) => { // the normal at ring i, point j, for face f
+      let s = [0, 0, 0];
+      for (const [fi, fj] of [[i - 1, j - 1], [i - 1, j], [i, j - 1], [i, j]]) {
+        if (fi < 0 || fi >= nr - 1) continue;
+        const q = fn[fi][(fj + N) % N];
+        if (vdot(q, f) >= cr) s = vadd(s, q);
+      }
+      return Math.hypot(...s) > 1e-9 ? vunit(s) : f;
+    };
+    G.region();
+    for (let i = 0; i + 1 < nr; i++) for (let j = 0; j < N; j++) {
+      const f = fn[i][j], j1 = (j + 1) % N;
+      const ia = G.v(R[i][j], cornerN(i, j, f), col), ib = G.v(R[i][j1], cornerN(i, j1, f), col), ic = G.v(R[i + 1][j1], cornerN(i + 1, j1, f), col), id = G.v(R[i + 1][j], cornerN(i + 1, j, f), col);
+      const a = R[i][j], b = R[i][j1], d = R[i + 1][j], flip = vdot(vcross(vsub(b, a), vsub(d, a)), f) < 0;
+      if (flip) { G.t(ia, id, ic); G.t(ia, ic, ib); } else { G.t(ia, ib, ic); G.t(ia, ic, id); }
+    }
+    const cap = (ring, up, c) => { if (Math.max(...ring.map((p) => Math.hypot(p[0] - c[0], p[2] - c[2]))) < 1e-3) return; G.region(); const n = [0, up, 0], ic = G.v(c, n, col); const ix = ring.map((p) => G.v(p, n, col)); for (let j = 0; j < N; j++) { const a = ring[j], b = ring[(j + 1) % N], fl = vdot(vcross(vsub(a, c), vsub(b, c)), n) < 0; if (fl) G.t(ic, ix[(j + 1) % N], ix[j]); else G.t(ic, ix[j], ix[(j + 1) % N]); } };
+    if (o.capTop) cap(R[nr - 1], 1, cen[nr - 1]);
+    if (o.capBot) cap(R[0], -1, cen[0]);
+  }
+  // clip a polygon (2D [x, y] points) to y >= y0 (keep 1) or y <= y0 (keep -1)
+  function clipY(P, y0, keep) {
+    const out = [], inn = (p) => (keep > 0 ? p[1] >= y0 - 1e-9 : p[1] <= y0 + 1e-9);
+    for (let i = 0; i < P.length; i++) {
+      const a = P[i], b = P[(i + 1) % P.length];
+      if (inn(a)) out.push(a);
+      if (inn(a) !== inn(b) && Math.abs(b[1] - a[1]) > 1e-12) { const t = (y0 - a[1]) / (b[1] - a[1]); out.push([a[0] + (b[0] - a[0]) * t, y0]); }
+    }
+    const D = [];
+    for (const p of out) if (!D.length || Math.hypot(p[0] - D[D.length - 1][0], p[1] - D[D.length - 1][1]) > 1e-6) D.push(p);
+    if (D.length > 1 && Math.hypot(D[0][0] - D[D.length - 1][0], D[0][1] - D[D.length - 1][1]) <= 1e-6) D.pop();
+    return D;
+  }
+  // ambient occlusion baked into a part's vertex colours: its triangles voxelised (cells of about 4 cm), each vertex's
+  // view of the sky over its normal's hemisphere sampled along 14 rays; a vertex walled in on every side keeps 45 %
+  const AO_DIRS = (() => { const D = []; for (let i = 0; i < 14; i++) { const z = 0.08 + 0.92 * ((i + 0.5) / 14), r = Math.sqrt(1 - z * z), a = i * 2.39996; D.push([r * Math.cos(a), r * Math.sin(a), z]); } return D; })();
+  function aoBake(L, o = {}) {
+    const ok = (g) => g && g.attributes && g.attributes.color && g.index, geos = L.map((e) => e[0]).filter(ok), occ = geos.concat((o.occ || []).map((e) => e[0]).filter(ok));
+    if (!geos.length) return;
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    for (const g of occ) { const P = g.attributes.position.array; for (let i = 0; i < P.length; i += 3) { x0 = Math.min(x0, P[i]); x1 = Math.max(x1, P[i]); y0 = Math.min(y0, P[i + 1]); y1 = Math.max(y1, P[i + 1]); z0 = Math.min(z0, P[i + 2]); z1 = Math.max(z1, P[i + 2]); } }
+    let cell = o.cell || 0.04;
+    const span = Math.max(x1 - x0, y1 - y0, z1 - z0);
+    if (span / cell > 220) cell = span / 220;
+    x0 -= cell * 2; y0 -= cell * 2; z0 -= cell * 2;
+    const nx = Math.ceil((x1 - x0) / cell) + 3, ny = Math.ceil((y1 - y0) / cell) + 3, nz = Math.ceil((z1 - z0) / cell) + 3, grid = new Uint8Array(nx * ny * nz);
+    const mark = (x, y, z) => { const i = Math.floor((x - x0) / cell), j = Math.floor((y - y0) / cell), k = Math.floor((z - z0) / cell); grid[(k * ny + j) * nx + i] = 1; };
+    for (const g of occ) {
+      const P = g.attributes.position.array, I = g.index.array;
+      for (let t = 0; t < I.length; t += 3) {
+        const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+        const ab = Math.hypot(P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]), ac = Math.hypot(P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]), m = Math.max(1, Math.ceil(Math.max(ab, ac) / (cell * 0.7)));
+        for (let i = 0; i <= m; i++) for (let j = 0; j <= m - i; j++) { const u = i / m, v = j / m; mark(P[a] + (P[b] - P[a]) * u + (P[c] - P[a]) * v, P[a + 1] + (P[b + 1] - P[a + 1]) * u + (P[c + 1] - P[a + 1]) * v, P[a + 2] + (P[b + 2] - P[a + 2]) * u + (P[c + 2] - P[a + 2]) * v); }
+      }
+    }
+    const at = (x, y, z) => { const i = Math.floor((x - x0) / cell), j = Math.floor((y - y0) / cell), k = Math.floor((z - z0) / cell); return i >= 0 && j >= 0 && k >= 0 && i < nx && j < ny && k < nz && grid[(k * ny + j) * nx + i] === 1; };
+    const steps = [1.6, 2.6, 4, 6, 9, 13], reach = o.reach || 1;
+    for (const g of geos) {
+      const P = g.attributes.position.array, Nn = g.attributes.normal.array, C = g.attributes.color.array;
+      for (let v = 0; v < P.length; v += 3) {
+        const n = [Nn[v], Nn[v + 1], Nn[v + 2]], t1 = vunit(Math.abs(n[1]) < 0.9 ? vcross(n, [0, 1, 0]) : vcross(n, [1, 0, 0])), t2 = vcross(n, t1);
+        let occ = 0;
+        for (const d of AO_DIRS) {
+          const dx = t1[0] * d[0] + t2[0] * d[1] + n[0] * d[2], dy = t1[1] * d[0] + t2[1] * d[1] + n[1] * d[2], dz = t1[2] * d[0] + t2[2] * d[1] + n[2] * d[2];
+          for (let s = 0; s < steps.length; s++) {
+            const q = steps[s] * cell * reach;
+            if (at(P[v] + n[0] * cell * 1.1 + dx * q, P[v + 1] + n[1] * cell * 1.1 + dy * q, P[v + 2] + n[2] * cell * 1.1 + dz * q)) { occ += 1 - s / (steps.length + 2); break; }
+          }
+        }
+        const f = 1 - 0.55 * Math.min(1, occ / AO_DIRS.length) * (o.k || 1.25);
+        const kf = Math.max(0.45, f) * (n[1] < -0.2 ? 0.92 : 1);
+        C[v] *= kf; C[v + 1] *= kf; C[v + 2] *= kf;
+      }
+      g.attributes.color.needsUpdate = true;
+    }
+  }
+
+  // a convex outline's corners cut: cut(i, role) gives [r, segs] (segs 1: a chamfer, more: rounded); roles, by place:
+  // 'nose' (the frontmost), 'brow' (the roof's front), 'chin' (the belly's front), 'tail' (a rear corner), '' the rest
+  function roles(P) {
+    const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]), x1 = Math.max(...xs), x0 = Math.min(...xs), y1 = Math.max(...ys), y0 = Math.min(...ys);
+    const topF = Math.max(...P.filter((p) => p[1] > y1 - 1e-6).map((p) => p[0])), botF = Math.max(...P.filter((p) => p[1] < y0 + 1e-6).map((p) => p[0]));
+    return P.map((p) => (p[0] > x1 - 1e-6 && p[1] > y0 + 1e-6 && p[1] < y1 - 1e-6 ? 'nose' : p[1] > y1 - 1e-6 && p[0] > topF - 1e-6 ? 'brow' : p[1] < y0 + 1e-6 && p[0] > botF - 1e-6 ? 'chin' : p[0] < x0 + 1e-6 ? 'tail' : ''));
+  }
+  function cutCorners(P, cut) {
+    const R = roles(P), out = [];
+    for (let i = 0; i < P.length; i++) {
+      const a = P[(i + P.length - 1) % P.length], p = P[i], b = P[(i + 1) % P.length];
+      let [r, n] = cut ? cut(i, R[i], p) : [0, 1];
+      const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+      r = Math.min(r, la * 0.45, lb * 0.45);
+      if (r < 1e-4) { out.push(p); continue; }
+      const p0 = [p[0] + ((a[0] - p[0]) * r) / la, p[1] + ((a[1] - p[1]) * r) / la], p1 = [p[0] + ((b[0] - p[0]) * r) / lb, p[1] + ((b[1] - p[1]) * r) / lb];
+      for (let k = 0; k <= n; k++) { const t = k / n; out.push([(1 - t) * (1 - t) * p0[0] + 2 * (1 - t) * t * p[0] + t * t * p1[0], (1 - t) * (1 - t) * p0[1] + 2 * (1 - t) * t * p[1] + t * t * p1[1]]); }
+    }
+    return out;
+  }
+  const area2 = (P) => { let s = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; s += a[0] * b[1] - b[0] * a[1]; } return s; };
+  // A slab body: a convex side outline (x, y) between two sides at z = ±zw(x, y), its edges along the sides bevelled
+  // (o.c(x, y): the bevel's size there; o.nb: its steps, 1 a chamfer) and its outline's corners cut (o.cut). Sides cut
+  // into bands at every height where the outline has a point (so the sides and the bevels share their vertices: no
+  // T-junctions), the cross plates into strips of o.sub. Faces flat per plate.
+  function slabBody(G, P0, o) {
+    const sub = o.sub || 0.22, nb = o.nb || 1, zw = o.zw, col = o.col, cAt = typeof o.c === 'function' ? o.c : () => o.c || 0.03;
+    let P = cutCorners(P0, o.cut);
+    if (area2(P) < 0) P = P.slice().reverse();
+    const n = P.length;
+    // the bevel's inner line (Q) on the sides
+    const Q = P.map((p, i) => {
+      const a = P[(i + n - 1) % n], b = P[(i + 1) % n], e0 = vunit([p[0] - a[0], p[1] - a[1], 0]), e1 = vunit([b[0] - p[0], b[1] - p[1], 0]);
+      const n0 = [-e0[1], e0[0]], n1 = [-e1[1], e1[0]], m = vunit([n0[0] + n1[0], n0[1] + n1[1], 0]), dt = Math.max(0.5, m[0] * n0[0] + m[1] * n0[1]), c = cAt(p[0], p[1]);
+      return [p[0] + (m[0] * c) / dt, p[1] + (m[1] * c) / dt];
+    });
+    // the points round the outline: each edge cut every sub, then at every level any edge crosses
+    let pts = [];
+    for (let i = 0; i < n; i++) { const L = Math.hypot(P[(i + 1) % n][0] - P[i][0], P[(i + 1) % n][1] - P[i][1]), m = Math.max(1, Math.ceil(L / sub)); for (let k = 0; k < m; k++) pts.push([i, k / m]); }
+    const qAt = (i, t) => { const a = Q[i], b = Q[(i + 1) % n]; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
+    const ys = pts.map(([i, t]) => qAt(i, t)[1]), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    for (let y = y0 + sub; y < y1 - sub * 0.3; y += sub) ys.push(y);
+    for (const y of o.levels || []) if (y > y0 && y < y1) ys.push(y);
+    const lv = [...new Set(ys.map((y) => Math.round(y * 1e5) / 1e5))].sort((a, b) => a - b);
+    const all = [];
+    for (let k = 0; k < pts.length; k++) {
+      const [i, t] = pts[k], t1 = k + 1 < pts.length && pts[k + 1][0] === i ? pts[k + 1][1] : 1, A = qAt(i, t), B = qAt(i, t1);
+      all.push([i, t]);
+      const ins = [];
+      for (const y of lv) if ((y - A[1]) * (y - B[1]) < 0 && Math.abs(y - A[1]) > 1e-5 && Math.abs(y - B[1]) > 1e-5) ins.push(t + ((t1 - t) * (y - A[1])) / (B[1] - A[1]));
+      ins.sort((a, b) => a - b);
+      for (const u of ins) all.push([i, u]);
+    }
+    const M = all.length, q2 = all.map(([i, t]) => qAt(i, t)), p2 = all.map(([i, t]) => { const a = P[i], b = P[(i + 1) % n]; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; });
+    const lvOf = (y) => { let best = 0; for (let k = 1; k < lv.length; k++) if (Math.abs(lv[k] - y) < Math.abs(lv[best] - y)) best = k; return best; };
+    const top = Math.max(...p2.map((p) => p[1]));
+    // the sides: bands between levels, zipped
+    const rows = lv.map(() => []);
+    for (let j = 0; j < M; j++) rows[lvOf(q2[j][1])].push({ x: q2[j][0], y: q2[j][1], b: true });
+    for (let k = 0; k < lv.length; k++) {
+      const R = rows[k].sort((a, b) => a.x - b.x);
+      if (R.length === 2 && k > 0 && k < lv.length - 1) { const m = Math.ceil((R[1].x - R[0].x) / sub); for (let s = 1; s < m; s++) R.splice(s, 0, { x: R[0].x + ((R[R.length - 1].x - R[0].x) * s) / m, y: lv[k] }); }
+    }
+    for (const s of [1, -1]) {
+      const z = (p) => s * zw(p.x, p.y);
+      for (let k = 0; k + 1 < lv.length; k++) {
+        const A = rows[k], B = rows[k + 1];
+        if (!A.length || !B.length) continue;
+        const ua = (i) => (A.length > 1 ? (A[i].x - A[0].x) / (A[A.length - 1].x - A[0].x || 1) : 0.5), ub = (j) => (B.length > 1 ? (B[j].x - B[0].x) / (B[B.length - 1].x - B[0].x || 1) : 0.5);
+        let i = 0, j = 0;
+        const tri = (p, q, r) => {
+          const a = [p.x, p.y, z(p)], b = [q.x, q.y, z(q)], c = [r.x, r.y, z(r)];
+          let nn = vcross(vsub(b, a), vsub(c, a));
+          if (Math.hypot(...nn) < 1e-12) return;
+          nn = vunit(nn);
+          const fl = nn[2] * s < 0, N = fl ? vmul(nn, -1) : nn;
+          G.region();
+          const ia = G.v(a, N, col), ib = G.v(b, N, col), ic = G.v(c, N, col);
+          if (fl) G.t(ia, ic, ib); else G.t(ia, ib, ic);
+        };
+        while (i < A.length - 1 || j < B.length - 1) {
+          if (j >= B.length - 1 || (i < A.length - 1 && ua(i + 1) <= ub(j + 1))) { tri(A[i], B[j], A[i + 1]); i++; } else { tri(A[i], B[j], B[j + 1]); j++; }
+        }
+      }
+    }
+    // the bevels and the cross plates: one loft, round from the right side's bevel to the left's
+    const ring = (s, th) => all.map((_, j) => { const q = q2[j], p = p2[j], f = Math.sin(th), zq = zw(q[0], q[1]), zp = zw(p[0], p[1]), c = cAt(p[0], p[1]); return [q[0] + (p[0] - q[0]) * f, q[1] + (p[1] - q[1]) * f, s * (zq + (zp - zq) * f - c * (1 - Math.cos(th)))]; });
+    const Rg = [];
+    for (let k = 0; k <= nb; k++) Rg.push(ring(1, (k / nb) * Math.PI / 2));
+    const zmax = Math.max(...all.map((_, j) => zw(p2[j][0], p2[j][1]))), nc = Math.max(1, Math.ceil((2 * zmax) / sub)), A = Rg[nb], B = ring(-1, Math.PI / 2);
+    for (let k = 1; k < nc; k++) Rg.push(A.map((p, j) => vlerp(p, B[j], k / nc)));
+    for (let k = nb; k >= 0; k--) Rg.push(ring(-1, (k / nb) * Math.PI / 2));
+    loft(G, Rg, col, { crease: o.crease != null ? o.crease : 0.5, center: o.center });
+    return { P, Q, top };
+  }
+  // A cast body: rings up a profile ([[R, y], ...] bottom up), each round its axis by plan(a, y) (a = 0 forward, a factor
+  // on R), roughened by noise (o.rough: metres), its roof closed by rings shrinking to the middle (all smooth)
+  function castBody(G, prof, o) {
+    const N = o.seg || 72, plan = o.plan || (() => 1), rough = o.rough != null ? o.rough : 0.01, R = [];
+    const at = (r, y, a) => { const f = plan(a, y), x = Math.cos(a) * r * f, z = Math.sin(a) * r * f, e = rough ? (fbm(x * 2.6 + 4, y * 2.6, z * 2.6) - 0.5) * 2 * rough + (vnoise(x * 11, y * 11, z * 11) - 0.5) * rough * 0.5 : 0, k = r > 1e-3 ? (r * f + e + rough) / (r * f) : 1; return [x * k, y, z * k]; };
+    for (const [r, y] of prof) R.push(Array.from({ length: N }, (_, i) => at(r, y, (i / N) * TAU)));
+    const [rt, yt] = prof[prof.length - 1];
+    for (let k = 1; k <= (o.roofRings || 4); k++) { const r = rt * (1 - k / ((o.roofRings || 4) + 0.15)); R.push(Array.from({ length: N }, (_, i) => at(r, yt, (i / N) * TAU))); }
+    loft(G, R, o.col, { crease: o.crease != null ? o.crease : 0.9, capTop: true, capBot: true, center: [0, prof[0][1] - 0.5, 0] });
+  }
+
   // ================================================================= hulls
   // A hull's armour is its outline's prism (plated: the hit and clash shape) in its bare texture; its frames: the glacis
   // (the longest plate facing forward: u up it from its foot, v out, w across), the lower front plate, the roof (u = x,
   // v = y, w = z from the roof's height), the back plate (u = y, v back, w = z) and each side (u = x, v out, w = y).
-  function hullGeom(d) {
+  // Sponsons (the overhaul): a tracked stock hull's upper hull reaches out over its tracks (as the real ones do) from the
+  // tracks' tops (yf) to their outer edges (zo), its sides leaning in by SPONSON[look] a metre of height (0: upright),
+  // never inside the hull's own sides; a StuG's panniers upright with its casemate set in above them.
+  const SPONSON = { t34: 0.62, m4: 0, tiger: 0, stug: -1, leo1: 0.72, gepard: 0.72, m18: 0.42, bmp2: 0.28, shilka: 0.2, m1: 0.04 };
+  function sponsonZw(d, look, sp) {
+    const half = (d.depth || 2) / 2, [zo, yf] = sp, k = SPONSON[look];
+    if (k === -1) { const yb = yf + 0.24; return { zw: (x, y) => (y < yb ? zo : Math.max(half, zo - 0.12 * Math.min(1, (y - yb) / 0.03) - Math.max(0, y - yb - 0.03) * 0.32)), levels: [yb, yb + 0.03], k: 0, zo, yf }; }
+    const yk = k > 0 ? yf + (zo - half) / k : Infinity;
+    return { zw: (x, y) => Math.max(half, zo - Math.max(0, y - yf) * k), levels: yk < d.h / 2 ? [yk] : [], k, zo, yf };
+  }
+  function hullGeom(d, c) {
     const w = d.w, h = d.h, D = d.depth || 2, t = h / 2, b = -h / 2, P = (d.outline || BOX_OUTLINE).map(([fx, fy]) => [fx * w, fy * h]);
+    const SP = c && c.sp && SPONSON[c.look] != null ? sponsonZw(d, c.look, c.sp) : null;
     let gl = null, lo = null;
     for (let i = 0; i < P.length; i++) {
       const A = P[i], B = P[(i + 1) % P.length], dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy);
@@ -583,14 +895,19 @@ const TankModels = (() => {
     return {
       w, h, D, t, b, P, gx, gl, lo,
       glacis: fr(gl), lower: lo ? fr(lo) : null, roof: FR([0, t, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]),
-      rear: FR([-w / 2, 0, 0], [0, 1, 0], [-1, 0, 0], [0, 0, 1]), side: (s) => FR([0, 0, (s * D) / 2], [1, 0, 0], [0, 0, s], [0, 1, 0]),
+      rear: FR([-w / 2, 0, 0], [0, 1, 0], [-1, 0, 0], [0, 0, 1]), SP,
+      side: (s) => { // (on a sponson: its face, leaning; w up it)
+        if (!SP) return FR([0, 0, (s * D) / 2], [1, 0, 0], [0, 0, s], [0, 1, 0]);
+        const k = SP.k, L = Math.hypot(1, k), z0 = SP.zo + SP.yf * k;
+        return FR([0, 0, s * z0], [1, 0, 0], [0, k / L, s / L], [0, 1 / L, (-s * k) / L]);
+      },
       // the outline's front at height y (the side's reach forward there)
       front: (y) => { let x = -Infinity; for (let i = 0; i < P.length; i++) { const A = P[i], B = P[(i + 1) % P.length]; if ((A[1] - y) * (B[1] - y) <= 0 && A[1] !== B[1]) x = Math.max(x, A[0] + ((B[0] - A[0]) * (y - A[1])) / (B[1] - A[1])); } return x === -Infinity ? w / 2 : x; },
     };
   }
   // the fittings every hull has by its era, then its look's own
   function hullFits(d, c) {
-    const F = list(), H = hullGeom(d), look = (c && c.look) || '', era = eraOf(d, look), w = H.w, h = H.h, D = H.D, t = H.t, b = H.b, gl = H.gl;
+    const F = list(), H = hullGeom(d, c), look = (c && c.look) || '', era = eraOf(d, look), w = H.w, h = H.h, D = H.D, t = H.t, b = H.b, gl = H.gl;
     const deck0 = -w / 2 + 0.12; // (the back of the roof)
     // ---- shared kinds of fitting
     const hatchAt = (id, fr, u, wz, r, o = {}) => F.at(id, fr, [u - r * 1.2, u + r * 1.1, 0, (o.hg || 0.06) + 0.02, wz - r * 1.1, wz + r * 1.1], (g, K) => hatch(g.near, g.fine, u, wz, r, o.hg || 0.06, K, o));
@@ -814,7 +1131,88 @@ const TankModels = (() => {
     for (const s of [-1, 1]) { eyeAt('lr' + s, R, -w / 2 + 0.18, s * (D / 2 - 0.15)); eyeAt('lf' + s, R, H.gx - 0.14, s * (D / 2 - 0.14)); }
     return F;
   }
-  RECIPE.thull = { look: true, fits: hullFits, build: buildPlated };
+  RECIPE.thull = { look: true, fits: hullFits, build: buildHull };
+  // ---- the sculpted hull (the overhaul): its armour as plates, not the prism. Each look's form: the bevel along its
+  // sides (c), its outline's corners cut by role (a T-34's rounded nose beam, a Sherman's round final-drive housing,
+  // a Leopard's soft brow), weld beads along its seams, a Tiger's and a StuG's interlocked plate ends; a player's own
+  // hull by its era. The body's far model is the same form, coarse (midOnly); the fine one is near.
+  const HULL_FORM = {
+    t34: { c: 0.035, cut: { nose: [0.16, 4], brow: [0.05, 1], chin: [0.06, 2], tail: [0.07, 2], '': [0.04, 1] }, weld: 1 },
+    m4: { c: 0.045, cut: { nose: [0.22, 6], chin: [0.18, 4], brow: [0.08, 2], tail: [0.07, 2], '': [0.05, 2] }, weld: 1, housing: 1 },
+    tiger: { c: 0.016, cut: { '': [0.02, 1] }, joints: 1, weld: 1 },
+    stug: { c: (x, y, t) => (y > t - 0.01 ? 0.13 : 0.03), cut: { brow: [0.04, 1], nose: [0.05, 1], '': [0.03, 1] }, joints: 1, weld: 1 },
+    m18: { c: 0.03, cut: { nose: [0.08, 2], '': [0.035, 1] }, weld: 1 },
+    puma: { c: 0.025, cut: { '': [0.03, 1] }, weld: 1 },
+    leo1: { c: 0.055, cut: { brow: [0.12, 3], nose: [0.09, 2], tail: [0.08, 2], '': [0.05, 1] }, weld: 1 },
+    gepard: { c: 0.055, cut: { brow: [0.12, 3], nose: [0.09, 2], tail: [0.08, 2], '': [0.05, 1] }, weld: 1 },
+    t72: { c: 0.04, cut: { nose: [0.08, 3], brow: [0.07, 2], chin: [0.06, 2], '': [0.04, 1] }, weld: 1 },
+    m1: { c: 0.03, cut: { nose: [0.05, 1], brow: [0.05, 1], '': [0.03, 1] }, weld: 1 },
+    shilka: { c: 0.035, cut: { nose: [0.06, 2], '': [0.035, 1] }, weld: 1 },
+    bmp2: { c: 0.035, cut: { nose: [0.06, 2], brow: [0.05, 1], '': [0.035, 1] }, weld: 1 },
+    brdm: { c: 0.045, cut: { nose: [0.1, 3], brow: [0.07, 2], '': [0.04, 1] }, weld: 1 },
+    grad: { c: 0.045, cut: { nose: [0.1, 3], brow: [0.07, 2], '': [0.04, 1] }, weld: 1 },
+    osa: { c: 0.045, cut: { nose: [0.1, 3], brow: [0.07, 2], '': [0.04, 1] }, weld: 1 },
+  };
+  const ERA_FORM = { ww2: { c: 0.03, cut: { nose: [0.08, 2], '': [0.035, 1] }, weld: 1 }, cold: { c: 0.04, cut: { brow: [0.07, 2], nose: [0.07, 2], '': [0.04, 1] }, weld: 1 }, modern: { c: 0.03, cut: { '': [0.03, 1] }, weld: 1 } };
+  const formCut = (F) => (i, role) => F.cut[role] || F.cut[''] || [0.03, 1];
+  function hullBody(d, K, g, look, c) {
+    const H = hullGeom(d, c), F = HULL_FORM[look] || ERA_FORM[eraOf(d, look)], half = H.D / 2, t = H.t, b = H.b;
+    const cf = typeof F.c === 'function' ? (x, y) => F.c(x, y, t) : () => F.c;
+    const col = skin(K, { g0: b, g1: b + H.h * 0.6, dust: 0.3 }), zw = () => half;
+    g.at();
+    slabBody(g.near, H.P, { zw, c: cf, nb: 2, cut: formCut(F), sub: 0.2, col, crease: 0.45 });
+    slabBody(g.midOnly, H.P, { zw, c: cf, nb: 1, cut: (i, role) => [Math.min(0.06, formCut(F)(i, role)[0]), 1], sub: 50, col: skin(K, { g0: b, g1: b + H.h * 0.6, dust: 0.3 }), crease: 0.45 });
+    if (H.SP) { // the sponsons: the outline above the tracks' tops, out to their edges, closed underneath
+      const Ps = clipY(H.P, H.SP.yf, 1), col2 = skin(K, { g0: b, g1: b + H.h * 0.6, dust: 0.3 });
+      if (Ps.length >= 3) {
+        slabBody(g.near, Ps, { zw: H.SP.zw, c: cf, nb: 2, cut: formCut(F), sub: 0.2, col: col2, crease: 0.45, levels: H.SP.levels });
+        slabBody(g.midOnly, Ps, { zw: H.SP.zw, c: cf, nb: 1, cut: (i, role) => [Math.min(0.06, formCut(F)(i, role)[0]), 1], sub: 50, col: col2, crease: 0.45, levels: H.SP.levels });
+      }
+    }
+    // weld beads: along each seam across the hull (where its outline turns) and along each side's plate edges
+    const beads = (P0, zwF) => {
+      const bead = k(K.P, 0.86), R0 = roles(P0), P = cutCorners(P0, formCut(F)), o = area2(P) > 0 ? 1 : -1;
+      for (let i = 0; i < P0.length; i++) {
+        const a = P0[(i + P0.length - 1) % P0.length], p = P0[i], q = P0[(i + 1) % P0.length];
+        if (R0[i] === 'chin' || (p[1] < b + 1e-6 && a[1] < b + 1e-6)) continue;
+        const e0 = vunit([p[0] - a[0], p[1] - a[1], 0]), e1 = vunit([q[0] - p[0], q[1] - p[1], 0]);
+        if (vdot(e0, e1) > 0.97 || formCut(F)(i, R0[i])[1] > 2) continue;
+        const r = Math.min(formCut(F)(i, R0[i])[0], 0.06), m = [p[0] - (e0[0] - e1[0]) * r * 0.5, p[1] - (e0[1] - e1[1]) * r * 0.5], zz = zwF(m[0], m[1]) - cf(p[0], p[1]) * 0.8;
+        g.fine.rod([m[0], m[1], -zz], [m[0], m[1], zz], 0.011, bead, 5);
+      }
+      for (const s of [-1, 1]) for (let i = 0; i < P.length; i++) {
+        const p = P[i], q = P[(i + 1) % P.length];
+        if ((p[1] < b + 0.02 && q[1] < b + 0.02) || Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.12) continue;
+        const nn = vunit([q[1] - p[1], -(q[0] - p[0]), 0]), L = 0.004 * o, zp = s * (zwF(p[0], p[1]) - cf(p[0], p[1]) * 0.55), zq = s * (zwF(q[0], q[1]) - cf(q[0], q[1]) * 0.55);
+        g.fine.rod([p[0] + nn[0] * L, p[1] + nn[1] * L, zp], [q[0] + nn[0] * L, q[1] + nn[1] * L, zq], 0.009, bead, 4);
+      }
+    };
+    if (F.weld) { if (H.SP) { const Ps = clipY(H.P, H.SP.yf, 1); if (Ps.length >= 3) beads(Ps, H.SP.zw); } else beads(H.P, zw); }
+    if (F.joints) { // interlocked plate ends: the sides' front edges stand forward of the front plates in steps
+      const y00 = H.SP ? H.SP.yf : b, hh = t - y00;
+      for (const s of [-1, 1]) for (let j = 0; j < 5; j++) {
+        const y0 = y00 + 0.08 + ((hh - 0.16) * j) / 5, y1 = y0 + (hh - 0.16) / 10, x = H.front((y0 + y1) / 2), zo = H.SP ? H.SP.zw(x, (y0 + y1) / 2) : half;
+        g.near.box(x - 0.02, x + 0.05, y0, y1, Math.min(s * zo - 0.07 * s, s * zo), Math.max(s * zo - 0.07 * s, s * zo), k(K.P, 0.93));
+      }
+    }
+    if (F.housing) { // a Sherman's bolted final-drive housing: its flanges' bolts across the nose
+      const ys = [b + H.h * 0.18, b + H.h * 0.46];
+      for (const y of ys) { const x = H.front(y) + 0.005; for (let j = 0; j < 13; j++) { const z = -half * 0.86 + (half * 1.72 * j) / 12; g.fine.cyl([x - 0.01, y, z], [x + 0.02, y, z], 0.022, 0.02, k(K.P, 0.8), { seg: 6 }); } g.near.box(x - 0.03, x + 0.012, y - 0.03, y + 0.03, -half * 0.92, half * 0.92, k(K.P, 0.92)); }
+    }
+  }
+  function buildHull(d, S, c) {
+    const K = colours(S), g = builders(S), look = (c && c.look) || '';
+    dress(hullFits(d, c || { look: '', side: 1 }), c, g, K);
+    hullBody(d, K, g, look, c);
+    return nodeAO(pieces(g));
+  }
+  // a node whose pieces have their ambient occlusion baked (the far model's from itself and the mid run)
+  function nodeAO(L, subs, extra) {
+    const far = L.filter((e) => e[2] === 'midOnly'), mid = L.filter((e) => e[2] === 'mid'), rest = L.filter((e) => e[2] !== 'midOnly');
+    aoBake(rest);
+    if (far.length) aoBake(far, { occ: mid });
+    return node(L, subs, extra);
+  }
   // a hull's or plate turret's model: its prism (the hit shape) in the bare texture, and its fittings
   function buildPlated(d, S, c) {
     const K = colours(S), g = builders(S), fits = RECIPE[d.shape].fits(d, c || { look: '', side: 1 });
@@ -846,7 +1244,8 @@ const TankModels = (() => {
     const Pp = cast ? null : (d.outline || BOX_OUTLINE).map(([fx, fy]) => [fx * w, fy * h]);
     const xr = cast ? 0 : Math.max(...Pp.filter((q) => q[1] >= t - 1e-6).map((q) => q[0])), xl = cast ? 0 : Math.min(...Pp.filter((q) => q[1] >= t - 1e-6).map((q) => q[0]));
     // the seat at (x, z): the roof's height there, and how far a fitting's foot must reach down to meet a sloping roof
-    const seat = (x, z, r) => { if (!cast) return [t, 0.01]; const q = Math.hypot(x, z), y = castTop(d, q); return [y, Math.max(0.01, y - castTop(d, q + r))]; };
+    const pl = cast ? turretPlan(look, d) : () => 1, TF = cast ? null : turretForm(d, look);
+    const seat = (x, z, r) => { if (!cast) return [t, 0.01]; const f = pl(Math.atan2(z, x)), q = Math.hypot(x, z) / f, y = castTop(d, q); return [y, Math.max(0.01, y - castTop(d, q + r / f))]; };
     const roofAt = (id, x, z, r, hg, f) => { const [y, dn] = seat(x, z, r); F.fit(id, [x - r * 1.25, x + r * 1.25, y - dn, y + hg, z - r * 1.25, z + r * 1.25], (g, K) => { g.at([x, y, z], [1, 0, 0], [0, 1, 0], [0, 0, 1]); f(g, K, dn); g.at(); }); };
     const ww2 = era === 'ww2', modern = era === 'modern';
     // ---- the roof's fittings from GV_ROOF
@@ -874,11 +1273,11 @@ const TankModels = (() => {
     for (const [fx, fz] of eyes) { const x = fx * w, z = fz * D; if (!cast && (x > xr - 0.1 || x < xl + 0.05)) continue; roofAt('ey' + fx + '_' + fz, x, z, 0.07, 0.09, (g, K) => eye(g.fine, 0, 0, 0.05, K, Math.atan2(z, x) + Math.PI / 2)); }
     // grab rails round the sides (a WWII or Cold War turret's: riders hold them)
     if (!modern) for (const s of [-1, 1]) {
-      if (cast) { const y = b + h * 0.62, R0 = castR(d, y); F.fit('gr' + s, [-R0 - 0.08, R0 * 0.3, y - 0.05, y + 0.05, s > 0 ? 0 : -R0 - 0.08, s > 0 ? R0 + 0.08 : 0], (g, K) => { let pv = null; for (let i = 0; i <= 8; i++) { const a = s * (Math.PI * 0.42 + (i / 8) * Math.PI * 0.48), q = [Math.cos(a) * (R0 + 0.06), y, Math.sin(a) * (R0 + 0.06)]; if (pv) g.fine.rod(pv, q, 0.011, K.Pd, 5); if (i === 0 || i === 8 || i === 4) g.fine.rod([Math.cos(a) * R0 * 0.98, y, Math.sin(a) * R0 * 0.98], q, 0.009, K.Pd, 4); pv = q; } }); }
-      else F.fit('gr' + s, [xl + 0.1, xr - 0.15, t - 0.25, t - 0.1, s * D / 2 - 0.08, s * D / 2 + 0.08], (g, K) => { const zz = s * (D / 2 + 0.06), y = t - 0.18; g.fine.rod([xl + 0.15, y, zz], [xr - 0.25, y, zz], 0.011, K.Pd, 5); for (const x of [xl + 0.15, (xl + xr) / 2, xr - 0.25]) g.fine.rod([x, y, s * D / 2], [x, y, zz], 0.009, K.Pd, 4); });
+      if (cast) { const y = b + h * 0.62, R0 = castR(d, y); F.fit('gr' + s, [-R0 - 0.08, R0 * 0.3, y - 0.05, y + 0.05, s > 0 ? 0 : -R0 - 0.08, s > 0 ? R0 + 0.08 : 0], (g, K) => { let pv = null; for (let i = 0; i <= 8; i++) { const a = s * (Math.PI * 0.42 + (i / 8) * Math.PI * 0.48), Ra = R0 * pl(a), q = [Math.cos(a) * (Ra + 0.06), y, Math.sin(a) * (Ra + 0.06)]; if (pv) g.fine.rod(pv, q, 0.011, K.Pd, 5); if (i === 0 || i === 8 || i === 4) g.fine.rod([Math.cos(a) * Ra * 0.98, y, Math.sin(a) * Ra * 0.98], q, 0.009, K.Pd, 4); pv = q; } }); }
+      else F.fit('gr' + s, [xl + 0.1, xr - 0.15, t - 0.25, t - 0.1, s * D / 2 - 0.08, s * D / 2 + 0.08], (g, K) => { const y = t - 0.18, zA = (x) => s * (TF.zw(x, y) + 0.06); g.fine.rod([xl + 0.15, y, zA(xl + 0.15)], [xr - 0.25, y, zA(xr - 0.25)], 0.011, K.Pd, 5); for (const x of [xl + 0.15, (xl + xr) / 2, xr - 0.25]) g.fine.rod([x, y, s * TF.zw(x, y)], [x, y, zA(x)], 0.009, K.Pd, 4); });
     }
     // ---- each look's own
-    const back = cast ? -w / 2 : xl, side = (s) => FR([0, 0, (s * D) / 2], [1, 0, 0], [0, 0, s], [0, 1, 0]);
+    const back = cast ? -w / 2 : xl, side = (s) => FR([0, 0, s * (TF ? TF.zw((xl + xr) / 2, 0) : D / 2)], [1, 0, 0], [0, 0, s], [0, 1, 0]);
     const bustleBin = (id, x0, x1, hg, z0, z1, y0) => F.fit(id, [x0 - 0.03, x1 + 0.03, y0, y0 + hg + 0.03, z0 - 0.03, z1 + 0.03], (g, K) => { g.at([0, y0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]); bin(g.mid, g.fine, x0, x1, hg, z0, z1, K); g.at(); });
     const basket = (id, x0, x1, y0, hg, z0, z1, gear) => F.fit(id, [x0 - 0.02, x1 + 0.02, y0, y0 + hg + 0.2, z0 - 0.02, z1 + 0.02], (g, K) => {
       for (const y of [y0, y0 + hg]) { g.near.rod([x0, y, z0], [x0, y, z1], 0.018, K.Pd, 5); g.near.rod([x0, y, z0], [x1, y, z0], 0.018, K.Pd, 5); g.near.rod([x0, y, z1], [x1, y, z1], 0.018, K.Pd, 5); }
@@ -893,11 +1292,11 @@ const TankModels = (() => {
     });
     if (look === 't34') {
       for (const s of [-1, 1]) roofAt('rv' + s, -w * 0.3, s * D * 0.12, 0.12, 0.1, (g, K, dn) => g.near.lathe([[0.12, -dn], [0.12, 0.02], [0.1, 0.07], [0.001, 0.08]], K.P, { seg: 14 }));
-      for (const s of [-1, 1]) { const y = b + h * 0.4, R0 = castR(d, y); F.fit('pp' + s, [-0.1, 0.1, y - 0.06, y + 0.06, s * R0 - 0.08, s * R0 + 0.08], (g, K) => { g.near.cyl([0, y, s * R0 * 0.96], [0, y, s * (R0 + 0.045)], 0.055, 0.05, K.Pd, { seg: 10 }); g.fine.cyl([0, y, s * (R0 + 0.04)], [0, y, s * (R0 + 0.05)], 0.022, 0.022, K.black, { seg: 8 }); }); }
+      for (const s of [-1, 1]) { const y = b + h * 0.4, R0 = castR(d, y) * pl(s * Math.PI / 2); F.fit('pp' + s, [-0.1, 0.1, y - 0.06, y + 0.06, s * R0 - 0.08, s * R0 + 0.08], (g, K) => { g.near.cyl([0, y, s * R0 * 0.96], [0, y, s * (R0 + 0.045)], 0.055, 0.05, K.Pd, { seg: 10 }); g.fine.cyl([0, y, s * (R0 + 0.04)], [0, y, s * (R0 + 0.05)], 0.022, 0.022, K.black, { seg: 8 }); }); }
     } else if (look === 'm4') {
       roofAt('lh', w * 0.05, D * 0.22, 0.26, 0.06, () => {}); // (the loader's hatch is GV_ROOF's)
       F.fit('ab', [-w / 2 - 0.05, -w / 2 + 0.25, t - 0.2, t + 0.12, -D * 0.2, -D * 0.06], (g, K) => { g.near.cyl([-w / 2 + 0.12, castTop(d, w / 2 - 0.12) - 0.04, -D * 0.13], [-w / 2 + 0.12, castTop(d, w / 2 - 0.12) + 0.08, -D * 0.13], 0.06, 0.05, K.steelD, { seg: 10 }); }); // the antenna's base
-      for (const s of [1]) { const y = b + h * 0.45, R0 = castR(d, y); F.fit('pp', [-0.4, -0.2, y - 0.06, y + 0.06, s * R0 - 0.08, s * R0 + 0.08], (g, K) => g.near.cyl([-0.3, y, s * R0 * 0.96], [-0.3, y, s * (R0 + 0.04)], 0.07, 0.065, K.Pd, { seg: 10 })); }
+      for (const s of [1]) { const y = b + h * 0.45, R0 = castR(d, y) * pl(s * Math.PI / 2); F.fit('pp', [-0.4, -0.2, y - 0.06, y + 0.06, s * R0 - 0.08, s * R0 + 0.08], (g, K) => g.near.cyl([-0.3, y, s * R0 * 0.96], [-0.3, y, s * (R0 + 0.04)], 0.07, 0.065, K.Pd, { seg: 10 })); }
     } else if (look === 'tiger') {
       bustleBin('rb', back - 0.62, back + 0.02, 0.45, -D * 0.33, D * 0.33, b + h * 0.3); // the stowage bin across its back
       for (const s of [-1, 1]) F.at('sl' + s, side(s), [-0.9, 0.3, 0, 0.08, b + h * 0.15, b + h * 0.55], (g, K) => { for (let i = 0; i < 4; i++) { const u = -0.85 + i * 0.29; g.near.box(u, u + 0.27, 0, 0.04, b + h * 0.18, b + h * 0.52, K.link); g.fine.box(u + 0.08, u + 0.19, 0.04, 0.07, b + h * 0.3, b + h * 0.4, K.linkW); } }); // spare links on its cheeks
@@ -931,12 +1330,79 @@ const TankModels = (() => {
   }
   // louvres across a stretch of roof (an AA turret's cooling)
   function grillesOnRoof(F, roofAt, x0, x1, z0, z1) { roofAt('vg', (x0 + x1) / 2, (z0 + z1) / 2, Math.max(x1 - x0, z1 - z0) / 2, 0.05, (g, K) => grille(g.near, g.fine, (x0 - x1) / 2, (x1 - x0) / 2, z0 - (z0 + z1) / 2, z1 - (z0 + z1) / 2, 7, 0.045, K)); }
-  RECIPE.tturret = { look: true, fits: turretFits, build: buildPlated };
-  RECIPE.tcast = { look: true, fits: turretFits, build: (d, S, c) => {
-    const K = colours(S), g = builders(S);
-    dress(turretFits(d, c || { look: '' }), c, g, K);
-    return node([[TM().latheGeo(TM().outline(d, false), d, {}), 'plateB'], ...pieces(g)]);
-  } };
+  RECIPE.tturret = { look: true, fits: turretFits, build: (d, S, c) => buildTurret(d, S, c) };
+  // ---- the sculpted turrets (the overhaul). A cast turret is lofted up its profile (castProfile: the hit lathe's) but
+  // round a plan of its own (TURRET_PLAN: a T-34-85's long turret with its flat-sided bustle, a Sherman's round one with
+  // its overhang, a Leopard 1's long pointed one, a T-72's low dome), its surface the casting's (a little noise in its
+  // radius); a plate turret is a slab body whose sides lean in and, on some, close to the back (TURRET_FORM: a Tiger's
+  // horseshoe, an Abrams' faceted cheeks); an open one (the M18's) is plates with their edges and insides.
+  const ell = (a, az) => 1 / Math.sqrt(Math.cos(a) ** 2 + (Math.sin(a) / az) ** 2);
+  const TURRET_PLAN = {
+    t34: (a) => ell(a, 0.86) + 0.07 * Math.max(0, -Math.cos(a)) ** 6,
+    m4: (a) => ell(a, 0.94) + 0.1 * Math.max(0, -Math.cos(a)) ** 5 + 0.03 * Math.max(0, Math.sin(a) * Math.cos(a)) * 2,
+    leo1: (a) => ell(a, 0.8) * (1 - 0.06 * Math.max(0, Math.cos(a)) ** 3 * Math.abs(Math.sin(a))) + 0.12 * Math.max(0, -Math.cos(a)) ** 4,
+    gepard: (a) => ell(a, 0.9),
+    t72: (a) => ell(a, 0.97) + 0.02 * Math.max(0, -Math.cos(a)) ** 3,
+  };
+  // (never more than 4 cm inside the hit lathe anywhere: what you see is what you hit, to within a shell's width)
+  const turretPlan = (look, d) => { const f = TURRET_PLAN[look] || ((a) => ell(a, 0.92)), lo = 1 - 0.04 / Math.max(0.3, ((d && d.w) || 2.6) / 2); return (a) => Math.max(lo, f(a)); };
+  function turretForm(d, look) {
+    const w = d.w, h = d.h, D = d.depth || w, b = -h / 2, half = D / 2;
+    const Pp = (d.outline || BOX_OUTLINE).map(([fx, fy]) => [fx * w, fy * h]), xl = Math.min(...Pp.map((p) => p[0])), xr = Math.max(...Pp.map((p) => p[0]));
+    const lean = (y, k) => ((y - b) / h) * k;
+    let zw = (x, y) => half - lean(y, 0.06);
+    if (look === 'tiger') { const xc = xl + (xr - xl) * 0.45; zw = (x, y) => half * (1 - 0.3 * clamp((xc - x) / (xc - xl), 0, 1) ** 2) - lean(y, 0.02); }
+    else if (look === 'm1') { const x0 = xl + (xr - xl) * 0.55; zw = (x, y) => half - Math.max(0, x - x0) * 0.34 - lean(y, 0.07); }
+    else if (look === 'bmp2' || look === 'puma' || look === 'brdm') zw = (x, y) => half - lean(y, 0.16) - Math.max(0, x - xr * 0.4) * 0.12;
+    else if (look === 'shilka' || look === 'osa') zw = (x, y) => half - lean(y, 0.1);
+    const zw0 = zw; // (never more than 2.5 cm inside the hit prism, a bevel's 3 more at an edge)
+    return { Pp, zw: (x, y) => Math.max(half - 0.025, zw0(x, y)), xl, xr, half };
+  }
+  const TURRET_C = { tiger: 0.025, m1: 0.03, bmp2: 0.03, shilka: 0.03 };
+  function turretBody(d, K, g, look) {
+    const T = turretForm(d, look), b = -d.h / 2, col = skin(K, { g0: b - 0.9, g1: b + 0.15, dust: 0.36 });
+    g.at();
+    if (d.armour && d.armour.open) { openTurret(d, K, g, T, col); return; }
+    const c = TURRET_C[look] || 0.03, cut = (i, role) => (role === 'brow' ? [0.06, 2] : [0.035, 1]);
+    slabBody(g.near, T.Pp, { zw: T.zw, c, nb: 2, cut, sub: 0.14, col, crease: 0.45 });
+    slabBody(g.midOnly, T.Pp, { zw: T.zw, c, nb: 1, cut, sub: 50, col, crease: 0.45 });
+  }
+  // an open-topped turret: its walls, floor and the plates' edges (the inside a shade paler)
+  function openTurret(d, K, g, T, col) {
+    const h = d.h, b = -h / 2, t = h / 2, th = 0.025, P = T.Pp, xf = (y) => { let x = -Infinity; for (let i = 0; i < P.length; i++) { const A = P[i], B = P[(i + 1) % P.length]; if ((A[1] - y) * (B[1] - y) <= 0 && A[1] !== B[1]) x = Math.max(x, A[0] + ((B[0] - A[0]) * (y - A[1])) / (B[1] - A[1])); } return x; };
+    const xb = T.xl, inside = skin(K, { g0: b - 2, g1: b - 1, dust: 0.1 }, k(K.P, 1.05));
+    for (const G of [g.near, g.midOnly]) {
+      const sub = G === g.near ? 0.16 : 50;
+      for (const s of [-1, 1]) {
+        const pts = [[xb, b], [xf(b), b], [xf(t), t], [xb, t]].map(([x, y]) => [x, y, s * T.zw(x, y)]);
+        plate(G, pts, [0, 0, s], th, col, sub, { edges: true, back: true, backCol: inside });
+      }
+      const Z = (x, y, s) => [x, y, s * T.zw(x, y)];
+      plate(G, [Z(xf(b), b, 1), Z(xf(b), b, -1), Z(xf(t), t, -1), Z(xf(t), t, 1)], [1, 0.3, 0], th, col, sub, { edges: true, back: true, backCol: inside });
+      plate(G, [Z(xb, b, 1), Z(xb, b, -1), Z(xb, t * 0.4, -1), Z(xb, t * 0.4, 1)], [-1, 0, 0], th, col, sub, { edges: true, back: true, backCol: inside });
+      face(G, [Z(xb, b + th, 1), Z(xf(b), b + th, 1), Z(xf(b), b + th, -1), Z(xb, b + th, -1)], inside, sub, [0, 1, 0]);
+      face(G, [Z(xb, b, 1), Z(xf(b), b, 1), Z(xf(b), b, -1), Z(xb, b, -1)], col, sub, [0, -1, 0]);
+    }
+  }
+  function castTurretBody(d, K, g, look) {
+    const plan = turretPlan(look, d), prof = castProfile(d), b = -d.h / 2, col = skin(K, { g0: b - 0.9, g1: b + 0.15, dust: 0.36 });
+    g.at();
+    castBody(g.near, prof, { seg: 72, plan: (a) => plan(a), rough: look === 't72' || look === 'm4' || look === 't34' ? 0.012 : 0.008, col, roofRings: 5 });
+    castBody(g.midOnly, prof.filter((_, i) => i % 4 === 0 || i === prof.length - 1), { seg: 20, plan: (a) => plan(a), rough: 0, col, roofRings: 1 });
+    if (look === 't34' || look === 'm4') { // the casting's seam round its middle, and the foundry's raised numbers
+      const y = b + d.h * 0.35, R0 = castR(d, y), N = 64;
+      for (let i = 0; i < N; i++) { const a0 = (i / N) * TAU, a1 = ((i + 1) / N) * TAU; g.fine.rod([Math.cos(a0) * R0 * plan(a0) * 1.003, y, Math.sin(a0) * R0 * plan(a0) * 1.003], [Math.cos(a1) * R0 * plan(a1) * 1.003, y, Math.sin(a1) * R0 * plan(a1) * 1.003], 0.008, k(K.P, 0.9), 4); }
+      const a = -0.6, R1 = castR(d, b + d.h * 0.55) * plan(a);
+      for (let i = 0; i < 4; i++) { const aa = a + i * 0.035, x = Math.cos(aa) * R1, z = Math.sin(aa) * R1; g.fine.box(x - 0.012, x + 0.012, b + d.h * 0.5, b + d.h * 0.6, z - 0.012, z + 0.012, k(K.P, 0.93)); }
+    }
+  }
+  function buildTurret(d, S, c) {
+    const K = colours(S), g = builders(S), look = (c && c.look) || '';
+    dress(turretFits(d, c || { look: '', side: 1 }), c, g, K);
+    if (d.shape === 'tcast') castTurretBody(d, K, g, look); else turretBody(d, K, g, look);
+    return nodeAO(pieces(g));
+  }
+  RECIPE.tcast = { look: true, fits: turretFits, build: (d, S, c) => buildTurret(d, S, c) };
 
   // ================================================================= guns
   // A tank gun (weapon kind tgun), laid out as before (gunLayout: the same trunnion, mantlet and barrel's reach, the same
@@ -1029,13 +1495,325 @@ const TankModels = (() => {
     const recoil = node(pieces(rec), null, { role: 'recoil' });
     return node([], [node([], [node(pieces(pit), [recoil], { role: 'pitch' })], { role: 'yaw', pos: [0, ty, 0] })]);
   }
-  RECIPE.tgun = { look: true, only: (d) => !!(d.weapon && d.weapon.kind === 'tgun'), fits: () => [], build: buildGun };
+  RECIPE.tgun = { look: true, only: (d) => !!(d.weapon && (d.weapon.kind === 'tgun' || d.weapon.kind === 'agun')), fits: () => [], build: (d, S, c) => (d.weapon.kind === 'agun' ? buildAgun(d, S, c) : buildGun(d, S, c)) };
+  // ---- machine guns and autocannons (weapon kind agun; the overhaul): laid out as before (gunLayout: the same trunnion,
+  // box, barrels, can and post; the nodes yaw, pitch and recoil). A coaxial MG a receiver and a jacketed or plain barrel;
+  // a pintle gun (a heavy MG on its post down to the roof: ctx drop) its receiver with the feed cover and charging handle,
+  // a finned or sleeved barrel and a brake, the ammunition box on its tray and the spade grips; an autocannon its cradle
+  // in the paint, a ribbed barrel with a sleeve where it leaves the cradle and a slotted brake; the quad mount four jacketed
+  // barrels. Gun space as the main gun's: +y up the barrel, +x down once it goes on at rot 3.
+  function buildAgun(d, S, c) {
+    const G = gunLayout(d), ty = G.ty, K = colours(S), look = (c && c.look) || '', era = eraOf(d, look), Y = (y) => y - ty;
+    const root = builders(S), pit = builders(S), rec = builders(S), st = G.st, pin = st === 'pintle', mg = st === 'mg' || pin, quad = st === 'quad';
+    const metal = K.gun, metalL = K.gunL, bore = K.black, paint = K.P, dark = k(K.P, 0.7);
+    const B = G.box;
+    if (mg) { // ---- the receiver (on recoil with its barrel: a machine gun's whole body jumps a little)
+      const hx = B.hx, hz = B.hz, y0 = Y(B.y0), y1 = Y(B.y1), L0 = y1 - y0, R = rec;
+      R.mid.box(-hx, hx, y0, y1, -hz, hz, metal);
+      R.near.box(-hx - 0.012, -hx, y0 + L0 * 0.15, y1 - L0 * 0.1, -hz * 0.8, hz * 0.8, metalL); // the feed cover (on top: -x)
+      R.fine.cyl([-hx - 0.012, y0 + L0 * 0.16, -hz * 0.85], [-hx - 0.012, y0 + L0 * 0.16, hz * 0.85], 0.01, 0.01, metalL, { seg: 6 }); // (its hinge)
+      R.near.box(-hx * 0.4, hx * 0.4, y0 + L0 * 0.45, y0 + L0 * 0.6, hz, hz + 0.05, metalL); // the charging handle's slide
+      R.fine.cyl([0, y0 + L0 * 0.55, hz + 0.05], [0, y0 + L0 * 0.55, hz + 0.09], 0.012, 0.012, metal, { seg: 6 });
+      R.near.box(-hx * 0.7, hx * 0.7, y1 - 0.004, y1 + 0.03, -hz * 0.7, hz * 0.7, metalL); // the barrel's trunnion block
+      if (pin) { // the back plate and its spade grips, the trigger between
+        R.mid.box(-hx * 0.9, hx * 0.9, y0 - 0.025, y0, -hz * 0.95, hz * 0.95, metalL);
+        for (const s of [-1, 1]) { R.near.rod([0, y0 - 0.02, s * hz * 0.55], [0, y0 - 0.09, s * hz * 0.75], 0.011, metal, 6); R.near.cyl([-0.035, y0 - 0.1, s * hz * 0.75], [0.035, y0 - 0.1, s * hz * 0.75], 0.016, 0.016, K.wood, { seg: 8, smooth: true }); }
+        R.fine.box(-0.012, 0.012, y0 - 0.06, y0 - 0.02, -0.01, 0.01, metalL);
+      }
+    } else if (B) { // ---- an autocannon's cradle (on pitch, in the paint): a long box, chamfered, its sides ribbed; the quad's mount
+      const hx = B.hx, hz = B.hz, y0 = Y(B.y0), y1 = Y(B.y1), L0 = y1 - y0, P = pit;
+      P.at();
+      const out = [[-hx, y0], [hx, y0], [hx, y1 - L0 * 0.12], [hx * 0.7, y1], [-hx * 0.7, y1], [-hx, y1 - L0 * 0.12]];
+      slabBody(P.near, out, { zw: () => hz, c: 0.02, nb: 1, cut: () => [0.015, 1], sub: 0.16, col: skin(K, { g0: -9, g1: -8, dust: 0.25 }) });
+      P.midOnly.slab(out, -hz, hz, paint);
+      for (let i = 1; i < 5; i++) { const y = y0 + (L0 * i) / 5; for (const s of [-1, 1]) P.fine.box(-hx * 0.8, hx * 0.8, y - 0.012, y + 0.012, s * hz, s * (hz + 0.012), dark); }
+      if (quad) for (const s of [-1, 1]) { P.near.box(-hx * 0.9, hx * 0.2, y0 + L0 * 0.1, y0 + L0 * 0.7, s * hz, s * (hz + 0.12), k(K.P, 0.92)); P.fine.box(-hx * 0.85, -hx * 0.75, y0 + L0 * 0.2, y0 + L0 * 0.6, s * (hz + 0.12), s * (hz + 0.13), dark); } // (its feed chutes either side)
+    }
+    // ---- the barrels (on recoil)
+    for (const [bx, bz] of G.barrels) {
+      const r0 = G.rb, r1 = G.rm, ya = Y(G.y0), yb = Y(G.y1), L = yb - ya, R = rec, H = G.hider, col = mg ? metal : paint, colD = mg ? metal : dark;
+      R.mid.frame([bx, 0, bz], [1, 0, 0], [0, 1, 0], [0, 0, 1]);
+      R.mid.cyl([0, ya - 0.01, 0], [0, H ? Y(H.y0) : yb, 0], r0, r1, col, { seg: 10, smooth: true });
+      R.mid.frame();
+      if (H) { // the flash hider or brake, its slots
+        const hy0 = Y(H.y0), hr = H.r;
+        R.mid.cyl([bx, hy0, bz], [bx, yb, bz], hr, hr * 0.96, colD, { seg: 12, smooth: true, caps: [true, false] });
+        R.near.cyl([bx, yb - 0.004, bz], [bx, yb + 0.001, bz], hr * 0.62, hr * 0.62, bore, { seg: 10 });
+        const ns = pin || !mg ? 3 : 2;
+        for (let i = 0; i < ns; i++) { const yy = hy0 + ((yb - hy0) * (i + 0.6)) / (ns + 0.4); for (const s of [-1, 1]) R.near.box(bx - hr * 0.5, bx + hr * 0.5, yy - (yb - hy0) * 0.08, yy + (yb - hy0) * 0.08, bz + s * hr * 0.78, bz + s * hr * 1.005, bore); }
+      }
+      if (G.jacket) { // a quad's cooling jacket: slotted
+        const J = G.jacket, y0 = Y(J.y0), y1 = Y(J.y1);
+        R.mid.cyl([bx, y0, bz], [bx, y1, bz], J.r, J.r * 0.92, paint, { seg: 12, smooth: true });
+        for (let i = 0; i < 5; i++) { const yy = y0 + ((y1 - y0) * (i + 0.5)) / 5; R.fine.cyl([bx, yy - 0.01, bz], [bx, yy + 0.01, bz], J.r * 1.04, J.r * 1.04, dark, { seg: 12, caps: [false, false] }); }
+      } else if (!mg) { // an autocannon's sleeve out of the cradle and the barrel's rib rings
+        R.mid.cyl([bx, ya - 0.01, bz], [bx, ya + L * 0.18, bz], r0 * 1.55, r0 * 1.4, paint, { seg: 12, smooth: true });
+        for (const f of [0.35, 0.55, 0.75]) { const yy = ya + L * f, r = r0 + (r1 - r0) * f; R.fine.cyl([bx, yy - 0.012, bz], [bx, yy + 0.012, bz], r * 1.22, r * 1.22, dark, { seg: 10 }); }
+      } else if (pin) { // a heavy MG's barrel: cooling fins at its root (a ww2 or cold-war gun) or a perforated sleeve (modern)
+        if (era === 'modern') { R.near.cyl([bx, ya, bz], [bx, ya + L * 0.3, bz], r0 * 1.55, r0 * 1.55, metalL, { seg: 10, smooth: true }); for (let i = 0; i < 4; i++) for (const s of [-1, 1]) R.fine.box(bx - r0 * 0.5, bx + r0 * 0.5, ya + L * (0.04 + i * 0.07), ya + L * (0.08 + i * 0.07), bz + s * r0 * 1.4, bz + s * r0 * 1.57, bore); }
+        else for (let i = 0; i < 7; i++) { const yy = ya + 0.02 + i * 0.045; R.near.cyl([bx, yy - 0.008, bz], [bx, yy + 0.008, bz], r0 * 2, r0 * 2, metal, { seg: 12 }); }
+        R.near.box(bx - r0 * 2.6, bx - r0 * 1.2, ya + L * 0.06, ya + L * 0.16, bz - 0.012, bz + 0.012, metal); // its carrying handle's post
+        R.near.cyl([bx - r0 * 2.6, ya + L * 0.03, bz], [bx - r0 * 2.6, ya + L * 0.2, bz], 0.011, 0.011, metal, { seg: 6 });
+        R.fine.box(bx - r0 * 3.4, bx - r0 * 1.2, yb - 0.1, yb - 0.08, bz - 0.006, bz + 0.006, metal); // the front sight
+      } else if (era === 'ww2') { // a WWII coaxial gun's jacket: perforated
+        R.near.cyl([bx, ya, bz], [bx, ya + L * 0.55, bz], r0 * 1.8, r0 * 1.8, metal, { seg: 10, smooth: true });
+        for (let i = 0; i < 5; i++) R.fine.cyl([bx, ya + L * (0.06 + i * 0.1) - 0.006, bz], [bx, ya + L * (0.06 + i * 0.1) + 0.006, bz], r0 * 1.86, r0 * 1.86, bore, { seg: 10, caps: [false, false] });
+      }
+    }
+    // ---- the ammunition box on its tray (on recoil, beside the receiver)
+    if (G.can) {
+      const A = G.can, y0 = Y(A.y0), y1 = Y(A.y1), z = A.z, gz = 0.05;
+      rec.mid.box(A.x0, A.x1, y0, y1, z - gz, z + gz, K.olive);
+      rec.near.box(A.x0 - 0.008, A.x0, y0 + 0.01, y1 - 0.01, z - gz + 0.006, z + gz - 0.006, k(K.olive, 0.85)); // its lid
+      rec.fine.box(A.x0 - 0.02, A.x0 - 0.008, (y0 + y1) / 2 - 0.04, (y0 + y1) / 2 + 0.04, z - 0.01, z + 0.01, metal); // its handle
+      rec.fine.box(A.x0 - 0.004, A.x0, y1 - 0.04, y1 - 0.004, z - gz - 0.004, z + gz + 0.004, k(K.olive, 0.7)); // its latch
+      rec.near.box(A.x0 + 0.01, A.x0 + 0.03, y1 - 0.02, y1 + 0.05, z - gz, z - 0.02, metalL); // the belt's chute into the gun
+    }
+    // ---- the cradle and the pintle (on the post: root)
+    if (G.post) {
+      const Pp = G.post, drop = Math.max(0, (c && c.drop) || 0), x1 = Pp.x1 + drop;
+      root.mid.cyl([0, ty, 0], [x1, ty, 0], Pp.r, Pp.r * 1.1, metal, { seg: 10, smooth: true });
+      root.near.cyl([x1 - 0.05, ty, 0], [x1, ty, 0], Pp.r * 2.6, Pp.r * 2.8, metal, { seg: 12 }); // its base flange
+      for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU + 0.4; root.fine.cyl([x1 - 0.06, ty + Math.cos(a) * Pp.r * 2, Math.sin(a) * Pp.r * 2], [x1 - 0.045, ty + Math.cos(a) * Pp.r * 2, Math.sin(a) * Pp.r * 2], 0.012, 0.012, metalL, { seg: 6 }); }
+      pit.near.box(-0.02, Pp.r * 1.4, -0.06, 0.08, -0.045, 0.045, metal); // the cradle under the receiver
+    }
+    const recoil = node(pieces(rec), null, { role: 'recoil' });
+    return nodeAO(pieces(root), [node([], [node(pieces(pit), [recoil], { role: 'pitch' })], { role: 'yaw', pos: [0, ty, 0] })]);
+  }
 
   // ---------------------------------------------------------------- exports
+  // ---- kit (the overhaul): smoke dischargers, reactive armour, skirts, sights, appliqué plates and slat cages, each
+  // inside its part's box (part space: +x forward, +y up, z across; c.side: which side of the vehicle it hangs on)
+  const KIT_STYLES = new Set(['smoke', 'era', 'skirt', 'sight', 'plate', 'slat']);
+  function buildKit(d, S, c) {
+    const K = colours(S), g = builders(S), look = (c && c.look) || '', era = eraOf(d, look), w = d.w, h = d.h, D = d.depth || w, b = -h / 2, t = h / 2, st = d.style;
+    const side = (c && c.side) || 1, col = skin(K, { g0: b - 1.5, g1: b - 0.6, dust: 0.3 }), dark = k(K.P, 0.72), bolt = k(K.P, 0.8);
+    const boltAt = (G, p, n, r = 0.012) => G.cyl(p, [p[0] + n[0] * 0.012, p[1] + n[1] * 0.012, p[2] + n[2] * 0.012], r, r * 0.9, bolt, { seg: 6 });
+    g.at();
+    if (st === 'smoke') { // a bracket and a fan of tubes leaning forward, each with its grenade's cap
+      const n = w > 0.45 ? 3 : 2, R = Math.min(w * 0.11, D * 0.16), L = h * 0.7, tilt = 0.45, rows = D > 0.3 ? 2 : 1;
+      g.mid.box(-w * 0.48, w * 0.48, b, b + h * 0.18, -D * 0.46, D * 0.46, col);
+      g.midOnly.box(-w * 0.48, w * 0.48, b + h * 0.18, b + h * 0.55, -D * 0.4, D * 0.4, K.P);
+      g.near.box(-w * 0.44, w * 0.44, b + h * 0.18, b + h * 0.24, -D * 0.4, D * 0.4, dark);
+      for (let r = 0; r < rows; r++) for (let i = 0; i < n; i++) {
+        const x0 = -w * 0.3 + (w * 0.6 * i) / Math.max(1, n - 1) - (r ? w * 0.08 : 0), z = rows > 1 ? (r ? -1 : 1) * D * 0.22 : 0, y0 = b + h * 0.2 + (r ? h * 0.06 : 0);
+        const a = [x0, y0, z], e = [x0 + Math.sin(tilt) * L, y0 + Math.cos(tilt) * L, z];
+        g.near.cyl(a, e, R, R, col, { seg: 12, smooth: true, caps: [true, false] });
+        g.near.cyl([e[0] - Math.sin(tilt) * 0.01, e[1] - Math.cos(tilt) * 0.01, z], e, R * 0.84, R * 0.84, K.black, { seg: 12, caps: [false, true] });
+        g.fine.cyl([e[0] - Math.sin(tilt) * 0.02, e[1] - Math.cos(tilt) * 0.02, z], [e[0] - Math.sin(tilt) * 0.005, e[1] - Math.cos(tilt) * 0.005, z], R * 0.8, R * 0.7, K.olive, { seg: 10 }); // (the grenade's nose inside)
+        g.fine.cyl([a[0] + Math.sin(tilt) * L * 0.2, a[1] + Math.cos(tilt) * L * 0.2, z], [a[0] + Math.sin(tilt) * L * 0.26, a[1] + Math.cos(tilt) * L * 0.26, z], R * 1.08, R * 1.08, dark, { seg: 12 });
+        g.fine.rod([x0, y0 - 0.005, z], [x0 - 0.08, b + 0.02, z + 0.04], 0.006, K.cable, 4); // its firing lead
+      }
+    } else if (st === 'era') { // a reactive-armour block: a frame and bricks in rows, each with its bolted lid
+      const nx = Math.max(2, Math.round(w / 0.27)), nz = Math.max(2, Math.round(D / 0.34)), bw = (w * 0.94) / nx, bd = (D * 0.94) / nz, bh = h * 0.42;
+      g.mid.box(-w / 2, w / 2, b, b + h * 0.12, -D / 2, D / 2, dark);
+      g.midOnly.box(-w * 0.47, w * 0.47, b + h * 0.12, b + h * 0.12 + bh, -D * 0.47, D * 0.47, K.P);
+      for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+        const x0 = -w * 0.47 + i * bw + 0.008, x1 = x0 + bw - 0.016, z0 = -D * 0.47 + j * bd + 0.008, z1 = z0 + bd - 0.016, y0 = b + h * 0.12, y1 = y0 + bh * (0.92 + 0.08 * ((i + j) % 2));
+        g.near.frame([0, 0, (z0 + z1) / 2], [1, 0, 0], [0, 1, 0], [0, 0, 1]); // (a slab is built about z = 0: each brick in its column)
+        slabBody(g.near, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], { zw: () => (z1 - z0) / 2, c: 0.008, nb: 1, cut: () => [0.008, 1], sub: 0.2, col });
+        g.near.frame();
+        for (const [bx, bz] of [[x0 + 0.03, z0 + 0.03], [x1 - 0.03, z0 + 0.03], [x0 + 0.03, z1 - 0.03], [x1 - 0.03, z1 - 0.03]]) g.fine.cyl([bx, y1, bz], [bx, y1 + 0.01, bz], 0.011, 0.01, bolt, { seg: 6 });
+      }
+    } else if (st === 'skirt') { // skirts: a rail along the top and panels hanging from it (a StuG's thin plates on hangers, spaced; a modern one's composite panels, bolted, its front end raked)
+      const z0 = -D / 2, z1 = D / 2, o = side > 0 ? z1 : z0, thin = era === 'ww2', n = thin ? 5 : 6, gap = thin ? 0.05 : 0.01, pw = (w - gap * (n - 1)) / n;
+      g.mid.box(-w / 2, w / 2, t - 0.06, t, z0, z1, dark); // the rail
+      for (let i = 0; i < n; i++) {
+        const x0 = -w / 2 + i * (pw + gap), x1 = x0 + pw, rake = !thin && i === n - 1 ? h * 0.35 : 0, y1 = t - 0.06, y0 = b + (thin ? h * 0.05 : 0);
+        const pts = [[x0, y0], [x1 - rake, y0], [x1, y0 + rake], [x1, y1], [x0, y1]];
+        slabBody(g.near, pts, { zw: () => D * 0.4, c: 0.006, nb: 1, cut: () => [0.01, 1], sub: 0.25, col });
+        g.midOnly.slab(pts, -D * 0.4, D * 0.4, K.P);
+        if (thin) for (const xx of [x0 + pw * 0.25, x1 - pw * 0.25]) { g.near.box(xx - 0.02, xx + 0.02, y1 - 0.02, t, o - 0.005, o + 0.005, K.steelD); boltAt(g.fine, [xx, y1 - 0.1, side * D * 0.4], [0, 0, side]); } // its hangers
+        else { for (let j = 0; j < 4; j++) boltAt(g.fine, [x0 + 0.08 + ((pw - 0.16) * j) / 3, y1 - 0.06, side * D * 0.4], [0, 0, side]); g.near.box(x0, x1 - rake, y0, y0 + 0.05, -D * 0.42, D * 0.42, K.rubber); } // its bolts and rubber edge
+      }
+    } else if (st === 'sight') { // an armoured sight: its box, a window behind ballistic doors, a hood
+      const lr = d.w < 0.45;
+      slabBody(g.near, [[-w * 0.46, b], [w * 0.38, b], [w * 0.46, b + h * 0.2], [w * 0.46, t - h * 0.12], [w * 0.36, t], [-w * 0.46, t]], { zw: () => D * 0.44, c: 0.012, nb: 1, cut: () => [0.012, 1], sub: 0.2, col });
+      g.midOnly.box(-w * 0.46, w * 0.46, b, t, -D * 0.44, D * 0.44, K.P);
+      g.near.box(w * 0.46, w * 0.47, b + h * 0.3, t - h * 0.25, -D * 0.3, D * 0.3, lr ? K.glassL : K.glass);
+      for (const s of [-1, 1]) { g.near.box(w * 0.46, w * 0.5, b + h * 0.25, t - h * 0.2, s * D * 0.3, s * D * 0.42, dark); g.fine.cyl([w * 0.47, b + h * 0.3, s * D * 0.42], [w * 0.47, t - h * 0.25, s * D * 0.42], 0.012, 0.012, K.steelD, { seg: 6 }); } // the doors, open, and their hinges
+      g.near.box(w * 0.3, w * 0.55, t - h * 0.12, t - h * 0.04, -D * 0.4, D * 0.4, col); // the hood
+      if (lr) g.fine.cyl([w * 0.47, b + h * 0.5, D * 0.15], [w * 0.48, b + h * 0.5, D * 0.15], 0.04, 0.04, K.glassL, { seg: 10 });
+      for (const [x, z] of [[-w * 0.3, -D * 0.3], [-w * 0.3, D * 0.3], [w * 0.2, -D * 0.3], [w * 0.2, D * 0.3]]) boltAt(g.fine, [x, t, z], [0, 1, 0]);
+    } else if (st === 'plate') { // an appliqué plate, bolted round its edge
+      slabBody(g.near, [[-w / 2, b], [w / 2, b], [w / 2, t], [-w / 2, t]], { zw: () => D / 2, c: 0.01, nb: 1, cut: () => [0.02, 1], sub: 0.25, col });
+      g.midOnly.box(-w / 2, w / 2, b, t, -D / 2, D / 2, K.P);
+      const nb = Math.max(2, Math.round(w / 0.3)), nh = Math.max(2, Math.round(h / 0.3));
+      for (const s of [-1, 1]) for (let i = 0; i < nb; i++) for (const yy of [b + 0.05, t - 0.05]) boltAt(g.fine, [-w / 2 + 0.05 + ((w - 0.1) * i) / (nb - 1), yy, s * D / 2], [0, 0, s]);
+      for (const s of [-1, 1]) for (let j = 1; j < nh - 1; j++) for (const xx of [-w / 2 + 0.05, w / 2 - 0.05]) boltAt(g.fine, [xx, b + 0.05 + ((h - 0.1) * j) / (nh - 1), s * D / 2], [0, 0, s]);
+    } else if (st === 'slat') { // a slat cage: flat bars on a frame of angle iron
+      const ns = Math.max(4, Math.round(h / 0.1));
+      for (let i = 0; i <= ns; i++) { const y = b + 0.03 + ((h - 0.06) * i) / ns; g.mid.box(-w / 2, w / 2, y - 0.01, y + 0.01, -D * 0.25, D * 0.25, col); }
+      const nf = Math.max(2, Math.round(w / 0.6));
+      for (let i = 0; i <= nf; i++) { const x = -w / 2 + 0.03 + ((w - 0.06) * i) / nf; g.mid.box(x - 0.025, x + 0.025, b, t, -D / 2, D / 2, dark); g.fine.box(x - 0.025, x + 0.025, b, t, -D / 2 - 0.004, -D / 2, k(K.P, 0.6)); }
+    }
+    return nodeAO(pieces(g));
+  }
+  RECIPE.tkit = { look: true, side: true, only: (d) => KIT_STYLES.has(d.style), fits: () => [], build: buildKit };
+  // ---- an armoured wheel (the overhaul): an off-road tyre (its sidewall's lettering band and a chevron tread, block by
+  // block), a steel disc in the paint with its lightening holes' dimples and the central tyre inflation's hub, its nuts;
+  // on its spring (susp), turning about z (spin), the outer face toward the vehicle's side (c.side)
+  function buildWheel(d, S, c) {
+    const K = colours(S), g = builders(S), R = gvWheelR(d), W = (d.depth || 0.45) * 0.94, s = (c && c.side) || 1, o = s * W / 2;
+    const rub = K.rubber, rubW = K.rubberW, paint = skin(K, { g0: -R * 1.2, g1: -R * 0.2, dust: 0.25 }), dark = k(K.P, 0.7);
+    g.at();
+    // the tyre: a lathe about z (built about y, then turned), its shoulders rounded
+    const prof = [[0.58, -0.5], [0.8, -0.5], [0.9, -0.47], [0.96, -0.4], [0.99, -0.3], [1, -0.18], [1, 0.18], [0.99, 0.3], [0.96, 0.4], [0.9, 0.47], [0.8, 0.5], [0.58, 0.5]];
+    g.mid.frame([0, 0, 0], [1, 0, 0], [0, 0, 1], [0, -1, 0]); // (lathe's y along the axle, z)
+    g.mid.lathe(prof.map(([r, y]) => [R * r * 0.97, y * W]), rub, { seg: 40, crease: 0.5, caps: [false, false] });
+    g.mid.frame();
+    g.midOnly.frame([0, 0, 0], [1, 0, 0], [0, 0, 1], [0, -1, 0]);
+    g.midOnly.lathe([[R * 0.58, -W / 2], [R, -W / 2], [R, W / 2], [R * 0.58, W / 2]], rub, { seg: 16, crease: 0.5 });
+    g.midOnly.frame();
+    // the tread: chevron blocks, two rows offset
+    const nb = Math.max(24, Math.round(R * 64));
+    for (let i = 0; i < nb; i++) for (const r of [-1, 1]) {
+      const a = (i / nb) * TAU + (r > 0 ? Math.PI / nb : 0), ca = Math.cos(a), sa = Math.sin(a), z0 = r > 0 ? 0.03 * W : -0.34 * W, z1 = r > 0 ? 0.34 * W : -0.03 * W;
+      g.near.frame([ca * R * 0.962, sa * R * 0.962, 0], [-sa, ca, 0], [0, 0, 1], [ca, sa, 0]); // (u round the tread, v across it, w out)
+      const sh = (z) => 0.28 * Math.abs(z); // (seated 0.8 cm into the tyre's crown, which is 0.97 R, inside its shoulders)
+      g.near.slab([[-R * 0.03 + sh(z0), z0], [R * 0.03 + sh(z0), z0], [R * 0.03 + sh(z1), z1], [-R * 0.03 + sh(z1), z1]], 0, R * 0.036, rubW, { sides: [false, true] }); // (a chevron's half, slanted)
+    }
+    g.near.frame();
+    // the sidewall's band (lettering's place) on the outer face
+    g.fine.frame([0, 0, o * 0.97], [1, 0, 0], [0, 0, s], [0, -s, 0]);
+    g.fine.lathe([[R * 0.8, 0], [R * 0.8, 0.006], [R * 0.86, 0.006], [R * 0.86, 0]], rubW, { seg: 40, crease: 0.4 });
+    g.fine.frame();
+    // the disc: dished, in the paint, with six dimples and the hub
+    g.mid.frame([0, 0, 0], [1, 0, 0], [0, 0, s], [0, -s, 0]);
+    g.mid.lathe([[R * 0.6, -W * 0.42], [R * 0.6, W * 0.36], [R * 0.56, W * 0.4], [R * 0.36, W * 0.34], [R * 0.2, W * 0.38], [0.001, W * 0.4]], paint, { seg: 32, crease: 0.4 });
+    g.mid.frame();
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; g.near.cyl([Math.cos(a) * R * 0.46, Math.sin(a) * R * 0.46, o * 0.74], [Math.cos(a) * R * 0.46, Math.sin(a) * R * 0.46, o * 0.76], R * 0.07, R * 0.07, dark, { seg: 10 }); }
+    g.near.cyl([0, 0, o * 0.78], [0, 0, o * 0.98], R * 0.17, R * 0.14, paint, { seg: 18, smooth: true });
+    g.near.cyl([0, 0, o * 0.98], [0, 0, o * 1.02], R * 0.06, R * 0.05, K.steelD, { seg: 10 }); // the inflation's swivel
+    g.fine.rod([R * 0.05, 0, o * 1.0], [R * 0.5, R * 0.05, o * 0.8], 0.008, K.steelD, 4); // its hose to the valve
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; g.fine.cyl([Math.cos(a) * R * 0.27, Math.sin(a) * R * 0.27, o * 0.8], [Math.cos(a) * R * 0.27, Math.sin(a) * R * 0.27, o * 0.84], R * 0.03, R * 0.026, K.steel, { seg: 6 }); }
+    const L = pieces(g);
+    aoBake(L.filter((e) => e[2] !== 'midOnly'));
+    return node([], [node([], [node(L, null, { role: 'spin', axis: 'z' })], { role: 'susp' })]);
+  }
+  RECIPE.twheel = { look: true, side: true, fits: () => [], build: buildWheel };
+  // ---- launchers (the overhaul): laid out as before (launchLayout: the post, the frame, the rounds as stores that go as
+  // they are fired; the nodes yaw and pitch). The post a column on its flange; the frame bevelled plate; a missile a
+  // lathe with its ogive, bands and four fins (a SAM white, an anti-tank one olive); a canister ribbed, its end caps; a
+  // box launcher's case bevelled with its frangible cover; a rocket pack's tubes open (their bores dark), the rockets'
+  // noses in their mouths. Launcher space: +y up the rails, +x down at rot 3.
+  function buildLauncher(d, S, c) {
+    const L = launchLayout(d), ty = L.ty, Y = (y) => y - ty, K = colours(S), root = builders(S), pit = builders(S), sam = d.style === 'sam';
+    const col = skin(K, { g0: -9, g1: -8, dust: 0.25 }), dark = k(K.P, 0.7), subs = [];
+    // the post and its flange
+    const Pp = L.post;
+    root.mid.cyl([0, ty, 0], [Pp.x1, ty, 0], Pp.r, Pp.r * 1.15, K.steelD, { seg: 12, smooth: true });
+    root.near.cyl([Pp.x1 - 0.04, ty, 0], [Pp.x1, ty, 0], Pp.r * 2.6, Pp.r * 2.8, K.steelD, { seg: 14 });
+    root.near.cyl([-0.02, ty, 0], [0.05, ty, 0], Pp.r * 1.9, Pp.r * 1.9, dark, { seg: 14, smooth: true }); // the traverse bearing
+    for (const F of L.frame || []) {
+      const z0 = F.z || 0, out = [[F.x0, Y(F.y0)], [F.x1, Y(F.y0)], [F.x1, Y(F.y1)], [F.x0, Y(F.y1)]];
+      pit.near.frame([0, 0, z0], [1, 0, 0], [0, 1, 0], [0, 0, 1]);
+      slabBody(pit.near, out, { zw: () => F.hz, c: 0.012, nb: 1, cut: () => [0.015, 1], sub: 0.25, col });
+      pit.near.frame();
+      pit.midOnly.box(F.x0, F.x1, Y(F.y0), Y(F.y1), z0 - F.hz, z0 + F.hz, K.P);
+      if (F.sight) { pit.near.box(F.x0 - 0.01, F.x0, Y(F.y1) - 0.1, Y(F.y1) - 0.02, -F.hz * 0.6, F.hz * 0.6, K.glassL); }
+      if (F.pod) for (let i = 1; i < 6; i++) { const y = Y(F.y0) + (Y(F.y1) - Y(F.y0)) * (i / 6); for (const s of [-1, 1]) pit.fine.box(F.x0 + 0.03, F.x1 - 0.03, y - 0.012, y + 0.012, s * F.hz, s * (F.hz + 0.012), dark); }
+    }
+    if (L.tubes) for (const xx of L.tubes.xs) for (const zz of L.tubes.zs) { // the rocket pack's tubes: open, their bores dark
+      const T = L.tubes, y0 = Y(T.y0), y1 = Y(T.y1);
+      pit.mid.cyl([xx, y0, zz], [xx, y1, zz], T.r, T.r, col, { seg: 10, smooth: true, caps: [true, false] });
+      pit.near.cyl([xx, y1 - 0.004, zz], [xx, y1, zz], T.r * 0.86, T.r * 0.86, K.black, { seg: 10, caps: [false, true] });
+      pit.fine.cyl([xx, y1 - 0.04, zz], [xx, y1 - 0.01, zz], T.r * 1.06, T.r * 1.06, dark, { seg: 10 });
+    }
+    for (const q of L.rounds) {
+      const r = builders(S), y0 = Y(q.y0), y1 = Y(q.y1);
+      if (q.k === 'msl') { // body, ogive, bands and four fins
+        const body = sam ? K.white : K.olive, R0 = q.r;
+        r.mid.frame([q.x, 0, q.z], [1, 0, 0], [0, 1, 0], [0, 0, 1]);
+        const prof = [[0.001, y0], [R0 * 0.8, y0], [R0, y0 + 0.02], [R0, y1 - R0 * 3.2]];
+        for (let i = 1; i <= 6; i++) { const u = i / 6; prof.push([R0 * Math.sqrt(Math.max(0, 1 - u * u)) * (1 - 0.15 * u), y1 - R0 * 3.2 + R0 * 3.2 * u]); }
+        r.mid.lathe(prof.map(([a, b]) => [Math.max(0.001, a), b]), body, { seg: 14, crease: 0.5 });
+        r.mid.frame();
+        for (const f of [0.18, 0.62]) r.fine.cyl([q.x, y0 + (y1 - y0) * f - 0.008, q.z], [q.x, y0 + (y1 - y0) * f + 0.008, q.z], R0 * 1.02, R0 * 1.02, sam ? K.red : K.black, { seg: 14, caps: [false, false] });
+        for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU + Math.PI / 4, ca = Math.cos(a), sa = Math.sin(a); r.near.frame([q.x + ca * R0, 0, q.z + sa * R0], [ca, 0, sa], [0, 1, 0], [-sa, 0, ca]); r.near.slab([[0, y0 + 0.02], [q.fin, y0 + 0.02], [q.fin * 0.7, y0 + q.fin * 1.3], [0, y0 + q.fin * 1.6]], -0.006, 0.006, body); r.near.frame(); }
+        for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU + Math.PI / 4, ca = Math.cos(a), sa = Math.sin(a); r.fine.frame([q.x + ca * R0, 0, q.z + sa * R0], [ca, 0, sa], [0, 1, 0], [-sa, 0, ca]); r.fine.slab([[0, y1 - R0 * 4], [q.fin * 0.3, y1 - R0 * 3.6], [q.fin * 0.3, y1 - R0 * 3.3], [0, y1 - R0 * 3.2]], -0.004, 0.004, body); r.fine.frame(); } // canards
+      } else if (q.k === 'can') { // a canister: ribbed, its caps
+        r.mid.cyl([q.x, y0, q.z], [q.x, y1, q.z], q.r, q.r, col, { seg: 16, smooth: true });
+        for (const f of [0.08, 0.3, 0.55, 0.8]) r.near.cyl([q.x, y0 + (y1 - y0) * f - 0.015, q.z], [q.x, y0 + (y1 - y0) * f + 0.015, q.z], q.r * 1.07, q.r * 1.07, dark, { seg: 16, smooth: true });
+        r.near.cyl([q.x, y1 - 0.01, q.z], [q.x, y1 + 0.015, q.z], q.r * 1.04, q.r * 0.9, K.canvasD, { seg: 16, smooth: true }); // the front cap
+        r.fine.cyl([q.x - q.r, y0 + (y1 - y0) * 0.4, q.z], [q.x - q.r - 0.03, y0 + (y1 - y0) * 0.4, q.z], 0.02, 0.02, K.steelD, { seg: 6 }); // its handle's lug
+      } else if (q.k === 'box') { // a box launcher's case
+        r.near.frame([0, 0, q.z], [1, 0, 0], [0, 1, 0], [0, 0, 1]);
+        slabBody(r.near, [[q.x - q.hx, y0], [q.x + q.hx, y0], [q.x + q.hx, y1], [q.x - q.hx, y1]], { zw: () => q.hz, c: 0.015, nb: 1, cut: () => [0.02, 1], sub: 0.25, col });
+        r.near.frame();
+        r.midOnly.box(q.x - q.hx, q.x + q.hx, y0, y1, q.z - q.hz, q.z + q.hz, K.P);
+        r.near.box(q.x - q.hx * 0.86, q.x + q.hx * 0.86, y1, y1 + 0.012, q.z - q.hz * 0.86, q.z + q.hz * 0.86, K.canvasD); // the frangible cover
+        for (const f of [0.25, 0.75]) r.fine.box(q.x - q.hx - 0.01, q.x + q.hx + 0.01, y0 + (y1 - y0) * f - 0.02, y0 + (y1 - y0) * f + 0.02, q.z - q.hz - 0.01, q.z + q.hz + 0.01, dark);
+      } else if (q.k === 'cap') { // a pod's cell cover
+        r.mid.box(q.x - q.r, q.x + q.r, y0 + 0.002, y1, q.z - q.r, q.z + q.r, k(K.P, 0.92));
+        r.near.cyl([q.x, y1, q.z], [q.x, y1 + 0.008, q.z], q.r * 0.8, q.r * 0.8, K.canvasD, { seg: 16 });
+      } else if (q.k === 'tube') for (const zz of q.zs) { // a rocket's nose in its tube
+        r.mid.frame([q.x, 0, zz], [1, 0, 0], [0, 1, 0], [0, 0, 1]);
+        r.mid.lathe([[0.001, y0], [q.r, y0], [q.r, y1 - q.r * 2.4], [q.r * 0.6, y1 - q.r * 1.1], [0.001, y1]], K.olive, { seg: 10, crease: 0.5 });
+        r.mid.frame();
+      }
+      subs.push(node(pieces(r), null, { role: 'store', per: L.per }));
+    }
+    const Lr = pieces(root), Lp = pieces(pit);
+    aoBake(Lr.concat(Lp).filter((e) => e[2] !== 'midOnly'));
+    return node(Lr, [node([], [node(Lp, subs, { role: 'pitch' })], { role: 'yaw', pos: [0, ty, 0] })]);
+  }
+  RECIPE.tlaunch = { look: true, fits: () => [], build: buildLauncher };
+  // ---- radars (the overhaul; radarLayout as before: a tracking dish on its pedestal turning and pitching, a search
+  // antenna turning on its mast in flight). The dish a parabola with its rim and ribs behind, the feed horn on its
+  // tripod, the pedestal's housing; the search antenna a curved reflector of slats on a truss, its feed bar, the mast's
+  // rotary joint and the equipment box at its foot.
+  function buildRadar(d, S, c) {
+    const R = radarLayout(d), K = colours(S), col = skin(K, { g0: -9, g1: -8, dust: 0.2 }), dark = k(K.P, 0.7), root = builders(S);
+    if (R.track) {
+      const ty = R.ty, Sd = R.dish, pit = builders(S), y0 = Sd.y - ty - Sd.deep * 0.45, Rr = Sd.r;
+      root.mid.cyl([0, ty, 0], [R.post.x1, ty, 0], R.post.r, R.post.r * 1.2, K.steelD, { seg: 12, smooth: true });
+      root.near.cyl([R.post.x1 - 0.04, ty, 0], [R.post.x1, ty, 0], 0.18, 0.19, K.steelD, { seg: 16 });
+      pit.mid.box(-0.13, 0.13, -0.09, 0.09, -0.16, 0.16, col); // the pedestal's head
+      for (const s of [-1, 1]) pit.near.cyl([0, 0, s * 0.16], [0, 0, s * 0.2], 0.07, 0.07, dark, { seg: 12 }); // its trunnions
+      const prof = []; for (let i = 0; i <= 12; i++) { const u = i / 12; prof.push([Math.max(0.001, Rr * u), y0 + Sd.deep * 1.45 * u * u]); }
+      pit.mid.lathe(prof, K.white, { seg: 32, crease: 0.9, caps: [false, false] }); // the dish's face (the lathe's outside: its back)
+      pit.mid.lathe(prof.map(([r, y]) => [r, y + 0.012]).reverse(), K.white, { seg: 32, crease: 0.9, caps: [false, false] }); // (its face, turned in)
+      const ye = y0 + Sd.deep * 1.45;
+      pit.near.cyl([0, ye - 0.01, 0], [0, ye + 0.025, 0], Rr * 1.01, Rr * 1.01, K.steelD, { seg: 32, caps: [false, false] }); // its rim
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; pit.fine.rod([0, y0 - 0.01, 0], [Math.cos(a) * Rr * 0.95, ye - 0.04, Math.sin(a) * Rr * 0.95], 0.012, K.steelD, 4); } // its ribs
+      const fy = R.feed - ty;
+      for (let i = 0; i < 3; i++) { const a = (i / 3) * TAU + 0.5; pit.near.rod([Rr * 0.85 * Math.cos(a), ye - 0.02, Rr * 0.85 * Math.sin(a)], [0, fy, 0], 0.01, K.steelD, 5); }
+      pit.near.cyl([0, fy - 0.08, 0], [0, fy, 0], 0.035, 0.06, K.steelD, { seg: 10 }); // the feed horn
+      pit.near.rod([0, y0, 0], [0, fy - 0.08, 0], 0.012, K.steelD, 6);
+      const Lr = pieces(root), Lp = pieces(pit);
+      aoBake(Lr.concat(Lp).filter((e) => e[2] !== 'midOnly'));
+      return node(Lr, [node([], [node(Lp, null, { role: 'pitch' })], { role: 'yaw', pos: [0, ty, 0] })]);
+    }
+    const M = R.mast, A = R.ant, ant = builders(S);
+    root.mid.cyl([0, M.y0, 0], [0, M.y1, 0], M.r, M.r * 0.9, col, { seg: 14, smooth: true });
+    root.near.cyl([0, M.y0, 0], [0, M.y0 + 0.06, 0], M.r * 2.6, M.r * 2.5, col, { seg: 16 });
+    root.near.cyl([0, M.y1, 0], [0, A.y - A.hh, 0], M.r * 1.5, M.r * 1.5, K.steelD, { seg: 14, smooth: true }); // the rotary joint
+    root.near.box(-M.r * 2.2, M.r * 2.2, M.y0 + 0.06, M.y0 + 0.22, -M.r * 1.6, M.r * 1.6, col); // the equipment box at its foot
+    // the reflector: slats across a curved frame, both faces
+    const ny = 7, cz = (u) => -A.deep * u * u;
+    for (let j = 0; j <= ny; j++) { const y = -A.hh + (2 * A.hh * j) / ny; const pts = []; for (let i = 0; i <= 10; i++) { const u = -1 + i / 5; pts.push([u * A.hw, y, cz(u)]); } for (let i = 0; i < 10; i++) ant.mid.rod(pts[i], pts[i + 1], 0.012, K.white, 4); }
+    for (let i = 0; i <= 6; i++) { const u = -1 + i / 3; ant.mid.rod([u * A.hw, -A.hh, cz(u)], [u * A.hw, A.hh, cz(u)], 0.014, K.steelD, 4); }
+    ant.midOnly.box(-A.hw, A.hw, -A.hh, A.hh, -A.deep - 0.02, 0.01, K.white);
+    ant.near.box(-A.hw * 0.7, A.hw * 0.7, -0.03, 0.03, A.hw * 0.5, A.hw * 0.58, K.steelD); // the feed bar out in front
+    for (const s of [-1, 1]) ant.near.rod([s * A.hw * 0.6, 0, -A.deep * 0.36], [s * A.hw * 0.6, 0, A.hw * 0.5], 0.012, K.steelD, 4);
+    ant.near.box(-0.06, 0.06, -A.hh * 0.6, A.hh * 0.6, -0.08, 0, K.steelD); // its back truss
+    const Lr = pieces(root);
+    aoBake(Lr.filter((e) => e[2] !== 'midOnly'));
+    return node(Lr, [node(pieces(ant), null, { role: 'antenna', pos: [0, A.y, 0] })]);
+  }
+  RECIPE.tradar = { look: true, fits: () => [], build: buildRadar };
   function has(d) { return !!(d && d.gv && !d.ship && !d.inner && RECIPE[d.shape] && (!RECIPE[d.shape].only || RECIPE[d.shape].only(d))); }
   function build(d, S, c) {
     const r = RECIPE[d.shape];
     return r.build(d, S, c || null);
   }
-  return { has, build, key, ctxs, lookOf, fitsOf, trackPlan, LOOKS, TRACK_LOOKS, _t: { colours, builders, pieces, dress, phased } };
+  // a hull's or turret's sculpted body alone (no fittings), its near geometries: what the hit-shape probe (tank-models.mjs)
+  // holds against the part's hit prism
+  function body(d, c) {
+    const K = colours(null), g = builders(null), look = (c && c.look) || '';
+    if (d.shape === 'thull') hullBody(d, K, g, look, c); else if (d.shape === 'tcast') castTurretBody(d, K, g, look); else turretBody(d, K, g, look);
+    return pieces(g).filter((e) => e[2] !== 'midOnly').map((e) => e[0]);
+  }
+  return { has, build, key, ctxs, lookOf, fitsOf, trackPlan, LOOKS, TRACK_LOOKS, _t: { colours, builders, pieces, dress, phased, body } };
 })();
