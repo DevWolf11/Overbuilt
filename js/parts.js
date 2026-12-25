@@ -2102,6 +2102,346 @@ const REAL_PARTS = {
   ringOK8: flushRing('ringP', 'OK-8 Turret Ring', 2.1),
 };
 for (const k in REAL_PARTS) { const d = REAL_PARTS[k]; d.type = k; d.maxTemp = d.maxTemp || 2000; PARTS[k] = d; }
+
+// ---- the real planes (the planes update): the stock planes rebuilt on parts lofted to the real aircraft's lines, after
+// the look-alike jets' way (shape ruLoft: the sections are the 2D art, the 3D body and the clash shape at once). Their
+// physics is the old parts' (mass, fuel, crew, control, thrust, the wings' area and span), so a stock plane flies as it
+// did; only how it looks, and where its wheels and guns are, follow the real one. Stations are metres from the tail's
+// end (y) and down from the thrust line (x); plBody measures a part's box from its sections.
+function ruCut(s, y0, y1) {
+  const at = (y) => {
+    for (let i = 1; i < s.length; i++) if (s[i][0] >= y - 1e-9) {
+      const a = s[i - 1], b = s[i], t = b[0] > a[0] ? (y - a[0]) / (b[0] - a[0]) : 1;
+      return a.map((v, k) => (k === 0 ? y : v == null || b[k] == null ? undefined : +(v + (b[k] - v) * t).toFixed(4)));
+    }
+    return [y, ...s[s.length - 1].slice(1)];
+  };
+  const out = [at(Math.max(y0, s[0][0]))];
+  for (const r of s) if (r[0] > out[0][0] + 1e-6 && r[0] < y1 - 1e-6) out.push(r);
+  if (y1 > out[out.length - 1][0] + 1e-6) out.push(at(Math.min(y1, s[s.length - 1][0])));
+  return out;
+}
+function plBody(y0, y1, hull, glass, def) {
+  let tp = Infinity, bt = -Infinity, hw = 0;
+  for (const L of [...hull, ...(glass || [])]) for (const r of L.s) { tp = Math.min(tp, r[1]); bt = Math.max(bt, r[2]); hw = Math.max(hw, r[3]); }
+  const xc = +((tp + bt) / 2).toFixed(3);
+  return Object.assign({ shape: 'ruLoft', w: +(bt - tp).toFixed(3), h: +(y1 - y0).toFixed(3), depth: +(2 * hw).toFixed(3), plX: xc, plY: +((y0 + y1) / 2).toFixed(3),
+    loft: ruG(xc, y0, ...hull), glass: glass ? ruG(xc, y0, ...glass) : undefined }, def);
+}
+// the Mustang (after the P-51D): a slim oval fuselage, the V12 under a long cowling, a bubble canopy over a cut-down
+// spine, the radiator scoop under the belly behind the wing, a laminar wing with a straight leading edge
+const MST_BODY = [[0, -0.34, -0.06, 0.02], [0.4, -0.36, 0.06, 0.07], [1.4, -0.42, 0.26, 0.17], [2.6, -0.47, 0.44, 0.29], [3.8, -0.52, 0.58, 0.39],
+  [4.4, -0.54, 0.64, 0.42], [5.5, -0.56, 0.74, 0.47], [6.5, -0.56, 0.76, 0.48], [7.0, -0.55, 0.74, 0.47], [7.8, -0.52, 0.66, 0.46], [8.6, -0.47, 0.6, 0.43],
+  [9.2, -0.36, 0.4, 0.36]].map((r) => [r[0], r[1], r[2], r[3], undefined, 2.3, 2.3]);
+const MST_SCOOP = [[2.5, 0.3, 0.42, 0.1], [3.2, 0.35, 0.86, 0.3], [4.0, 0.45, 1.06, 0.36], [4.6, 0.55, 1.1, 0.37], [5.3, 0.62, 1.06, 0.36]].map((r) => [...r, undefined, 2.6, 2.6]);
+const MST_GLASS = [[4.55, -0.58, -0.54, 0.1, -0.56], [5.0, -0.95, -0.55, 0.3, -0.58], [5.6, -1.15, -0.55, 0.36, -0.6], [6.1, -1.17, -0.55, 0.36, -0.6],
+  [6.55, -1.05, -0.55, 0.33, -0.6], [6.95, -0.7, -0.55, 0.3, -0.58]];
+// the Camel: round at the cowling, slab-sided behind it (the superellipse's n), the hump a loft of its own
+const CAM_BODY = [[0, -0.27, 0.02, 0.05, undefined, 3, 3], [0.8, -0.32, 0.14, 0.17, undefined, 3.5, 3.5], [2.0, -0.42, 0.32, 0.3, undefined, 4, 4], [3.2, -0.52, 0.5, 0.4, undefined, 4, 4],
+  [4.2, -0.6, 0.6, 0.47, undefined, 4, 4], [5.0, -0.62, 0.62, 0.5, undefined, 3.6, 3.6], [5.6, -0.61, 0.62, 0.56, undefined, 2.2, 2.2], [6.2, -0.6, 0.6, 0.6, 0, 2, 2], [6.55, -0.52, 0.52, 0.52, 0, 2, 2]];
+const CAM_HUMP = [[4.55, -0.58, -0.3, 0.06, -0.45], [4.8, -0.74, -0.3, 0.26, -0.5], [5.35, -0.76, -0.3, 0.28, -0.5], [5.6, -0.66, -0.3, 0.24, -0.5]];
+const CAM_SCREEN = [[4.3, -0.62, -0.58, 0.18, -0.6], [4.42, -0.86, -0.58, 0.19, -0.62], [4.5, -0.8, -0.58, 0.2, -0.62], [4.55, -0.74, -0.58, 0.2, -0.62]];
+// the Catalyna (after the PBY-5): her boat hull's bottom as before (the same keel, chines, step and waterline breadths, so
+// she floats, planes and breaks free as she did), its deck lowered to carry a round-topped upper hull; the bow turret
+// and the cockpit's glazing on it; the wing on a pylon over it
+const CN_TOP = [[-9, -1.0, -0.95, 0.3, -0.98, 2, 8], [-7, -1.55, -0.2, 0.62, -0.25, 2.2, 8], [-5, -1.75, -0.12, 0.98, -0.18, 2.2, 8], [-2, -1.95, -0.12, 1.42, -0.18, 2.3, 8],
+  [5, -2.0, -0.12, 1.45, -0.18, 2.3, 8], [7, -1.85, -0.12, 1.25, -0.18, 2.2, 8], [8.3, -1.4, -0.4, 0.8, -0.45, 2, 6], [9.05, -0.55, -0.45, 0.1, -0.5, 2, 4]];
+const CN_PIT = [[5.25, -1.98, -1.75, 0.6, -1.85], [5.75, -2.32, -1.78, 1.0, -1.95], [6.6, -2.3, -1.78, 1.05, -1.95], [7.05, -2.0, -1.75, 0.85, -1.85]];
+const CN_BOW = [[7.9, -1.6, -1.45, 0.4, -1.5], [8.2, -1.95, -1.45, 0.42, -1.55], [8.5, -1.9, -1.4, 0.38, -1.5], [8.75, -1.6, -1.3, 0.2, -1.4]];
+const CN_PYLON = [[-0.2, -2.0, -1.9, 0.05, undefined, 2, 2], [0.4, -2.75, -1.9, 0.26, undefined, 2, 2], [2.4, -2.75, -1.9, 0.32, undefined, 2, 2], [3.2, -2.75, -1.9, 0.22, undefined, 2, 2], [3.6, -2.75, -2.0, 0.05, undefined, 2, 2]];
+// the Skylark (a four-seat high-wing trainer of the classic kind): a slim tail boom, a cabin with windows all round
+// under the wing, a short cowling; the Seagull is the same plane on floats
+const SKY_BODY = [[0, -0.52, -0.36, 0.06, undefined, 2, 2], [1.0, -0.56, -0.24, 0.17, undefined, 2.2, 2.2], [2.4, -0.68, 0.06, 0.32, undefined, 3, 3], [3.6, -0.92, 0.36, 0.5, undefined, 3.6, 3],
+  [4.4, -1.04, 0.5, 0.57, undefined, 4, 3], [5.4, -1.05, 0.55, 0.58, undefined, 4, 3], [6.25, -0.62, 0.52, 0.55, undefined, 3, 3], [6.9, -0.48, 0.42, 0.48, undefined, 2.5, 2.5], [7.3, -0.34, 0.3, 0.3, undefined, 2, 2]];
+const SKY_GLASS = [[3.75, -0.9, -0.55, 0.51, -0.6], [4.4, -1.02, -0.5, 0.585, -0.58], [5.4, -1.03, -0.52, 0.595, -0.6], [5.9, -0.95, -0.55, 0.57, -0.6], [6.3, -0.64, -0.6, 0.53, -0.62]];
+// the Bushhopper (a two-seat bush plane of the classic kind): a slab-sided fabric fuselage, the high wing on the cabin
+// roof, windows all round, big soft tyres
+const BH_BODY = [[0, -0.3, -0.1, 0.04, undefined, 3, 3], [1.5, -0.36, 0.08, 0.2, undefined, 4, 4], [3.5, -0.55, 0.35, 0.33, undefined, 4.5, 4.5], [5.5, -0.85, 0.5, 0.36, undefined, 5, 5],
+  [6.8, -0.9, 0.52, 0.37, undefined, 5, 5], [7.4, -0.55, 0.48, 0.36, undefined, 4, 4], [8.0, -0.4, 0.38, 0.33, undefined, 3, 3], [8.4, -0.3, 0.26, 0.24, undefined, 2.4, 2.4]];
+const BH_GLASS = [[5.6, -0.84, -0.4, 0.37, -0.45], [6.2, -0.88, -0.3, 0.378, -0.4], [6.9, -0.88, -0.32, 0.378, -0.42], [7.45, -0.56, -0.52, 0.36, -0.55]];
+// the Barnstormer (a two-seat biplane trainer of the classic kind): a deep slab-sided fuselage with two open cockpits,
+// a bare radial engine on its nose, two staggered wings on struts
+const BS_BODY = [[0, -0.4, -0.12, 0.05, undefined, 3, 3], [1.0, -0.45, 0.05, 0.18, undefined, 4, 4], [2.5, -0.58, 0.35, 0.33, undefined, 4, 4], [4.0, -0.66, 0.55, 0.42, undefined, 4.5, 4.5],
+  [5.4, -0.68, 0.6, 0.45, undefined, 4, 4], [6.1, -0.6, 0.58, 0.48, undefined, 2.8, 2.8], [6.35, -0.5, 0.5, 0.45, 0, 2.2, 2.2]];
+const BS_SCREEN = [[4.25, -0.68, -0.64, 0.16, -0.66], [4.36, -0.9, -0.64, 0.17, -0.68], [4.42, -0.86, -0.64, 0.18, -0.68]];
+const BS_SCREEN2 = [[5.45, -0.69, -0.65, 0.16, -0.67], [5.56, -0.9, -0.65, 0.17, -0.69], [5.62, -0.86, -0.65, 0.18, -0.69]];
+// the Albatross (a sailplane of the modern kind): a slim pod with a long canopy, a thin boom, a T-tail, a long tapered
+// wing with its water ballast inside
+const AL_BODY = [[0, -0.18, -0.02, 0.05, undefined, 2, 2], [1.5, -0.2, 0.04, 0.09, undefined, 2, 2], [3.5, -0.25, 0.12, 0.13, undefined, 2, 2], [4.6, -0.38, 0.32, 0.27, undefined, 2.4, 2.2],
+  [5.6, -0.48, 0.45, 0.32, undefined, 2.4, 2.2], [7.0, -0.46, 0.45, 0.32, undefined, 2.4, 2.2], [8.0, -0.3, 0.32, 0.22, undefined, 2.2, 2.2], [8.6, -0.05, 0.05, 0.03, undefined, 2, 2]];
+const AL_GLASS = [[6.2, -0.46, -0.4, 0.2, -0.42], [6.7, -0.68, -0.38, 0.29, -0.42], [7.5, -0.66, -0.36, 0.3, -0.4], [8.2, -0.38, -0.32, 0.2, -0.34]];
+// (the jets) a body that takes over an old part's job: everything the old part carries but its shape and size
+const PL_SHAPE = ['shape', 'w', 'h', 'depth', 'style', 'facets', 'canopy', 'type', 'botW', 'body3d', 'name', 'desc'];
+function plFrom(base, def) { // (and as much frontal area as the old part had: fill, set once the body's size is known)
+  const B = PARTS[base], o = Object.assign({}, B); for (const k of PL_SHAPE) delete o[k];
+  o.areaOf = B.w * (B.depth || B.w) * (['fuselage', 'tailcone', 'jetnose', 'airnose', 'cockpit'].includes(B.shape) ? 0.785 : 1); return Object.assign(o, def);
+}
+function plWingOf(base, def, plan) { return Object.assign({}, PARTS[base], { plainTip: true }, def, { wing: Object.assign({}, PARTS[base].wing, { planform: undefined, plan }) }); }
+const plRound = (rows, n) => rows.map((r) => [r[0], r[1], r[2], r[3], r[4], r[5] || n, r[6] || r[5] || n]);
+// the Hornet and the Striker (a swept-wing day fighter of the early jet age): a round body round one turbojet, the
+// intake in its nose, a bubble canopy well forward, a wing and tail swept at 35°
+const HN_BODY = plRound([[3.0, -0.74, 0.74, 0.74], [4.5, -0.86, 0.84, 0.85], [6.5, -0.9, 0.86, 0.87], [8.2, -0.86, 0.8, 0.8], [9.8, -0.7, 0.68, 0.68], [10.8, -0.58, 0.58, 0.58], [11.2, -0.55, 0.55, 0.55]], 2);
+const HN_SPINE = plRound([[3.2, -0.86, -0.55, 0.12], [5.0, -1.02, -0.55, 0.2], [6.8, -1.08, -0.5, 0.24], [7.6, -1.04, -0.5, 0.26]], 2);
+const HN_GLASS = [[7.6, -1.0, -0.6, 0.26, -0.7], [8.2, -1.28, -0.6, 0.42, -0.72], [8.9, -1.34, -0.6, 0.45, -0.74], [9.5, -1.18, -0.62, 0.4, -0.72], [9.95, -0.8, -0.62, 0.3, -0.7]];
+// the Viper and the Falcon (a canard delta of the fourth generation): a flat blended body over a chin intake, the
+// cockpit high on the nose, two fins leaning out
+const VP_BODY = plRound([[4.0, -0.78, 0.7, 0.9, undefined, 2.6], [6.0, -0.82, 0.72, 1.02, undefined, 2.8], [8.0, -0.8, 0.62, 0.92, undefined, 2.6], [10.0, -0.74, 0.5, 0.74, undefined, 2.3],
+  [11.6, -0.64, 0.46, 0.6, undefined, 2.1], [12.8, -0.5, 0.42, 0.48], [13.6, -0.34, 0.3, 0.32], [14.2, -0.06, 0.04, 0.05]], 2);
+const VP_INTAKE = plRound([[5.0, 0.3, 0.8, 0.5, undefined, 3], [7.0, 0.36, 1.12, 0.6, undefined, 3.4], [9.3, 0.4, 1.18, 0.62, undefined, 3.4], [9.7, 0.4, 1.18, 0.62, undefined, 3.4]], 3);
+const VP_GLASS = [[10.4, -0.74, -0.5, 0.36, -0.6], [11.0, -1.12, -0.5, 0.46, -0.62], [11.8, -1.16, -0.48, 0.46, -0.62], [12.6, -0.82, -0.44, 0.38, -0.56], [12.95, -0.54, -0.42, 0.3, -0.5]];
+// the Kestrel (a swing-wing two-seat interceptor): a wide, flat body between two box intakes, the wing roots in a fixed
+// glove, a long canopy over the pilot and the radar operator
+const KS_BODY = plRound([[4.0, -0.64, 0.72, 1.35, undefined, 3.6], [6.0, -0.66, 0.76, 1.5, undefined, 4], [9.0, -0.68, 0.78, 1.5, undefined, 4], [10.6, -0.7, 0.72, 1.12, undefined, 3.4],
+  [11.5, -0.72, 0.66, 0.82, undefined, 2.6], [13.5, -0.68, 0.6, 0.72, undefined, 2.2], [15.0, -0.52, 0.46, 0.52], [16.0, -0.3, 0.28, 0.3], [16.7, -0.05, 0.05, 0.05]], 2);
+const KS_GLASS = [[11.9, -0.8, -0.56, 0.38, -0.64], [12.5, -1.16, -0.56, 0.5, -0.66], [14.0, -1.2, -0.56, 0.52, -0.66], [14.9, -0.92, -0.52, 0.44, -0.62], [15.25, -0.62, -0.48, 0.34, -0.56]];
+// the Jumbo (a twin-engined wide-body airliner): a round tube, the tail swept up to the fin, a rounded nose with the
+// flight deck's windscreen; the Stratobomber (a six-engined jet bomber of the fifties, cut to two pods): a slimmer tube,
+// a fighter's bubble canopy over the crew, a glazed nose for the bomb aimer
+const JB_BODY = plRound([[0, -1.25, -0.6, 0.16], [1.5, -1.38, 0.02, 0.62], [3.0, -1.45, 0.8, 1.18], [4.5, -1.5, 1.4, 1.48], [6.0, -1.5, 1.5, 1.5], [16.5, -1.5, 1.5, 1.5],
+  [17.8, -1.4, 1.42, 1.42], [18.9, -1.12, 1.24, 1.16], [19.6, -0.66, 0.94, 0.72], [19.9, -0.2, 0.6, 0.25]], 2);
+const JB_SCREEN = [[17.7, -1.38, -0.9, 1.0, -1.1], [18.3, -1.3, -0.92, 1.06, -1.1], [18.85, -1.1, -0.95, 1.06, -1.04], [19.15, -0.96, -0.95, 0.9, -0.98]];
+const BM_BODY = plRound([[0, -1.05, -0.45, 0.14], [1.5, -1.12, 0.1, 0.55], [3.0, -1.2, 0.84, 1.0], [4.5, -1.25, 1.25, 1.2], [6.0, -1.28, 1.28, 1.22], [15.5, -1.28, 1.28, 1.22],
+  [17.0, -1.12, 1.18, 1.08], [18.4, -0.8, 0.98, 0.84], [19.4, -0.46, 0.66, 0.5], [19.9, -0.1, 0.3, 0.12]], 2);
+const BM_GLASS = [[16.6, -1.24, -0.9, 0.34, -1.0], [17.1, -1.74, -0.9, 0.54, -1.04], [17.8, -1.8, -0.88, 0.56, -1.02], [18.35, -1.48, -0.84, 0.48, -0.98], [18.65, -1.0, -0.8, 0.36, -0.9]];
+const BM_NOSE = [[19.0, -0.62, 0.82, 0.66, 0.1], [19.5, -0.42, 0.62, 0.46, 0.1], [19.94, -0.08, 0.28, 0.1, 0.1]];
+// the Spectre (a faceted stealth striker of the first kind): flat facets meeting in hard edges, a pyramid over a flat
+// belly, a faceted canopy, a wing swept at 67°
+const SP_BODY = [[4.0, -0.55, 0.62, 1.2, 0.3, 1, 5], [6.0, -0.8, 0.72, 1.45, 0.32, 1, 5], [9.0, -0.95, 0.72, 1.45, 0.32, 1, 5], [12.0, -0.9, 0.66, 1.05, 0.3, 1, 5],
+  [14.0, -0.7, 0.54, 0.75, 0.26, 1, 4], [16.0, -0.4, 0.34, 0.4, 0.14, 1, 3], [17.6, -0.03, 0.06, 0.03, 0.02, 1, 2]];
+const SP_GLASS = [[13.3, -0.82, -0.62, 0.3, -0.72], [13.9, -1.1, -0.62, 0.46, -0.76], [15.0, -0.98, -0.56, 0.46, -0.72], [15.6, -0.72, -0.5, 0.36, -0.62]];
+const PLANE_PARTS = {
+  mstAft: plBody(0, 4.4, [{ s: ruCut(MST_BODY, 0, 4.4) }, { s: ruCut(MST_SCOOP, 0, 4.4) }], null,
+    { family: 'Mustang', cat: 'air', name: 'Mustang Rear Fuselage', mass: 0.1, ru: 'mstAft', tier: 1, cost: 2200,
+      desc: 'The slim rear fuselage of a WWII fighter, with the radiator scoop under its belly.' }),
+  mstPit: plBody(4.4, 7.0, [{ s: ruCut(MST_BODY, 4.4, 7.0) }, { s: ruCut(MST_SCOOP, 4.4, 7.0), open: true }], [{ s: MST_GLASS, n: 2, nb: 6, frames: [0.82] }],
+    { family: 'Mustang', cat: 'cabins', name: 'Mustang Cockpit', mass: 0.6, control: 3, torque: 2200, crew: 1, breakSpeed: 12, ru: 'mstPit', tier: 1, cost: 4000,
+      desc: 'The middle of a WWII fighter: a bubble canopy all round, the wing\'s roots under it and the mouth of the radiator scoop.' }),
+  mstCowl: plBody(7.0, 9.2, [{ s: ruCut(MST_BODY, 7.0, 9.2) }], null,
+    { family: 'Mustang', cat: 'air', name: 'Mustang Cowling', mass: 0.5, aero: true, ru: 'mstCowl', tier: 1, cost: 600,
+      desc: 'The long cowling over the V12 itself, its exhaust stacks along each side and the carburettor\'s intake under the chin. Put the propeller on its nose.' }),
+  mstProp: Object.assign({}, PARTS.propV12, { family: 'Mustang', name: 'Mustang Propeller', w: 3, h: 1.0, blades: 4, spinR: 0.37,
+    desc: 'A four-bladed propeller 3 m across behind a pointed spinner, driven by the V12 under the cowling.' }),
+  mstWing: { family: 'Mustang', cat: 'wings', name: 'Mustang Wing', w: 0.4, h: 2.65, mass: 0.45, fuel: 2, shape: 'wing',
+    wing: Object.assign({}, PARTS.wingElliptical.wing, { planform: undefined, plan: [[0, 1.325, -1.325], [0.94, 1.03, -0.3], [0.985, 0.93, -0.22], [1, 0.72, -0.08]] }),
+    plainTip: true, breakSpeed: 14, tier: 1, cost: 3000, desc: 'A laminar-flow wing with a straight leading edge and square-cut tips, 11.8 m across, its fuel tanks inside: fast, but it stalls sharply.' },
+  mstTail: { family: 'Mustang', cat: 'wings', name: 'Mustang Tailplane', w: 0.14, h: 1.3, mass: 0.12, shape: 'elevator',
+    wing: { area: 5, span: 4.2, control: 0.35, plan: [[0, 0.65, -0.65], [0.86, 0.48, -0.36], [0.97, 0.34, -0.26], [1, 0.18, -0.16]] }, plainTip: true, breakSpeed: 14, tier: 1, cost: 900,
+    desc: 'A small tailplane with rounded tips and elevators, set across the tail at mid-height.' },
+  mstFin: { family: 'Mustang', cat: 'wings', name: 'Mustang Fin', w: 1.45, h: 2.5, depth: 0.14, mass: 0.1, shape: 'vtail', body3d: 'ruFin', ru: 'fin',
+    ruFin: { rte: 0, tle: 0.36, tte: 0, cant: 0 }, tier: 1, cost: 400, desc: 'A tall fin with a long dorsal fillet and a big rudder (Q/E).' },
+  mstGear: Object.assign({}, PARTS.gearR, { family: 'Mustang', name: 'Mustang Main Gear', w: 1.6, h: 0.7, twinZ: 1.8, wheel: Object.assign({}, PARTS.gearR.wheel, { r: 0.36, track: 0 }),
+    desc: 'Two long legs 3.6 m apart that fold inwards into the wing (G): a wide, steady track on the ground.' }),
+  mstTailWheel: Object.assign({}, PARTS.tailWheel, { family: 'Mustang', name: 'Mustang Tail Wheel', w: 0.9, h: 0.45, wheel: Object.assign({}, PARTS.tailWheel.wheel, { r: 0.19 }), retract: undefined,
+    desc: 'A small steerable tail wheel on a long leg: it sits the plane nose-high, as a taildragger does.' }),
+  mstGuns: Object.assign({}, PARTS.gunPods, { family: 'Mustang', name: 'Mustang Wing Guns', w: 0.12, h: 0.9, depth: 0.5, shape: 'gun', twinZ: 2.3, aero: undefined,
+    desc: 'Three heavy machine guns in each wing, firing out of its leading edge.' }),
+  // the Camel (after the Sopwith Camel F.1, 1.17 times its size so the old wings' numbers fit): a round cowling over a
+  // rotary engine, a deep slab-sided fuselage with the hump over its twin guns, an open cockpit, staggered wings
+  camAft: plBody(0, 3.4, [{ s: ruCut(CAM_BODY, 0, 3.4) }], null,
+    { family: 'Camel', cat: 'air', name: 'Camel Rear Fuselage', mass: 0.15, aero: true, ru: 'camAft', tier: 0, cost: 500,
+      desc: 'The fabric-covered rear of a WWI fighter\'s box-girder fuselage, tapering to the tail.' }),
+  camPit: plBody(3.4, 5.6, [{ s: ruCut(CAM_BODY, 3.4, 5.6) }, { s: CAM_HUMP }], [{ s: CAM_SCREEN, n: 2, nb: 2 }],
+    { family: 'Camel', cat: 'cabins', name: 'Camel Cockpit', mass: 0.7, control: 3, torque: 2200, crew: 1, breakSpeed: 12, ru: 'camPit', tier: 0, cost: 4500,
+      desc: 'An open cockpit behind a little windscreen, and the hump over the guns in front of it.' }),
+  camCowl: plBody(5.6, 6.55, [{ s: ruCut(CAM_BODY, 5.6, 6.55), open: true }], null,
+    { family: 'Camel', cat: 'air', name: 'Camel Cowling', mass: 0.18, fuel: 1, aero: true, ru: 'camCowl', tier: 0, cost: 500,
+      desc: 'The round cowling over a rotary engine, open at the front for the air, with the fuel tank behind it. Put the propeller on its nose.' }),
+  camProp: Object.assign({}, PARTS.propeller, { family: 'Camel', name: 'Camel Propeller', h: 0.7, blades: 2, spinR: 0.22,
+    desc: 'A two-bladed wooden propeller 2.6 m across.' }),
+  camWing: Object.assign({}, PARTS.wingBiplane, { family: 'Camel', name: 'Camel Wings', h: 1.6,
+    wing: Object.assign({}, PARTS.wingBiplane.wing, { stagger: 0.46, plan: [[0, 0.8, -0.8], [0.9, 0.8, -0.8], [0.97, 0.74, -0.8], [1, 0.62, -0.62]] }), plainTip: true,
+    desc: 'Two staggered wings, 10 m across, braced by a pair of struts each side and wires: lots of lift and very strong, but draggy.' }),
+  camTail: { family: 'Camel', cat: 'wings', name: 'Camel Tailplane', w: 0.1, h: 1.2, mass: 0.12, shape: 'elevator',
+    wing: { area: 5, span: 3.4, control: 0.35, plan: [[0, 0.5, -0.7], [0.6, 0.42, -0.7], [0.85, 0.24, -0.62], [1, -0.08, -0.4]] }, plainTip: true, breakSpeed: 14, tier: 0, cost: 900,
+    desc: 'A tailplane with rounded tips and big elevators, low on the tail.' },
+  camFin: { family: 'Camel', cat: 'wings', name: 'Camel Fin', w: 1.25, h: 1.4, depth: 0.08, mass: 0.1, shape: 'vtail', body3d: 'ruFin', ru: 'fin',
+    ruFin: { rte: 0, tle: 0.55, tte: 0.08, cant: 0 }, tier: 0, cost: 400, desc: 'A small fin and a big round rudder (Q/E).' },
+  cnHull: Object.assign({}, PARTS.stepHull, { family: 'Catalyna', name: 'Catalyna Hull', mass: 3.3,
+    shull: Object.assign({}, PARTS.stepHull.shull, { st: [[-9, 1.0, 0.6, 0.3, 0.2, 1], [-5, 0.2, -0.5, 0.995, 0.9, 1.2], [-1.1, 0.2, -1.05, 1.47, 1.45, 1.3], [-0.95, 0.2, -1.3, 1.47, 1.45, 1.3],
+      [5, 0.2, -1.1, 1.47, 1.45, 1.3], [8, 0.2, -0.4, 0.725, 0.6, 1.2], [9, 0.8, 0.4, 0.125, 0.05, 1]] }),
+    desc: 'A flying boat\'s 18 m planing bottom, stepped under its middle so it skims up onto the plane and breaks free of the water: the lower half of her hull. Turn it along a plane\'s nose and put the Catalyna Upper Hull on it.' }),
+  cnBow: plBody(3.6, 9.05, [{ s: ruCut(CN_TOP, 3.6, 9.05) }], [{ s: CN_PIT, n: 2.4, nb: 6, frames: [0.35, 0.7] }, { s: CN_BOW, n: 2, nb: 4, frames: [0.5] }],
+    { family: 'Catalyna', cat: 'cabins', name: 'Catalyna Bow', mass: 0.4, control: 3, torque: 2500, crew: 1, inHull: true, aero: true, breakSpeed: 12, ru: 'cnBow', tier: 1, cost: 4500,
+      desc: 'The round top of a flying boat\'s bow: the glazed turret and the cockpit with windows all round. It sits on the Catalyna Hull, inside its outline, so it adds no drag of its own.' }),
+  cnAft: plBody(-9, 3.6, [{ s: ruCut(CN_TOP, -9, 3.6) }], null,
+    { family: 'Catalyna', cat: 'air', name: 'Catalyna Upper Hull', mass: 0.45, inHull: true, aero: true, ru: 'cnAft', tier: 1, cost: 600,
+      desc: 'The round top of a flying boat\'s hull behind the cockpit, narrowing to the tail. It sits on the Catalyna Hull, inside its outline.' }),
+  cnPylon: plBody(-0.2, 3.6, [{ s: CN_PYLON }], null,
+    { family: 'Catalyna', cat: 'air', name: 'Catalyna Wing Pylon', mass: 0.35, aero: true, ru: 'cnPylon', tier: 1, cost: 500,
+      desc: 'The streamlined tower that lifts a flying boat\'s wing and engines high above the spray, the flight engineer inside it.' }),
+  cnWing: Object.assign({}, PARTS.wingStraightL, { family: 'Catalyna', name: 'Catalyna Wing', plainTip: true,
+    wing: Object.assign({}, PARTS.wingStraightL.wing, { plan: [[0, 1.7, -1.7], [0.42, 1.7, -1.7], [0.94, 1.12, -0.62], [1, 0.82, -0.42]] }),
+    desc: 'A long parasol wing, 30 m across: a broad straight centre and tapering outer panels with the floats under their tips. It lifts a lot at low speed and sips fuel.' }),
+  cnEngine: Object.assign({}, PARTS.propL, { family: 'Catalyna', name: 'Catalyna Radial Engine', mass: 1.25, blades: 3, spinR: 0.24, nacelle: [3.4, 0.68],
+    desc: 'A big radial engine in a round cowling on the wing\'s leading edge, its nacelle running back over the wing, turning a three-bladed propeller.' }),
+  cnStrut: { family: 'Catalyna', cat: 'air', name: 'Catalyna Float Struts', w: 2.4, h: 1.2, depth: 0.12, mass: 0.02, twinZ: 12.6, shape: 'girder', body3d: 'plStrut', fill: 0.1, aero: true, tier: 1, cost: 300,
+    desc: 'A pair of strut frames from the wing\'s outer panels down to the floats.' },
+  cnFloat: Object.assign({}, PARTS.pontoon, { family: 'Catalyna', name: 'Catalyna Float', ownStruts: true,
+    desc: 'A wingtip float that hangs on the Catalyna Float Struts: it keeps her wings out of the water at rest.' }),
+  cnFin: { family: 'Catalyna', cat: 'wings', name: 'Catalyna Fin', w: 3.4, h: 3.4, depth: 0.18, mass: 0.25, shape: 'vtail', body3d: 'ruFin', ru: 'fin',
+    ruFin: { rte: 0, tle: 0.42, tte: 0.04, cant: 0 }, tier: 1, cost: 800, desc: 'A tall fin rising from the hull\'s tail, a big rudder behind it (Q/E).' },
+  cnTail: Object.assign({}, PARTS.elevatorL, { family: 'Catalyna', name: 'Catalyna Tailplane', plainTip: true,
+    wing: Object.assign({}, PARTS.elevatorL.wing, { plan: [[0, 1.1, -1.1], [0.8, 0.95, -1.05], [0.95, 0.6, -0.95], [1, 0.2, -0.6]] }),
+    desc: 'A broad tailplane set part way up the fin, with big elevators.' }),
+  skAft: plBody(0, 3.6, [{ s: ruCut(SKY_BODY, 0, 3.6) }], null,
+    { family: 'Skylark', cat: 'air', name: 'Skylark Tail Boom', mass: 0.15, aero: true, ru: 'skAft', tier: 0, cost: 400,
+      desc: 'A light plane\'s slim rear fuselage, sweeping up to the tail.' }),
+  skCab: plBody(3.6, 6.25, [{ s: ruCut(SKY_BODY, 3.6, 6.25) }], [{ s: SKY_GLASS, n: 4, nb: 8, frames: [0.3, 0.62] }],
+    { family: 'Skylark', cat: 'cabins', name: 'Skylark Cabin', mass: 0.63, control: 3, torque: 2500, crew: 1, aero: true, breakSpeed: 12, ru: 'skCab', tier: 0, cost: 4500,
+      desc: 'A four-seat cabin with windows all round and a big curved windscreen. The wing goes on its roof.' }),
+  skCowl: plBody(6.25, 7.3, [{ s: ruCut(SKY_BODY, 6.25, 7.3) }], null,
+    { family: 'Skylark', cat: 'air', name: 'Skylark Cowling', mass: 0.45, aero: true, ru: 'skCowl', tier: 0, cost: 500,
+      desc: 'The short cowling over a flat-four engine, its air inlets either side of the spinner. Put the propeller on its nose.' }),
+  skProp: Object.assign({}, PARTS.propeller, { family: 'Skylark', name: 'Skylark Propeller', h: 0.75, blades: 2, spinR: 0.27,
+    desc: 'A two-bladed metal propeller 2.6 m across behind a round spinner.' }),
+  skWing: Object.assign({}, PARTS.wing, { family: 'Skylark', name: 'Skylark Wing', h: 2.0, fuel: 1, plainTip: true,
+    wing: Object.assign({}, PARTS.wing.wing, { dihedral: 0.03, plan: [[0, 1.0, -1.0], [0.45, 1.0, -1.0], [0.97, 0.78, -0.66], [1, 0.7, -0.6]] }),
+    desc: 'A high wing 13 m across, straight inboard and tapered out to the tips, its fuel tanks inside and big flaps. Forgiving and slow to stall.' }),
+  skStrut: { family: 'Skylark', cat: 'air', name: 'Skylark Wing Struts', w: 1.35, h: 0.3, depth: 5.2, mass: 0.02, shape: 'girder', body3d: 'plBrace', brace: [2.6, 0.52], fill: 0.03, aero: true, tier: 0, cost: 200,
+    desc: 'A pair of struts from the bottom of the cabin out to the wings.' },
+  skTail: { family: 'Skylark', cat: 'wings', name: 'Skylark Tailplane', w: 0.12, h: 1.2, mass: 0.12, shape: 'elevator',
+    wing: { area: 5, span: 3.4, control: 0.35, plan: [[0, 0.6, -0.6], [0.7, 0.45, -0.6], [0.95, 0.28, -0.55], [1, 0.15, -0.4]] }, plainTip: true, breakSpeed: 14, tier: 0, cost: 900,
+    desc: 'A tailplane with an elevator across its whole span, at the bottom of the tail.' },
+  skFin: { family: 'Skylark', cat: 'wings', name: 'Skylark Fin', w: 1.5, h: 2.1, depth: 0.12, mass: 0.1, shape: 'vtail', body3d: 'ruFin', ru: 'fin',
+    ruFin: { rte: 0, tle: 0.6, tte: 0.18, cant: 0 }, tier: 0, cost: 400, desc: 'A swept fin with a long fillet along the boom, and a rudder (Q/E).' },
+  skMain: Object.assign({}, PARTS.gear, { family: 'Skylark', name: 'Skylark Main Gear', w: 1.35, h: 0.7, wheel: Object.assign({}, PARTS.gear.wheel, { r: 0.3, track: 2.5 }), pant: true,
+    desc: 'Two sprung steel legs 2.5 m apart, their wheels in streamlined fairings.' }),
+  skNose: Object.assign({}, PARTS.gear, { family: 'Skylark', name: 'Skylark Nose Gear', w: 1.4, h: 0.6, wheel: Object.assign({}, PARTS.gear.wheel, { r: 0.26, track: 0, brake: false }), pant: true,
+    desc: 'A single nose wheel in a fairing on a sprung leg under the cowling.' }),
+  bhAft: plBody(0, 5.5, [{ s: ruCut(BH_BODY, 0, 5.5) }], null,
+    { family: 'Bushhopper', cat: 'air', name: 'Bushhopper Fuselage', mass: 0.05, aero: true, ru: 'bhAft', tier: 0, cost: 500,
+      desc: 'The fabric-covered, slab-sided rear of a bush plane\'s steel-tube fuselage.' }),
+  bhCab: plBody(5.5, 7.4, [{ s: ruCut(BH_BODY, 5.5, 7.4) }], [{ s: BH_GLASS, n: 5, nb: 8, frames: [0.45] }],
+    { family: 'Bushhopper', cat: 'cabins', name: 'Bushhopper Cabin', mass: 0.4, control: 3, torque: 1500, crew: 1, aero: true, breakSpeed: 11, ru: 'bhCab', tier: 0, cost: 2500,
+      desc: 'A narrow two-seat cabin, one behind the other, with windows all round and a skylight. The wing goes on its roof.' }),
+  bhCowl: plBody(7.4, 8.4, [{ s: ruCut(BH_BODY, 7.4, 8.4) }], null,
+    { family: 'Bushhopper', cat: 'air', name: 'Bushhopper Cowling', mass: 0.32, aero: true, ru: 'bhCowl', tier: 0, cost: 400,
+      desc: 'The small cowling over a flat-four engine. Put the propeller on its nose.' }),
+  bhProp: Object.assign({}, PARTS.propS, { family: 'Bushhopper', name: 'Bushhopper Propeller', blades: 2, spinR: 0.2,
+    desc: 'A two-bladed propeller 1.9 m across.' }),
+  bhWing: Object.assign({}, PARTS.wing, { family: 'Bushhopper', name: 'Bushhopper Wing', h: 1.9, fuel: 1.2, plainTip: true,
+    wing: Object.assign({}, PARTS.wing.wing, { dihedral: 0.02, plan: [[0, 0.95, -0.95], [0.95, 0.95, -0.95], [0.99, 0.82, -0.9], [1, 0.62, -0.78]] }),
+    desc: 'A plain rectangular high wing 13 m across with rounded tips and its fuel tanks inside: slow, gentle and short on the runway.' }),
+  bhStrut: { family: 'Bushhopper', cat: 'air', name: 'Bushhopper Wing Struts', w: 1.45, h: 0.3, depth: 5, mass: 0.02, shape: 'girder', body3d: 'plBrace', brace: [2.5, 0.38], fill: 0.03, aero: true, tier: 0, cost: 200,
+    desc: 'A pair of struts from the bottom of the fuselage out to the wings.' },
+  bhTail: { family: 'Bushhopper', cat: 'wings', name: 'Bushhopper Tailplane', w: 0.1, h: 1.1, mass: 0.12, shape: 'elevator',
+    wing: { area: 5, span: 3.2, control: 0.35, plan: [[0, 0.55, -0.55], [0.75, 0.48, -0.55], [0.95, 0.3, -0.5], [1, 0.1, -0.35]] }, plainTip: true, breakSpeed: 14, tier: 0, cost: 900,
+    desc: 'A rounded tailplane braced to the fin, with big elevators.' },
+  bhFin: { family: 'Bushhopper', cat: 'wings', name: 'Bushhopper Fin', w: 1.15, h: 1.3, depth: 0.08, mass: 0.05, shape: 'vtail', body3d: 'ruFin', ru: 'fin',
+    ruFin: { rte: 0, tle: 0.45, tte: 0, cant: 0 }, tier: 0, cost: 250, desc: 'A small rounded fin and a big rudder (Q/E).' },
+  bhGear: Object.assign({}, PARTS.gearS, { family: 'Bushhopper', name: 'Bushhopper Gear', w: 1.05, wheel: Object.assign({}, PARTS.gearS.wheel, { r: 0.38, track: 1.9 }),
+    desc: 'A sprung V of legs with big, soft balloon tyres for rough strips.' }),
+  bsAft: plBody(0, 4.0, [{ s: ruCut(BS_BODY, 0, 4.0) }], [{ s: BS_SCREEN, n: 2, nb: 2 }],
+    { family: 'Barnstormer', cat: 'air', name: 'Barnstormer Rear Fuselage', mass: 0.59, aero: true, ru: 'bsAft', tier: 1, cost: 1000,
+      desc: 'The deep fabric-covered rear of a biplane\'s fuselage, with the pupil\'s open cockpit and its little windscreen.' }),
+  bsPit: plBody(4.0, 6.35, [{ s: ruCut(BS_BODY, 4.0, 6.35) }], [{ s: BS_SCREEN2, n: 2, nb: 2 }],
+    { family: 'Barnstormer', cat: 'cabins', name: 'Barnstormer Cockpit', mass: 0.61, fuel: 1, control: 3, torque: 2500, crew: 1, aero: true, breakSpeed: 12, ru: 'bsPit', radial: [6.6, 0.62, 7], tier: 1, cost: 4500,
+      desc: 'The front of a biplane\'s fuselage: the fuel tank and the instructor\'s open cockpit under the top wing, and the bare radial engine on its nose, its cylinders out in the wind.' }),
+  bsProp: Object.assign({}, PARTS.propL, { family: 'Barnstormer', name: 'Barnstormer Propeller', h: 0.9, blades: 2, spinR: 0.2,
+    desc: 'A big two-bladed propeller 3.4 m across, turned by the radial engine behind it. Lots of torque: the plane wants to roll.' }),
+  bsWingTop: Object.assign({}, PARTS.wing, { family: 'Barnstormer', name: 'Barnstormer Top Wing', h: 1.7, plainTip: true,
+    wing: Object.assign({}, PARTS.wing.wing, { plan: [[0, 0.85, -0.85], [0.95, 0.85, -0.85], [1, 0.62, -0.72]] }),
+    desc: 'The top wing of a biplane, straight and square-tipped, its ailerons out at the tips. Pair it with the bottom wing below.' }),
+  bsWingLow: Object.assign({}, PARTS.wing, { family: 'Barnstormer', name: 'Barnstormer Bottom Wing', h: 1.7, plainTip: true,
+    wing: Object.assign({}, PARTS.wing.wing, { dihedral: 0.06, plan: [[0, 0.85, -0.85], [0.95, 0.85, -0.85], [1, 0.62, -0.72]] }),
+    desc: 'The bottom wing of a biplane, set a little behind the top one and angled up towards its tips.' }),
+  bsStruts: { family: 'Barnstormer', cat: 'air', name: 'Barnstormer Interplane Struts', w: 1.65, h: 1.3, depth: 0.1, mass: 0.02, twinZ: 3.3, shape: 'girder', body3d: 'plStrut', fill: 0.1, aero: true, tier: 1, cost: 300,
+    desc: 'A pair of N-struts that hold a biplane\'s two wings apart, out along the span.' },
+  bsCabane: { family: 'Barnstormer', cat: 'air', name: 'Barnstormer Cabane Struts', w: 0.3, h: 1.1, depth: 0.1, mass: 0.01, twinZ: 0.42, shape: 'girder', body3d: 'plStrut', fill: 0.1, aero: true, tier: 1, cost: 200,
+    desc: 'The short struts that carry a biplane\'s top wing over the fuselage.' },
+  bsTail: { family: 'Barnstormer', cat: 'wings', name: 'Barnstormer Tailplane', w: 0.1, h: 1.2, mass: 0.12, shape: 'elevator',
+    wing: { area: 5, span: 3.4, control: 0.35, plan: [[0, 0.6, -0.6], [0.75, 0.52, -0.6], [0.95, 0.32, -0.52], [1, 0.1, -0.36]] }, plainTip: true, breakSpeed: 14, tier: 1, cost: 900,
+    desc: 'A rounded tailplane with big elevators, braced to the fin.' },
+  bsFin: { family: 'Barnstormer', cat: 'wings', name: 'Barnstormer Fin', w: 1.4, h: 1.5, depth: 0.08, mass: 0.1, shape: 'vtail', body3d: 'ruFin', ru: 'fin',
+    ruFin: { rte: 0, tle: 0.42, tte: 0, cant: 0 }, tier: 1, cost: 400, desc: 'A rounded fin and a big balanced rudder (Q/E).' },
+  bsGear: Object.assign({}, PARTS.gearS, { family: 'Barnstormer', name: 'Barnstormer Gear', w: 1.4, wheel: Object.assign({}, PARTS.gearS.wheel, { r: 0.34, track: 2.0 }),
+    desc: 'Tall sprung legs 2 m apart: a steady stance for a nose-high taildragger.' }),
+  alAft: plBody(0, 4.6, [{ s: ruCut(AL_BODY, 0, 4.6) }], null,
+    { family: 'Albatross', cat: 'air', name: 'Albatross Tail Boom', mass: 0.1, fuel: 0.68, fill: 2.2, aero: true, ru: 'alAft', tier: 0, cost: 300,
+      desc: 'A sailplane\'s thin composite tail boom, with a ballast tank to trim her.' }),
+  alPod: plBody(4.6, 8.6, [{ s: ruCut(AL_BODY, 4.6, 8.6) }], [{ s: AL_GLASS, n: 2, nb: 6, frames: [0.25] }],
+    { family: 'Albatross', cat: 'cabins', name: 'Albatross Cockpit Pod', mass: 0.67, fuel: 0.52, fill: 2.45, control: 3, torque: 1500, crew: 1, aero: true, breakSpeed: 11, ru: 'alPod', tier: 0, cost: 2800,
+      desc: 'A sailplane\'s slender pod: the pilot lies back under one long canopy, a ballast tank behind the seat. The wing goes on its shoulders.' }),
+  alWing: Object.assign({}, PARTS.wingGlider, { family: 'Albatross', name: 'Albatross Wing', plainTip: true,
+    wing: Object.assign({}, PARTS.wingGlider.wing, { plan: [[0, 0.7, -0.7], [0.5, 0.62, -0.62], [0.86, 0.47, -0.45], [1, 0.3, -0.24]] }),
+    desc: 'A very long, thin wing 19 m across in three tapering panels: hardly any drag, so it glides for miles. Fragile at high speed.' }),
+  alTail: { family: 'Albatross', cat: 'wings', name: 'Albatross Tailplane', w: 0.08, h: 0.9, mass: 0.12, shape: 'elevator',
+    wing: { area: 5, span: 3.0, control: 0.35, plan: [[0, 0.45, -0.45], [0.9, 0.32, -0.42], [1, 0.22, -0.36]] }, plainTip: true, breakSpeed: 14, tier: 0, cost: 900,
+    desc: 'A slim tailplane for the top of a T-tail, with an elevator.' },
+  alFin: { family: 'Albatross', cat: 'wings', name: 'Albatross Fin', w: 1.35, h: 1.35, depth: 0.1, mass: 0.1, shape: 'vtail', body3d: 'ruFin', ru: 'fin',
+    ruFin: { rte: 0, tle: 0.75, tte: 0.4, cant: 0 }, tier: 0, cost: 400, desc: 'A tall swept fin with a rudder (Q/E): the tailplane goes on top of it.' },
+  alGear: Object.assign({}, PARTS.gearS, { family: 'Albatross', name: 'Albatross Gear', w: 0.55, wheel: Object.assign({}, PARTS.gearS.wheel, { r: 0.24, track: 0.6 }),
+    desc: 'Two small wheels side by side under the pod, half sunk into it.' }),
+  // ---- the Hornet and the Striker
+  hnAft: plBody(3.0, 7.4, [{ s: ruCut(HN_BODY, 3.0, 7.4) }, { s: ruCut(HN_SPINE, 3.0, 7.4) }], null,
+    plFrom('fuselage', { family: 'Hornet', name: 'Hornet Fuselage', mass: 0.53, aero: true, ru: 'hnAft', tier: 2, desc: 'A swept-wing fighter\'s round middle, its fuel tanks round the jet pipe and a spine behind the canopy. Fly it with a turbojet on its tail.' })),
+  hnNose: plBody(7.4, 11.2, [{ s: ruCut(HN_BODY, 7.4, 11.2), open: true }, { s: ruCut(HN_SPINE, 7.4, 11.2) }], [{ s: HN_GLASS, n: 2, nb: 6, frames: [0.3] }],
+    plFrom('cockpitJet', { family: 'Hornet', name: 'Hornet Nose', mass: 0.62, ru: 'hnNose', desc: 'An early jet fighter\'s nose: the engine\'s intake in its mouth, a bubble canopy, room for a small radar set.' })),
+  hnWing: plWingOf('wingSwept', { family: 'Hornet', name: 'Hornet Wing', desc: 'A thin wing swept at 35°, with slats on its leading edge. Fast and steady, but not for slow flying.' },
+    [[0, 2.0, -1.6], [0.16, 1.9, -1.6], [1, -1.3, -2.45]]),
+  hnTail: plWingOf('elevator', { family: 'Hornet', name: 'Hornet Tailplane', desc: 'A swept all-moving tailplane: it keeps its bite near the speed of sound.' },
+    [[0, 0.75, -0.75], [0.16, 0.7, -0.75], [1, -0.45, -1.1]]),
+  hnFin: Object.assign({}, PARTS.vtail, { family: 'Hornet', name: 'Hornet Fin', body3d: 'ruFin', ru: 'fin', ruFin: { rte: 0, tle: 0.62, tte: 0.2, cant: 0 }, desc: 'A tall fin swept back at 35°, with a rudder.' }),
+  // ---- the Viper and the Falcon
+  vpAft: plBody(4.0, 8.0, [{ s: ruCut(VP_BODY, 4.0, 8.0) }, { s: ruCut(VP_INTAKE, 4.0, 8.0) }], null,
+    plFrom('fuselage', { family: 'Viper', name: 'Viper Fuselage', aero: true, ru: 'vpAft', tier: 3, desc: 'A delta fighter\'s flat, blended middle over the intake duct. Its engine goes on its tail.' })),
+  vpMid: plBody(8.0, 10.0, [{ s: ruCut(VP_BODY, 8.0, 10.0) }, { s: ruCut(VP_INTAKE, 8.0, 10.0), open: true }], null,
+    plFrom('fuselageS', { family: 'Viper', name: 'Viper Intake', aero: true, ru: 'vpMid', tier: 3, desc: 'The chin intake under a delta fighter\'s cockpit, with its splitter plate.' })),
+  vpNose: plBody(10.0, 14.2, [{ s: ruCut(VP_BODY, 10.0, 14.2) }], [{ s: VP_GLASS, n: 2, nb: 6, frames: [0.22] }],
+    plFrom('cockpitJet', { family: 'Viper', name: 'Viper Nose', ru: 'vpNose', desc: 'A modern fighter\'s nose: the cockpit high under a one-piece canopy, the radome in front. A radar set fits inside.' })),
+  vpWing: plWingOf('wingDelta', { family: 'Viper', name: 'Viper Delta Wing', desc: 'A big cropped delta: lots of lift and fuel, and gentle at high angles of attack. Fly it with canards.' },
+    [[0, 3.5, -3.5], [0.18, 3.3, -3.5], [0.92, -2.2, -3.45], [1, -2.6, -3.3]]),
+  vpCanard: plWingOf('canard', { family: 'Viper', name: 'Viper Canards', desc: 'Small swept foreplanes beside the cockpit, moved by the stick.' },
+    [[0, 0.6, -0.6], [0.2, 0.55, -0.6], [1, -0.4, -0.65]]),
+  vpFin: Object.assign({}, PARTS.vtailTwin, { family: 'Viper', name: 'Viper Fins', body3d: 'ruFin', ru: 'fin', ruFin: { rte: 0.05, tle: 0.55, tte: 0.15, cant: 0.26 }, desc: 'Two swept fins leaning outwards, with rudders.' }),
+  // ---- the Kestrel
+  ksAft: plBody(4.0, 7.5, [{ s: ruCut(KS_BODY, 4.0, 7.5) }], null,
+    plFrom('fuselageIntake', { family: 'Kestrel', name: 'Kestrel Engine Bay', aero: true, ru: 'ksAft', tier: 3, desc: 'The wide, flat back of a swing-wing interceptor between its two engine ducts.' })),
+  ksMid: plBody(7.5, 11.5, [{ s: ruCut(KS_BODY, 7.5, 11.5) }], null,
+    plFrom('fuselage', { family: 'Kestrel', name: 'Kestrel Wing Glove', aero: true, ru: 'ksMid', tier: 3, desc: 'The fixed glove the swing wings pivot in, and the box intakes either side of it.' })),
+  ksNose: plBody(11.5, 16.7, [{ s: ruCut(KS_BODY, 11.5, 16.7) }], [{ s: KS_GLASS, n: 2, nb: 6, frames: [0.36, 0.62] }],
+    plFrom('cockpitTandem', { family: 'Kestrel', name: 'Kestrel Nose', ru: 'ksNose', desc: 'A long nose with the pilot and the radar operator under one canopy, a big radar set in front.' })),
+  ksFin: Object.assign({}, PARTS.vtailTwin, { family: 'Kestrel', name: 'Kestrel Fins', body3d: 'ruFin', ru: 'fin', ruFin: { rte: 0.02, tle: 0.6, tte: 0.22, cant: 0.08 }, desc: 'Two swept fins standing on the engine bay, with rudders.' }),
+  ksTail: plWingOf('elevator', { family: 'Kestrel', name: 'Kestrel Tailplane', desc: 'Wide all-moving tailplanes that also roll the plane when the wings are back.' },
+    [[0, 0.75, -0.75], [0.3, 0.7, -0.8], [1, -0.55, -1.05]]),
+  // ---- the Jumbo and the Stratobomber
+  jbAft: plBody(0, 4.5, [{ s: ruCut(JB_BODY, 0, 4.5) }], null,
+    plFrom('tailconeW', { family: 'Jumbo', name: 'Jumbo Tail Cone', aero: true, ru: 'jbAft', desc: 'An airliner\'s tail, swept up to the fin, the auxiliary power unit\'s exhaust in its tip.' })),
+  jbBody: plBody(4.5, 10.5, [{ s: ruCut(JB_BODY, 4.5, 10.5) }], null,
+    plFrom('fuselageW', { family: 'Jumbo', name: 'Jumbo Cabin', ru: 'jbBody', win: true, desc: 'Six metres of a wide-body airliner\'s cabin: two aisles, a row of windows, the doors and the fuel in the wing box below.' })),
+  jbFwd: plBody(10.5, 16.5, [{ s: ruCut(JB_BODY, 10.5, 16.5) }], null,
+    plFrom('fuselageW', { family: 'Jumbo', name: 'Jumbo Forward Cabin', ru: 'jbBody', win: true, desc: 'The front six metres of a wide-body airliner\'s cabin, with the boarding doors.' })),
+  jbNose: plBody(16.5, 19.9, [{ s: ruCut(JB_BODY, 16.5, 19.9) }], [{ s: JB_SCREEN, n: 2.4, nb: 6, frames: [0.28, 0.6] }],
+    plFrom('cockpitAir', { family: 'Jumbo', name: 'Jumbo Flight Deck', ru: 'jbNose', desc: 'A wide-body\'s rounded nose, its flight deck behind six windscreen panes.' })),
+  jbWing: plWingOf('wingL', { family: 'Jumbo', name: 'Jumbo Wing', desc: 'A long wing swept at 30° with raked tips, flaps along its trailing edge and its fuel inside. Hang the engines under it.' },
+    [[0, 2.5, -2.5], [0.11, 2.5, -2.5], [0.36, 1.1, -2.3], [1, -2.6, -3.3]]),
+  jbTail: plWingOf('elevatorL', { family: 'Jumbo', name: 'Jumbo Tailplane', desc: 'An airliner\'s swept tailplane with elevators.' },
+    [[0, 1.1, -1.1], [0.2, 1.0, -1.1], [1, -0.8, -1.5]]),
+  jbFin: Object.assign({}, PARTS.vtailL, { family: 'Jumbo', name: 'Jumbo Fin', body3d: 'ruFin', ru: 'fin', ruFin: { rte: 0, tle: 0.58, tte: 0.26, cant: 0 }, desc: 'A tall swept fin with a rudder.' }),
+  bmAft: plBody(0, 4.5, [{ s: ruCut(BM_BODY, 0, 4.5) }], null,
+    plFrom('tailconeW', { family: 'Stratobomber', name: 'Stratobomber Tail', aero: true, ru: 'bmAft', tier: 2, desc: 'A jet bomber\'s slim tail, swept up to the fin.' })),
+  bmBody: plBody(4.5, 10.5, [{ s: ruCut(BM_BODY, 4.5, 10.5) }], null,
+    plFrom('fuselageW', { family: 'Stratobomber', name: 'Stratobomber Fuselage', ru: 'bmBody', tier: 2, desc: 'Six metres of a jet bomber\'s fuselage: fuel tanks and the bomb bay.' })),
+  bmFwd: plBody(10.5, 16.5, [{ s: ruCut(BM_BODY, 10.5, 16.5) }], null,
+    plFrom('fuselageW', { family: 'Stratobomber', name: 'Stratobomber Forward Fuselage', ru: 'bmBody', tier: 2, desc: 'The front of a jet bomber\'s fuselage, under the turret: fuel and the crew\'s gear.' })),
+  bmNose: plBody(16.5, 19.9, [{ s: ruCut(BM_BODY, 15.5, 19.9) }], [{ s: BM_GLASS, n: 2, nb: 6, frames: [0.3, 0.62] }, { s: BM_NOSE, n: 2, nb: 2, frames: [0.5] }],
+    plFrom('cockpitAir', { family: 'Stratobomber', name: 'Stratobomber Nose', ru: 'bmNose', tier: 2, desc: 'A jet bomber\'s nose: the crew under a fighter-like bubble canopy, the bomb aimer in the glazed tip.' })),
+  bmWing: plWingOf('wingL', { family: 'Stratobomber', name: 'Stratobomber Wing', desc: 'A long, thin wing swept at 35°, flexing in turbulence. Hang the engines under it.' },
+    [[0, 2.5, -2.5], [0.09, 2.5, -2.5], [1, -2.9, -3.8]]),
+  // ---- the Spectre
+  spBay: plBody(4.0, 8.0, [{ s: ruCut(SP_BODY, 4.0, 8.0) }], null,
+    plFrom('bombBay', { family: 'Spectre', name: 'Spectre Bomb Bay', ru: 'spBay', desc: 'A stealth striker\'s faceted belly with four bombs inside, behind doors that open only to drop them.' })),
+  spBody: plBody(8.0, 13.0, [{ s: ruCut(SP_BODY, 8.0, 13.0) }], null,
+    plFrom('fuselageStealth', { family: 'Spectre', name: 'Spectre Fuselage', aero: true, ru: 'spBody', desc: 'A stealth striker\'s faceted middle: every face tilted to throw radar away, the fuel inside.' })),
+  spNose: plBody(13.0, 17.6, [{ s: ruCut(SP_BODY, 13.0, 17.6) }], [{ s: SP_GLASS, n: 1, nb: 6, frames: [0.3] }],
+    plFrom('cockpitStealth', { family: 'Spectre', name: 'Spectre Nose', ru: 'spNose', desc: 'A faceted pyramid of a nose with a faceted, gold-tinted canopy. Radar barely sees it.' })),
+  spWing: plWingOf('wingDelta', { family: 'Spectre', name: 'Spectre Wing', desc: 'A wing swept back at 67°, faceted like the body: lifts well enough, hides better.' },
+    [[0, 3.5, -3.5], [0.3, 2.6, -3.5], [1, -3.3, -3.5]]),
+  ksWing: Object.assign({}, PARTS.wingSwing, { family: 'Kestrel', name: 'Kestrel Swing Wings', plainTip: true }),
+};
+for (const k in PLANE_PARTS) {
+  const d = PLANE_PARTS[k]; for (const f in d) if (d[f] === undefined) delete d[f];
+  if (d.areaOf) { d.fill = +(d.areaOf / (d.w * d.depth)).toFixed(3); delete d.areaOf; } d.type = k; d.maxTemp = d.maxTemp || 2000; PARTS[k] = d; }
 function armourMassT(def, mm) { const a = def.armour; return a && Number.isFinite(mm) ? def.mass + massPerMm(def) * (mm - a.mm) : def.mass; }
 function armourCostDelta(def, mm) {
   const m = cleanMm(mm, def);

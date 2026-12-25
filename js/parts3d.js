@@ -364,7 +364,7 @@ const Parts3D = (() => {
   function wingGeo(d, o = {}) {
     // (camouflage: the colours stay white, a darker leading edge, and the pattern comes from the material's texture, vcCamo)
     const S = o.skin ? SKINS[o.skin] : (d.look && SKINS[d.look]) || null, camo = !!(S && S.camo);
-    const white = camo ? [1, 1, 1] : lin(S ? S.base : '#eef1f4'), lead = camo ? [0.62, 0.62, 0.62] : lin(S ? shade(S.base, -0.25) : '#9aa3ad'), tip = camo ? white : lin(S ? skinTip(S) : PAL.orange);
+    const white = camo ? [1, 1, 1] : lin(S ? S.base : '#eef1f4'), lead = camo ? [0.62, 0.62, 0.62] : lin(S ? shade(S.base, -0.25) : '#9aa3ad'), tip = camo || d.plainTip ? white : lin(S ? skinTip(S) : PAL.orange); // (plainTip: the real planes' wings, no coloured tips)
     const w = d.w, h = d.h, wd = d.wing || {}, half = (wd.span || 5) / 2;
     const sw = o.sweep != null ? o.sweep : wd.sweep, th = o.thick || w;
     const taper = wd.taper != null ? wd.taper : 0.45, back = sw ? Math.tan(sw) * half : 0.08 * half;
@@ -500,6 +500,40 @@ const Parts3D = (() => {
         [rod([r.top + 0.12, lip - 0.3, 0], [r.top + 0.12, d.h / 2 + 1.1, 0], 0.025, 8), 'steelDark']);
     },
     irst(d, flip, list) { const B = d.ruBall; list.push([new THREE.SphereGeometry(B[2], 24, 16).translate(B[0], B[1] - d.h / 2, 0), 'goldglass']); },
+    // the real planes (the planes update): their fittings, at stations given from the tail's end (plY) and the thrust line (plX)
+    mstCowl(d, flip, list) { // six exhaust stubs a side along the cowling, the carburettor's intake under the chin
+      const X = (x) => x - d.plX, Y = (y) => y - d.plY, st = [];
+      for (let i = 0; i < 6; i++) {
+        const y = 7.35 + i * 0.22, s = ruAt(d, y - (d.plY - d.h / 2)), x = s.mid - (s.mid - s.top) * 0.45;
+        for (const z of [-1, 1]) st.push(box(0.09, 0.13, 0.16, x, Y(y), z * s.hw * 0.93).rotateZ(0));
+      }
+      list.push([merge(st), 'nozzle'], [new THREE.CylinderGeometry(0.1, 0.13, 0.9, 16).rotateZ(0).translate(X(0.47), Y(8.55), 0), 'hull'],
+        [new THREE.CircleGeometry(0.09, 16).rotateX(-Math.PI / 2).translate(X(0.47), Y(9.0), 0), 'intake']);
+    },
+    mstPit(d, flip, list) { // the mouth of the radiator scoop, dark inside
+      const s = ruAt(d, 5.28 - (d.plY - d.h / 2), 1);
+      list.push([new THREE.CircleGeometry(1, 24).scale(1, 1, 1).rotateX(-Math.PI / 2).scale((s.bot - s.top) / 2 * 0.86, 1, s.hw * 0.86).translate((s.top + s.bot) / 2, 5.27 - d.plY, 0), 'intake']);
+    },
+    jbBody(d, flip, list) { // an airliner cabin's windows, a row each side (a gap where a door is)
+      const x0 = -d.plX - 0.5, R = d.depth / 2, z = Math.sqrt(Math.max(0, R * R - 0.25)) + 0.005, w = [], door = d.type === 'jbFwd' ? 1.2 : -2.1;
+      for (let y = -d.h / 2 + 0.4; y < d.h / 2 - 0.25; y += 0.52) if (Math.abs(y - door) > 0.6) for (const s of [-1, 1]) w.push(box(0.26, 0.19, 0.02, x0, y, s * z));
+      list.push([merge(w), 'ink']);
+    },
+    bsPit(d, flip, list) { // a bare radial on the nose: its crankcase and a ring of finned cylinders
+      const [ya, R, n] = d.radial, y = ya - d.plY, x0 = -d.plX, cyl = [], fin = [];
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * TAU + Math.PI / 2, c = Math.cos(a), s = Math.sin(a);
+        cyl.push(rod([x0 - 0.18 * s, y, 0.18 * c], [x0 - R * s, y, R * c], 0.085, 10));
+        fin.push(rod([x0 - (R - 0.08) * s, y, (R - 0.08) * c], [x0 - (R + 0.02) * s, y, (R + 0.02) * c], 0.11, 10)); // (the head)
+      }
+      list.push([merge(cyl), 'steelDark'], [merge(fin), 'steel'], [new THREE.CylinderGeometry(0.26, 0.3, 0.42, 20).translate(x0, y, 0), 'steelDark']);
+    },
+    camCowl(d, flip, list) { // the rotary engine inside: its crankcase and nine cylinders, behind the cowling's open face
+      const y = 6.4 - d.plY, cyl = [];
+      for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU; cyl.push(rod([0.16 * Math.cos(a), y, 0.16 * Math.sin(a)], [0.42 * Math.cos(a), y, 0.42 * Math.sin(a)], 0.07, 8)); }
+      list.push([new THREE.CircleGeometry(0.5, 32).rotateX(-Math.PI / 2).translate(0, y - 0.12, 0), 'intake'], [merge(cyl), 'steelDark'],
+        [new THREE.CylinderGeometry(0.17, 0.17, 0.2, 18).translate(0, y, 0), 'steel']);
+    },
   };
   // A wing's section za out along the span, as wingGeo builds it, in the wing's unturned frame: leading and
   // trailing edge (y), the chord line's height (x: a dihedral lifts it towards -x), half thickness, and
@@ -4382,20 +4416,30 @@ const Parts3D = (() => {
     },
 
     biplane(d, flip, skin) { // two wings, interplane struts out on the span, cabane struts by the fuselage and bracing wires
-      const wd = d.wing, g = wd.gap / 2, half = wd.span / 2, sd = Math.sin(wd.dihedral || 0), list = [];
-      list.push([merge([wingGeo(d, { thick: wd.thick, skin }).translate(-g, 0, 0), wingGeo(d, { thick: wd.thick, skin }).translate(g, 0, 0)]), skin && SKINS[skin] && SKINS[skin].camo ? 'vcCamo' : 'vc']);
+      const wd = d.wing, g = wd.gap / 2, half = wd.span / 2, sd = Math.sin(wd.dihedral || 0), list = [], sg = (wd.stagger || 0) / 2; // (stagger: the top wing ahead, the Camel's)
+      list.push([merge([wingGeo(d, { thick: wd.thick, skin }).translate(-g, sg, 0), wingGeo(d, { thick: wd.thick, skin }).translate(g, -sg, 0)]), skin && SKINS[skin] && SKINS[skin].camo ? 'vcCamo' : 'vc']);
       const st = [];
       for (const z of [-0.62 * half, 0.62 * half, -0.5, 0.5]) {
         const lift = -Math.abs(z) * sd;
-        for (const yy of [d.h * 0.12, -d.h * 0.22]) st.push(beam([-g + lift, yy, z], [g + lift, yy, z], 0.06));
+        for (const yy of [d.h * 0.12, -d.h * 0.22]) st.push(beam([-g + lift, yy + sg, z], [g + lift, yy - sg, z], 0.06));
       }
       const wires = [];
       for (const z of [-0.62 * half, 0.62 * half]) {
         const lift = -Math.abs(z) * sd;
-        wires.push(rod([-g + lift, d.h * 0.12, z], [g, d.h * 0.12, Math.sign(z) * 0.6], 0.012, 4), rod([g + lift, d.h * 0.12, z], [-g, d.h * 0.12, Math.sign(z) * 0.6], 0.012, 4));
+        wires.push(rod([-g + lift, d.h * 0.12 + sg, z], [g, d.h * 0.12 - sg, Math.sign(z) * 0.6], 0.012, 4), rod([g + lift, d.h * 0.12 - sg, z], [-g, d.h * 0.12 + sg, Math.sign(z) * 0.6], 0.012, 4));
       }
       list.push([merge(st), 'steelDark'], [merge(wires), 'steel']);
       return node(list);
+    },
+
+    plBrace(d) { // (the real planes) a strut each side from the wing above (-x, out at brace[0]) to the body below (+x, at brace[1])
+      const w = d.w, [zo, zi] = d.brace, l = [];
+      for (const s of [-1, 1]) l.push(beam([-w / 2, 0, s * zo], [w / 2, 0, s * zi], 0.06));
+      return node([[merge(l), 'steelLight']]);
+    },
+    plStrut(d) { // (the real planes) a frame of two streamlined struts and a brace, from the wing above (-x) to a float below (+x)
+      const w = d.w, h = d.h, t = -w / 2, b = w / 2, ys = [h * 0.38, -h * 0.38];
+      return node([[merge([beam([t, ys[0], 0], [b, ys[0] * 0.6, 0], 0.07), beam([t, ys[1], 0], [b, ys[1] * 0.6, 0], 0.07), beam([t + w * 0.15, ys[1], 0], [b - w * 0.2, ys[0] * 0.6, 0], 0.045)]), 'hull']]);
     },
 
     rotodome(d) { // pylon from the mounting (+x) edge, and the disc spinning about the plane's vertical
@@ -4489,7 +4533,8 @@ const Parts3D = (() => {
 
     prop(d) { // contra: a second row of blades ahead, turning the other way; duct: a ring round the fan
       const w = d.w, h = d.h, b = -h / 2, t = h / 2, R = propRadius(d), y = b + h * (d.contra ? 0.38 : 0.42), y2 = b + h * 0.56, nose = [], nb = d.blades || 3, ch = R > 1.5 ? 0.34 : 0.26;
-      for (let i = 0; i <= 10; i++) { const k = i / 10; nose.push(v2(0.3 * Math.pow(1 - k ** 1.7, 0.6), lerp(b + h * 0.3, t, k))); }
+      const sk = d.spinR ? d.spinR / 0.36 : 1; // (spinR: a real plane's spinner, as wide as its cowling's front)
+      for (let i = 0; i <= 10; i++) { const k = i / 10; nose.push(v2(0.3 * sk * Math.pow(1 - k ** 1.7, 0.6), lerp(b + h * 0.3, t, k))); }
       const row = (mirror) => {
         const bl = [];
         for (let i = 0; i < nb; i++) bl.push(bladeGeo(0.22, R, ch, ch * 0.5, 0.03, mirror ? -0.8 : 0.8, mirror ? -0.22 : 0.22, 'xz', lin('#2b3036'), lin(PAL.hazard), 0.14).rotateY((i * TAU) / nb));
@@ -4497,13 +4542,18 @@ const Parts3D = (() => {
       };
       const extra = [], subs = [{ role: 'spin', axis: 'y', pos: [0, y, 0], pieces: [[row(false), 'vc']], subs: [] }];
       if (d.twinZ) extra.push([new THREE.LatheGeometry([v2(0.12, b - 2.4), v2(0.38, b - 1.6), v2(0.46, b - 0.6), v2(0.4, b)], 24), 'white']); // nacelle back over the wing
+      if (d.nacelle) { // (the real planes: a radial's round cowling, its dark face round the hub, and the nacelle back over the wing)
+        const [L, Rc] = d.nacelle;
+        extra.push([projUV(new THREE.LatheGeometry([v2(0.05, b - L), v2(Rc * 0.45, b - L * 0.82), v2(Rc * 0.82, b - L * 0.5), v2(Rc * 0.98, b - 0.9), v2(Rc, b - 0.3), v2(Rc * 0.93, b + 0.02), v2(Rc * 0.86, b - 0.02)], 28), d), 'hull'],
+          [new THREE.CircleGeometry(Rc * 0.87, 28).rotateX(-Math.PI / 2).translate(0, b - 0.1, 0), 'intake']);
+      }
       if (d.contra) { subs.push({ role: 'spinRev', pos: [0, y2, 0], pieces: [[row(true), 'vc']], subs: [] }); extra.push([new THREE.CircleGeometry(R, 48).rotateX(-Math.PI / 2).translate(0, y2, 0), 'disc']); }
       if (d.duct) {
         const ring = [[R + 0.04, y - 0.4], [R + 0.16, y - 0.3], [R + 0.2, y + 0.05], [R + 0.13, y + 0.38], [R + 0.03, y + 0.42], [R + 0.02, y]];
         extra.push([new THREE.LatheGeometry([...ring, ring[0]].map(([r, yy]) => v2(r, yy)), 48), 'white']);
         for (let i = 0; i < 4; i++) extra.push([box(R + 0.05, 0.06, 0.05, (R + 0.05) / 2, y - 0.3, 0).rotateY((i * Math.PI) / 2 + Math.PI / 4), 'steelDark']);
       }
-      return node([[projUV(new THREE.LatheGeometry([v2(0, b), v2(0.33, b), v2(0.36, b + 0.04), v2(0.36, b + h * 0.26), v2(0.3, b + h * 0.3)], 28), d), 'hull'],
+      return node([[projUV(new THREE.LatheGeometry([v2(0, b), v2(0.33 * sk, b), v2(0.36 * sk, b + 0.04), v2(0.36 * sk, b + h * 0.26), v2(0.3 * sk, b + h * 0.3)], 28), d), 'hull'],
         [projUV(new THREE.LatheGeometry(nose, 28), d), d.style === 'electric' ? 'electric' : 'hull'], [new THREE.CircleGeometry(R, 48).rotateX(-Math.PI / 2).translate(0, y, 0), 'disc'], ...extra],
       subs, { anim: { rate: 45, disc: [12, 35, 0.22] } });
     },
@@ -4548,11 +4598,12 @@ const Parts3D = (() => {
         return node(list, [...wheelPair(g.x, g.y - by, tr, r, W), ...wheelPair(g.x, g.y + by, tr, r, W)]);
       }
       const i = -s * d.w / 2, knee = [lerp(i, g.x, 0.5), g.y, 0], hz = Math.max(0, tr - W * 0.5 - 0.05);
+      const pants = d.pant ? [[merge((tr > 0 ? [tr, -tr] : [0]).map((z) => new THREE.SphereGeometry(1, 20, 12).scale(r * 0.92, r * 2.1, W * 0.95).translate(g.x - r * 0.1, g.y - r * 0.15, z))), 'hull']] : []; // (the real planes' wheel fairings)
       const list = [[box(0.1, 0.42, 0.42, i + s * 0.05, g.y, 0), 'steelDark'], [rod([i + s * 0.1, g.y, 0], knee, 0.075, 12), 'steel'],
         [new THREE.SphereGeometry(0.09, 12, 8).translate(knee[0], knee[1], 0), 'steelDark']];
       if (tr > 0) for (const z of [hz, -hz]) list.push([rod(knee, [g.x, g.y, z], 0.045, 10), 'steelLight'], [rod([g.x, g.y, z], [g.x, g.y, Math.sign(z) * tr], 0.035, 8), 'steel']);
       else list.push([rod(knee, [g.x, g.y, 0], 0.05, 10), 'steelLight']);
-      return node(list, wheelPair(g.x, g.y, tr, r, W));
+      return node([...list, ...pants], wheelPair(g.x, g.y, tr, r, W));
     },
 
     // the 5th-generation look-alikes (FS-22, FS-35): bodies lofted from parts.js's us5Lofts, and their fittings
@@ -5649,7 +5700,8 @@ void main() {
     // floats and skids carry their own struts (armour sits on what it is joined to); [ships] a hull hung under a wing (a
     // flying boat's wingtip float) is strutted to it as a pod is: it floats clear of the wing
     const onWing = d.shull && p.att != null && parts.some((q) => q.id === p.att && q.def.wing);
-    if (d.float || d.shape === 'skid' || (d.gv && !onWing) || !(d.twinZ || d.pod || recipe(d) === 'ecm' || p.att != null)) return;
+    if (d.float || d.ownStruts || d.shape === 'skid' || (d.gv && !onWing) || // (ownStruts: the Catalyna's floats, on her strut frames)
+        !(d.twinZ || d.pod || recipe(d) === 'ecm' || p.att != null)) return;
     // (an old pair moved in or out along a wing it is mounted on in the side view hangs on that wing)
     const old = d.twinZ && p.att == null, area = (q) => { const A = partRect(p), B = partRect(q); return spanOverlap(A.l, A.r, B.l, B.r) * spanOverlap(A.b, A.t, B.b, B.t); };
     const wing = old && Math.abs(partZ(p) - d.twinZ) > 5e-4 && parts.filter((q) => q.def.wing && !q.def.twinZ && partsMounted2D(p, q)).sort((a, b) => area(b) - area(a))[0];

@@ -43,7 +43,7 @@ Ship.seed(4242); Armour.seed(77); Ship.setSea('calm');`);
   t('the hull loft (parts3d shipHullGeo) is built from shullTris, the triangles shells meet', /function shipHullGeo\(d, S\) \{[\s\S]{0,900}shullTris\(d\)/.test(src));
   const o = R(`(() => {
     let s = 99; const rnd = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; };
-    const out = { hulls: 0, rays: 0, hit: 0, bad: 0, miss: 0, worst: 0, codes: {}, closed: true };
+    const out = { hulls: 0, rays: 0, hit: 0, bad: 0, miss: 0, worst: 0, codes: {}, closed: true }, seq = _partSeq; // (the part ids put back after: later sections' dice hang on them, not on how many hulls the catalogue has)
     for (const k in PARTS) { const d = PARTS[k]; if (!d.shull) continue;
       out.hulls++;
       const p = makePart(k, 0, 0), T = shullTris(d), H = { n: v3(), n1: v3() }, dep = partDepth(p);
@@ -70,9 +70,9 @@ Ship.seed(4242); Armour.seed(77); Ship.setSea('calm');`);
         const e = Math.abs(H.t0 - bt) * Math.hypot(dx, dy, dz); out.worst = Math.max(out.worst, e); if (e > 0.02) out.bad++;
       }
     }
-    return out; })()`);
+    _partSeq = seq; return out; })()`);
   t(`hullRay meets all ${o.hulls} hulls where their own triangles are (${o.hit} of ${o.rays} seeded rays hit: entry within 2 cm of a brute-force test, ${o.worst.toFixed(4)} m at worst, no ray missed); every face coded deck, side, bottom or open`,
-    o.hulls === 19 && o.bad === 0 && o.miss === 0 && o.hit > 2500 && o.closed && o.codes[-6] && o.codes[-7] && o.codes[-8] && o.codes[-9], o);
+    o.hulls === 21 && o.bad === 0 && o.miss === 0 && o.hit > 2500 && o.closed && o.codes[-6] && o.codes[-7] && o.codes[-8] && o.codes[-9], o);
 }
 // 2. Face codes and plates: a level shot at a destroyer midsection's side meets a side (−7), dropped on it the deck
 // (−6), from under it the bottom (−8), along it into its joint end the open end (−9); the deck's plate 10 mm, the side
@@ -362,7 +362,7 @@ Ship.seed(4242); Armour.seed(77); Ship.setSea('calm');`);
     o.x = v.x - to.x / d * 22; o.y = v.y - to.y / d * 22; o.z = v.z - to.z / d * 22; o.vx = to.x / d * 7.7; o.vy = to.y / d * 7.7; o.vz = to.z / d * 7.7; o.sh.tel = 4; tick(F, 6); F.vessels = F.vessels.filter((q) => q !== o); };
   var bridgeT = (v) => { const b = v.parts.find((p) => p.def.control && p.def.mods), d = partDims(b); return { x: b.x + (rnd() - 0.5) * d.w * 0.8, y: b.y + (rnd() - 0.5) * d.h * 0.8, z: partZ(b) }; };
   var nearOff = (v) => Math.max(...v.sh.hulls.map((p) => shullSec(p.def.shull.st, 0)[3])) + 5;
-  var trial = (key, fire, max, every) => { Armour.seed(77); Ship.seed(77); Combat.S.shots.length = 0; // ([WP9] each row seeded on its own: its number no longer hangs on what the sections before it drew, the warships armed)
+  var trial = (key, fire, max, every) => { Armour.seed(77); Ship.seed(77); _partSeq = 100000; Combat.S.shots.length = 0; // (the part ids fixed too: the dice hang on them, not on what was built before) // ([WP9] each row seeded on its own: its number no longer hangs on what the sections before it drew, the warships armed)
     const v = ship(key, { e: -3000, z: 0, yaw: Math.PI }), F = fsim(v); F.active = me; F.vessels = [v]; tick(F, 2); let n, done = null;
     for (n = 1; n <= max && !done; n++) { fire(v, F); tick(F, every); if (v.fate || v.sunk != null) done = n; } return { n: done, fate: v.fate || '' }; };`);
   const rows = [

@@ -451,7 +451,7 @@ class Vessel {
   // wings carry their own drag. A round part fills 0.785 of its box seen head-on; def.fill says how much
   // of it a shaped body fills (the lofted look-alikes work it out from their sections).
   computeAreas() {
-    const D = this.parts.filter((p) => !p.def.wing && !p.def.wheel && !innerRadar(p.def)) // (a radar set sits inside a nose: no area of its own)
+    const D = this.parts.filter((p) => !p.def.wing && !p.def.wheel && !innerRadar(p.def) && !p.def.inHull) // (a radar set sits inside a nose, the Catalyna's upper hull over her hull's box: no area of their own)
       .map((p) => ({ p, d: partDims(p), dep: p.def.wheel ? 0.25 : partDepth(p), round: ROUND3D.has(p.def.shape) }));
     let ax = 0, ay = 0, az = 0;
     for (const s of D) {
