@@ -5,7 +5,7 @@
 const G = require('./lib/game.js'), { check } = require('./lib/baseline.js');
 const ctx = G.load({ earth: false, props: true }); // (the Runway's props built: nothing changes)
 const r = (v) => (Number.isFinite(v) ? +(+v).toPrecision(7) : v);
-const designs = Object.entries(ctx.TEMPLATES).map(([k, t]) => [k, t.kind || 'rocket', t.parts]);
+const designs = [...Object.entries(ctx.TEMPLATES), ...G.rebuilt(ctx)].map(([k, t]) => [k, t.kind || 'rocket', t.parts]); // (the stock planes' old rows under their names, PR #62's rebuilt ones as name@62)
 designs.push(['RAIDER', 'plane', ctx.RAIDER]);
 const out = {};
 for (const [key, kind, rows] of designs) {

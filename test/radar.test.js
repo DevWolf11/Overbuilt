@@ -8,7 +8,7 @@
 //   node test/radar.test.js
 const fs = require('fs'), path = require('path');
 const G = require('./lib/game.js');
-const ctx = G.load({ combat: true, props: true }), R = (c) => G.run(ctx, c);
+const ctx = G.load({ combat: true, props: true, classic: false }), R = (c) => G.run(ctx, c); // (the stock jets as the game has them: PR #62's Falcon and Kestrel on their own noses)
 const t = G.checks('radar: the radar parts, sets inside noses, joins, the builder\'s radar rules, what radars see, locks and guidance');
 const { PARTS } = ctx;
 const near = (a, b, e) => Math.abs(a - b) <= e;
@@ -60,7 +60,8 @@ t('...the categories end in Radar, and so do the plane\'s and the helicopter\'s 
 
 // A2: no magic radar left
 const NOSES = { cockpitJet: 'radarPD', cockpitStealth: 'radarPD', us4f16Nose: 'radarPD', ruNose29: 'radarPD', us4f15Nose: 'radarPD', ruNose27: 'radarPD', radome: 'radarPD',
-  cockpitTandem: 'radarPulse', ruNose21: 'radarPulse', us4f4Nose: 'radarPulse', ruNose35: 'radarPESA', us5Nose22: 'radarAESA', us5Nose35: 'radarAESA', ruNose57: 'radarAESA' };
+  cockpitTandem: 'radarPulse', ruNose21: 'radarPulse', us4f4Nose: 'radarPulse', ruNose35: 'radarPESA', us5Nose22: 'radarAESA', us5Nose35: 'radarAESA', ruNose57: 'radarAESA',
+  hnNose: 'radarPD', vpNose: 'radarPD', spNose: 'radarPD', ksNose: 'radarPulse' }; // (PR #62: the stock jets' own noses, as the noses they were drawn from)
 const OLD = Object.keys(PARTS).filter((k) => !NEW.includes(k));
 t('A2 no part has a number for radar (the hidden radars of cockpits, noses, the Radome and the Drone Core are gone)', !Object.keys(PARTS).some((k) => typeof PARTS[k].radar === 'number'),
   Object.keys(PARTS).filter((k) => 'radar' in PARTS[k]));
@@ -92,7 +93,7 @@ t('...the pulse-Doppler set is the radar every fighter had before: ±60°, a 1.4
 // The twelve stock jets' sets as the spec's placement probe found them (the set's centre, front-most in its nose, clear of
 // any flush part; scratchpad radeng2/place2.js, a separate implementation sampling the outline exactly): [template,
 // nose's row, set, x, y]. This checkout's spot must be within 3 cm (stations 2 cm apart, rows rounded to 1 cm).
-const JETS = [['falcon', 3, 'radarPD', 0, 12.8], ['kestrel', 3, 'radarPulse', 0, 15.37], ['myg21', 0, 'radarRanging', 0, 13.98], ['fs4', 2, 'radarPulse', -0.02, 17.95],
+const JETS = [['falcon', 3, 'radarPD', -0.034, 12.985], ['kestrel', 3, 'radarPulse', -0.02, 15.51], ['myg21', 0, 'radarRanging', 0, 13.98], ['fs4', 2, 'radarPulse', -0.02, 17.95],
   ['fs16', 2, 'radarPD', -0.08, 13.35], ['myg29', 0, 'radarPD', -0.01, 15.33], ['fs15', 2, 'radarPD', -0.05, 18], ['sugoi27', 0, 'radarPD', -0.05, 20.37],
   ['sugoi35', 0, 'radarPESA', -0.05, 20.14], ['fs22', 0, 'radarAESA', 0.06, 16.96], ['fs35', 0, 'radarAESA', 0.09, 14.38], ['sugoi57', 0, 'radarAESA', -0.07, 17.96]];
 ctx.__JETS = JETS;

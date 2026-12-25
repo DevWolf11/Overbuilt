@@ -6,7 +6,7 @@
 // (old play, a room, targets off) and the cost (think, the look's heightAt, a Hostile wave's physics). Seeded.
 //   node test/navalai.test.js
 const G = require('./lib/game.js');
-const ctx = G.load({ combat: true, flight: true });
+const ctx = G.load({ combat: true, flight: true, classic: false });
 const R = (c) => G.run(ctx, c);
 const t = G.checks('naval AI: the computer\'s ships and the Naval Range');
 ctx.__hr = () => Number(process.hrtime.bigint()) / 1e6;
@@ -204,6 +204,7 @@ const deg = (a) => Math.abs((((a + 180) % 360) + 360) % 360 - 180);
 // round again (her guns and the close-in gun taken off)
 {
   const o = J(`(() => { fresh(70); const me = ship('arley', { e: 9000, z: 0, yaw: 0 }), F = fsim(me, [me]); unarm(me); me.ciws = [];
+    me.sh.ciwsOn = false; // (her close-in gun off: me.ciws = [] left it firing, and the Striker survived its bursts by luck until PR #62's took one in its engine)
     const s = Ship.spawnStriker(F), B = []; let altIn = [], lowAt = null, ph = [], hp0 = hpOf(me);
     run(F, 150, (t, f) => {
       for (const q of Combat.S.shots) if (q.k === 'bomb' && q.owner === s && !B.some((b) => b.q === q)) B.push({ q, D: dist(s, me), alt: Math.hypot(s.x, s.y, s.z) - EARTH.radius });

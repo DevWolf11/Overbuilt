@@ -5700,7 +5700,7 @@ void main() {
     // floats and skids carry their own struts (armour sits on what it is joined to); [ships] a hull hung under a wing (a
     // flying boat's wingtip float) is strutted to it as a pod is: it floats clear of the wing
     const onWing = d.shull && p.att != null && parts.some((q) => q.id === p.att && q.def.wing);
-    if (d.float || d.ownStruts || d.shape === 'skid' || (d.gv && !onWing) || // (ownStruts: the Catalyna's floats, on her strut frames)
+    if (d.float || d.shape === 'skid' || (d.gv && !onWing) || (onWing && parts.some((q) => q.def.floatStruts)) || // (a float on a wing with strut frames aboard: the Catalyna's)
         !(d.twinZ || d.pod || recipe(d) === 'ecm' || p.att != null)) return;
     // (an old pair moved in or out along a wing it is mounted on in the side view hangs on that wing)
     const old = d.twinZ && p.att == null, area = (q) => { const A = partRect(p), B = partRect(q); return spanOverlap(A.l, A.r, B.l, B.r) * spanOverlap(A.b, A.t, B.b, B.t); };

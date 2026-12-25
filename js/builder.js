@@ -88,7 +88,7 @@ const TEMPLATES = {
     name: 'Falcon', kind: 'plane', tier: 3, military: true, blurb: 'Air-superiority fighter: cannon, heat seekers and radar missiles, a fighter turbofan with afterburner. Hold V to fire, Tab to change weapon.',
     parts: [['jetF', 0, 2.2], ['vpAft', 0.163, 6, 0, { att: 0 }], ['vpMid', 0.19, 9, 0, { att: 1 }], ['vpNose', -0.33, 12.1, 0, { att: 2 }], ['vpWing', 0.4, 5.8, 0, { att: 1 }],
       ['vpCanard', 0, 10.4, 0, { att: 3 }], ['vpFin', -1.55, 2.2, 0, { att: 0 }], ['gearR', 1.7, 5.2, 0, { att: 1 }], ['gearR', 1.5, 11.3, 0, { att: 3 }],
-      ['cannon', -1.03, 8.6, 0, { att: 2 }], ['aam', 0.75, 4.6], ['radarMissiles', 0.75, 8.1], ['flares', -0.99, 4.3, 0, { att: 1 }], ['chaff', -1.01, 5.3, 0, { att: 1 }], ['rwr', -1.12, 6.5, 0, { att: 1 }], ['radarPD', 0, 12.785, 0, { att: 3 }]],
+      ['cannon', -1.03, 8.6, 0, { att: 2 }], ['aam', 0.75, 4.6], ['radarMissiles', 0.75, 8.1], ['flares', -0.99, 4.3, 0, { att: 1 }], ['chaff', -1.01, 5.3, 0, { att: 1 }], ['rwr', -1.12, 6.5, 0, { att: 1 }], ['radarPD', -0.034, 12.985, 0, { att: 3 }]],
     paint: { jetF: 'grey', vpAft: 'grey', vpMid: 'grey', vpNose: 'grey', vpWing: 'grey', vpCanard: 'grey', vpFin: 'grey' },
   },
   striker: {
@@ -100,7 +100,7 @@ const TEMPLATES = {
   },
   bomber: {
     name: 'Stratobomber', kind: 'plane', tier: 3, military: true, blurb: 'A heavy jet bomber: a 1-tonne bomb under the belly, a pair of 250 kg bombs under the wings, and a turret on top that guards it by itself.',
-    parts: [['bmAft', 0, 2.25], ['bmBody', 0, 7.5, 0, { att: 0 }], ['bmFwd', 0, 13.5, 0, { att: 1 }], ['bmNose', -0.29, 18.2, 0, { att: 2 }],
+    parts: [['bmAft', 0, 2.25], ['bmBody', 0, 7.5, 0, { att: 0 }], ['bmFwd', 0, 13.5, 0, { att: 1 }], ['bmNose', -0.293, 18.2, 0, { att: 2 }],
       ['bmWing', 0.9, 11.6, 0, { att: 2 }], ['fanPods', 1.8, 12.4, 0, { att: 4 }], ['jbTail', -0.9, 1.6, 0, { att: 0 }], ['jbFin', -2.4, 1.9, 0, { att: 0 }],
       ['gearL', 2.5, 9.6, 0, { att: 1 }], ['gear', 2.2, 17.2, 0, { att: 2 }], ['bombL', 1.83, 6, 0, { att: 1 }], ['bombs', 1.4, 9.2], ['turretL', -1.98, 13.5, 0, { att: 2 }], ['rwr', -1.4, 9.0, 0, { att: 1 }]],
     paint: { bmAft: 'light', bmBody: 'light', bmFwd: 'light', bmNose: 'light', bmWing: 'light', fanPods: 'light', jbTail: 'light', jbFin: 'light' },
@@ -109,7 +109,7 @@ const TEMPLATES = {
     name: 'Mustang', kind: 'plane', tier: 1, military: true, blurb: 'A WWII-style fighter: a V12 behind a pointed spinner, an elliptical wing, a gun on the cowling and pods on the wings. A taildragger: raise the tail, then lift off.',
     parts: [['mstAft', 0.273, 2.2], ['mstPit', -0.035, 5.7, 0, { att: 0 }], ['mstCowl', 0.095, 8.1, 0, { att: 1 }], ['mstProp', 0, 9.7, 0, { att: 2 }],
       ['mstWing', 0.6, 5.74, 0, { att: 1 }], ['mstTail', -0.15, 0.65, 0, { att: 0 }], ['mstFin', -1.165, 1.25, 0, { att: 0 }], ['mstGear', 1.6, 7.0, 0, { att: 4 }],
-      ['mstTailWheel', 0.54, 0.35, 0, { att: 0 }], ['mstGuns', 0.6, 5.97, 0, { att: 4 }]],
+      ['mstTailWheel', 0.85, 0.35, 0, { att: 0 }], ['mstGuns', 0.6, 5.97, 0, { att: 4 }]],
     paint: { mstAft: 'metal', mstPit: 'metal', mstCowl: 'metal', mstWing: 'metal', mstTail: 'metal', mstFin: 'metal', mstProp: 'metal' },
   },
   camel: {
@@ -123,7 +123,7 @@ const TEMPLATES = {
     name: 'Kestrel', kind: 'plane', tier: 3, military: true, blurb: 'A swing-wing interceptor: the wings spread for take-off and landing and fold back by themselves as it speeds up. Tandem cockpit, cannon and radar missiles.',
     parts: [['jetF', 0, 2.2], ['ksAft', 0.05, 5.75, 0, { att: 0 }], ['ksMid', 0.03, 9.5, 0, { att: 1 }], ['ksNose', -0.27, 14.1, 0, { att: 2 }], ['ksWing', 0.2, 7.5, 0, { att: 2 }],
       ['ksTail', 0.25, 1.2, 0, { att: 0 }], ['ksFin', -1.55, 2.2, 0, { att: 0 }], ['gearR', 1.7, 6.2, 0, { att: 1 }], ['gearR', 1.55, 12.8, 0, { att: 3 }],
-      ['cannon', -0.93, 9.5, 0, { att: 2 }], ['radarMissiles', 0.45, 7.6], ['flares', -0.85, 5.3, 0, { att: 1 }], ['chaff', -0.86, 6.3, 0, { att: 1 }], ['rwr', -0.92, 2.65, 0, { att: 0 }], ['radarPulse', 0, 15.37, 0, { att: 3 }]],
+      ['cannon', -0.93, 9.5, 0, { att: 2 }], ['radarMissiles', 0.45, 7.6], ['flares', -0.85, 5.3, 0, { att: 1 }], ['chaff', -0.86, 6.3, 0, { att: 1 }], ['rwr', -0.92, 2.65, 0, { att: 0 }], ['radarPulse', -0.02, 15.51, 0, { att: 3 }]],
     paint: { jetF: 'light', ksAft: 'light', ksMid: 'light', ksNose: 'light', ksWing: 'light', ksTail: 'light', ksFin: 'light' },
   },
   spectre: {
@@ -636,12 +636,12 @@ const TEMPLATES = {
     // kind plane, filed under Ships in the hangar: group) [WP5]
     name: 'Catalyna Flying Boat', kind: 'plane', tier: 2, group: 'ship',
     blurb: 'A flying boat: she starts on the water, floats on her hull and wingtip floats, runs up onto the step at full throttle and lifts off. A torpedo under her wing and two guns in the bow.',
-    parts: [['cnHull', 0, 0, 1], ['cnBow', -1.22, 6.325, 0, { att: 0 }], ['cnWing', -3.0, 1, 0, { att: 13 }],
-      ['cnEngine', -3.0, 3.4, 0, { z: -3.2, att: 2 }], ['cnEngine', -3.0, 3.4, 0, { z: 3.2, att: 2 }], ['cnFloat', 0.18, 1, 1, { z: -12.6, att: 2 }],
-      ['cnFloat', 0.18, 1, 1, { z: 12.6, att: 2 }], ['cnFin', -3.2, -7.3, 0, { att: 14 }], ['cnTail', -3.6, -7.6, 0, { att: 7 }],
-      ['torpedo', -2.35, 0.8, 0, { z: 2.6, att: 2 }], ['gun', -1.6, 8.1, 0, { z: -0.25, att: 1 }], ['gun', -1.6, 8.1, 0, { z: 0.25, att: 1 }],
-      ['cnStrut', -1.49, 1.0, 0, { att: 2 }], ['cnPylon', -2.325, 1.7, 0, { att: 14 }], ['cnAft', -1.055, -2.7, 0, { att: 0 }]],
-    paint: { cnHull: 'navyGrey', cnBow: 'navyGrey', cnAft: 'navyGrey', cnWing: 'navyGrey', cnFloat: 'navyGrey', cnFin: 'navyGrey', cnTail: 'navyGrey', cnEngine: 'navyGrey', cnStrut: 'navyGrey', cnPylon: 'navyGrey' },
+    parts: [['cnHull', 0, 0, 1], ['cnBow', -1.22, 6.325, 0, { att: 0 }], ['cnWing', -2.8, 1, 0, { att: 13 }],
+      ['cnEngine', -2.8, 3.4, 0, { z: -3.2, att: 2 }], ['cnEngine', -2.8, 3.4, 0, { z: 3.2, att: 2 }], ['pontoon', 0.18, 1, 1, { z: -12.6, att: 2 }],
+      ['pontoon', 0.18, 1, 1, { z: 12.6, att: 2 }], ['cnFin', -3.2, -7.3, 0, { att: 14 }], ['cnTail', -3.6, -7.6, 0, { att: 7 }],
+      ['torpedo', -2.15, 0.8, 0, { z: 2.6, att: 2 }], ['gun', -1.6, 8.1, 0, { z: -0.25, att: 1 }], ['gun', -1.6, 8.1, 0, { z: 0.25, att: 1 }],
+      ['cnStrut', -1.4, 1.0, 0, { att: 2 }], ['cnPylon', -2.325, 1.7, 0, { att: 14 }], ['cnAft', -1.055, -2.7, 0, { att: 0 }]],
+    paint: { cnHull: 'navyGrey', cnBow: 'navyGrey', cnAft: 'navyGrey', cnWing: 'navyGrey', pontoon: 'navyGrey', cnFin: 'navyGrey', cnTail: 'navyGrey', cnEngine: 'navyGrey', cnStrut: 'navyGrey', cnPylon: 'navyGrey' },
   },
   // [C1] the carriers (CARRIERS.md §2.4): hulls of class C from the stern forward, the flight deck's slabs over them and
   // sponsons over the side, the island on the starboard edge (on its own sponson's footing), catapults or a ski jump, the

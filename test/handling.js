@@ -9,10 +9,11 @@ const ctx = G.load({ props: true }); // (every prop built: none on these paths, 
 const only = argv[0] && argv[0] !== 'all' ? argv[0].split(',') : null;
 const SAS = argv[1] || 'hold';
 const D = 180 / Math.PI, dt = 1 / 120;
-const keys = Object.keys(ctx.TEMPLATES).filter((k) => ctx.TEMPLATES[k].kind === 'plane' && ctx.TEMPLATES[k].group !== 'ship' && (!only || only.includes(k))); // (not the ships update's flying boat: ships.test's)
+const TPL = Object.assign({}, ctx.TEMPLATES, Object.fromEntries(G.rebuilt(ctx))); // (the stock planes' old rows under their names, PR #62's rebuilt ones as name@62)
+const keys = Object.keys(TPL).filter((k) => TPL[k].kind === 'plane' && TPL[k].group !== 'ship' && (!only || only.includes(k))); // (not the ships update's flying boat: ships.test's)
 const f0 = (x) => (Number.isFinite(x) ? Math.round(x) : '-');
 function air(key, V, alt = 2000) {
-  const v = G.craft(ctx, ctx.TEMPLATES[key].parts, 'plane'), s = G.sim();
+  const v = G.craft(ctx, TPL[key].parts, 'plane'), s = G.sim();
   const r = v.radius() + alt, u = { x: v.x / v.radius(), y: v.y / v.radius() };
   v.x = u.x * r; v.y = u.y * r; v.landed = false; v.vx = u.y * V; v.vy = -u.x * V;
   v.gearUp = true; for (const p of v.wheels) if (p.def.wheel.retract) p.retracted = true;

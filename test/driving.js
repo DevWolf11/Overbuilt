@@ -68,6 +68,8 @@ const SCENARIOS = {
   'falcon takeoff': { key: 'falcon', ...takeoff },
   'mustang takeoff': { key: 'mustang', ...takeoff },
   'fs16 takeoff': { key: 'fs16', ...takeoff },
+  // (PR #62) the Falcon and the Mustang as the game has them now, rebuilt on their own parts
+  ...Object.fromEntries(G.rebuilt(ctx).filter(([k]) => ['falcon@62', 'mustang@62'].includes(k)).map(([k, T]) => [k.replace('@62', '') + '@62 takeoff', { tpl: T, ...takeoff }])),
   // the running gear: tracks and armoured wheels on parts-built vehicles (rows: design rows; kind 'tank': the runway)
   'tk34 forward': { rows: TANKS.tk34, secs: 14, script: (v, t) => { v.ctl.v = t < 10 ? 1 : 0; } }, // 10 s flat out down the runway, then 4 s coasting
   'tk34 pivot': { rows: TANKS.tk34, secs: 6, script: (v, t) => { v.ctl.h = t >= 1 ? 1 : 0; } }, // settled, then 5 s of D alone (a neutral turn)
@@ -82,7 +84,7 @@ const f17 = (x) => (typeof x === 'number' ? x.toPrecision(17) : x ? '1' : '0');
 const sample = (v, p0) => [v.x - p0.x, v.y - p0.y, v.z - p0.z, v.vx, v.vy, v.vz, v.q.w, v.q.x, v.q.y, v.q.z, v.av.x, v.av.y, v.av.z, v.gForce || 0]
   .map(f17).join(' ') + ' ' + [v.landed, v.wheelsDown, v.splashed, v.canDrive].map(f17).join('');
 function run(sc) {
-  const v = sc.rows ? G.craft(ctx, sc.rows, 'tank') : G.craft(ctx, G.templateRows(ctx, sc.key), ctx.TEMPLATES[sc.key].kind || 'rocket'), s = G.sim(), st = {};
+  const v = sc.rows ? G.craft(ctx, sc.rows, 'tank') : sc.tpl ? G.craft(ctx, ctx.templateRows(sc.tpl), sc.tpl.kind) : G.craft(ctx, G.templateRows(ctx, sc.key), ctx.TEMPLATES[sc.key].kind || 'rocket'), s = G.sim(), st = {};
   Object.assign(s, { active: v, vessels: [v], firing: false, destroyed: false });
   if (sc.place) sc.place(v);
   if (sc.setup) sc.setup(v, st);

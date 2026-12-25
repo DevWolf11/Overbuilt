@@ -5,8 +5,9 @@
 const G = require('./lib/game.js'), { check } = require('./lib/baseline.js');
 const ctx = G.load({ props: true }), dt = 1 / 120; // (every prop built: none stands on these paths, and they change nothing)
 const out = {};
-for (const key of Object.keys(ctx.TEMPLATES)) {
-  const v = G.craft(ctx, ctx.TEMPLATES[key].parts, ctx.TEMPLATES[key].kind || 'rocket'), s = G.sim();
+const TPL = Object.assign({}, ctx.TEMPLATES, Object.fromEntries(G.rebuilt(ctx))); // (the stock planes' old rows under their names, PR #62's rebuilt ones as name@62)
+for (const key of Object.keys(TPL)) {
+  const v = G.craft(ctx, TPL[key].parts, TPL[key].kind || 'rocket'), s = G.sim();
   if (v.kind === 'plane') {
     const r = v.radius() + 1500, u = { x: v.x / v.radius(), y: v.y / v.radius() };
     v.x = u.x * r; v.y = u.y * r; v.landed = false; v.vx = u.y * 110; v.vy = -u.x * 110;

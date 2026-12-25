@@ -424,5 +424,101 @@
   "length": 15.7,
   "height": 4.32,
   "mass": 21058.8
+ },
+ "skylark@62": {
+  "span": 13,
+  "length": 8.05,
+  "height": 3.8800000000000003,
+  "mass": 3520
+ },
+ "seagull@62": {
+  "span": 13,
+  "length": 8.05,
+  "height": 4.03,
+  "mass": 3520
+ },
+ "bushhopper@62": {
+  "span": 13,
+  "length": 9.1,
+  "height": 3,
+  "mass": 2800
+ },
+ "barnstormer@62": {
+  "span": 13,
+  "length": 7.75,
+  "height": 3.8,
+  "mass": 4140
+ },
+ "albatross@62": {
+  "span": 19,
+  "length": 8.6,
+  "height": 2.515,
+  "mass": 2830
+ },
+ "hornet@62": {
+  "span": 11,
+  "length": 11.200000000000001,
+  "height": 4.65,
+  "mass": 5570
+ },
+ "striker@62": {
+  "span": 11,
+  "length": 11.200000000000001,
+  "height": 4.65,
+  "mass": 6841
+ },
+ "viper@62": {
+  "span": 9.5,
+  "length": 14.2,
+  "height": 4.75,
+  "mass": 9250
+ },
+ "falcon@62": {
+  "span": 9.5,
+  "length": 13.799999999999999,
+  "height": 4.75,
+  "mass": 9951
+ },
+ "kestrel@62": {
+  "span": 13,
+  "length": 16.3,
+  "height": 4.75,
+  "mass": 9191
+ },
+ "spectre@62": {
+  "span": 9.5,
+  "length": 17.200000000000003,
+  "height": 3.5,
+  "mass": 10039
+ },
+ "bomber@62": {
+  "span": 28,
+  "length": 19.9,
+  "height": 7.1,
+  "mass": 28575
+ },
+ "jumbo@62": {
+  "span": 28,
+  "length": 19.9,
+  "height": 7.1,
+  "mass": 26300
+ },
+ "mustang@62": {
+  "span": 11.8,
+  "length": 10.2,
+  "height": 4.290000000000001,
+  "mass": 4960
+ },
+ "camel@62": {
+  "span": 10,
+  "length": 7.25,
+  "height": 3.025,
+  "mass": 3390
+ },
+ "catalyna@62": {
+  "span": 30,
+  "length": 18.05,
+  "height": 6.5,
+  "mass": 12040
  }
 }

@@ -25,7 +25,7 @@ const D = 180 / Math.PI;
 // ================================================================ 1. the catalogue
 const NEW = ['hbBowC', 'hbMidC', 'hbSternC', 'flightDeck', 'deckSponson', 'catapult', 'arrestGear', 'skiJump', 'acLift', 'hangarDeck', 'carrierIsland', 'steamPlant', 'screwXL', 'rudderXL', 'tailhook'];
 const SHIPC = R(`Object.keys(PARTS).filter((k) => PARTS[k].family === 'Carriers')`);
-t('15 new parts (456 in all; 494 with the stock vehicles\' 38 real ones), the 14 ship ones family Carriers and the Tailhook', JSON.stringify(SHIPC) === JSON.stringify(NEW) && R('Object.keys(PARTS).length') === 494, SHIPC);
+t('15 new parts (456 in all; 494 with the stock vehicles\' 38 real ones, 588 with the stock planes\' 94), the 14 ship ones family Carriers and the Tailhook', JSON.stringify(SHIPC) === JSON.stringify(NEW) && R('Object.keys(PARTS).length') === 588, SHIPC);
 t('...the 14 ship parts gv and ship, each in one of the Ship kind\'s six tabs (Flight deck: shAir, the sixth), with a place, a tier, a price, hit points and a description; the Tailhook a plane\'s (airGear, not gv)', R(`(() => {
   const cats = VEHICLE_KINDS.ship.cats;
   return cats.join() === 'shHull,shSuper,shDrive,shArms,shKit,shAir' && PART_CATEGORIES.some((c) => c.id === 'shAir' && c.name === 'Flight deck')

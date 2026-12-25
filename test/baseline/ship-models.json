@@ -509,5 +509,12 @@
   "navyDark": "ca808a9cdc7a9756",
   "navySplinter": "ca808a9cdc7a9756",
   "patrolWhite": "ca808a9cdc7a9756"
+ },
+ "look:cnHull": {
+  "-": "c26d7a86b54f1763",
+  "navyGrey": "4e808f5603d657fe",
+  "navyDark": "1e6f312e4469af7a",
+  "navySplinter": "723420f07cce4a8b",
+  "patrolWhite": "c3e9fa1628ed0a9f"
  }
 }
