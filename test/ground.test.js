@@ -239,11 +239,11 @@ t('armourMassT and armourCostDelta: thicker plate, more steel and money ($400 a 
   && armourCostDelta(PARTS.tstCast, 160) === Math.round(massPerMm(PARTS.tstCast) * 70 * 900) && armourCostDelta(PARTS.tstHull, 'junk') === 0 && armourCostDelta(PARTS.cab, 50) === 0`));
 // (the one stock design with armour dialled: the MA-1C Abrahm's turret at 480 mm, thinned to carry its drone kit within
 // its ring's 20 t; drones.test.js and core.test.js pin it)
-const DIALLED = { ma1c: { turretWedge: 480 } };
+const DIALLED = { ma1c: { turretMA1: 480 } };
 ctx.__DIAL = DIALLED;
-t('the MA-1C alone has armour dialled (its turret 480 mm, $374 and 416 kg less than at 500 mm), written to its rows', R(`(() => { const ps = partsFromDesign(templateRows(TEMPLATES.ma1c)), d = ps.filter((p) => p.mm !== undefined);
-  return d.length === 1 && d[0].type === 'turretWedge' && d[0].mm === 480 && designRows(ps).filter((q) => 'mm' in q).length === 1
-    && designCost(ps) === ps.reduce((s, p) => s + p.def.cost, 0) + armourCostDelta(PARTS.turretWedge, 480) && armourCostDelta(PARTS.turretWedge, 480) === -374; })()`));
+t('the MA-1C alone has armour dialled (its real turret 480 mm, $385 and 427 kg less than at 500 mm), written to its rows', R(`(() => { const ps = partsFromDesign(templateRows(TEMPLATES.ma1c)), d = ps.filter((p) => p.mm !== undefined);
+  return d.length === 1 && d[0].type === 'turretMA1' && d[0].mm === 480 && designRows(ps).filter((q) => 'mm' in q).length === 1
+    && designCost(ps) === ps.reduce((s, p) => s + p.def.cost, 0) + armourCostDelta(PARTS.turretMA1, 480) && armourCostDelta(PARTS.turretMA1, 480) === -385; })()`));
 t('old parts: partKg and designCost unchanged for every other template (no mm anywhere)', R(`Object.keys(TEMPLATES).filter((k) => !__DIAL[k]).every((k) => {
   const ps = partsFromDesign(templateRows(TEMPLATES[k]));
   return ps.every((p) => p.mm === undefined && partKg(p) === p.def.mass * 1000 + p.fuel + (p.store || 0)) && designCost(ps) === ps.reduce((s, p) => s + p.def.cost, 0)
@@ -848,7 +848,7 @@ var ram = (what) => { const a = tank(__tanks.tk34), w = tank(__tanks.tygr, { e: 
   let gap = Infinity; for (let i = 0; i < 120; i++) { go(F, 1 / 60, () => { a.ctl.v = 1; }); gap = Math.min(gap, spot(w).e - spot(a).e); }
   return { gap, moved: Math.hypot(spot(w).e - w0.e, spot(w).z - w0.z), hull: a.parts[0].hp, wv: w.speed() }; };
 var RAM = { wreck: ram('wreck'), ghost: ram('ghost'), local: ram('local') };
-var sa = tank(__tanks.ms4), sb = tank(__tanks.tygr, { z: 2.95 }), sF = world(sa, sb), sa0 = spot(sa), sb0 = spot(sb); go(sF, 3);
+var sa = tank(__tanks.ms4), sb = tank(__tanks.tygr, { z: 2.6 }) /* (their real hulls are narrower than the old ones: still overlapping) */, sF = world(sa, sb), sa0 = spot(sa), sb0 = spot(sb); go(sF, 3);
 var SPLIT = { a: spot(sa).z - sa0.z, b: spot(sb).z - sb0.z, ratio: sb.mass / sa.mass };
 var bt = tank(__tanks.tk34), bug = tank(templateRows(TEMPLATES.buggy), { e: 8, kind: 'car' }), bF = world(bt, bug), bug0 = spot(bug); go(bF, 0.5); go(bF, 4, () => { bt.ctl.v = 1; });
 var SHOVE = { moved: spot(bug).e - bug0.e, behind: spot(bt).e < spot(bug).e, broken: bF.broken.join() };

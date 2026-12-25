@@ -563,7 +563,8 @@ for (const [tag, vp] of [['in a room, on its side', [844, 390]], ['in a room, up
   await page.evaluate(() => { Flight.zero = 800; });
   const rz2 = await tapRange(), rz3 = await tapRange();
   ok('...the RANGE pill: on the reading, a tap steps 100 m; off it, the first tap sets the reading, the next steps', rz1 === Math.min(3000, z.zero + 100) && rz2 === z.zero && rz3 === Math.min(3000, z.zero + 100), { z: z.zero, rz1, rz2, rz3 });
-  await page.evaluate(() => { const t = Flight.active.parts.find((p) => p.type === 'turretCast'), i = t.def.mods.findIndex((q) => q.role === 'commander'); (t.mods || (t.mods = []))[i] = 0; Flight.zero = 800; });
+  await page.evaluate(() => { const t = Flight.active.parts.find((p) => p.def.place === 'ring' && p.def.mods), // (its turret, whichever)
+    i = t.def.mods.findIndex((q) => q.role === 'commander'); (t.mods || (t.mods = []))[i] = 0; Flight.zero = 800; });
   await simWait(3.5);
   const dead = await read();
   await page.keyboard.press('KeyY');

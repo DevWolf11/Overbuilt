@@ -30,7 +30,7 @@ await B.waitForTimeout(300);
 for (const p of [A, B]) await p.waitForFunction(() => Terrain.earthMap.state !== 'loading', null, { timeout: 90000 });
 const mapState = await A.evaluate(() => Terrain.earthMap.state);
 log('map', mapState, 'NET_VERSION', await A.evaluate(() => NET_VERSION));
-ok('the real map is in (the Sound is on it) and NET_VERSION is 16', mapState === 'ready' && (await A.evaluate(() => NET_VERSION)) === 16);
+ok('the real map is in (the Sound is on it) and NET_VERSION is 17', mapState === 'ready' && (await A.evaluate(() => NET_VERSION)) === 17);
 // (the capture rings' LineSegments caught as render3d makes them, to read where they are drawn: a wrapper, the game as it is)
 for (const p of [A, B]) await p.evaluate(() => Render3D.load().then(() => { const LS = THREE.LineSegments; window.__ls = []; THREE.LineSegments = function (g, m) { const o = new LS(g, m); window.__ls.push(o); return o; }; THREE.LineSegments.prototype = LS.prototype; }));
 const shot = async (page, name, sizes = [[390, 844], [1280, 720]]) => {

@@ -255,20 +255,28 @@ for (const [w, h, dpr, tag] of [[390, 844, 2, 'phone'], [1280, 720, 1, 'desktop'
   ok(`${tag}: a flash with light: false lends no light`, p4.nl === 0, p4.nl);
   ok(`${tag}: the chunks come to rest on the ground under them (their centres half their size up), none under it (${p4.rest} of ${p4.deb} at rest by 2 s)`, p4.deb > 0 && p4.rest >= p4.deb / 2 && p4.land && p4.onFloor && p4.under === 0, p4);
   ok(`${tag}: five deaths at once stay under the particle cap`, p4.capped, p4);
-  // a puff on the ground thins out towards it (no straight cut): its lower edge fades where the ground meets it
+  // a puff on the ground thins out towards it (no straight cut): its lower edge fades where the ground meets it. (PR #62)
+  // The craft is hidden while it is measured and the low probe is the ground under the puff, 5 cm up: the old 25 cm probe
+  // lay under the old TK-34's turret on the desktop (it measured the turret), and over grazing ground the depth behind a
+  // point 25 cm up lies metres back, more as the chase camera sits lower
   const gfade = await ev(() => {
     const v = Flight.active, gl = document.getElementById('view3d').getContext('webgl2'), bp = bodyPos(v.body, Flight.time), A = window.__ax(), at = window.__at(30, 0, 0, true);
+    const vm = Render3D.meshOf(v), shown = vm && vm.group.visible; if (vm) vm.group.visible = false;
     const px = (p) => { const q = Render3D.project(bp.x + p.x, bp.y + p.y, p.z), k = gl.drawingBufferWidth / innerWidth, b = new Uint8Array(4); gl.readPixels(Math.round(q.x * k), gl.drawingBufferHeight - 1 - Math.round(q.y * k), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, b); return [b[0], b[1], b[2]]; };
-    const probe = { x: at.x + A.up.x * 0.25, y: at.y + A.up.y * 0.25, z: at.z + A.up.z * 0.25 }, high = { x: at.x + A.up.x * 3, y: at.y + A.up.y * 3, z: at.z + A.up.z * 3 };
+    const probe = { x: at.x + A.up.x * 0.05, y: at.y + A.up.y * 0.05, z: at.z + A.up.z * 0.05 }, high = { x: at.x + A.up.x * 3, y: at.y + A.up.y * 3, z: at.z + A.up.z * 3 };
     FX.clear(); window.__draws(); const g0 = px(probe), h0 = px(high);
     for (let i = 0; i < 6; i++) FX.add({ kind: 'smoke', b: v.body, x: at.x, y: at.y, z: at.z, vx: 0, vy: 0, vz: 0, max: 100, size: 6, grow: 0, color: '#26272b', alpha: 1, jz: 0 });
     for (const p of FX.list) p.life = 10;
     window.__draws(); const g1 = px(probe), h1 = px(high);
-    FX.clear(); window.__draws();
+    FX.clear(); if (vm) vm.group.visible = shown; window.__draws();
     const d = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
-    return { low: d(g0, g1), high: d(h0, h1), g0, g1, h0, h1 };
+    // how far each pixel went from what was behind it towards the puff's own colour (h1, 3 m up in it: all but opaque),
+    // so the colour behind each probe drops out: six puffs stacked keep 1 - (1 - a)^6 of it where each keeps a
+    const al = (a, b) => d(a, b) / Math.max(1, d(a, h1));
+    return { low: +al(g0, g1).toFixed(2), high: +al(h0, h1).toFixed(2), g0, g1, h0, h1 };
   });
-  ok(`${tag}: a dark puff sitting on the ground thins out towards it (the ground 25 cm up hardly changed: ${gfade.low}; 3 m up darkened: ${gfade.high})`, gfade.high > 60 && gfade.low < gfade.high / 3, gfade);
+  // (each puff keeps smoothstep(-0.05, 0.35, vGr) at the ground, about 0.13: six of them about half; with a straight cut, all)
+  ok(`${tag}: a dark puff sitting on the ground thins out towards it (six stacked: ${gfade.low} of the ground under it covered, ${gfade.high} 3 m up)`, gfade.high > 0.8 && gfade.low < 0.75, gfade);
   // the pin: slow frames (50 ms) cut the resolution without it, and with it the pixel ratio is basePixelRatio() at once
   const pin = await ev(() => {
     Render3D.skipDraw = true; Render3D.bench.pin = false;

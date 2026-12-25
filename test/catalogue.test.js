@@ -25,7 +25,7 @@ const ROLES = ['driver', 'gunner', 'commander', 'loader', 'radio'];
 // real vehicles and weapons appear in code comments only: never in what a player reads
 const REAL = /\b(tiger|panther|sherman|abrams|leopard|gepard|shilka|tunguska|pantsir|hellcat|puma|bradley|marder|javelin|stinger|grad|osa|kornet|konkurs|malyutka|patriot|stug|bofors|oerlikon|flak|kwk|t-?34|t-?72|t-?80|m1a1|m4|m18|bmp|brdm|bm-?21|zsu|9k\d+|strela|igla|tow|hellfire|maverick|katyusha|chieftain|centurion|challenger)\b/i;
 
-t('81 ground parts (71, and the big update\'s 3 drone bays and 7 counter-drone parts; PARTS 257 -> 328, 337 with its nine radar parts, 382 with its 35 drone parts and those 10, 389 with the ships update\'s first seven, 426 with its catalogue\'s 37: WP5, 441 with its 15 naval weapons: WP9; 456 with the carriers\' 15: C1)', GV.length === 81 && Object.keys(PARTS).length === 456, `${GV.length} of ${Object.keys(PARTS).length}`);
+t('119 ground parts (71, and the big update\'s 3 drone bays and 7 counter-drone parts, and the 38 real ones of the stock vehicles; PARTS 257 -> 328, 337 with its nine radar parts, 382 with its 35 drone parts and those 10, 389 with the ships update\'s first seven, 426 with its catalogue\'s 37: WP5, 441 with its 15 naval weapons: WP9; 456 with the carriers\' 15: C1; 494 with the real ones)', GV.length === 119 && Object.keys(PARTS).length === 494 && Object.keys(R('REAL_PARTS')).length === 38, `${GV.length} of ${Object.keys(PARTS).length}`);
 t('each is in one of the seven ground tabs, and every tab has parts', CATS.length === 7 && CATS.every((c) => R('PART_CATEGORIES').some((q) => q.id === c) && GV.some((k) => PARTS[k].cat === c))
   && !bad(GV, (k) => CATS.includes(PARTS[k].cat)).length, show(bad(GV, (k) => CATS.includes(PARTS[k].cat))));
 t('each has a family, a place and a known shape', !bad(GV, (k) => FAMILIES.includes(PARTS[k].family) && PLACES.includes(PARTS[k].place) && SHAPES.includes(PARTS[k].shape)).length,
@@ -49,10 +49,12 @@ const edges = (o) => o.map((p, i) => [p, o[(i + 1) % o.length]]);
 const convex = (o) => o.length >= 3 && edges(o).every(([a, b], i) => { const [, c] = edges(o)[(i + 1) % o.length]; return (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) > 1e-9; });
 const area = (o) => edges(o).reduce((s, [a, b]) => s + (a[0] * b[1] - b[0] * a[1]) / 2, 0);
 const PRISM = GV.filter((k) => PARTS[k].shape === 'thull' || PARTS[k].shape === 'tturret');
-t('hulls and box turrets have an outline', PRISM.length === 12 && PRISM.every((k) => Array.isArray(PARTS[k].outline)), `${PRISM.length}`);
+t('hulls and box turrets have an outline (12, and the real ones\' 26)', PRISM.length === 38 && PRISM.every((k) => Array.isArray(PARTS[k].outline)), `${PRISM.length}`);
 const OUT = GV.filter((k) => PARTS[k].outline);
-t('every outline is convex, counter-clockwise and within its box', !bad(OUT, (k) => { const o = PARTS[k].outline;
-  return convex(o) && area(o) > 0 && o.every(([x, y]) => fin(x) && fin(y) && Math.abs(x) <= 0.5 + 1e-9 && Math.abs(y) <= 0.5 + 1e-9); }).length, show(bad(OUT, (k) => convex(PARTS[k].outline) && area(PARTS[k].outline) > 0)));
+// (a real hull built of blocks, the Tygr's superstructure over its hull, a truck's cab over its bed, is the one
+// outline that may bend in: its hit shape is its convex pieces, realSolid)
+t('every outline is convex (but a real hull of blocks), counter-clockwise and within its box', !bad(OUT, (k) => { const o = PARTS[k].outline;
+  return (convex(o) || !!(PARTS[k].real && PARTS[k].real.blocks)) && area(o) > 0 && o.every(([x, y]) => fin(x) && fin(y) && Math.abs(x) <= 0.5 + 1e-9 && Math.abs(y) <= 0.5 + 1e-9); }).length, show(bad(OUT, (k) => (convex(PARTS[k].outline) || !!(PARTS[k].real && PARTS[k].real.blocks)) && area(PARTS[k].outline) > 0)));
 t('hull outlines touch every side of their box (bottom, nose, top and back)', !bad(GV.filter((k) => PARTS[k].shape === 'thull'), (k) => { const o = PARTS[k].outline, xs = o.map((p) => p[0]), ys = o.map((p) => p[1]);
   return Math.min(...xs) === -0.5 && Math.max(...xs) === 0.5 && Math.min(...ys) === -0.5 && Math.max(...ys) === 0.5; }).length);
 t('armour.edge has one factor per outline edge', !bad(OUT, (k) => { const a = PARTS[k].armour; return a && Array.isArray(a.edge) && a.edge.length === PARTS[k].outline.length && a.edge.every((f) => fin(f) && f >= 0 && f <= 1.5); }).length,
@@ -90,11 +92,14 @@ t('every dialled part still weighs something at its thinnest', !bad(ARM.filter((
 
 // built-in modules: spheres inside their part (prism outlines in metres; round parts inside the cylinder)
 const inPoly = (o, x, y) => edges(o).every(([a, b]) => (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) >= 0);
+// (a real part: inside one of its solid's pieces, in metres)
+const inReal = (k, fx, fy, fz) => { const d = PARTS[k], S = R(`realSolid(PARTS.${k}).pieces`), x = fx * d.w, y = fy * d.h, z = fz * d.depth;
+  return S.some((F) => F.every(([nx, ny, nz, c]) => nx * x + ny * y + nz * z <= c + 1e-6)); };
 const MODS = GV.filter((k) => PARTS[k].mods);
-t('built-in crew, ammunition, fuel and troops sit inside their part', MODS.length === 14 && !bad(MODS, (k) => PARTS[k].mods.every((m) => {
+t('built-in crew, ammunition, fuel and troops sit inside their part (14, and the real ones\' 26)', MODS.length === 40 && !bad(MODS, (k) => PARTS[k].mods.every((m) => {
   const d = PARTS[k], [fx, fy, fz] = m.at;
   const kind = ['crew', 'ammo', 'fuel', 'troops'].includes(m.k) && (m.k !== 'crew' || ROLES.includes(m.role)) && (m.k !== 'ammo' || (m.rounds > 0 && m.cook > 0)) && (m.k !== 'troops' || m.troops > 0);
-  const inside = d.outline ? inPoly(d.outline, fx, fy) : Math.hypot(fx * d.w, fz * d.depth) <= d.w / 2 && Math.abs(fy) <= 0.5;
+  const inside = d.real ? inReal(k, fx, fy, fz) : d.outline ? inPoly(d.outline, fx, fy) : Math.hypot(fx * d.w, fz * d.depth) <= d.w / 2 && Math.abs(fy) <= 0.5;
   return kind && inside && Math.abs(fz) <= 0.5 && m.r > 0 && m.hp > 0; })).length, `${MODS.length} parts with mods`);
 t('every hull has a driver; every turret a gunner', GV.filter((k) => PARTS[k].shape === 'thull').every((k) => PARTS[k].mods.some((m) => m.role === 'driver'))
   && GV.filter((k) => PARTS[k].place === 'ring').every((k) => PARTS[k].mods.some((m) => m.role === 'gunner')));
@@ -106,7 +111,7 @@ t('tracks, armoured wheels and engines carry what the running gear reads', GV.fi
     return (!d.track || (num(d.track, ['r', 'n', 'travel', 'vmax', 'rev', 'turn', 'mu', 'side', 'crr', 'load']) && d.module === 'track' && d.breakSpeed === 18))
       && (!d.awheel || (num(d.awheel, ['r', 'travel', 'vmax', 'mu', 'side', 'load']) && d.module === 'wheel'))
       && (!d.engine || (d.engine.kw > 0 && ['petrol', 'diesel', 'turbine'].includes(d.engine.fuel) && d.module === 'engine')); }));
-t('rings: rate, capacity and stabiliser; only the powered ring stabilised', GV.filter((k) => PARTS[k].ring).every((k) => { const r = PARTS[k].ring; return r.rate > 0 && r.cap > 0 && (r.stab === 0 || r.stab === 2) && (r.stab === 2) === (k === 'ringP') && PARTS[k].module === 'ring'; }));
+t('rings: rate, capacity and stabiliser; only the powered ring stabilised', GV.filter((k) => PARTS[k].ring).every((k) => { const r = PARTS[k].ring; return r.rate > 0 && r.cap > 0 && (r.stab === 0 || r.stab === 2) && (r.stab === 2) === (k === 'ringP' || PARTS[k].realBase === 'ringP') && PARTS[k].module === 'ring'; }));
 t('seats, racks, the autoloader, the troop bay and the fuel cell', ['driver', 'gunner', 'commander', 'loader'].every((r) => GV.some((k) => PARTS[k].seat === r && PARTS[k].module === 'crew'))
   && GV.filter((k) => PARTS[k].rack).every((k) => num(PARTS[k].rack, ['rounds', 'cook']) && PARTS[k].module === 'ammo') && PARTS.autoloader.autoload === 7
   && PARTS.troopBay.troops === 6 && PARTS.fuelCell.module === 'fuel');

@@ -128,7 +128,7 @@ const recipeOf = (d) => (d.body3d ? d.body3d : d.shape === 'sep' && d.side ? 'bo
   const errs = [];
   for (const k in PARTS) {
     const d = PARTS[k];
-    if (d.ship || d.family === 'Carriers') continue; // (the carriers' Tailhook too)
+    if (d.ship || d.family === 'Carriers' || d.real || d.realBase) continue; // (the carriers' Tailhook too; the stock vehicles' real parts, newer than this baseline, are tank-models.mjs's)
     const r = recipeOf(d), row = {};
     for (const flip of d.gv ? [false] : [false, true]) for (const sk of r === 'wing' || r === 'biplane' ? [null, 'navyGrey', 'woodland'] : [null]) {
       let h;

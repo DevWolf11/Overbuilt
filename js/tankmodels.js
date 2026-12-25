@@ -44,6 +44,7 @@ const TankModels = (() => {
     for (const p of parts) if (p && p.def) { types.add(p.def.type); if (!hull && p.def.shape === 'thull') hull = p.def.type; }
     const has = (t) => types.has(t);
     if (!hull) return '';
+    if (PARTS[hull] && PARTS[hull].real) { for (const p of parts) if (p && p.def && p.def.real && p.def.real.kind === 'turret') return p.def.real.look; return PARTS[hull].real.look; } // (a real hull, or its real turret, says whose it is)
     if (hull === 'hullMedium') return has('gun85') ? 't34' : has('gun75') ? 'm4' : has('gun105') ? 'leo1' : has('turretAA') ? 'gepard' : '';
     if (hull === 'hullHeavy') return has('gun88') || has('turretBox') ? 'tiger' : '';
     if (hull === 'hullCasemate') return 'stug';
@@ -875,15 +876,15 @@ const TankModels = (() => {
   // tracks' tops (yf) to their outer edges (zo), its sides leaning in by SPONSON[look] a metre of height (0: upright),
   // never inside the hull's own sides; a StuG's panniers upright with its casemate set in above them.
   const SPONSON = { t34: 0.62, m4: 0, tiger: 0, stug: -1, leo1: 0.72, gepard: 0.72, m18: 0.42, bmp2: 0.28, shilka: 0.2, m1: 0.04 };
-  function sponsonZw(d, look, sp) {
-    const half = (d.depth || 2) / 2, [zo, yf] = sp, k = SPONSON[look];
+  function sponsonZw(d, look, sp, kk, hz) {
+    const half = hz != null ? hz : (d.depth || 2) / 2, [zo, yf] = sp, k = kk != null ? kk : SPONSON[look];
     if (k === -1) { const yb = yf + 0.24; return { zw: (x, y) => (y < yb ? zo : Math.max(half, zo - 0.12 * Math.min(1, (y - yb) / 0.03) - Math.max(0, y - yb - 0.03) * 0.32)), levels: [yb, yb + 0.03], k: 0, zo, yf }; }
     const yk = k > 0 ? yf + (zo - half) / k : Infinity;
     return { zw: (x, y) => Math.max(half, zo - Math.max(0, y - yf) * k), levels: yk < d.h / 2 ? [yk] : [], k, zo, yf };
   }
   function hullGeom(d, c) {
     const w = d.w, h = d.h, D = d.depth || 2, t = h / 2, b = -h / 2, P = (d.outline || BOX_OUTLINE).map(([fx, fy]) => [fx * w, fy * h]);
-    const SP = c && c.sp && SPONSON[c.look] != null ? sponsonZw(d, c.look, c.sp) : null;
+    const R = d.real && d.real.sp, SP = R ? sponsonZw(d, null, [R.zo, R.yf], R.k, d.real.zl) : !d.real && c && c.sp && SPONSON[c.look] != null ? sponsonZw(d, c.look, c.sp) : null; // (a real hull: its own sponsons, exactly its solid's)
     let gl = null, lo = null;
     for (let i = 0; i < P.length; i++) {
       const A = P[i], B = P[(i + 1) % P.length], dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy);
@@ -1155,7 +1156,26 @@ const TankModels = (() => {
   };
   const ERA_FORM = { ww2: { c: 0.03, cut: { nose: [0.08, 2], '': [0.035, 1] }, weld: 1 }, cold: { c: 0.04, cut: { brow: [0.07, 2], nose: [0.07, 2], '': [0.04, 1] }, weld: 1 }, modern: { c: 0.03, cut: { '': [0.03, 1] }, weld: 1 } };
   const formCut = (F) => (i, role) => F.cut[role] || F.cut[''] || [0.03, 1];
+  // A real hull of several blocks (parts.js realPart): each its profile, its width by height (realZ), cut at its steps
+  function realZ(Z, y) { if (y <= Z[0][0]) return Z[0][1]; for (let i = 1; i < Z.length; i++) if (y <= Z[i][0] && Z[i][0] > Z[i - 1][0]) return Z[i - 1][1] + ((Z[i][1] - Z[i - 1][1]) * (y - Z[i - 1][0])) / (Z[i][0] - Z[i - 1][0]); return Z[Z.length - 1][1]; }
+  function realBlocks(d, K, g, look) {
+    const F = HULL_FORM[look] || ERA_FORM[eraOf(d, look)], cf = typeof F.c === 'function' ? (x, y) => F.c(x, y, d.h / 2) : () => F.c, b = -d.h / 2;
+    for (const B of d.real.blocks) {
+      const Z = B.zs, steps = [];
+      for (let i = 0; i + 1 < Z.length; i++) if (Math.abs(Z[i + 1][0] - Z[i][0]) < 1e-9) steps.push(Z[i][0]);
+      const cuts = [-Infinity, ...steps, Infinity];
+      for (let j = 0; j + 1 < cuts.length; j++) {
+        let P = B.P; if (cuts[j] > -Infinity) P = clipY(P, cuts[j], 1); if (cuts[j + 1] < Infinity) P = clipY(P, cuts[j + 1], -1);
+        if (P.length < 3) continue;
+        const lo = cuts[j], zw = (x, y) => realZ(Z.filter((q, i) => !(Math.abs(q[0] - lo) < 1e-9 && Z[i + 1] && Math.abs(Z[i + 1][0] - lo) < 1e-9)), Math.max(y, lo + 1e-6)); // (above a step: its upper width)
+        const levels = Z.map((q) => q[0]).filter((y) => y > lo + 1e-6 && y < cuts[j + 1] - 1e-6), col = skin(K, { g0: b, g1: b + d.h * 0.6, dust: 0.3 });
+        slabBody(g.near, P, { zw, c: cf, nb: 2, cut: formCut(F), sub: 0.2, col, crease: 0.45, levels });
+        slabBody(g.midOnly, P, { zw, c: cf, nb: 1, cut: (i, role) => [Math.min(0.06, formCut(F)(i, role)[0]), 1], sub: 50, col, crease: 0.45, levels });
+      }
+    }
+  }
   function hullBody(d, K, g, look, c) {
+    if (d.real && d.real.blocks) { g.at(); realBlocks(d, K, g, look); return; }
     const H = hullGeom(d, c), F = HULL_FORM[look] || ERA_FORM[eraOf(d, look)], half = H.D / 2, t = H.t, b = H.b;
     const cf = typeof F.c === 'function' ? (x, y) => F.c(x, y, t) : () => F.c;
     const col = skin(K, { g0: b, g1: b + H.h * 0.6, dust: 0.3 }), zw = () => half;
@@ -1239,17 +1259,64 @@ const TankModels = (() => {
     return P[1][1];
   }
   const castR = (d, y) => { const P = castProfile(d); for (let i = 1; i < P.length; i++) if (y <= P[i][1]) { const A = P[i - 1], B = P[i]; return A[0] + ((B[0] - A[0]) * (y - A[1])) / (B[1] - A[1] || 1); } return P[P.length - 1][0]; };
+  // A real turret's surface (parts.js realPart: its rings, a superellipse each): the radius about its ring's axis at polar
+  // angle a and height y (part frame), between rings straight; and the roof's height over (x, z)
+  function realRad(d, a, y) {
+    const S = d.real.spec;
+    if (y <= S[0][0]) return realRingR(S[0], a);
+    for (let i = 1; i < S.length; i++) if (y <= S[i][0]) { const u = (y - S[i - 1][0]) / (S[i][0] - S[i - 1][0] || 1); return realRingR(S[i - 1], a) * (1 - u) + realRingR(S[i], a) * u; }
+    return realRingR(S[S.length - 1], a);
+  }
+  function realTop(d, x, z) {
+    const S = d.real.spec, X = x - d.real.ax, rho = Math.hypot(X, z), a = Math.atan2(z, X);
+    for (let i = S.length - 1; i > 0; i--) { const r1 = realRad(d, a, S[i][0]), r0 = realRad(d, a, S[i - 1][0]); if (rho <= r1) return S[i][0]; if (rho <= r0) return S[i - 1][0] + ((S[i][0] - S[i - 1][0]) * (r0 - rho)) / (r0 - r1 || 1); }
+    return S[0][0];
+  }
+  // a turret's wall at height y: its axis's x and its radius by polar angle (a cast turret's lathe and plan, or a real one's rings)
+  const wallOf = (d, look, y) => (d.real ? { cx: d.real.ax, R: (a) => realRad(d, a, y) } : { cx: 0, R: (a) => castR(d, y) * turretPlan(look, d)(a) }); // (a real one's rings)
+  // A real turret's body: lofted up its rings (the plan's radius by polar angle, a casting's skin on a cast one), its roof
+  // closed in rings; an open one's walls (real.open thick) over their rim and down their insides, no roof
+  function realTurretBody(d, K, g) {
+    const S = d.real.spec, b = -d.h / 2, col = skin(K, { g0: b - 0.9, g1: b + 0.15, dust: 0.36 }), cast = d.style === 'cast', open = d.real.open;
+    const ring = (y, N, rough, inset) => Array.from({ length: N }, (_, i) => {
+      const a = (i / N) * TAU, R = Math.max(0.02, realRad(d, a, y) - (inset || 0)), x = Math.cos(a) * R, z = Math.sin(a) * R;
+      const e = rough ? (fbm(x * 2.6 + 4, y * 2.6, z * 2.6) - 0.5) * 2 * rough + (vnoise(x * 11, y * 11, z * 11) - 0.5) * rough * 0.5 : 0, k = (R + Math.max(0, e)) / R;
+      return [x * k, y, z * k];
+    });
+    const ys = []; for (let i = 0; i < S.length; i++) { if (i) for (let k = 1; k < 3; k++) ys.push(S[i - 1][0] + ((S[i][0] - S[i - 1][0]) * k) / 3); ys.push(S[i][0]); }
+    g.at([d.real.ax, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]);
+    for (const [G, N, sub] of [[g.near, 72, true], [g.midOnly, 24, false]]) {
+      const yy = sub ? ys : S.map((r) => r[0]), rough = sub && cast ? 0.01 : 0, R = yy.map((y) => ring(y, N, rough));
+      if (!open) { // the roof: rings in to the middle at the top's height
+        const yt = yy[yy.length - 1], n = sub ? 4 : 1;
+        for (let k = 1; k <= n; k++) R.push(ring(yt, N, 0, 0).map(([x, y, z]) => [x * (1 - k / (n + 0.15)), y, z * (1 - k / (n + 0.15))]));
+        loft(G, R, col, { crease: cast ? 0.9 : 0.45, capTop: true, capBot: true, center: [0, yy[0] - 0.5, 0] });
+      } else {
+        loft(G, R, col, { crease: 0.45, capBot: true, center: [0, yy[0] - 0.5, 0] });
+        const yt = yy[yy.length - 1], top = ring(yt, N, 0, 0), inr = ring(yt, N, 0, open), inb = ring(yy[0] + 0.02, N, 0, open);
+        loft(G, [top, inr], k(K.P, 0.9), { crease: 0.3, center: [0, yt - 3, 0] }); // (the rim)
+        loft(G, [inr, inb], k(K.P, 0.78), { crease: 0.45, inside: true, center: [0, (yt + yy[0]) / 2, 0] }); // (the walls' insides)
+      }
+    }
+    const C = d.real.collar; // (the casting's foot round the ring)
+    if (C) loft(g.mid, C.map((r) => realRingPts(r, 48)), col, { crease: 0.5, capBot: true, capTop: true, center: [0, C[0][0] - 0.5, 0] });
+    g.at();
+  }
   function turretFits(d, c) {
-    const F = list(), look = (c && c.look) || '', era = eraOf(d, look), cast = d.shape === 'tcast', w = d.w, h = d.h, D = d.depth || w, t = h / 2, b = -h / 2;
+    const F = list(), look = (c && c.look) || '', era = eraOf(d, look), cast = d.shape === 'tcast' || !!d.real, w = d.w, h = d.h, D = d.depth || w, t = h / 2, b = -h / 2;
     const Pp = cast ? null : (d.outline || BOX_OUTLINE).map(([fx, fy]) => [fx * w, fy * h]);
     const xr = cast ? 0 : Math.max(...Pp.filter((q) => q[1] >= t - 1e-6).map((q) => q[0])), xl = cast ? 0 : Math.min(...Pp.filter((q) => q[1] >= t - 1e-6).map((q) => q[0]));
     // the seat at (x, z): the roof's height there, and how far a fitting's foot must reach down to meet a sloping roof
     const pl = cast ? turretPlan(look, d) : () => 1, TF = cast ? null : turretForm(d, look);
-    const seat = (x, z, r) => { if (!cast) return [t, 0.01]; const f = pl(Math.atan2(z, x)), q = Math.hypot(x, z) / f, y = castTop(d, q); return [y, Math.max(0.01, y - castTop(d, q + r / f))]; };
+    const seat = (x, z, r) => {
+      if (!cast) return [t, 0.01];
+      if (d.real) { const y = realTop(d, x, z); let lo = y; for (const [ex, ez] of [[r, 0], [-r, 0], [0, r], [0, -r]]) lo = Math.min(lo, realTop(d, x + ex, z + ez)); return [y, Math.max(0.01, y - lo)]; }
+      const f = pl(Math.atan2(z, x)), q = Math.hypot(x, z) / f, y = castTop(d, q); return [y, Math.max(0.01, y - castTop(d, q + r / f))];
+    };
     const roofAt = (id, x, z, r, hg, f) => { const [y, dn] = seat(x, z, r); F.fit(id, [x - r * 1.25, x + r * 1.25, y - dn, y + hg, z - r * 1.25, z + r * 1.25], (g, K) => { g.at([x, y, z], [1, 0, 0], [0, 1, 0], [0, 0, 1]); f(g, K, dn); g.at(); }); };
     const ww2 = era === 'ww2', modern = era === 'modern';
     // ---- the roof's fittings from GV_ROOF
-    for (const [kd, fx, fz, sz, hg] of GV_ROOF[d.type] || []) {
+    for (const [kd, fx, fz, sz, hg] of (GV_ROOF[d.type] || (d.real && d.real.roof)) || []) {
       const x = fx * w, z = fz * D, id = kd[0] + Math.round(fx * 100) + '_' + Math.round(fz * 100);
       if (kd === 'cupola') roofAt(id, x, z, sz, hg + 0.08, (g, K, dn) => {
         const r = sz, H0 = hg * 0.78, n = ww2 ? (look === 'tiger' ? 7 : 5) : 6;
@@ -1273,7 +1340,7 @@ const TankModels = (() => {
     for (const [fx, fz] of eyes) { const x = fx * w, z = fz * D; if (!cast && (x > xr - 0.1 || x < xl + 0.05)) continue; roofAt('ey' + fx + '_' + fz, x, z, 0.07, 0.09, (g, K) => eye(g.fine, 0, 0, 0.05, K, Math.atan2(z, x) + Math.PI / 2)); }
     // grab rails round the sides (a WWII or Cold War turret's: riders hold them)
     if (!modern) for (const s of [-1, 1]) {
-      if (cast) { const y = b + h * 0.62, R0 = castR(d, y); F.fit('gr' + s, [-R0 - 0.08, R0 * 0.3, y - 0.05, y + 0.05, s > 0 ? 0 : -R0 - 0.08, s > 0 ? R0 + 0.08 : 0], (g, K) => { let pv = null; for (let i = 0; i <= 8; i++) { const a = s * (Math.PI * 0.42 + (i / 8) * Math.PI * 0.48), Ra = R0 * pl(a), q = [Math.cos(a) * (Ra + 0.06), y, Math.sin(a) * (Ra + 0.06)]; if (pv) g.fine.rod(pv, q, 0.011, K.Pd, 5); if (i === 0 || i === 8 || i === 4) g.fine.rod([Math.cos(a) * Ra * 0.98, y, Math.sin(a) * Ra * 0.98], q, 0.009, K.Pd, 4); pv = q; } }); }
+      if (cast) { const y = b + h * 0.62, Wl = wallOf(d, look, y), cx = Wl.cx, R0 = Math.max(Wl.R(0), Wl.R(Math.PI)); F.fit('gr' + s, [cx - R0 - 0.08, cx + R0 * 0.3, y - 0.05, y + 0.05, s > 0 ? 0 : -R0 - 0.08, s > 0 ? R0 + 0.08 : 0], (g, K) => { let pv = null; for (let i = 0; i <= 8; i++) { const a = s * (Math.PI * 0.42 + (i / 8) * Math.PI * 0.48), Ra = Wl.R(a), q = [cx + Math.cos(a) * (Ra + 0.06), y, Math.sin(a) * (Ra + 0.06)]; if (pv) g.fine.rod(pv, q, 0.011, K.Pd, 5); if (i === 0 || i === 8 || i === 4) g.fine.rod([cx + Math.cos(a) * Ra * 0.98, y, Math.sin(a) * Ra * 0.98], q, 0.009, K.Pd, 4); pv = q; } }); }
       else F.fit('gr' + s, [xl + 0.1, xr - 0.15, t - 0.25, t - 0.1, s * D / 2 - 0.08, s * D / 2 + 0.08], (g, K) => { const y = t - 0.18, zA = (x) => s * (TF.zw(x, y) + 0.06); g.fine.rod([xl + 0.15, y, zA(xl + 0.15)], [xr - 0.25, y, zA(xr - 0.25)], 0.011, K.Pd, 5); for (const x of [xl + 0.15, (xl + xr) / 2, xr - 0.25]) g.fine.rod([x, y, s * TF.zw(x, y)], [x, y, zA(x)], 0.009, K.Pd, 4); });
     }
     // ---- each look's own
@@ -1292,7 +1359,7 @@ const TankModels = (() => {
     });
     if (look === 't34') {
       for (const s of [-1, 1]) roofAt('rv' + s, -w * 0.3, s * D * 0.12, 0.12, 0.1, (g, K, dn) => g.near.lathe([[0.12, -dn], [0.12, 0.02], [0.1, 0.07], [0.001, 0.08]], K.P, { seg: 14 }));
-      for (const s of [-1, 1]) { const y = b + h * 0.4, R0 = castR(d, y) * pl(s * Math.PI / 2); F.fit('pp' + s, [-0.1, 0.1, y - 0.06, y + 0.06, s * R0 - 0.08, s * R0 + 0.08], (g, K) => { g.near.cyl([0, y, s * R0 * 0.96], [0, y, s * (R0 + 0.045)], 0.055, 0.05, K.Pd, { seg: 10 }); g.fine.cyl([0, y, s * (R0 + 0.04)], [0, y, s * (R0 + 0.05)], 0.022, 0.022, K.black, { seg: 8 }); }); }
+      for (const s of [-1, 1]) { const y = b + h * 0.4, Wl = wallOf(d, look, y), x = Wl.cx, R0 = Wl.R(s * Math.PI / 2); F.fit('pp' + s, [x - 0.1, x + 0.1, y - 0.06, y + 0.06, s * R0 - 0.08, s * R0 + 0.08], (g, K) => { g.near.cyl([x, y, s * R0 * 0.96], [x, y, s * (R0 + 0.045)], 0.055, 0.05, K.Pd, { seg: 10 }); g.fine.cyl([x, y, s * (R0 + 0.04)], [x, y, s * (R0 + 0.05)], 0.022, 0.022, K.black, { seg: 8 }); }); }
     } else if (look === 'm4') {
       roofAt('lh', w * 0.05, D * 0.22, 0.26, 0.06, () => {}); // (the loader's hatch is GV_ROOF's)
       F.fit('ab', [-w / 2 - 0.05, -w / 2 + 0.25, t - 0.2, t + 0.12, -D * 0.2, -D * 0.06], (g, K) => { g.near.cyl([-w / 2 + 0.12, castTop(d, w / 2 - 0.12) - 0.04, -D * 0.13], [-w / 2 + 0.12, castTop(d, w / 2 - 0.12) + 0.08, -D * 0.13], 0.06, 0.05, K.steelD, { seg: 10 }); }); // the antenna's base
@@ -1399,7 +1466,7 @@ const TankModels = (() => {
   function buildTurret(d, S, c) {
     const K = colours(S), g = builders(S), look = (c && c.look) || '';
     dress(turretFits(d, c || { look: '', side: 1 }), c, g, K);
-    if (d.shape === 'tcast') castTurretBody(d, K, g, look); else turretBody(d, K, g, look);
+    if (d.real) realTurretBody(d, K, g); else if (d.shape === 'tcast') castTurretBody(d, K, g, look); else turretBody(d, K, g, look);
     return nodeAO(pieces(g));
   }
   RECIPE.tcast = { look: true, fits: turretFits, build: (d, S, c) => buildTurret(d, S, c) };
@@ -1410,9 +1477,11 @@ const TankModels = (() => {
   // clamps, a bore evacuator or a muzzle brake with its ports; the mantlet each machine had (a cast bell, a rotor shield, a
   // Tiger's slab, a pig's head, a modern box with its canvas boot), its sight's and coaxial gun's apertures.
   // Gun space: +y up the barrel; +x is down once it goes on at rot 3 (up is -x), z across.
+  const NO_BRAKE = new Set(['t34']); // (the T-34-85's 85 mm had no muzzle brake)
   const MANTLET = { t34: 'bell', m4: 'rotor', tiger: 'slab', stug: 'pig', m18: 'bell', puma: 'pig', leo1: 'cast', gepard: 'cast', t72: 'boot', m1: 'box', bmp2: 'boot', shilka: 'boot' };
   function buildGun(d, S, c) {
-    const G = gunLayout(d), ty = G.ty, K = colours(S), look = (c && c.look) || '', era = eraOf(d, look);
+    const look = (c && c.look) || '', era = eraOf(d, look), G0 = gunLayout(d), ty = G0.ty, K = colours(S);
+    const G = G0.brake && NO_BRAKE.has(look) ? Object.assign({}, G0, { brake: null, muzzle: { y0: G0.y1 - 0.07, r: G0.rm * 1.1 } }) : G0; // (a gun that had none on the real machine: a plain muzzle)
     const pit = builders(S), rec = builders(S), Y = (y) => y - ty;
     const steel = K.P, dark = k(K.P, 0.72), bore = k(K.P, 0.06), iron = k(K.P, 0.45); // (all of it paint: one mesh a node on a camouflage)
     // ---- the barrel (on recoil): one lathe up from the mantlet's face to the muzzle
@@ -1812,7 +1881,7 @@ const TankModels = (() => {
   // holds against the part's hit prism
   function body(d, c) {
     const K = colours(null), g = builders(null), look = (c && c.look) || '';
-    if (d.shape === 'thull') hullBody(d, K, g, look, c); else if (d.shape === 'tcast') castTurretBody(d, K, g, look); else turretBody(d, K, g, look);
+    if (d.shape === 'thull') hullBody(d, K, g, look, c); else if (d.real) realTurretBody(d, K, g); else if (d.shape === 'tcast') castTurretBody(d, K, g, look); else turretBody(d, K, g, look);
     return pieces(g).filter((e) => e[2] !== 'midOnly').map((e) => e[0]);
   }
   return { has, build, key, ctxs, lookOf, fitsOf, trackPlan, LOOKS, TRACK_LOOKS, _t: { colours, builders, pieces, dress, phased, body } };

@@ -21,6 +21,10 @@ await openGame(page, srv.url, { build3d: true });
 await page.evaluate(() => App.toBuild());
 await page.waitForFunction(() => Render3D.ready && App.preview3D(), null, { timeout: 30000 });
 const ev = (f, a) => page.evaluate(f, a);
+// (the real tanks) the TK-34 as it stood before, on the old parts (still in the tray): what these checks measure was laid out
+// on its hull, so they keep it; the stock TK-34 now stands on its own real hull and turret
+const OLD_TK34 = [{"type":"hullMedium","x":0,"y":1.1,"flip":false,"rot":0,"skin":"steppe"},{"type":"trackMed","x":0,"y":0.5,"flip":false,"rot":0,"z":-1.35,"att":0,"skin":"steppe"},{"type":"trackMed","x":0,"y":0.5,"flip":false,"rot":0,"z":1.35,"att":0,"skin":"steppe"},{"type":"engDiesel","x":-1.8,"y":1.1,"flip":true,"rot":0,"att":0},{"type":"ringM","x":0,"y":1.85,"flip":false,"rot":0,"att":0,"skin":"steppe"},{"type":"turretCast","x":0,"y":2.425,"flip":false,"rot":0,"att":4,"skin":"steppe"},{"type":"gun85","x":2.622,"y":2.425,"flip":false,"rot":3,"att":5,"skin":"steppe"},{"type":"mgCoax","x":1.4,"y":2.425,"flip":false,"rot":3,"z":0.6,"att":5},{"type":"mgCoax","x":2.03,"y":1.35,"flip":false,"rot":3,"z":0.55,"att":0}];
+await page.addInitScript((r) => { window.OLD_TK34 = r; }, OLD_TK34); await ev((r) => { window.OLD_TK34 = r; }, OLD_TK34); // (kept over a reload)
 // a design point on screen, once the hangar's camera has stopped easing
 const settle = async (x, y, z) => {
   const at = () => ev(([x, y, z]) => Render3D.designToScreen(x, y, z), [x, y, z]);
@@ -41,11 +45,11 @@ const view = async (pitch) => { await ev((p) => { Render3D.resetCamera(true); Re
 const placed = (type) => ev((type) => Builder.parts.filter((p) => p.type === type).map((p) => ({ x: p.x, y: p.y, z: +partZ(p).toFixed(3), host: (Builder.parts.find((q) => q.id === p.att) || {}).type || null })), type);
 
 // ---- 1. the button: Armour and ships only, on by default
-let r = await ev(() => { Builder.loadTemplate('jumbo'); const a = $('#btn-snapc').hidden; Builder.loadTemplate('tk34'); return { plane: a, tank: $('#btn-snapc').hidden, on: Builder.snapC, pressed: $('#btn-snapc').getAttribute('aria-pressed'), hint: $('#build-3d-hint').textContent }; });
+let r = await ev(() => { Builder.loadTemplate('jumbo'); const a = $('#btn-snapc').hidden; Builder.loadDesign({ name: 'TK-34', kind: 'tank', parts: OLD_TK34 }); return { plane: a, tank: $('#btn-snapc').hidden, on: Builder.snapC, pressed: $('#btn-snapc').getAttribute('aria-pressed'), hint: $('#build-3d-hint').textContent }; });
 ok('Centre: hidden on a plane, shown on Armour, on by default, and the 3D hint says so', r.plane && !r.tank && r.on && r.pressed === 'true' && /Centre off to put them anywhere/.test(r.hint), JSON.stringify(r));
 
 // ---- 2. Centre on: a mount dropped on the TK-34's engine deck goes to the hull's middle, as ever
-await ev(() => { Builder.loadTemplate('tk34'); Builder.symmetry = false; Builder.parts = Builder.parts.filter((p) => p.type === 'hullMedium' || p.type === 'trackMed'); Builder.changed(); });
+await ev(() => { Builder.loadDesign({ name: 'TK-34', kind: 'tank', parts: OLD_TK34 }); Builder.symmetry = false; Builder.parts = Builder.parts.filter((p) => p.type === 'hullMedium' || p.type === 'trackMed'); Builder.changed(); });
 await view(120);
 let at = await settle(-2.2, 1.75, 0.9);
 r = await drop('mgHeavy', at);
@@ -59,11 +63,11 @@ await page.reload();
 await page.waitForTimeout(400);
 await ev(() => App.toBuild());
 await page.waitForFunction(() => Render3D.ready && App.preview3D(), null, { timeout: 30000 });
-r = await ev(() => { Builder.loadTemplate('tk34'); return { on: Builder.snapC, pressed: $('#btn-snapc').getAttribute('aria-pressed') }; });
+r = await ev(() => { Builder.loadDesign({ name: 'TK-34', kind: 'tank', parts: OLD_TK34 }); return { on: Builder.snapC, pressed: $('#btn-snapc').getAttribute('aria-pressed') }; });
 ok('Centre off survives a reload', !r.on && r.pressed === 'false', JSON.stringify(r));
 
 // ---- 4. the TK-34: two machine-gun mounts side by side on the engine deck (symmetry gives the pair)
-await ev(() => { Builder.loadTemplate('tk34'); Builder.symmetry = true; Builder.changed(); });
+await ev(() => { Builder.loadDesign({ name: 'TK-34', kind: 'tank', parts: OLD_TK34 }); Builder.symmetry = true; Builder.changed(); });
 await view(120);
 at = await settle(-2.2, 1.75, 0.9);
 r = await drop('mgHeavy', at);
@@ -126,7 +130,7 @@ r = await ev(() => {
   const sig = (ps) => ps.filter((p) => ['nRingM', 'nGun76'].includes(p.type)).map((p) => [p.type, p.x, p.y, +partZ(p).toFixed(3), p.rot | 0]).sort().join('|');
   const before = sig(Builder.parts), d = Builder.serialize();
   Builder.storeDesign('Free Arley');
-  Builder.loadTemplate('tk34');
+  Builder.loadDesign({ name: 'TK-34', kind: 'tank', parts: OLD_TK34 });
   Builder.loadDesign(Builder.designs().find((x) => x.name === 'Free Arley'));
   const saved = sig(Builder.parts), code = Builder.designCode(d), back = Builder.parseCode(code);
   const coded = back ? sig(partsFromDesign(back.parts)) : null;
@@ -159,7 +163,7 @@ await page.waitForTimeout(500);
 await ev(() => { App.setPreview3D(false); App.toBuild(); });
 await page.waitForTimeout(500);
 r = await ev(() => {
-  Builder.loadTemplate('tk34'); Builder.symmetry = false;
+  Builder.loadDesign({ name: 'TK-34', kind: 'tank', parts: OLD_TK34 }); Builder.symmetry = false;
   const ring = Builder.parts.find((p) => p.type === 'ringM');
   Builder.selected = ring; Builder.renderInfo();
   const shown = !$('#pi-depth').hidden;
@@ -172,7 +176,7 @@ r = await ev(() => {
 });
 ok('2D, Centre off: a turret ring shows its depth row (a hull never does); Centre on hides it as before', r.shown && !r.hull && !r.on, JSON.stringify(r));
 r = await ev(() => {
-  Builder.loadTemplate('tk34'); Builder.symmetry = false;
+  Builder.loadDesign({ name: 'TK-34', kind: 'tank', parts: OLD_TK34 }); Builder.symmetry = false;
   const h = Builder.parts.find((p) => p.type === 'hullMedium'), s = Builder.snap('mgHeavy', { x: -2.2, y: partRect(h).t + 0.3 }, [], 3);
   Builder.addPart('mgHeavy', s.x, s.y, 3, { z: s.z, att: s.att, host: s.host });
   const p = Builder.selected; Builder.renderInfo(); Builder.setDepth(0.9, true); Builder.changed();

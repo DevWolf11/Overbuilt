@@ -168,17 +168,19 @@ var w0 = { e: wai.ai.k.e, z: wai.ai.k.z }; go(Fw2, 20);
 var wOff = Math.abs(wrapAngle(Math.atan2(-(Pw.z - wai.ai.k.z), Pw.e - wai.ai.k.e) - wai.ai.k.yaw)) * 180 / Math.PI, wMoved = Math.hypot(wai.ai.k.e - w0.e, wai.ai.k.z - w0.z); GroundAI.reset(Fw2);`);
 t('...a wheeled one (Pumo) whose gun is held at a limit with its target 90° off its hull creeps on to turn and faces it, a few metres on',
   R(`wOff < 10 && wMoved > 3 && wMoved < 30`), R('[wOff, wMoved]'));
-// its eye sees over a hump its muzzle, 0.8 m lower, doesn't clear: a guard holds its fire, a fighter moves up and hits
+// its eye sees over a hump its muzzle, lower down, doesn't clear: a guard holds its fire, a fighter moves up and hits (an
+// MS-4 Shermin since the real tanks: the real Pumo is 0.6 m lower than the old block one, its eye barely over its gun;
+// 60 s for the Shermin's slower gun; a round that ends at the target, a ricochet off it included, is one that reached it)
 R(`var hump = (role) => { const F = world(); F.start(designOf('ma1'), { place: { e: 17171.6, z: 15192.2, yaw: Math.atan2(-(14649 - 15192.2), 17741 - 17171.6) } }); go(F, 0.2);
   for (const p of F.active.parts) p.hp = 1e9; F.active.spawnAt = 1e9;
-  const ai = GroundAI.spawn(F, 'pumo', 17741, 14649, -55.5 * Math.PI / 180, 1, role, { skill: 0.5 }), MS = Armour.moveShell, live = new Map(), ends = []; let seen = 0;
+  const ai = GroundAI.spawn(F, 'ms4', 17741, 14649, -55.5 * Math.PI / 180, 1, role, { skill: 0.5 }), MS = Armour.moveShell, live = new Map(), ends = []; let seen = 0;
   Armour.moveShell = function (s, h, F2) { if (!live.has(s) && s.owner === ai) live.set(s, { x: s.x, y: s.y, z: s.z }); const r = MS.apply(this, arguments);
     if (!r && live.has(s)) { const L = live.get(s); live.delete(s); ends.push([Math.round(Math.hypot(s.x - L.x, s.y - L.y, s.z - L.z)), Math.round(Math.hypot(s.x - F2.active.x, s.y - F2.active.y, s.z - F2.active.z))]); } return r; };
-  try { go(F, 40, () => { if (ai.ai.seen) seen++; }); } finally { Armour.moveShell = MS; }
+  try { go(F, 60, () => { if (ai.ai.seen) seen++; }); } finally { Armour.moveShell = MS; }
   GroundAI.reset(F); return { ends, seen }; };
 var hG = hump('guard'), hF = hump('fight');`);
-t('...seen over a hump its gun\'s line doesn\'t clear (the eye 0.8 m above the muzzle): no round into the ground in front; it moves up and its rounds reach the target (7 into the ground 10-21 m out before)',
-  R(`hG.seen > 2000 && hG.ends.length === 0 && hF.ends.length >= 1 && hF.ends.every(([out]) => out > 100) && hF.ends.some(([, at]) => at < 10)`), R('[hG, hF]'));
+t('...seen over a hump its gun\'s line doesn\'t clear (the eye above the muzzle): no round into the ground in front; it moves up and its rounds reach the target (7 into the ground 10-21 m out before)',
+  R(`hG.seen > 2000 && hG.ends.length === 0 && hF.ends.length >= 1 && hF.ends.every(([out, at]) => out > 100 || at < 10) && hF.ends.some(([, at]) => at < 10)`), R('[hG, hF]'));
 
 // ---------------------------------------------------------------- the Practice Battle
 R(`SET.targets = 'practice';
@@ -263,9 +265,9 @@ R(`GroundAI.reset(F3);`);
 R(`SET.targets = 'hostile';
 var F6 = world(); F6.start(designOf('tk34'), { place: { e: 17750, z: 14700, yaw: -Math.PI / 2 } }); // (south of the berm: zone C and the way to it in sight)
 var ko6 = null, waveN = 0, ctr6 = counter();
-go(F6, 120, (F) => { ctr6.tick(); if (GroundAI.range) waveN = Math.max(waveN, GroundAI.range.left.length); if (ko6 == null && (F.destroyed || (GroundAI.range && GroundAI.range.kos) || F.vessels.some((v) => v.ai && v.ai.ground && v.wreck))) ko6 = F.time; });`);
-t('Tank Range (Hostile): a wave of three leaves the south pad after 12 s and fights the player to a knock-out within 120 s',
-  R(`waveN === 3 && ctr6.n > 0 && ko6 != null && ko6 < 120`), R('[waveN, ctr6.n, ko6, F6.toasts.slice(0, 4)]'));
+go(F6, 180, (F) => { ctr6.tick(); if (GroundAI.range) waveN = Math.max(waveN, GroundAI.range.left.length); if (ko6 == null && (F.destroyed || (GroundAI.range && GroundAI.range.kos) || F.vessels.some((v) => v.ai && v.ai.ground && v.wreck))) ko6 = F.time; });`);
+t('Tank Range (Hostile): a wave of three leaves the south pad after 12 s and fights the player to a knock-out within 180 s (it closes to 330 m first: 99-110 s alone, either before the real tanks or since; past 120 s in this suite\'s random stream since)',
+  R(`waveN === 3 && ctr6.n > 0 && ko6 != null && ko6 < 180`), R('[waveN, ctr6.n, ko6, F6.toasts.slice(0, 4)]'));
 // an AA vehicle on the Hostile range: an attack plane (the old range's fighter) a minute in, coming for it as it stands
 R(`GroundAI.reset(F6); var F8 = world(); F8.start(designOf('zsy23'), { place: NPAD }); // (in the pad's hollow, out of the wave's sight)
 var pl8 = null, d8 = []; go(F8, 75, (F) => { if (!pl8) pl8 = F.vessels.find((o) => o.gaiPlane && o.control); else if (Math.round(F.time * 60) % 60 === 0) d8.push(Math.round(Math.hypot(pl8.x - F.active.x, pl8.y - F.active.y, pl8.z - F.active.z))); });

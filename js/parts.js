@@ -1758,6 +1758,350 @@ function massPerMm(def) {
   MM_MASS.set(def, k);
   return k;
 }
+// ---------------------------------------------------------------- real parts (the tank models' second pass)
+// A stock vehicle's own hull and turret, shaped after the real machine (def.real). Its hit and clash shape is a solid of
+// convex pieces, each the hull of its points (realSolid): what TankModels draws is what shells meet. Its outline (the
+// side silhouette) still drives the 2D art, the builder's armour view and dial, the mass of its plate and every check
+// that reads an outline; each face of the solid takes its thickness from the outline edge it faces (or the sides, EZ),
+// so the dial thickens all of it. Old parts are untouched: the stock vehicles moved onto these.
+// A hull: P its side profile (metres, convex, any origin), zl the lower hull's half width between the tracks, sp the
+// sponsons over them { zo (half width at their foot), yf (their foot: the tracks' tops, in P's frame), k (the side's lean,
+// metres in a metre up) }. A turret: rings [y, xf, xb, zs, nf, nb] up from its base (metres; the ring's axis at x = 0, a
+// superellipse plan: forward xf, back xb, half width zs, exponents nf in front and nb behind), its axis kept at the part's
+// ring.x offset (real.ax: the axis's x in the part's frame).
+function hull2(P) { // the convex hull of 2D points, counter-clockwise
+  const S = P.map((p) => [p[0], p[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]), cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const p of S) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 1e-9) lo.pop(); lo.push(p); }
+  for (let i = S.length - 1; i >= 0; i--) { const p = S[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 1e-9) up.pop(); up.push(p); }
+  lo.pop(); up.pop();
+  return lo.concat(up);
+}
+function simplify2(P, deg) { // drop the corners of a convex polygon that turn less than deg
+  const out = P.slice();
+  for (let again = true; again && out.length > 4;) {
+    again = false;
+    for (let i = 0; i < out.length && out.length > 4; i++) {
+      const a = out[(i + out.length - 1) % out.length], b = out[i], c = out[(i + 1) % out.length];
+      const t = Math.abs(Math.atan2((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]), (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1])));
+      if (t < (deg * Math.PI) / 180) { out.splice(i, 1); again = true; i--; }
+    }
+  }
+  return out;
+}
+// The convex hull of 3D points as its face planes [nx, ny, nz, c] (n·p <= c inside; coplanar faces merged), by
+// incremental insertion. Small inputs (tens to a few hundred points), worked out once per def.
+function hull3(pts) {
+  const P = pts, n = P.length, eps = 1e-7;
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], crs = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dt = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const face = (a, b, c) => { const nn = crs(sub(P[b], P[a]), sub(P[c], P[a])), l = Math.hypot(nn[0], nn[1], nn[2]) || 1; const N = [nn[0] / l, nn[1] / l, nn[2] / l]; return { v: [a, b, c], n: N, c: dt(N, P[a]) }; };
+  // a first tetrahedron
+  let i0 = 0, i1 = -1, i2 = -1, i3 = -1;
+  for (let i = 1; i < n; i++) if (Math.hypot(...sub(P[i], P[i0])) > 1e-6) { i1 = i; break; }
+  for (let i = 1; i < n && i1 >= 0; i++) { const c = crs(sub(P[i1], P[i0]), sub(P[i], P[i0])); if (Math.hypot(...c) > 1e-6) { i2 = i; break; } }
+  for (let i = 1; i < n && i2 >= 0; i++) { const f = face(i0, i1, i2); if (Math.abs(dt(f.n, P[i]) - f.c) > 1e-6) { i3 = i; break; } }
+  if (i3 < 0) return [];
+  let F = [face(i0, i1, i2), face(i0, i2, i3), face(i0, i3, i1), face(i1, i3, i2)];
+  const cen = [0, 1, 2].map((k) => (P[i0][k] + P[i1][k] + P[i2][k] + P[i3][k]) / 4);
+  F = F.map((f) => (dt(f.n, cen) > f.c ? face(f.v[0], f.v[2], f.v[1]) : f));
+  for (let i = 0; i < n; i++) {
+    if (i === i0 || i === i1 || i === i2 || i === i3) continue;
+    const vis = F.filter((f) => dt(f.n, P[i]) - f.c > eps);
+    if (!vis.length) continue;
+    const E = new Map();
+    for (const f of vis) for (let k = 0; k < 3; k++) { const a = f.v[k], b = f.v[(k + 1) % 3], key = a + ',' + b, rk = b + ',' + a; if (E.has(rk)) E.delete(rk); else E.set(key, [a, b]); }
+    F = F.filter((f) => !vis.includes(f));
+    for (const [a, b] of E.values()) F.push(face(a, b, i));
+  }
+  const out = [];
+  for (const f of F) if (!out.some((g) => g[0] * f.n[0] + g[1] * f.n[1] + g[2] * f.n[2] > 1 - 1e-6 && Math.abs(g[3] - f.c) < 1e-5)) out.push([f.n[0], f.n[1], f.n[2], f.c]);
+  return out;
+}
+// the outline edges' roles by their outward normals (the hull's: floor, lower, glacis, roof, rear; a turret's: floor,
+// front, roof, rear) and the factor each takes of the nominal plate
+function realRoles(o, w, h, turret) {
+  const R = [];
+  for (let i = 0; i < o.length; i++) {
+    const P = o[i], Q = o[(i + 1) % o.length], nx = (Q[1] - P[1]) * h, ny = (P[0] - Q[0]) * w, l = Math.hypot(nx, ny) || 1, x = nx / l, y = ny / l;
+    R.push(y < -0.94 ? 'floor' : y > 0.94 ? 'roof' : x > 0 ? (turret ? 'front' : y > 0 ? 'glacis' : 'lower') : 'rear');
+  }
+  return R;
+}
+// A real turret's ring (its plan at one height, about the ring's axis): [y, xf, xb, zs, nf, nb] a superellipse (forward xf,
+// back xb, half width zs, its exponents in front and behind), or [y, 'p', [[x, z], ...]] a convex polygon's half from the
+// front (z = 0) round to the back (z = 0, its other half mirrored). Its radius at polar angle a, and its points.
+function realRingR(r, a) {
+  const c = Math.cos(a), s = Math.sin(a);
+  if (r[1] === 'p') {
+    const H = r[2], zs = Math.abs(s), sg = s < 0 ? -1 : 1;
+    for (let i = 0; i + 1 < H.length; i++) { // (the ray from the axis meets the half it points into: z >= 0, mirrored)
+      const [ax, az] = H[i], [bx, bz] = H[i + 1], ex = bx - ax, ez = bz - az, den = c * ez - zs * ex;
+      if (Math.abs(den) < 1e-12) continue;
+      const tt = (ax * ez - az * ex) / den, u = Math.abs(ex) > Math.abs(ez) ? (c * tt - ax) / ex : (zs * tt - az) / ez;
+      if (tt > 0 && u >= -1e-9 && u <= 1 + 1e-9) return tt;
+    }
+    return 0;
+  }
+  const [, xf, xb, zz, nf, nb] = r, X = c >= 0 ? xf : xb, n = c >= 0 ? nf || 2.4 : nb || nf || 2.4;
+  return 1 / Math.pow(Math.pow(Math.abs(c) / X, n) + Math.pow(Math.abs(s) / zz, n), 1 / n);
+}
+function realRingPts(r, N) {
+  if (r[1] === 'p') { const H = r[2]; return H.map(([x, z]) => [x, r[0], z]).concat(H.slice(1, -1).reverse().map(([x, z]) => [x, r[0], -z])); }
+  return Array.from({ length: N }, (_, i) => { const a = (i / N) * 2 * Math.PI, R = realRingR(r, a); return [Math.cos(a) * R, r[0], Math.sin(a) * R]; });
+}
+// Make a real part's def: its size, outline, armour factors and pieces from o (see above). Its pieces' points are in
+// the part's own frame (centred on its box).
+function realPart(base, o) {
+  const d = Object.assign({ gv: true, real: null }, base), mm = o.mm;
+  let pieces, xs = [], ys = [], zmax = 0, ax = 0;
+  if (o.P) { // a hull: blocks, each a convex profile at a half width (a block with sponsons in three bands); its outline o.P
+    const P = o.P, x0 = Math.min(...P.map((p) => p[0])), x1 = Math.max(...P.map((p) => p[0])), y0 = Math.min(...P.map((p) => p[1])), y1 = Math.max(...P.map((p) => p[1]));
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, sh = (Q) => Q.map(([x, y]) => [x - cx, y - cy]);
+    const clip = (C, yc, keepBelow) => { // a convex profile clipped at yc
+      const out = [];
+      for (let i = 0; i < C.length; i++) {
+        const A = C[i], B = C[(i + 1) % C.length], ia = keepBelow ? A[1] <= yc : A[1] >= yc, ib = keepBelow ? B[1] <= yc : B[1] >= yc;
+        if (ia) out.push(A);
+        if (ia !== ib) { const u = (yc - A[1]) / (B[1] - A[1]); out.push([A[0] + (B[0] - A[0]) * u, yc]); }
+      }
+      return out;
+    };
+    const prismOf = (C, zf) => C.flatMap(([x, y]) => [[x, y, -zf(y)], [x, y, zf(y)]]);
+    // each block's half width by height: knots [y, z] (two at one y: a step), straight between, flat past the ends; a
+    // sponson { zo, yf, k } is a step out at yf and a lean back in by k a metre
+    const knots = (B) => {
+      if (B.zs) return B.zs.map(([y, z]) => [y - cy, z]);
+      if (!B.sp) return [[0, B.z]];
+      const { zo, yf, k } = B.sp, Y = yf - cy;
+      return k > 0 ? [[Y, B.z], [Y, zo], [Y + (zo - B.z) / k, B.z]] : [[Y, B.z], [Y, zo]];
+    };
+    const blocks = (o.blocks || [{ P: o.P, z: o.zl, sp: o.sp }]).map((B) => ({ P: sh(hull2(B.P)), zs: knots(B) }));
+    pieces = [];
+    for (const B of blocks) {
+      const Z = B.zs, band = (ya, yb, za, zb) => { let C = B.P; if (ya > -Infinity) C = clip(C, ya, false); if (yb < Infinity) C = clip(C, yb, true); if (C.length >= 3 && Math.max(...C.map((p) => p[1])) - Math.min(...C.map((p) => p[1])) > 1e-6) pieces.push(prismOf(C, (y) => (yb > ya && Number.isFinite(yb - ya) ? za + ((zb - za) * (y - ya)) / (yb - ya) : za))); };
+      band(-Infinity, Z[0][0], Z[0][1], Z[0][1]);
+      for (let i = 0; i + 1 < Z.length; i++) if (Z[i + 1][0] > Z[i][0] + 1e-9) band(Z[i][0], Z[i + 1][0], Z[i][1], Z[i + 1][1]);
+      band(Z[Z.length - 1][0], Infinity, Z[Z.length - 1][1], Z[Z.length - 1][1]);
+    }
+    d.w = +(x1 - x0).toFixed(4); d.h = +(y1 - y0).toFixed(4); d.depth = 2 * (o.zl || Math.max(...blocks.flatMap((B) => B.zs.map((q) => q[1]))));
+    d.outline = sh(P).map(([x, y]) => [+(x / d.w).toFixed(4), +(y / d.h).toFixed(4)]);
+    const one = blocks.length === 1 && !o.blocks;
+    d.real = { look: o.look, kind: 'hull', x0, pieces, blocks: one ? null : blocks, sp: one && o.sp ? { zo: o.sp.zo, yf: o.sp.yf - cy, k: o.sp.k } : null, zl: o.zl || d.depth / 2, cy };
+  } else { // a turret: the hull of its rings (and its collar, a piece of its own)
+    const N = o.N || 48, rings = o.rings;
+    const raw = rings.map((r) => realRingPts(r, N)), col = o.collar ? o.collar.map((r) => realRingPts(r, N)) : [];
+    const all = raw.flat().concat(col.flat()), x0 = Math.min(...all.map((p) => p[0])), x1 = Math.max(...all.map((p) => p[0])), y0 = Math.min(...all.map((p) => p[1])), y1 = Math.max(...all.map((p) => p[1]));
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, mv = (P) => P.map(([x, y, z]) => [x - cx, y - cy, z]);
+    zmax = Math.max(...all.map((p) => Math.abs(p[2])));
+    ax = -cx;
+    pieces = [mv(raw.flat())];
+    if (col.length) pieces.push(mv(col.flat()));
+    d.w = +(x1 - x0).toFixed(4); d.h = +(y1 - y0).toFixed(4); d.depth = +(2 * zmax).toFixed(4);
+    const S = simplify2(hull2(mv(all).map((p) => [p[0], p[1]])), 9);
+    d.outline = S.map(([x, y]) => [+(x / d.w).toFixed(4), +(y / d.h).toFixed(4)]);
+    const yS = (r) => [r[0] - cy, ...r.slice(1)];
+    d.real = { look: o.look, kind: 'turret', pieces, spec: rings.map(yS), collar: o.collar ? o.collar.map(yS) : null, ax, N, cy, open: o.open || 0 };
+  }
+  const roles = realRoles(d.outline, d.w, d.h, !o.P), top = o.top ?? (o.P ? mm.glacis : mm.front); // (top: the plate the dial reads, else the glacis or the front)
+  d.armour = Object.assign({ mm: top, min: o.min ?? Math.max(10, top - 40), max: o.max ?? top + 60, mat: o.mat || 'steel' }, o.armour || {});
+  d.armour.edge = roles.map((r, i) => +(((o.mmEdge && o.mmEdge[i] != null ? o.mmEdge[i] : mm[r] ?? top) || 0) / top).toFixed(3));
+  d.armour.z = +(mm.side / top).toFixed(3);
+  if (o.open) { d.armour.open = roles.map((r, i) => (r === 'roof' ? i : -1)).filter((i) => i >= 0); d.armour.edge = d.armour.edge.map((e, i) => (roles[i] === 'roof' ? 0 : e)); } // (an open turret: no roof)
+  return d;
+}
+const REAL_SOLID = new Map();
+// A real part's solid: its pieces' face planes, each tagged with the outline edge it takes its plate from (EZ = -1: the
+// sides), and the radius about its centre (for the bounding sphere)
+function realSolid(d) {
+  let S = REAL_SOLID.get(d);
+  if (S) return S;
+  const o = d.outline, w = d.w, h = d.h, E = o.map((P, i) => { const Q = o[(i + 1) % o.length], nx = (Q[1] - P[1]) * h, ny = (P[0] - Q[0]) * w, l = Math.hypot(nx, ny) || 1; return [nx / l, ny / l]; });
+  let R = 0;
+  const P = o.map(([fx, fy]) => [fx * w, fy * h]), segD = (x, y, i) => { const A = P[i], B = P[(i + 1) % P.length], ex = B[0] - A[0], ey = B[1] - A[1], u = clamp(((x - A[0]) * ex + (y - A[1]) * ey) / (ex * ex + ey * ey || 1), 0, 1); return Math.hypot(A[0] + ex * u - x, A[1] + ey * u - y); };
+  const pieces = d.real.pieces.map((pts) => {
+    for (const p of pts) R = Math.max(R, Math.hypot(p[0], p[1], p[2]));
+    return hull3(pts).map(([nx, ny, nz, c]) => {
+      let tag = -1;
+      if (Math.abs(nz) <= 0.55) { // (the outline edge facing its way, the nearest of those that do to the face's middle)
+        const l = Math.hypot(nx, ny) || 1, on = pts.filter((p) => Math.abs(nx * p[0] + ny * p[1] + nz * p[2] - c) < 1e-5), mx = on.reduce((s, p) => s + p[0], 0) / (on.length || 1), my = on.reduce((s, p) => s + p[1], 0) / (on.length || 1);
+        const al = E.map(([ex, ey]) => (nx * ex + ny * ey) / l), top = Math.max(...al);
+        let bd = Infinity;
+        al.forEach((s, i) => { if (s >= top - 0.12) { const dd = segD(mx, my, i) - s * 0.05; if (dd < bd) { bd = dd; tag = i; } } });
+      }
+      return [nx, ny, nz, c, tag];
+    });
+  });
+  S = { pieces, R: R + 0.05 };
+  REAL_SOLID.set(d, S);
+  return S;
+}
+// The real parts themselves, one hull and turret (and a ring set flush in the roof) for each stock vehicle. Plate
+// thicknesses keep each vehicle's balance (the old parts' figures, face by face); the shapes and angles are the real
+// machine's, from its drawings and photographs (metres: x from the hull's tail, y from the ground; a turret's about its
+// ring's axis, y up from its foot). realOf takes everything else (crew, modules, mass, cost) from the part it replaces.
+const REAL_KEEP = new Set(['w', 'h', 'depth', 'outline', 'armour', 'round', 'type', 'maxTemp', 'name', 'desc', 'shape']);
+function realOf(old, over, spec) {
+  const D = PARTS[old], base = {};
+  for (const k in D) if (!REAL_KEEP.has(k)) base[k] = JSON.parse(JSON.stringify(D[k]));
+  base.shape = D.shape === 'thull' ? 'thull' : 'tturret';
+  if (D.armour) spec = Object.assign({ mat: D.armour.mat, min: D.armour.min, max: D.armour.max, armour: D.armour.heat != null ? { heat: D.armour.heat } : undefined }, spec);
+  const d = realPart(Object.assign(base, over), spec);
+  if (spec.roof) d.real.roof = spec.roof.map(([kd, x, z, r, hg]) => [kd, +((x + d.real.ax) / d.w).toFixed(4), +(z / d.depth).toFixed(4), r, hg]); // (GV_ROOF's form)
+  return d;
+}
+const flushRing = (old, name, w) => Object.assign(JSON.parse(JSON.stringify(PARTS[old])), { name, h: 0.08, w, depth: w, realBase: old,
+  desc: name.replace(/ Turret Ring$/, '') + '\'s turret ring, set flush in its roof. ' + PARTS[old].desc.replace(/ Lay it flat on the hull roof[^.]*\./, '') });
+// a convex half plan [[x, z], ...] (front to back, z >= 0) moved in by e (its plates leaning in), or scaled
+function pin(H, e) {
+  const F = H.concat(H.slice(1, -1).reverse().map(([x, z]) => [x, -z])), n = F.length, L = [];
+  for (let i = 0; i < n; i++) { const A = F[i], B = F[(i + 1) % n], dx = B[0] - A[0], dz = B[1] - A[1], l = Math.hypot(dx, dz) || 1, nx = dz / l, nz = -dx / l; L.push([A[0] - nx * e, A[1] - nz * e, dx, dz]); }
+  // (F runs clockwise in x-z seen from above: out is (dz, -dx); each vertex where its two moved edges meet)
+  const out = F.map((_, i) => { const a = L[(i + n - 1) % n], b = L[i], den = a[2] * b[3] - a[3] * b[2]; if (Math.abs(den) < 1e-12) return [b[0], b[1]]; const u = ((b[0] - a[0]) * b[3] - (b[1] - a[1]) * b[2]) / den; return [a[0] + a[2] * u, a[1] + a[3] * u]; });
+  return out.slice(0, H.length).map(([x, z], i) => [+x.toFixed(4), i === 0 || i === H.length - 1 ? 0 : +z.toFixed(4)]);
+}
+const psc = (H, kx, kz) => H.map(([x, z]) => [x * kx, z * (kz ?? kx)]);
+const P_TIGER = [[1.0, 0], [1.0, 0.92], [0.78, 1.14], [0.15, 1.2], [-0.55, 1.15], [-1.05, 0.95], [-1.38, 0.55], [-1.45, 0]];
+const P_M18 = [[0.98, 0], [0.98, 0.5], [0.62, 0.98], [-0.55, 1.02], [-1.2, 0.88], [-1.62, 0.62], [-1.62, 0]];
+const P_M1 = [[1.5, 0], [1.5, 0.56], [1.12, 1.56], [0.25, 1.64], [-1.6, 1.58], [-2.45, 1.32], [-2.45, 0]];
+const P_SPAA = [[1.08, 0], [1.08, 0.98], [0.78, 1.4], [-1.42, 1.42], [-1.62, 1.12], [-1.62, 0]];
+const P_GEP = [[1.18, 0], [1.18, 0.9], [0.9, 1.2], [-1.4, 1.22], [-1.6, 1.02], [-1.6, 0]];
+const P_OSA = [[1.25, 0], [1.25, 0.85], [0.95, 1.2], [-1.0, 1.22], [-1.35, 0.92], [-1.35, 0]];
+const REAL_PARTS = {
+  // ---- TK-34 (the T-34-85): a 6.1 m hull, its glacis 60° from upright, the lower plate 53°, the rear plates 47° and 45°,
+  // the sponsons' sides 40° over 0.5 m tracks, 0.4 m off the ground; a cast turret 2.8 m long with its overhanging bustle
+  hullTK34: realOf('hullMedium', { name: 'TK-34 Hull', desc: 'The TK-34\'s own hull: a long glacis laid back at 60°, sponsons sloping in over the tracks, a driver and a radio operator up front, 20 shells and two fuel tanks inside.' },
+    { look: 't34', P: [[0.55, 0.4], [5.37, 0.4], [6.1, 0.95], [4.84, 1.68], [0.68, 1.68], [0, 0.95]], zl: 1.0, sp: { zo: 1.5, yf: 1.0, k: 0.84 },
+      mm: { glacis: 55, lower: 60, roof: 20, floor: 18, rear: 41, side: 40 } }),
+  turretTK34: realOf('turretCast', { name: 'TK-34 Turret', desc: 'The TK-34\'s long cast turret, its bustle hanging out over the engine deck: a gunner, a commander and a loader, and 16 shells in its back.' },
+    { look: 't34', collar: [[0, 0.95, 0.97, 0.95, 2.1], [0.08, 0.97, 0.99, 0.97, 2.1]],
+      rings: [[0.05, 1.07, 1.57, 1.03, 2.3, 3.4], [0.12, 1.13, 1.64, 1.07, 2.3, 3.4], [0.52, 1.15, 1.68, 1.06, 2.35, 3.5], [0.65, 1.11, 1.64, 1.02, 2.4, 3.5], [0.7, 1.05, 1.59, 0.97, 2.5, 3.6], [0.72, 0.98, 1.54, 0.91, 2.6, 3.6]],
+      mm: { front: 90, side: 58, rear: 50, roof: 20, floor: 20 },
+      roof: [['cupola', -0.3, -0.45, 0.34, 0.2], ['hatch', 0.08, 0.42, 0.27, 0.04], ['vent', -0.75, -0.15, 0.12, 0.07], ['vent', -0.75, 0.15, 0.12, 0.07], ['scope', 0.5, -0.42, 0.06, 0.08], ['scope', 0.5, 0.42, 0.06, 0.08]] }),
+  ringTK34: flushRing('ringM', 'TK-34 Turret Ring', 1.9),
+  // ---- MS-4 (the M4A3 Sherman): a tall 5.84 m hull, upright sponsons the full 2.62 m width, the 47° glacis over a
+  // rounded transmission housing; a round cast turret with a bustle, the rotor shield in front
+  hullMS4: realOf('hullMedium', { name: 'MS-4 Hull', desc: 'The MS-4\'s tall hull: a 47° glacis over its rounded transmission housing, upright sponsons over the tracks, a driver and a co-driver up front.' },
+    { look: 'm4', P: [[0.55, 0.43], [5.0, 0.43], [5.45, 0.6], [5.72, 0.85], [5.84, 1.12], [5.0, 1.9], [0.25, 1.9], [0, 1.65], [0, 1.05], [0.2, 0.6]], zl: 0.8, sp: { zo: 1.31, yf: 1.02, k: 0 },
+      mm: { glacis: 55, lower: 61, roof: 20, floor: 18, rear: 41, side: 40 } }),
+  turretMS4: realOf('turretCast', { name: 'MS-4 Turret', desc: 'The MS-4\'s round cast turret with its bustle: a gunner, a commander and a loader, and 16 shells in its back.' },
+    { look: 'm4', collar: [[0, 0.9, 0.92, 0.9, 2.0], [0.06, 0.92, 0.94, 0.92, 2.0]],
+      rings: [[0.04, 0.95, 1.2, 0.94, 2.0, 2.3], [0.15, 1.0, 1.32, 0.98, 2.0, 2.4], [0.45, 0.98, 1.34, 0.98, 2.0, 2.4], [0.65, 0.88, 1.28, 0.92, 2.0, 2.4], [0.78, 0.7, 1.16, 0.8, 2.1, 2.4], [0.82, 0.55, 1.05, 0.7, 2.2, 2.4]],
+      mm: { front: 90, side: 58, rear: 50, roof: 20, floor: 20 },
+      roof: [['cupola', -0.35, 0.42, 0.3, 0.18], ['hatch', -0.3, -0.42, 0.26, 0.04], ['vent', -0.85, 0, 0.1, 0.06], ['scope', 0.4, -0.4, 0.06, 0.08], ['scope', 0.4, 0.4, 0.06, 0.08]] }),
+  ringMS4: flushRing('ringM', 'MS-4 Turret Ring', 1.9),
+  // ---- Tygr I (the Tiger I): a 6.32 m hull, its superstructure a box overhanging the tracks with an upright 100 mm
+  // front plate, the nose plates below; the horseshoe turret, one bent plate round its sides and back, its front flat
+  hullTygr: realOf('hullHeavy', { name: 'Tygr I Hull', desc: 'The Tygr\'s hull: a box superstructure over the tracks, its 100 mm front plates upright, the nose stepped out below; a driver and a radio operator up front.' },
+    { look: 'tiger', P: [[0.35, 0.47], [5.7, 0.47], [6.32, 1.05], [6.12, 1.5], [5.6, 1.6], [5.6, 1.98], [0.2, 1.98], [0.05, 1.2]],
+      zl: 0.95, blocks: [{ P: [[0.35, 0.47], [5.7, 0.47], [6.32, 1.05], [6.12, 1.5], [5.55, 1.6], [0.15, 1.6], [0.05, 1.2]], z: 0.95 }, { P: [[0.1, 1.15], [5.6, 1.15], [5.6, 1.98], [0.2, 1.98]], z: 1.6 }],
+      mm: { glacis: 100, lower: 100, roof: 25, floor: 25, rear: 80, side: 80 }, mmEdge: [25, 100, 100, 60, 100, 25, 80, 80] }),
+  turretTygr: realOf('turretBox', { name: 'Tygr I Turret', desc: 'The Tygr\'s horseshoe turret: one thick plate bent round its sides and back, a flat front behind the mantlet; three crew and its shells.' },
+    { look: 'tiger', rings: [[0, 'p', P_TIGER], [0.8, 'p', P_TIGER], [0.84, 'p', psc(P_TIGER, 0.97)]],
+      mm: { front: 100, side: 80, rear: 80, roof: 40, floor: 40 },
+      roof: [['cupola', -0.6, -0.55, 0.32, 0.2], ['hatch', -0.15, 0.55, 0.24, 0.04], ['vent', 0.55, 0, 0.1, 0.05]] }),
+  ringTygr: flushRing('ringL', 'Tygr I Turret Ring', 2.2),
+  // ---- StuQ III (the StuG III G): the low hull of its tank, upright panniers over the tracks and a casemate on top
+  // whose sides lean in, its front plates sloped above the gun
+  hullStuQ: realOf('hullCasemate', { name: 'StuQ III Hull', desc: 'The StuQ\'s low hull and casemate: panniers over the tracks, the casemate\'s sides leaning in and its gun in the front plate; four crew inside.' },
+    { look: 'stug', P: [[0.3, 0.4], [4.65, 0.4], [5.4, 0.85], [5.32, 1.25], [5.05, 1.25], [4.85, 1.7], [4.2, 1.98], [1.45, 1.98], [1.3, 1.25], [0.05, 1.25], [0, 0.85]], zl: 1.0,
+      blocks: [{ P: [[0.3, 0.4], [4.65, 0.4], [5.4, 0.85], [5.32, 1.25], [0.05, 1.25], [0, 0.85]], zs: [[1.02, 1.0], [1.02, 1.47]] },
+        { P: [[1.3, 1.25], [5.05, 1.25], [4.85, 1.7], [4.2, 1.98], [1.45, 1.98]], zs: [[1.25, 1.18], [1.98, 0.98]] }],
+      mm: { glacis: 80, lower: 90, roof: 20, floor: 20, rear: 48, side: 48 }, mmEdge: [20, 90, 80, 80, 80, 80, 50, 20, 48, 20, 48] }),
+  // ---- MS-18 (the M18 Hellcat): a low, light hull, its upper sides leaning 23° in, the glacis laid back; an open turret
+  // of thin leaning plates with a long counterweight bustle
+  hullMS18: realOf('hullLight', { name: 'MS-18 Hull', desc: 'The MS-18\'s low, light hull, its sides leaning in over the tracks: fast, and thin everywhere.' },
+    { look: 'm18', P: [[0.4, 0.36], [4.6, 0.36], [5.44, 0.92], [4.55, 1.55], [0.15, 1.55], [0, 1.0]], zl: 0.88, sp: { zo: 1.43, yf: 0.9, k: 0.42 },
+      mm: { glacis: 25, lower: 20, roof: 10, floor: 10, rear: 15, side: 15 } }),
+  turretMS18: realOf('turretOpen', { name: 'MS-18 Turret', desc: 'The MS-18\'s open turret: thin leaning plates, a counterweight bustle behind, no roof.' },
+    { look: 'm18', rings: [[0, 'p', P_M18], [0.72, 'p', pin(P_M18, 0.3)]], open: 0.03,
+      mm: { front: 25, side: 20, rear: 15, roof: 0, floor: 13 } }),
+  ringMS18: flushRing('ringM', 'MS-18 Turret Ring', 1.9),
+  // ---- Leapard 1 (the Leopard 1): a 7.09 m hull with its wedge nose (60° above, 64° below), sponsons nearly upright;
+  // a long cast turret, its front drawn to a point round the mantlet, its sides leaning in, its bustle long
+  hullLeapard: realOf('hullMedium', { name: 'Leapard 1 Hull', desc: 'The Leapard\'s long, low hull: a wedge nose and light plate, built for speed over armour.' },
+    { look: 'leo1', P: [[0.5, 0.44], [5.95, 0.44], [7.09, 1.0], [5.95, 1.62], [0.1, 1.62], [0, 1.05]], zl: 1.0, sp: { zo: 1.62, yf: 1.1, k: 0.15 },
+      mm: { glacis: 55, lower: 61, roof: 20, floor: 18, rear: 41, side: 40 } }),
+  turretLeapard: realOf('turretCast', { name: 'Leapard 1 Turret', desc: 'The Leapard\'s long cast turret, pointed at the front round its mantlet, a bustle and a stowage basket behind.' },
+    { look: 'leo1', collar: [[0, 1.0, 1.0, 1.0, 2.0], [0.06, 1.02, 1.02, 1.02, 2.0]],
+      rings: [[0.04, 1.1, 1.55, 1.12, 1.7, 2.6], [0.14, 1.22, 1.75, 1.2, 1.7, 2.8], [0.45, 1.12, 1.78, 1.06, 1.7, 2.8], [0.7, 0.95, 1.7, 0.88, 1.8, 2.8], [0.8, 0.8, 1.6, 0.74, 1.9, 2.8]],
+      mm: { front: 90, side: 58, rear: 50, roof: 20, floor: 20 },
+      roof: [['cupola', -0.35, 0.45, 0.3, 0.16], ['hatch', -0.35, -0.42, 0.26, 0.04], ['sight', 0.35, 0.42, 0.12, 0.15]] }),
+  ringLeapard: flushRing('ringP', 'Leapard 1 Turret Ring', 2.1),
+  // ---- TK-72 (the T-72B): a 6.86 m hull, its glacis 68° from upright, fenders out over the tracks; the low dome turret
+  // with its thick cheeks
+  hullTK72: realOf('hullMBT', { name: 'TK-72 Hull', desc: 'The TK-72\'s low hull: a glacis laid back at 68° over layered armour, fenders over its tracks, the driver alone up front.' },
+    { look: 't72', P: [[0.3, 0.47], [5.9, 0.47], [6.86, 0.95], [5.3, 1.58], [0.15, 1.58], [0, 1.3]], zl: 1.08, sp: { zo: 1.73, yf: 1.1, k: 0 },
+      top: 260, min: 130, max: 520, mm: { glacis: 157, lower: 260, roof: 21, floor: 21, rear: 42, side: 70 } }),
+  turretTK72: realOf('turretAuto', { name: 'TK-72 Turret', desc: 'The TK-72\'s low cast dome, its cheeks thickened with layered armour, its autoloader\'s carousel below.' },
+    { look: 't72', rings: [[0, 1.14, 1.12, 1.1, 2.0, 2.0], [0.15, 1.25, 1.15, 1.17, 1.9, 2.1], [0.4, 1.14, 1.05, 1.07, 1.9, 2.1], [0.6, 0.86, 0.85, 0.86, 2.0, 2.0], [0.72, 0.52, 0.55, 0.56, 2.0, 2.0]],
+      mm: { front: 420, side: 210, rear: 105, roof: 30, floor: 30 },
+      roof: [['cupola', -0.15, 0.4, 0.34, 0.14], ['hatch', -0.15, -0.4, 0.27, 0.04], ['sight', 0.3, -0.38, 0.13, 0.16]] }),
+  ringTK72: flushRing('ringP', 'TK-72 Turret Ring', 2.1),
+  // ---- MA-1 Abrahm (the M1A1): a 7.92 m hull, its long glacis laid back 79°, the tracks under skirts; the faceted turret,
+  // its cheeks angled back, its sides flat, its bustle long
+  hullMA1: realOf('hullMBT', { hp: 1800, name: 'MA-1 Hull', desc: 'The MA-1\'s long, low hull: a glacis laid almost flat over layered armour, its driver alone up front.' },
+    { look: 'm1', P: [[0.4, 0.48], [7.2, 0.48], [7.92, 1.18], [6.1, 1.55], [0.1, 1.55], [0, 1.0]], zl: 1.16, sp: { zo: 1.8, yf: 1.1, k: 0 },
+      top: 230, min: 120, max: 460, mm: { glacis: 157, lower: 230, roof: 21, floor: 21, rear: 42, side: 70 }, mmEdge: [21, 230, 157, 21, 42, 42] }),
+  turretMA1: realOf('turretWedge', { name: 'MA-1 Turret', desc: 'The MA-1\'s faceted turret: flat cheeks angled back over layered armour, a long bustle with blow-out panels over its ammunition.' },
+    { look: 'm1', rings: [[0, 'p', P_M1], [0.42, 'p', [[1.42, 0], [1.42, 0.56], [1.08, 1.56], [0.25, 1.64], [-1.6, 1.58], [-2.45, 1.32], [-2.45, 0]]], [0.72, 'p', [[0.95, 0], [0.95, 0.52], [0.78, 1.5], [0.25, 1.6], [-1.6, 1.55], [-2.4, 1.28], [-2.4, 0]]]],
+      mm: { front: 500, side: 80, rear: 40, roof: 21, floor: 50 },
+      roof: [['cupola', -0.45, 0.65, 0.3, 0.14], ['hatch', -0.5, -0.62, 0.26, 0.04], ['sight', 0.2, 0.7, 0.15, 0.17]] }),
+  ringMA1: flushRing('ringP', 'MA-1 Turret Ring', 2.3),
+  // ---- ZSY-23 Shilko (the ZSU-23-4): a light boxy hull; a wide flat turret of thin leaning plates
+  hullShilko: realOf('hullLight', { name: 'Shilko Hull', desc: 'The Shilko\'s light, boxy hull, its sides nearly upright over the tracks.' },
+    { look: 'shilka', P: [[0.4, 0.4], [5.7, 0.4], [6.54, 0.95], [5.75, 1.42], [0.1, 1.42], [0, 0.95]], zl: 1.05, sp: { zo: 1.5, yf: 0.9, k: 0.1 },
+      mm: { glacis: 25, lower: 20, roof: 10, floor: 10, rear: 15, side: 15 } }),
+  turretShilko: realOf('turretAA', { name: 'Shilko Turret', desc: 'The Shilko\'s wide, flat turret: its four guns in front, its radar at the back.' },
+    { look: 'shilka', rings: [[0, 'p', P_SPAA], [0.75, 'p', pin(P_SPAA, 0.13)]],
+      mm: { front: 30, side: 20, rear: 20, roof: 15, floor: 15 } }),
+  ringShilko: flushRing('ringM', 'Shilko Turret Ring', 1.9),
+  // ---- Gepardo (the Gepard): the Leapard's hull; a tall box turret, its guns outside its sides, radars above
+  turretGepardo: realOf('turretAA', { name: 'Gepardo Turret', desc: 'The Gepardo\'s tall box turret: a gun each side, the search radar behind, the tracking radar in front.' },
+    { look: 'gepard', rings: [[0, 'p', P_GEP], [0.95, 'p', pin(P_GEP, 0.08)]],
+      mm: { front: 30, side: 20, rear: 20, roof: 15, floor: 15 } }),
+  // ---- BMK-2 (the BMP-2): a long, sharp nose laid back 73°, the sides leaning in over the tracks; a low two-man turret
+  hullBMK2: realOf('hullIFV', { name: 'BMK-2 Hull', desc: 'The BMK-2\'s hull: a long, sharp nose laid well back, the sides leaning in, the troops behind; it swims.' },
+    { look: 'bmp2', P: [[0.3, 0.42], [5.65, 0.42], [6.72, 0.98], [4.4, 1.68], [0.6, 1.68], [0, 1.2], [0.05, 0.85]], zl: 1.12, sp: { zo: 1.57, yf: 1.0, k: 0.28 },
+      mm: { glacis: 30, lower: 24, roof: 15, floor: 10, rear: 15, side: 20 } }),
+  turretBMK2: realOf('turretSmall', { name: 'BMK-2 Turret', desc: 'The BMK-2\'s low two-man turret, its faces leaning in.' },
+    { look: 'bmp2', rings: [[0, 0.92, 0.95, 0.9, 2.6, 2.6], [0.12, 0.95, 0.98, 0.93, 2.6, 2.6], [0.52, 0.66, 0.74, 0.64, 2.6, 2.6], [0.58, 0.55, 0.64, 0.55, 2.6, 2.6]],
+      mm: { front: 30, side: 20, rear: 20, roof: 10, floor: 15 },
+      roof: [['hatch', -0.2, 0.3, 0.25, 0.04], ['scope', 0.3, -0.3, 0.07, 0.08]] }),
+  ringBMK2: flushRing('ringS', 'BMK-2 Turret Ring', 1.4),
+  // ---- Pumo 8×8 (the Sd.Kfz. 234/2): a pointed hull, its upper sides leaning in over the wheels, narrow between them;
+  // the small oval turret
+  hullPumo: realOf('hullWheeled', { name: 'Pumo Hull', desc: 'The Pumo\'s pointed hull, narrow between its eight wheels, its upper sides leaning in.' },
+    { look: 'puma', P: [[0.6, 0.45], [5.9, 0.45], [6.8, 1.1], [5.4, 1.75], [0.5, 1.75], [0, 1.2], [0.15, 0.8]], zs: null, zl: 0.62,
+      blocks: [{ P: [[0.6, 0.45], [5.9, 0.45], [6.8, 1.1], [5.4, 1.75], [0.5, 1.75], [0, 1.2], [0.15, 0.8]], zs: [[1.05, 0.62], [1.05, 1.16], [1.75, 0.92]] }],
+      mm: { glacis: 14, lower: 20, roof: 10, floor: 8, rear: 10, side: 12 } }),
+  turretPumo: realOf('turretSmall', { name: 'Pumo Turret', desc: 'The Pumo\'s small oval turret.' },
+    { look: 'puma', rings: [[0, 0.85, 0.98, 0.8, 2.4, 2.4], [0.5, 0.66, 0.8, 0.63, 2.4, 2.4], [0.55, 0.56, 0.72, 0.55, 2.4, 2.4]],
+      mm: { front: 30, side: 20, rear: 20, roof: 10, floor: 15 },
+      roof: [['hatch', -0.25, 0, 0.26, 0.04]] }),
+  ringPumo: flushRing('ringS', 'Pumo Turret Ring', 1.4),
+  // ---- BRDK-2 Gadfly (the BRDM-2): a boat on four wheels, narrow below its fenders, its sides leaning in above them
+  hullBRDK2: realOf('hullWheeled', { name: 'BRDK-2 Hull', desc: 'The BRDK-2\'s boat hull on four wheels: it swims, and its missiles rise out of its roof.' },
+    { look: 'brdm', P: [[0.4, 0.43], [4.7, 0.43], [5.75, 1.0], [5.2, 1.7], [4.6, 1.95], [0.6, 1.95], [0, 1.45], [0.1, 0.8]], zl: 0.72,
+      blocks: [{ P: [[0.4, 0.43], [4.7, 0.43], [5.75, 1.0], [5.2, 1.7], [4.6, 1.95], [0.6, 1.95], [0, 1.45], [0.1, 0.8]], zs: [[1.12, 0.72], [1.12, 1.17], [1.95, 0.86]] }],
+      mm: { glacis: 14, lower: 20, roof: 10, floor: 8, rear: 10, side: 12 } }),
+  // ---- BK-21 Grod (the BM-21 on its six-wheeled truck): a frame, the bed the launcher turns on, the cab and the bonnet
+  hullBK21: realOf('hullWheeled', { name: 'BK-21 Truck', mods: [{ k: 'crew', role: 'driver', at: [0.187, 0.088, -0.2], r: 0.38, hp: 100 }, { k: 'crew', role: 'commander', at: [0.187, 0.088, 0.2], r: 0.38, hp: 100 }, { k: 'fuel', at: [-0.092, -0.379, 0], r: 0.4, hp: 150 }], desc: 'The BK-21\'s six-wheeled truck: its cab and bonnet up front, the bed its launcher turns on behind. Thin steel all round.' },
+    { look: 'grad', P: [[0, 0.78], [7.35, 0.78], [7.35, 1.55], [7.1, 1.85], [6.0, 1.9], [5.75, 2.6], [4.65, 2.6], [4.6, 1.42], [0, 1.42]], zl: 0.45,
+      blocks: [{ P: [[0, 0.78], [7.35, 0.78], [7.35, 1.12], [0, 1.12]], z: 0.45 }, { P: [[0, 1.16], [4.6, 1.16], [4.6, 1.42], [0, 1.42]], z: 1.15 },
+        { P: [[4.6, 1.2], [6.0, 1.2], [6.0, 1.88], [5.75, 2.6], [4.65, 2.6]], z: 1.1 }, { P: [[6.0, 1.12], [7.35, 1.12], [7.35, 1.55], [7.1, 1.85], [6.0, 1.9]], z: 0.86 }],
+      mm: { glacis: 10, lower: 10, roof: 8, floor: 8, rear: 8, side: 8 }, min: 8 }),
+  ringBK21: flushRing('ringM', 'BK-21 Launcher Ring', 1.9),
+  // ---- OK-8 Hive (the 9K33 Osa): a 9.14 m boat hull on six wheels, its bow a wedge; a big box turret with its radars
+  hullOK8: realOf('hullWheeled', { name: 'OK-8 Hull', desc: 'The OK-8\'s long boat hull on six wheels: it swims, and carries its radars and missiles on one turret.' },
+    { look: 'osa', P: [[0.3, 0.4], [7.8, 0.4], [9.14, 1.1], [8.4, 1.8], [0.2, 1.8], [0, 1.2]], zl: 0.8,
+      blocks: [{ P: [[0.3, 0.4], [7.8, 0.4], [9.14, 1.1], [8.4, 1.8], [0.2, 1.8], [0, 1.2]], zs: [[1.3, 0.8], [1.3, 1.375], [1.8, 1.3]] }],
+      mm: { glacis: 14, lower: 20, roof: 10, floor: 8, rear: 10, side: 12 } }),
+  turretOK8: realOf('turretAA', { name: 'OK-8 Turret', desc: 'The OK-8\'s big turret: its missiles either side, its radars above.' },
+    { look: 'osa', rings: [[0, 'p', P_OSA], [0.9, 'p', pin(P_OSA, 0.1)]],
+      mm: { front: 30, side: 20, rear: 20, roof: 15, floor: 15 } }),
+  ringOK8: flushRing('ringP', 'OK-8 Turret Ring', 2.1),
+};
+for (const k in REAL_PARTS) { const d = REAL_PARTS[k]; d.type = k; d.maxTemp = d.maxTemp || 2000; PARTS[k] = d; }
 function armourMassT(def, mm) { const a = def.armour; return a && Number.isFinite(mm) ? def.mass + massPerMm(def) * (mm - a.mm) : def.mass; }
 function armourCostDelta(def, mm) {
   const m = cleanMm(mm, def);
@@ -2103,8 +2447,32 @@ function sectionsCut(sa, za, ra, da, sb, zb, rb, db) {
 // Do two parts whose boxes overlap also overlap in shape, by more than m? Parts lying across each other (one
 // turned a quarter) are left to their boxes. Sampled at every height where either outline turns and at quarters
 // in between (between them each edge runs straight, so how far they cut in rises and falls only once).
+// A real hull (d.real, upright and unflipped) meets a part turned across it (a launcher laid along it, a gun) by its
+// solid pieces, not its box: a truck's launcher over its bed, behind its cab. The other part is its box; no old part
+// takes this path.
+function realHullClash(h, o, m) {
+  const S = realSolid(h.def), R = partRect(o), hd = partDepth(o) / 2, X0 = R.l - h.x, X1 = R.r - h.x, Y0 = R.b - h.y, Y1 = R.t - h.y;
+  for (const z of partZs(o)) {
+    const Z0 = z - hd - partZ(h), Z1 = z + hd - partZ(h);
+    for (let k = 0; k < S.pieces.length; k++) {
+      const pts = h.def.real.pieces[k];
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); z0 = Math.min(z0, p[2]); z1 = Math.max(z1, p[2]); }
+      if (x0 >= X1 - m || x1 <= X0 + m || y0 >= Y1 - m || y1 <= Y0 + m || z0 >= Z1 - m || z1 <= Z0 + m) continue;
+      let apart = false;
+      for (const [nx, ny, nz, c] of S.pieces[k]) { // (all eight corners outside one face: apart)
+        const near = Math.min(nx * X0, nx * X1) + Math.min(ny * Y0, ny * Y1) + Math.min(nz * Z0, nz * Z1);
+        if (near - c >= m) { apart = true; break; }
+      }
+      if (!apart) return true;
+    }
+  }
+  return false;
+}
+const realUp = (p) => !!(p.def.real && p.def.real.kind === 'hull' && !((p.rot || 0) & 3) && !p.flip);
 function shapesClash(a, b, m) {
   const A = clashShape(a.def, a.flip), B = clashShape(b.def, b.flip), ka = (a.rot || 0) & 3, kb = (b.rot || 0) & 3;
+  if ((ka & 1) !== (kb & 1) && (realUp(a) || realUp(b))) return realUp(a) ? realHullClash(a, b, m) : realHullClash(b, a, m);
   if ((A.box && B.box) || (ka & 1) !== (kb & 1)) return true;
   const RA = partRect(a), RB = partRect(b), odd = ka & 1, e = 1e-4;
   const lo = Math.max(odd ? RA.l : RA.b, odd ? RB.l : RB.b) + e, hi = Math.min(odd ? RA.r : RA.t, odd ? RB.r : RB.t) - e;
@@ -5153,7 +5521,7 @@ const GV_ROOF = {
   turretAA: [['hatch', -0.28, -0.22, 0.25, 0.04], ['hatch', -0.28, 0.22, 0.25, 0.04]],
 };
 function gvRoof(ctx, p, lw) {
-  const F = GV_ROOF[p.def.type];
+  const F = GV_ROOF[p.def.type] || (p.def.real && p.def.real.roof);
   if (!F) return;
   const d = p.def, t = p.y + d.h / 2;
   for (const [k, fx, , s, hg] of F) {

@@ -42,7 +42,7 @@ const pick = (a) => a[Math.floor(rnd() * a.length)];
 // close to one another. Pairs whose deepest cut is within a whisker of the margin are left out.
 {
   const kinds = R(`(() => { const o = { round: [], flat: [], loft: [], box: [] };
-    for (const k in PARTS) { const d = PARTS[k], S = clashShape(d, false); if (isSurface(d)) continue; (S.box ? o.box : S.round ? o.round : S.depth ? o.flat : o.loft).push(k); }
+    for (const k in PARTS) { const d = PARTS[k], S = clashShape(d, false); if (isSurface(d) || REAL_PARTS[k]) continue; /* (the stock vehicles' real parts: their own checks, catalogue and core) */ (S.box ? o.box : S.round ? o.round : S.depth ? o.flat : o.loft).push(k); }
     return o; })()`);
   const pool = [...kinds.round, ...kinds.round, ...kinds.flat, ...kinds.loft, ...kinds.box];
   let bad = [], n = 0, hits = 0;

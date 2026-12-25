@@ -110,7 +110,7 @@ r = await ev(() => {
   const count = () => { let tri = 0, ph = 0; for (const rig of vm.list) for (const m of rig.meshes) { const U = m.userData; if (!U.runs) { tri += (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3; continue; } const R = U.range || [0, 0]; tri += R[1] / 3; if (U.ph && U.phOn) ph++; } return { tri: Math.round(tri), ph, t: vm.tmT }; };
   const near = at(12), mid = at(30), far = at(300), back = at(12);
   // X-ray: the mid run, then the tier back
-  const hull = vm.list.find((q) => q.part.type === 'hullMedium'), mesh = hull.meshes.find((m) => m.userData.runs && m.userData.runs.own);
+  const hull = vm.list.find((q) => q.part.type === 'hullTK34'), mesh = hull.meshes.find((m) => m.userData.runs && m.userData.runs.own);
   const hv = new Parts3D.VesselMesh(ps, { builder: true }); hv.sync({ parts: ps, kind: 'tank' }, { dt: 0.016, time: 0, quality: 'high' });
   let hall = true;
   for (const rig of hv.list) for (const m of rig.meshes) { const U = m.userData; if (U.runs && U.runs.own && !U.ph) { const R = U.runs, want = R.fine[0] + R.fine[1] - R.mid[0]; if (U.range[1] !== want) hall = false; } }
@@ -146,31 +146,50 @@ r = await ev((keys) => {
     for (const p of ps) {
       const d = p.def;
       if (!d || !['thull', 'tturret', 'tcast'].includes(d.shape)) continue;
-      const vis = TankModels._t.body(d, C.get(p)).map((g) => new T.Mesh(g, mat)), hit = new T.Mesh(d.shape === 'tcast' ? Parts3D._tm.latheGeo(Parts3D._tm.outline(d, false), d, {}) : Parts3D._tm.plated(d), mat);
-      hit.geometry.computeBoundingBox();
-      const bb = hit.geometry.boundingBox, rc = new T.Raycaster();
+      const vis = TankModels._t.body(d, C.get(p)).map((g) => new T.Mesh(g, mat));
+      // (a real part's hit shape is its solid: convex pieces, met by the clip armour.js's realRay makes)
+      const S = d.real && realSolid(d), hit = S ? null : new T.Mesh(d.shape === 'tcast' ? Parts3D._tm.latheGeo(Parts3D._tm.outline(d, false), d, {}) : Parts3D._tm.plated(d), mat);
+      const solidHit = (o, dir) => {
+        let best = null;
+        for (const F of S.pieces) {
+          let t0 = -Infinity, t1 = Infinity, n0 = null;
+          for (const f of F) {
+            const dn = f[0] * dir.x + f[1] * dir.y + f[2] * dir.z, dist = f[0] * o.x + f[1] * o.y + f[2] * o.z - f[3];
+            if (Math.abs(dn) < 1e-12) { if (dist > 0) { t0 = Infinity; break; } continue; }
+            const tt = -dist / dn;
+            if (dn < 0) { if (tt > t0) { t0 = tt; n0 = f; } } else if (tt < t1) t1 = tt;
+          }
+          if (t0 <= t1 && t0 > 0 && n0 && (!best || t0 < best.distance)) best = { distance: t0, face: { normal: new T.Vector3(n0[0], n0[1], n0[2]) } };
+        }
+        return best;
+      };
+      let bb;
+      if (S) { bb = new T.Box3(); for (const pts of d.real.pieces) for (const q of pts) bb.expandByPoint(new T.Vector3(q[0], q[1], q[2])); } else { hit.geometry.computeBoundingBox(); bb = hit.geometry.boundingBox; }
+      const rc = new T.Raycaster();
       let seed = 12345, air = 0, ghost = 0, n = 0;
       const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
       for (let i = 0; i < 600; i++) {
         const tgt = new T.Vector3(bb.min.x + (bb.max.x - bb.min.x) * rnd(), bb.min.y + (bb.max.y - bb.min.y) * rnd(), bb.min.z + (bb.max.z - bb.min.z) * rnd());
         const u = rnd() * 2 - 1, a = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u), dir = new T.Vector3(s * Math.cos(a), u, s * Math.sin(a));
         rc.set(tgt.clone().addScaledVector(dir, 12), dir.clone().negate());
-        const h = rc.intersectObject(hit)[0], v = rc.intersectObjects(vis)[0];
+        const h = S ? solidHit(rc.ray.origin, rc.ray.direction) : rc.intersectObject(hit)[0], v = rc.intersectObjects(vis)[0];
         if (!h && !v) continue;
         n++;
         // (depth measured square to the hit shape's face: how far under the armour the skin drawn lies)
         if (h && (!v || (v.distance - h.distance) * Math.abs(dir.dot(h.face.normal)) > 0.06)) air++;
         if (v && (!h || h.distance > v.distance + 0.06)) ghost++;
       }
-      out.push({ k, part: p.type, air: +(air / n * 100).toFixed(1), ghost: +(ghost / n * 100).toFixed(1), open: !!(d.armour && d.armour.open) });
+      out.push({ k, part: p.type, air: +(air / n * 100).toFixed(1), ghost: +(ghost / n * 100).toFixed(1), open: !!(d.armour && d.armour.open), real: !!d.real });
       for (const m of vis) m.geometry.dispose();
-      hit.geometry.dispose();
+      if (hit) hit.geometry.dispose();
     }
   }
   return out;
 }, ARMOUR);
+const d0 = (q) => /^hull/.test(q.part);
 console.log('   hit shapes vs the sculpted bodies (% of rays: air, ghost):', r.map((q) => `${q.k}/${q.part} ${q.air}/${q.ghost}`).join(', '));
 // (an open-topped turret's hit prism has a roof the shell passes through; the model rightly has none: logged, not held)
+ok('every stock vehicle stands on its own real hull, and its hit shape is that hull\'s solid', r.filter((q) => d0(q) && q.real).length === 17 && r.filter(d0).every((q) => q.real), JSON.stringify(r.filter((q) => /^hull/.test(q.part)).map((q) => q.k + '/' + q.part)));
 ok('what you see is what you hit: under 3% of rays meet a hull\'s or turret\'s hit shape over 6 cm (square to it) above anything visible', r.length > 0 && r.every((q) => q.open || q.air < 3), JSON.stringify(r.filter((q) => !q.open && q.air >= 3)));
 
 // 6. off: the recipes from before

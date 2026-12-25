@@ -35,7 +35,7 @@ t = await tabs();
 ok('armour shows hulls, turrets, drive, guns, launchers, crew and kit', t.join('|') === 'Hulls*|Turrets|Drive|Guns|Launchers|Crew & ammo|Kit|More…', t.join('|'));
 const per = await ev((names) => names.map((name) => { [...document.querySelectorAll('#palette-tabs .tab')].find((b) => b.textContent === name).click();
   return name + ' ' + document.querySelectorAll('#palette-items .part-item').length; }).join(', '), t.slice(0, -1).map((n) => n.replace('*', '')));
-ok('each armour tab holds its parts (the catalogue\'s 81: the big update\'s 3 drone bays and 7 counter-drone parts too)', per === 'Hulls 7, Turrets 11, Drive 10, Guns 16, Launchers 11, Crew & ammo 10, Kit 16', per);
+ok('each armour tab holds its parts (the catalogue\'s 81: the big update\'s 3 drone bays and 7 counter-drone parts too; since the real tanks the stock vehicles\' 14 hulls, 12 turrets and 12 rings)', per === 'Hulls 21, Turrets 35, Drive 10, Guns 16, Launchers 11, Crew & ammo 10, Kit 16', per);
 await ev(() => { Builder.loadTemplate('sugoi27'); });
 await ev(() => [...document.querySelectorAll('#palette-tabs .tab')].find((b) => b.textContent === 'Wings').click());
 const tray = await ev(() => [...document.querySelectorAll('#palette-items > *')].map((e) => (e.classList.contains('tray-group') ? '#' + e.textContent : '.')));
@@ -108,6 +108,10 @@ r = await ev(() => {
   for (const type in PARTS) {
     const d = PARTS[type];
     if (isSurface(d)) continue;
+    // (PR #62) the Armour parts TankModels sculpts are held to their shapes by tank-models.mjs instead: a fitting that
+    // stands out of the outline (a track's fender past the glacis, a headlight, a tow hook) is culled where another part
+    // stands (ctxs, its check 5), and a real part's clash shape is its solid, not this side outline (its check 7)
+    if (d.gv && TankModels.has(d)) continue;
     for (const flip of [false, true]) {
       const S = clashShape(d, flip);
       if (S.box) continue;

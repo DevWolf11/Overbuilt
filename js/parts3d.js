@@ -748,7 +748,7 @@ const Parts3D = (() => {
   }
   // What stands on a turret's roof (parts.js GV_ROOF, as gvRoof draws it): cupolas, hatches, vents, periscopes and sights
   function roofFit(d, list) {
-    const F = GV_ROOF[d.type];
+    const F = (GV_ROOF[d.type] || (d.real && d.real.roof));
     if (!F) return;
     const D = d.depth || d.w, t = d.h / 2 + 0.002, out = [];
     for (const [k, fx, fz, s, hg] of F) {
