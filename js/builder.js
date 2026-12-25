@@ -75,7 +75,7 @@ const TEMPLATES = {
   hornet: {
     name: 'Hornet', kind: 'plane', tier: 2, blurb: 'A turbojet fighter with swept wings. Fast enough to break the sound barrier.',
     parts: [['jet', 0, 1.5], ['hnAft', -0.11, 5.2, 0, { att: 0 }], ['hnNose', -0.256, 9.3, 0, { att: 1 }], ['hnWing', 0.2, 5.3, 0, { att: 1 }], ['hnTail', 0.25, 1.2, 0, { att: 0 }],
-      ['hnFin', -1.45, 1.6, 0, { att: 0 }], ['gearR', 1.7, 4.4, 0, { att: 1 }], ['gearR', 1.5, 8.6, 0, { att: 2 }], ['airbrake', -1.125, 5.6, 0, { att: 1 }]],
+      ['hnFin', -1.45, 1.6, 0, { att: 0 }], ['gearR', 1.7, 4.4, 0, { att: 1 }], ['gearR', 1.5, 8.6, 0, { att: 2 }], ['airbrake', -1.185, 5.6, 0, { att: 1 }]],
     paint: { jet: 'metal', hnAft: 'metal', hnNose: 'metal', hnWing: 'metal', hnTail: 'metal', hnFin: 'metal' },
   },
   viper: {
@@ -88,14 +88,14 @@ const TEMPLATES = {
     name: 'Falcon', kind: 'plane', tier: 3, military: true, blurb: 'Air-superiority fighter: cannon, heat seekers and radar missiles, a fighter turbofan with afterburner. Hold V to fire, Tab to change weapon.',
     parts: [['jetF', 0, 2.2], ['vpAft', 0.163, 6, 0, { att: 0 }], ['vpMid', 0.19, 9, 0, { att: 1 }], ['vpNose', -0.33, 12.1, 0, { att: 2 }], ['vpWing', 0.4, 5.8, 0, { att: 1 }],
       ['vpCanard', 0, 10.4, 0, { att: 3 }], ['vpFin', -1.55, 2.2, 0, { att: 0 }], ['gearR', 1.7, 5.2, 0, { att: 1 }], ['gearR', 1.5, 11.3, 0, { att: 3 }],
-      ['cannon', -1.03, 8.6, 0, { att: 2 }], ['aam', 0.75, 4.6], ['radarMissiles', 0.75, 8.1], ['flares', -0.99, 4.3, 0, { att: 1 }], ['chaff', -1.01, 5.3, 0, { att: 1 }], ['rwr', -1.12, 6.5, 0, { att: 1 }], ['radarPD', -0.034, 12.985, 0, { att: 3 }]],
+      ['cannon', -1.045, 8.6, 0, { att: 2 }], ['aam', 0.75, 4.6], ['radarMissiles', 0.75, 8.1], ['flares', -0.99, 4.3, 0, { att: 1 }], ['chaff', -1.01, 5.3, 0, { att: 1 }], ['rwr', -1.12, 6.5, 0, { att: 1 }], ['radarPD', -0.034, 12.985, 0, { att: 3 }]],
     paint: { jetF: 'grey', vpAft: 'grey', vpMid: 'grey', vpNose: 'grey', vpWing: 'grey', vpCanard: 'grey', vpFin: 'grey' },
   },
   striker: {
     name: 'Striker', kind: 'plane', tier: 2, military: true, blurb: 'Ground-attack jet with a cannon, rocket pods and bombs. The bombsight shows where the bombs will fall.',
     parts: [['jet', 0, 1.5], ['hnAft', -0.11, 5.2, 0, { att: 0 }], ['hnNose', -0.256, 9.3, 0, { att: 1 }], ['hnWing', 0.2, 5.3, 0, { att: 1 }], ['hnTail', 0.25, 1.2, 0, { att: 0 }],
-      ['hnFin', -1.45, 1.6, 0, { att: 0 }], ['gearR', 1.7, 4.4, 0, { att: 1 }], ['gearR', 1.5, 8.6, 0, { att: 2 }], ['airbrake', -1.125, 5.6, 0, { att: 1 }],
-      ['cannon', 0.95, 9.0, 0, { att: 2 }], ['rocketPods', 0.75, 4.3], ['bombs', 0.75, 6.6], ['chaff', -1.09, 3.55, 0, { att: 1 }], ['rwr', -1.12, 4.45, 0, { att: 1 }]],
+      ['hnFin', -1.45, 1.6, 0, { att: 0 }], ['gearR', 1.7, 4.4, 0, { att: 1 }], ['gearR', 1.5, 8.6, 0, { att: 2 }], ['airbrake', -1.185, 5.6, 0, { att: 1 }],
+      ['cannon', 1.09, 6.94, 0, { att: 1 }], ['rocketPods', 0.75, 4.3], ['bombs', 0.75, 6.6], ['chaff', -1.125, 3.55, 0, { att: 1 }], ['rwr', -1.12, 4.45, 0, { att: 1 }]],
     paint: { jet: 'olive', hnAft: 'olive', hnNose: 'olive', hnWing: 'olive', hnTail: 'olive', hnFin: 'olive' },
   },
   bomber: {
@@ -115,15 +115,15 @@ const TEMPLATES = {
   camel: {
     name: 'Camel', kind: 'plane', tier: 0, military: true, blurb: 'A WWI-style biplane with a gun firing through the propeller. Slow, light and astonishingly nimble: it loops in its own length.',
     parts: [['camAft', -0.008, 1.7], ['camPit', -0.12, 4.5, 0, { att: 0 }], ['camCowl', 0.005, 6.075, 0, { att: 1 }], ['camProp', 0, 6.9, 0, { att: 2 }],
-      ['camWing', -0.3, 4.71, 0, { att: 1 }], ['camTail', -0.12, 0.6, 0, { att: 0 }], ['camFin', -0.9, 0.75, 0, { att: 0 }], ['gearS', 1.0, 5.3, 0, { att: 1 }], ['tailWheel', 0.35, 0.35, 0, { att: 0 }],
-      ['gun', -0.95, 5.3, 0, { att: 1 }]],
+      ['camWing', -0.3, 4.71, 0, { att: 1 }], ['camTail', -0.12, 0.6, 0, { att: 0 }], ['camFin', -0.9, 0.75, 0, { att: 0 }], ['camGear', 1.0, 5.3, 0, { att: 1 }], ['tailWheel', 0.395, 0.35, 0, { att: 0 }],
+      ['gun', -1.01, 5.3, 0, { att: 1 }]],
     paint: { camAft: 'olive', camPit: 'olive', camCowl: 'metal', camWing: 'olive', camTail: 'olive', camFin: 'olive' },
   },
   kestrel: {
     name: 'Kestrel', kind: 'plane', tier: 3, military: true, blurb: 'A swing-wing interceptor: the wings spread for take-off and landing and fold back by themselves as it speeds up. Tandem cockpit, cannon and radar missiles.',
     parts: [['jetF', 0, 2.2], ['ksAft', 0.05, 5.75, 0, { att: 0 }], ['ksMid', 0.03, 9.5, 0, { att: 1 }], ['ksNose', -0.27, 14.1, 0, { att: 2 }], ['ksWing', 0.2, 7.5, 0, { att: 2 }],
       ['ksTail', 0.25, 1.2, 0, { att: 0 }], ['ksFin', -1.55, 2.2, 0, { att: 0 }], ['gearR', 1.7, 6.2, 0, { att: 1 }], ['gearR', 1.55, 12.8, 0, { att: 3 }],
-      ['cannon', -0.93, 9.5, 0, { att: 2 }], ['radarMissiles', 0.45, 7.6], ['flares', -0.85, 5.3, 0, { att: 1 }], ['chaff', -0.86, 6.3, 0, { att: 1 }], ['rwr', -0.92, 2.65, 0, { att: 0 }], ['radarPulse', -0.02, 15.51, 0, { att: 3 }]],
+      ['cannon', -0.94, 9.5, 0, { att: 2 }], ['radarMissiles', 0.45, 7.6], ['flares', -0.85, 5.3, 0, { att: 1 }], ['chaff', -0.86, 6.3, 0, { att: 1 }], ['rwr', -0.92, 2.65, 0, { att: 0 }], ['radarPulse', -0.02, 15.51, 0, { att: 3 }]],
     paint: { jetF: 'light', ksAft: 'light', ksMid: 'light', ksNose: 'light', ksWing: 'light', ksTail: 'light', ksFin: 'light' },
   },
   spectre: {
@@ -142,7 +142,7 @@ const TEMPLATES = {
   albatross: {
     name: 'Albatross', kind: 'plane', tier: 0, blurb: 'A glider with a JATO rocket to get it up. Once the rocket burns out, ride the long slow glide home.',
     parts: [['alAft', -0.03, 2.3], ['alPod', -0.115, 6.6, 0, { att: 0 }], ['alWing', -0.6, 4.4, 0, { att: 1 }],
-      ['alTail', -1.48, 0.9, 0, { att: 4 }], ['alFin', -0.865, 0.7, 0, { att: 0 }], ['jato', 0.62, 4.9, 0, { att: 1 }], ['alGear', 0.7, 6.3, 0, { att: 1 }], ['tailWheel', 0.28, 0.4, 0, { att: 0 }]],
+      ['alTail', -1.48, 0.9, 0, { att: 4 }], ['alFin', -0.865, 0.7, 0, { att: 0 }], ['jato', 0.735, 4.9, 0, { att: 1 }], ['alGear', 0.7, 6.3, 0, { att: 1 }], ['tailWheel', 0.295, 0.4, 0, { att: 0 }]],
     paint: { alAft: 'white', alPod: 'white', alWing: 'white', alTail: 'white', alFin: 'white' },
   },
   seagull: {
@@ -639,7 +639,7 @@ const TEMPLATES = {
     parts: [['cnHull', 0, 0, 1], ['cnBow', -1.22, 6.325, 0, { att: 0 }], ['cnWing', -2.8, 1, 0, { att: 13 }],
       ['cnEngine', -2.8, 3.4, 0, { z: -3.2, att: 2 }], ['cnEngine', -2.8, 3.4, 0, { z: 3.2, att: 2 }], ['pontoon', 0.18, 1, 1, { z: -12.6, att: 2 }],
       ['pontoon', 0.18, 1, 1, { z: 12.6, att: 2 }], ['cnFin', -3.2, -7.3, 0, { att: 14 }], ['cnTail', -3.6, -7.6, 0, { att: 7 }],
-      ['torpedo', -2.15, 0.8, 0, { z: 2.6, att: 2 }], ['gun', -1.6, 8.1, 0, { z: -0.25, att: 1 }], ['gun', -1.6, 8.1, 0, { z: 0.25, att: 1 }],
+      ['torpedo', -2.15, 0.8, 0, { z: 2.6, att: 2 }], ['gun', -1.765, 8.1, 0, { z: -0.25, att: 1 }], ['gun', -1.765, 8.1, 0, { z: 0.25, att: 1 }],
       ['cnStrut', -1.4, 1.0, 0, { att: 2 }], ['cnPylon', -2.325, 1.7, 0, { att: 14 }], ['cnAft', -1.055, -2.7, 0, { att: 0 }]],
     paint: { cnHull: 'navyGrey', cnBow: 'navyGrey', cnAft: 'navyGrey', cnWing: 'navyGrey', pontoon: 'navyGrey', cnFin: 'navyGrey', cnTail: 'navyGrey', cnEngine: 'navyGrey', cnStrut: 'navyGrey', cnPylon: 'navyGrey' },
   },
@@ -788,7 +788,10 @@ function partFamilies() {
   for (const t of jets) for (const [type] of t.parts) if (/^(ru[A-Z0-9]|us4|us5)/.test(type) && !of.has(type)) of.set(type, t.name); // [WP5] (ru then a capital: the look-alike jets' parts, not the ships' rudders)
   for (const type in PARTS) { const m = /^(FS|MyG|Sugoi)-\d+/.exec(PARTS[type].name); if (m && jets.some((t) => t.name === m[0])) of.set(type, m[0]); }
   const rank = new Map(jets.map((t, i) => [t.name, i + 1])), keys = Object.keys(PARTS).filter((k) => !PARTS[k].retired);
-  for (const k of keys) { const f = PARTS[k].family; if (f && !of.has(k)) { of.set(k, f); rank.set(f, jets.length + 1 + Math.max(0, PART_ERAS.indexOf(f))); } }
+  // (PR #62: a family not in PART_ERAS, the stock planes' own, after them in the order it first comes, each kept together)
+  const late = [];
+  for (const k of keys) { const f = PARTS[k].family; if (f && !of.has(k)) { of.set(k, f); const e = PART_ERAS.indexOf(f); if (e < 0 && !late.includes(f)) late.push(f);
+    rank.set(f, jets.length + 1 + (e >= 0 ? e : PART_ERAS.length + late.indexOf(f))); } }
   // a part's own tray group (def.tray: the radar sets "Inside a nose", the radars "Outside"), between the ungrouped stock
   // parts (rank 0) and the jets (1…n), in TRAY_ORDER's order
   for (const k of keys) { const g = PARTS[k].tray; if (g && !of.has(k)) { of.set(k, g); if (!rank.has(g)) rank.set(g, 0.01 * (1 + TRAY_ORDER.indexOf(g) + (TRAY_ORDER.includes(g) ? 0 : 50))); } }

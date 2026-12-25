@@ -40,7 +40,7 @@ await ev(() => { Builder.loadTemplate('sugoi27'); });
 await ev(() => [...document.querySelectorAll('#palette-tabs .tab')].find((b) => b.textContent === 'Wings').click());
 const tray = await ev(() => [...document.querySelectorAll('#palette-items > *')].map((e) => (e.classList.contains('tray-group') ? '#' + e.textContent : '.')));
 const groups = tray.filter((s) => s[0] === '#').map((s) => s.slice(1));
-ok('the wings tab: the stock wings first, then each jet\'s, by generation', tray[0] === '.' && groups.join(',') === 'MyG-21,FS-4,FS-16,MyG-29,FS-15,Sugoi-27,FS-22,FS-35,Sugoi-57', groups.join(','));
+ok('the wings tab: the stock wings first, then each jet\'s, by generation, then the stock planes\' own, each together (PR #62)', tray[0] === '.' && groups.join(',') === 'MyG-21,FS-4,FS-16,MyG-29,FS-15,Sugoi-27,FS-22,FS-35,Sugoi-57,Mustang,Camel,Catalyna,Skylark,Bushhopper,Barnstormer,Albatross,Hornet,Viper,Kestrel,Jumbo,Stratobomber,Spectre', groups.join(','));
 await ev(() => Builder.loadTemplate('pathfinder'));
 t = await tabs();
 ok('loading a rocket brings back the rocket tabs', t[0] === 'Command*' && t.length === 8, t.join('|'));
