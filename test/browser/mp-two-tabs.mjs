@@ -131,7 +131,7 @@ const big = () => {
 };
 const capOn = await B.evaluate(big);
 log('B, part limit on:', JSON.stringify(capOn));
-ok('the part limit on: B\'s 1,009-part craft doesn\'t fly, and the toast says the host can turn the limit off', capOn.spawned < 600 && capOn.toasts.some((x) => /601|1009/.test(x) && /host can turn the part limit off/.test(x)), capOn);
+ok('the part limit on: B\'s 1,009-part craft doesn\'t fly, and the toast says the host can turn the limit off', capOn.spawned < 600 && capOn.parts > 1000 && capOn.toasts.some((x) => x.includes(String(capOn.parts)) && /host can turn the part limit off/.test(x)), capOn); // (a stock Skylark and 1,000 guns: 1,009 parts with the old Skylark, 1,010 with PR #62's)
 await A.evaluate(() => MP.setSetting('cap', false));
 await B.waitForFunction(() => MP.state.settings.cap === false, null, { timeout: 10000 });
 const capOff = await B.evaluate(big);
@@ -140,7 +140,7 @@ await B.waitForFunction(() => Flight.running && Flight.active && Flight.active.p
 capOff.spawned = await B.evaluate(() => MP.spawnMsg.parts.length);
 const seen = await A.waitForFunction(() => { const g = Flight.vessels.find((v) => v.remote === 2); return g && g.parts.length > 1000 ? g.parts.length : false; }, null, { timeout: 120000 }).then((h) => h.jsonValue()).catch(() => 0);
 log('A sees B\'s ghost with', seen, 'parts');
-ok('the host turns the limit off: B flies it, and the host sees all 1,009 parts', capOff.spawned === 1009 && seen === 1009, { spawned: capOff.spawned, seen });
+ok('the host turns the limit off: B flies it, and the host sees all 1,009 parts', capOff.parts > 1000 && capOff.spawned === capOff.parts && seen === capOff.parts, { parts: capOff.parts, spawned: capOff.spawned, seen });
 await A.evaluate(() => MP.setSetting('cap', true));
 await B.waitForFunction(() => MP.state.settings.cap === true, null, { timeout: 10000 });
 

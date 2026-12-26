@@ -177,7 +177,7 @@ r = await ev((rows) => {
   Builder.loadDesign({ name: 'Six taps', kind: 'tank', parts: rows });
   return out;
 }, tankRows);
-ok('Reactive Bricks tapped by the MA-1\'s nose stand on it (rot 1), touching the plate, not in the air ahead of it', !!r && r.rot === 1 && r.att === 'hullMBT' && r.gap >= -0.005 && r.gap < 0.03 && !r.clash && r.joined, JSON.stringify(r));
+ok('Reactive Bricks tapped by the MA-1\'s nose stand on it (rot 1), touching the plate, not in the air ahead of it', !!r && r.rot === 1 && r.att === 'hullMA1' && r.gap >= -0.005 && r.gap < 0.03 && !r.clash && r.joined, JSON.stringify(r));
 r = await ev(() => {
   Builder.quickAdd('smokeL');
   const p = Builder.selected, m = p.mirror;
@@ -227,7 +227,7 @@ const good = (j, n, host) => j.n === n && j.host === host && j.rot && j.clear &&
 ok('a Wire-Guided Missile Rail tapped: a pair on the turret\'s front beside the gun, clear of its barrel', good(r.atgmWire, 2, 'turretCast') && r.atgmWire.z[0] === -r.atgmWire.z[1] && Math.abs(r.atgmWire.z[0]) > 0.6, JSON.stringify(r.atgmWire));
 ok('Rocket Rails, the Long-Range SAM Launcher and the Rocket Artillery Pod tapped: on the turret\'s roof', ['mlrsLight', 'samLong', 'mlrsPod'].every((t) => good(r[t], 1, 'turretCast') && Math.abs(r[t].over[0]) < 0.01), JSON.stringify([r.mlrsLight, r.samLong, r.mlrsPod]));
 ok('the BRDK-2 without its rails: two taps put back its three, where it carries them, on the ring', good(r.brdk2, 3, 'ringS') && r.brdk2.stock, JSON.stringify(r.brdk2));
-ok('the BK-21 without its rockets: one tap puts the Rocket Rails on its ring', good(r.bk21, 1, 'ringM') && Math.abs(r.bk21.over[0]) < 0.01, JSON.stringify(r.bk21));
+ok('the BK-21 without its rockets: one tap puts the Rocket Rails on its ring', good(r.bk21, 1, 'ringBK21') && Math.abs(r.bk21.over[0]) < 0.01, JSON.stringify(r.bk21));
 
 // ---- 5. the sweep's answer lands 150 ms after an edit, outside any input: it redraws (once) and warns
 const sweep = await ev(() => new Promise((done) => {
@@ -551,7 +551,7 @@ for (const [w, h, touch] of [[390, 844, true], [1280, 720, false]]) {
   r = await ev(() => { const p = Builder.selected, h = Builder.parts.find((q) => q.id === p.att), H = partRect(h), T = Builder.parts.find((q) => q.def.place === 'ring');
     return { type: p.type, att: h.type, onDeck: Math.abs(partRect(p).b - H.t) < 0.01, behind: partRect(p).r <= partRect(T).l + 0.01, z: partZ(p), clash: Builder.parts.some((q) => q !== p && partsClash(p, q)),
       row: !$('#pi-dock').hidden, btn: $('#btn-dock').textContent, line: $('#s-ground').textContent }; });
-  ok('a Drone Rack tapped: on the hull\'s back deck behind the turret, hung on the hull, clear of everything', r.type === 'dockRack' && r.att === 'hullIFV' && r.onDeck && r.behind && r.z === 0 && !r.clash, JSON.stringify(r));
+  ok('a Drone Rack tapped: on the hull\'s back deck behind the turret, hung on the hull, clear of everything', r.type === 'dockRack' && r.att === 'hullBMK2' && r.onDeck && r.behind && r.z === 0 && !r.clash, JSON.stringify(r));
   ok('...its panel row: "Carries: Bumble FPV ×3 ▸"; the stats line ends "drones: Bumble FPV ×3"', r.row && r.btn === 'Carries: Bumble FPV ×3 ▸' && /· drones: Bumble FPV ×3$/.test(r.line), JSON.stringify(r));
   await page.screenshot({ path: SHOTS + 'w3-phone-rack.png' });
   await page.locator('#btn-dock').tap();
@@ -584,7 +584,7 @@ for (const [w, h, touch] of [[390, 844, true], [1280, 720, false]]) {
   // the roof cage: centred over the turret, its bottom on the turret's roof, hung on the turret
   r = await ev(() => { Builder.loadTemplate('ma1'); Builder.parts = Builder.parts.filter((p) => p.type !== 'mgHeavy'); Builder.changed(); Builder.quickAdd('cdCage');
     const c = Builder.selected, t = Builder.parts.find((p) => p.id === c.att); return { type: c.type, att: t.type, x: +(c.x - t.x).toFixed(3), z: partZ(c) - partZ(t), gap: +(partRect(c).b - partRect(t).t).toFixed(3), clash: Builder.parts.some((q) => q !== c && partsClash(c, q)) }; });
-  ok('a Roof Cage tapped on the MA-1 (its roof HMG off): over the turret\'s middle, its bottom on the turret roof, hung on the turret', r.type === 'cdCage' && r.att === 'turretWedge' && r.x === 0 && r.z === 0 && r.gap === 0 && !r.clash, JSON.stringify(r));
+  ok('a Roof Cage tapped on the MA-1 (its roof HMG off): over the turret\'s middle, its bottom on the turret roof, hung on the turret', r.type === 'cdCage' && r.att === 'turretMA1' && r.x === 0 && r.z === 0 && r.gap === 0 && !r.clash, JSON.stringify(r));
   // the hangar: building a drone, the stock drones first
   r = await ev(() => { Builder.loadTemplate('bumble'); Builder.openHangar(); const h = [...document.querySelectorAll('#modal-card .summary-h')].map((e) => e.textContent); UI.closeModal(); return h; });
   ok('the hangar, building a drone: Drones first after your designs', r[1] === 'Drones', r.join(' | '));

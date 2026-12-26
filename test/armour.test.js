@@ -294,7 +294,7 @@ t('a blast\'s distance to a turret part is from where it is turned to', R(`(() =
 // one 120 mm HE shell on the front of an MA-1 wearing 16 reactive bricks (8 on the hull front, 8 on the turret's):
 // what it strips (bricks, skirts) goes in one ripParts call, so one split, one toast and one bang (warm, the median of 9)
 ctx.process = process;
-R(`var bricked = () => { const kit = []; for (let i = 0; i < 8; i++) kit.push({ type: 'era', x: 3.0, y: 1.0 + i * 0.1, rot: 1, z: -1.2 + i * 0.34, att: 0 }, { type: 'era', x: 1.6, y: 2.5, rot: 1, z: -1.4 + i * 0.4, att: 5 });
+R(`var bricked = () => { const kit = []; for (let i = 0; i < 8; i++) kit.push({ type: 'era', x: 3.3, y: 1.75, rot: 1, z: -1.2 + i * 0.34, att: 0 }, { type: 'era', x: 1.95, y: 2.1, rot: 1, z: -1.4 + i * 0.4, att: 5 }); // (on its real hull's glacis head and its turret's face)
   return air(__tanks.ma1.concat(kit)); };
 var heBricks = () => { const out = [];
   for (let k = 0; k < 11; k++) { const v = bricked(), F = simOf(v); F.vessels = [v]; F.active = null; const n0 = v.parts.filter((p) => p.def.cat === 'kit').length, at = v.toWorld(3.3, 1.4, 0), S = SHELLS.he120;

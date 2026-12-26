@@ -82,6 +82,13 @@ const Parts3D = (() => {
     // program), or on a camouflage skin a painted surface's colours times the pattern in metres (shipCamo: shipHullCamo's)
     shipVC: { vertexColors: true, roughness: 0.62, metalness: 0.18 },
     shipCamo: { vertexColors: true, roughness: 0.62, metalness: 0.18, camo: true },
+    // the tanks' detailed models (tankmodels.js): a plated part's armour in its bare texture (plates, seams, rivets and
+    // grime, no painted fittings: PartPaint.bare), and the fittings built in 3D in their colours (the shipVC and shipCamo
+    // programs: only the finish differs, matt, taking the paint's own where it has one)
+    plateB: { map: true, bare: true, roughness: 0.78, metalness: 0.14, env: 0.55, own: true },
+    plate2B: { map: true, bare: true, roughness: 0.78, metalness: 0.14, env: 0.55, own: true, double: true },
+    tankVC: { vertexColors: true, roughness: 0.74, metalness: 0.2, env: 0.6, tank: true },
+    tankCamo: { vertexColors: true, roughness: 0.74, metalness: 0.2, env: 0.6, tank: true, camo: true },
   };
   const LATHE = LATHE_SHAPES; // (parts.js: the clash test shapes parts the way these recipes build them)
   const LATHE_KIND = { probe: 'gold', probeL: 'gold', engine: 'metal', spike: 'metal', ion: 'metal', shield: 'shield', sep: 'sep', tcast: 'plate', tring: 'plate', radarset: 'metal' };
@@ -357,7 +364,7 @@ const Parts3D = (() => {
   function wingGeo(d, o = {}) {
     // (camouflage: the colours stay white, a darker leading edge, and the pattern comes from the material's texture, vcCamo)
     const S = o.skin ? SKINS[o.skin] : (d.look && SKINS[d.look]) || null, camo = !!(S && S.camo);
-    const white = camo ? [1, 1, 1] : lin(S ? S.base : '#eef1f4'), lead = camo ? [0.62, 0.62, 0.62] : lin(S ? shade(S.base, -0.25) : '#9aa3ad'), tip = camo ? white : lin(S ? skinTip(S) : PAL.orange);
+    const white = camo ? [1, 1, 1] : lin(S ? S.base : '#eef1f4'), lead = camo ? [0.62, 0.62, 0.62] : lin(S ? shade(S.base, -0.25) : '#9aa3ad'), tip = camo || d.plainTip ? white : lin(S ? skinTip(S) : PAL.orange); // (plainTip: the real planes' wings, no coloured tips)
     const w = d.w, h = d.h, wd = d.wing || {}, half = (wd.span || 5) / 2;
     const sw = o.sweep != null ? o.sweep : wd.sweep, th = o.thick || w;
     const taper = wd.taper != null ? wd.taper : 0.45, back = sw ? Math.tan(sw) * half : 0.08 * half;
@@ -493,6 +500,40 @@ const Parts3D = (() => {
         [rod([r.top + 0.12, lip - 0.3, 0], [r.top + 0.12, d.h / 2 + 1.1, 0], 0.025, 8), 'steelDark']);
     },
     irst(d, flip, list) { const B = d.ruBall; list.push([new THREE.SphereGeometry(B[2], 24, 16).translate(B[0], B[1] - d.h / 2, 0), 'goldglass']); },
+    // the real planes (the planes update): their fittings, at stations given from the tail's end (plY) and the thrust line (plX)
+    mstCowl(d, flip, list) { // six exhaust stubs a side along the cowling, the carburettor's intake under the chin
+      const X = (x) => x - d.plX, Y = (y) => y - d.plY, st = [];
+      for (let i = 0; i < 6; i++) {
+        const y = 7.35 + i * 0.22, s = ruAt(d, y - (d.plY - d.h / 2)), x = s.mid - (s.mid - s.top) * 0.45;
+        for (const z of [-1, 1]) st.push(box(0.09, 0.13, 0.16, x, Y(y), z * s.hw * 0.93).rotateZ(0));
+      }
+      list.push([merge(st), 'nozzle'], [new THREE.CylinderGeometry(0.1, 0.13, 0.9, 16).rotateZ(0).translate(X(0.47), Y(8.55), 0), 'hull'],
+        [new THREE.CircleGeometry(0.09, 16).rotateX(-Math.PI / 2).translate(X(0.47), Y(9.0), 0), 'intake']);
+    },
+    mstPit(d, flip, list) { // the mouth of the radiator scoop, dark inside
+      const s = ruAt(d, 5.28 - (d.plY - d.h / 2), 1);
+      list.push([new THREE.CircleGeometry(1, 24).scale(1, 1, 1).rotateX(-Math.PI / 2).scale((s.bot - s.top) / 2 * 0.86, 1, s.hw * 0.86).translate((s.top + s.bot) / 2, 5.27 - d.plY, 0), 'intake']);
+    },
+    jbBody(d, flip, list) { // an airliner cabin's windows, a row each side (a gap where a door is)
+      const x0 = -d.plX - 0.5, R = d.depth / 2, z = Math.sqrt(Math.max(0, R * R - 0.25)) + 0.005, w = [], door = d.type === 'jbFwd' ? 1.2 : -2.1;
+      for (let y = -d.h / 2 + 0.4; y < d.h / 2 - 0.25; y += 0.52) if (Math.abs(y - door) > 0.6) for (const s of [-1, 1]) w.push(box(0.26, 0.19, 0.02, x0, y, s * z));
+      list.push([merge(w), 'ink']);
+    },
+    bsPit(d, flip, list) { // a bare radial on the nose: its crankcase and a ring of finned cylinders
+      const [ya, R, n] = d.radial, y = ya - d.plY, x0 = -d.plX, cyl = [], fin = [];
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * TAU + Math.PI / 2, c = Math.cos(a), s = Math.sin(a);
+        cyl.push(rod([x0 - 0.18 * s, y, 0.18 * c], [x0 - R * s, y, R * c], 0.085, 10));
+        fin.push(rod([x0 - (R - 0.08) * s, y, (R - 0.08) * c], [x0 - (R + 0.02) * s, y, (R + 0.02) * c], 0.11, 10)); // (the head)
+      }
+      list.push([merge(cyl), 'steelDark'], [merge(fin), 'steel'], [new THREE.CylinderGeometry(0.26, 0.3, 0.42, 20).translate(x0, y, 0), 'steelDark']);
+    },
+    camCowl(d, flip, list) { // the rotary engine inside: its crankcase and nine cylinders, behind the cowling's open face
+      const y = 6.4 - d.plY, cyl = [];
+      for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU; cyl.push(rod([0.16 * Math.cos(a), y, 0.16 * Math.sin(a)], [0.42 * Math.cos(a), y, 0.42 * Math.sin(a)], 0.07, 8)); }
+      list.push([new THREE.CircleGeometry(0.5, 32).rotateX(-Math.PI / 2).translate(0, y - 0.12, 0), 'intake'], [merge(cyl), 'steelDark'],
+        [new THREE.CylinderGeometry(0.17, 0.17, 0.2, 18).translate(0, y, 0), 'steel']);
+    },
   };
   // A wing's section za out along the span, as wingGeo builds it, in the wing's unturned frame: leading and
   // trailing edge (y), the chord line's height (x: a dihedral lifts it towards -x), half thickness, and
@@ -741,7 +782,7 @@ const Parts3D = (() => {
   }
   // What stands on a turret's roof (parts.js GV_ROOF, as gvRoof draws it): cupolas, hatches, vents, periscopes and sights
   function roofFit(d, list) {
-    const F = GV_ROOF[d.type];
+    const F = (GV_ROOF[d.type] || (d.real && d.real.roof));
     if (!F) return;
     const D = d.depth || d.w, t = d.h / 2 + 0.002, out = [];
     for (const [k, fx, fz, s, hg] of F) {
@@ -4375,20 +4416,30 @@ const Parts3D = (() => {
     },
 
     biplane(d, flip, skin) { // two wings, interplane struts out on the span, cabane struts by the fuselage and bracing wires
-      const wd = d.wing, g = wd.gap / 2, half = wd.span / 2, sd = Math.sin(wd.dihedral || 0), list = [];
-      list.push([merge([wingGeo(d, { thick: wd.thick, skin }).translate(-g, 0, 0), wingGeo(d, { thick: wd.thick, skin }).translate(g, 0, 0)]), skin && SKINS[skin] && SKINS[skin].camo ? 'vcCamo' : 'vc']);
+      const wd = d.wing, g = wd.gap / 2, half = wd.span / 2, sd = Math.sin(wd.dihedral || 0), list = [], sg = (wd.stagger || 0) / 2; // (stagger: the top wing ahead, the Camel's)
+      list.push([merge([wingGeo(d, { thick: wd.thick, skin }).translate(-g, sg, 0), wingGeo(d, { thick: wd.thick, skin }).translate(g, -sg, 0)]), skin && SKINS[skin] && SKINS[skin].camo ? 'vcCamo' : 'vc']);
       const st = [];
       for (const z of [-0.62 * half, 0.62 * half, -0.5, 0.5]) {
         const lift = -Math.abs(z) * sd;
-        for (const yy of [d.h * 0.12, -d.h * 0.22]) st.push(beam([-g + lift, yy, z], [g + lift, yy, z], 0.06));
+        for (const yy of [d.h * 0.12, -d.h * 0.22]) st.push(beam([-g + lift, yy + sg, z], [g + lift, yy - sg, z], 0.06));
       }
       const wires = [];
       for (const z of [-0.62 * half, 0.62 * half]) {
         const lift = -Math.abs(z) * sd;
-        wires.push(rod([-g + lift, d.h * 0.12, z], [g, d.h * 0.12, Math.sign(z) * 0.6], 0.012, 4), rod([g + lift, d.h * 0.12, z], [-g, d.h * 0.12, Math.sign(z) * 0.6], 0.012, 4));
+        wires.push(rod([-g + lift, d.h * 0.12 + sg, z], [g, d.h * 0.12 - sg, Math.sign(z) * 0.6], 0.012, 4), rod([g + lift, d.h * 0.12 - sg, z], [-g, d.h * 0.12 + sg, Math.sign(z) * 0.6], 0.012, 4));
       }
       list.push([merge(st), 'steelDark'], [merge(wires), 'steel']);
       return node(list);
+    },
+
+    plBrace(d) { // (the real planes) a strut each side from the wing above (-x, out at brace[0]) to the body below (+x, at brace[1])
+      const w = d.w, [zo, zi] = d.brace, l = [];
+      for (const s of [-1, 1]) l.push(beam([-w / 2, 0, s * zo], [w / 2, 0, s * zi], 0.06));
+      return node([[merge(l), 'steelLight']]);
+    },
+    plStrut(d) { // (the real planes) a frame of two streamlined struts and a brace, from the wing above (-x) to a float below (+x)
+      const w = d.w, h = d.h, t = -w / 2, b = w / 2, ys = [h * 0.38, -h * 0.38];
+      return node([[merge([beam([t, ys[0], 0], [b, ys[0] * 0.6, 0], 0.07), beam([t, ys[1], 0], [b, ys[1] * 0.6, 0], 0.07), beam([t + w * 0.15, ys[1], 0], [b - w * 0.2, ys[0] * 0.6, 0], 0.045)]), 'hull']]);
     },
 
     rotodome(d) { // pylon from the mounting (+x) edge, and the disc spinning about the plane's vertical
@@ -4482,7 +4533,8 @@ const Parts3D = (() => {
 
     prop(d) { // contra: a second row of blades ahead, turning the other way; duct: a ring round the fan
       const w = d.w, h = d.h, b = -h / 2, t = h / 2, R = propRadius(d), y = b + h * (d.contra ? 0.38 : 0.42), y2 = b + h * 0.56, nose = [], nb = d.blades || 3, ch = R > 1.5 ? 0.34 : 0.26;
-      for (let i = 0; i <= 10; i++) { const k = i / 10; nose.push(v2(0.3 * Math.pow(1 - k ** 1.7, 0.6), lerp(b + h * 0.3, t, k))); }
+      const sk = d.spinR ? d.spinR / 0.36 : 1; // (spinR: a real plane's spinner, as wide as its cowling's front)
+      for (let i = 0; i <= 10; i++) { const k = i / 10; nose.push(v2(0.3 * sk * Math.pow(1 - k ** 1.7, 0.6), lerp(b + h * 0.3, t, k))); }
       const row = (mirror) => {
         const bl = [];
         for (let i = 0; i < nb; i++) bl.push(bladeGeo(0.22, R, ch, ch * 0.5, 0.03, mirror ? -0.8 : 0.8, mirror ? -0.22 : 0.22, 'xz', lin('#2b3036'), lin(PAL.hazard), 0.14).rotateY((i * TAU) / nb));
@@ -4490,13 +4542,18 @@ const Parts3D = (() => {
       };
       const extra = [], subs = [{ role: 'spin', axis: 'y', pos: [0, y, 0], pieces: [[row(false), 'vc']], subs: [] }];
       if (d.twinZ) extra.push([new THREE.LatheGeometry([v2(0.12, b - 2.4), v2(0.38, b - 1.6), v2(0.46, b - 0.6), v2(0.4, b)], 24), 'white']); // nacelle back over the wing
+      if (d.nacelle) { // (the real planes: a radial's round cowling, its dark face round the hub, and the nacelle back over the wing)
+        const [L, Rc] = d.nacelle;
+        extra.push([projUV(new THREE.LatheGeometry([v2(0.05, b - L), v2(Rc * 0.45, b - L * 0.82), v2(Rc * 0.82, b - L * 0.5), v2(Rc * 0.98, b - 0.9), v2(Rc, b - 0.3), v2(Rc * 0.93, b + 0.02), v2(Rc * 0.86, b - 0.02)], 28), d), 'hull'],
+          [new THREE.CircleGeometry(Rc * 0.87, 28).rotateX(-Math.PI / 2).translate(0, b - 0.1, 0), 'intake']);
+      }
       if (d.contra) { subs.push({ role: 'spinRev', pos: [0, y2, 0], pieces: [[row(true), 'vc']], subs: [] }); extra.push([new THREE.CircleGeometry(R, 48).rotateX(-Math.PI / 2).translate(0, y2, 0), 'disc']); }
       if (d.duct) {
         const ring = [[R + 0.04, y - 0.4], [R + 0.16, y - 0.3], [R + 0.2, y + 0.05], [R + 0.13, y + 0.38], [R + 0.03, y + 0.42], [R + 0.02, y]];
         extra.push([new THREE.LatheGeometry([...ring, ring[0]].map(([r, yy]) => v2(r, yy)), 48), 'white']);
         for (let i = 0; i < 4; i++) extra.push([box(R + 0.05, 0.06, 0.05, (R + 0.05) / 2, y - 0.3, 0).rotateY((i * Math.PI) / 2 + Math.PI / 4), 'steelDark']);
       }
-      return node([[projUV(new THREE.LatheGeometry([v2(0, b), v2(0.33, b), v2(0.36, b + 0.04), v2(0.36, b + h * 0.26), v2(0.3, b + h * 0.3)], 28), d), 'hull'],
+      return node([[projUV(new THREE.LatheGeometry([v2(0, b), v2(0.33 * sk, b), v2(0.36 * sk, b + 0.04), v2(0.36 * sk, b + h * 0.26), v2(0.3 * sk, b + h * 0.3)], 28), d), 'hull'],
         [projUV(new THREE.LatheGeometry(nose, 28), d), d.style === 'electric' ? 'electric' : 'hull'], [new THREE.CircleGeometry(R, 48).rotateX(-Math.PI / 2).translate(0, y, 0), 'disc'], ...extra],
       subs, { anim: { rate: 45, disc: [12, 35, 0.22] } });
     },
@@ -4541,11 +4598,12 @@ const Parts3D = (() => {
         return node(list, [...wheelPair(g.x, g.y - by, tr, r, W), ...wheelPair(g.x, g.y + by, tr, r, W)]);
       }
       const i = -s * d.w / 2, knee = [lerp(i, g.x, 0.5), g.y, 0], hz = Math.max(0, tr - W * 0.5 - 0.05);
+      const pants = d.pant ? [[merge((tr > 0 ? [tr, -tr] : [0]).map((z) => new THREE.SphereGeometry(1, 20, 12).scale(r * 0.92, r * 2.1, W * 0.95).translate(g.x - r * 0.1, g.y - r * 0.15, z))), 'hull']] : []; // (the real planes' wheel fairings)
       const list = [[box(0.1, 0.42, 0.42, i + s * 0.05, g.y, 0), 'steelDark'], [rod([i + s * 0.1, g.y, 0], knee, 0.075, 12), 'steel'],
         [new THREE.SphereGeometry(0.09, 12, 8).translate(knee[0], knee[1], 0), 'steelDark']];
       if (tr > 0) for (const z of [hz, -hz]) list.push([rod(knee, [g.x, g.y, z], 0.045, 10), 'steelLight'], [rod([g.x, g.y, z], [g.x, g.y, Math.sign(z) * tr], 0.035, 8), 'steel']);
       else list.push([rod(knee, [g.x, g.y, 0], 0.05, 10), 'steelLight']);
-      return node(list, wheelPair(g.x, g.y, tr, r, W));
+      return node([...list, ...pants], wheelPair(g.x, g.y, tr, r, W));
     },
 
     // the 5th-generation look-alikes (FS-22, FS-35): bodies lofted from parts.js's us5Lofts, and their fittings
@@ -5189,22 +5247,62 @@ const Parts3D = (() => {
   function model(d, flip, skin, ctx) {
     if (d.gv) flip = false; // (the ground update's shapes are the same either way round)
     if (d.ship) return shipModel(d, skin, ctx);
+    if (d.gv && tankOn(d)) return tankModel(d, skin, ctx); // [tank models]
     const r = recipe(d), s = SKIN_GEO.has(r) ? cleanSkin(skin, d) : null, key = d.type + (flip ? '|f' : '') + (s ? '|s:' + s : '');
     let m = models.get(key);
     if (!m) { m = BUILD[r](d, flip, s); m.anim = m.anim || {}; models.set(key, m); }
     return m;
   }
 
+  // [tank models] A ground part's detailed model (tankmodels.js, TankModels.build): its armour as before (a hull's or plate
+  // turret's prism, a cast turret's lathe, a track's belt loop: the hit and clash shapes) in its bare texture, and its
+  // fittings built to the ships' models' contract (classed pieces, tankVC and tankCamo: the paint in the vertices). Cached
+  // per type, its context's key (TankModels.key: the vehicle's look, the part's side, the fittings other parts leave out)
+  // and paint. TM.off (Parts3D.tankModels = false): the recipes from before, for every ground part.
+  const TM = { off: false };
+  const tankOn = (d) => !TM.off && !d.ship && typeof TankModels !== 'undefined' && TankModels.has(d);
+  function tankModel(d, skin, ctx) {
+    const s = cleanSkin(skin, d), k = TankModels.key(d, ctx), key = d.type + '|tm:' + k + (s ? '|s:' + s : '');
+    let m = models.get(key);
+    if (!m) { m = TankModels.build(d, s ? SKINS[s] : null, ctx || null); m.anim = m.anim || {}; m.tm = true; shipRuns(m); models.set(key, m); }
+    return m;
+  }
+  // the parts' attachments (shipLayout leaves them out): a sum that moves when a part is put on another
+  function tmAttSig(parts) { let s = 0; for (let i = 0; i < parts.length; i++) { const a = parts[i].att; if (a != null) s += (i + 1) * 0.618 + (a % 9973) * 1.37; } return s; }
+  // its context in a vessel (VesselMesh.tmCtxOf: worked out for all its parts at once, kept per part object, so a split or
+  // a lost part builds nothing new; the hangar's afresh on every change of layout)
+  const TM_CTX = new WeakMap();
+  // what a tank rig draws at its vessel's tier (t: 0 near, 1, 2 far; VesselMesh.tmTier): its classed meshes' ranges as a
+  // ship's ([mid | near | fine], [mid | near], [midOnly | mid]); its phased meshes (a track's links, its wheels' bolts)
+  // drawn only at 0 and 1, gvAnim picking the phase
+  // (t null: the hangar's, everything; xray: X-ray's, the far model: plain wheels, no fittings but the big ones)
+  function tmApply(rig, t, xray) {
+    if (!xray) rig.tmT = t;
+    for (const mesh of rig.meshes) {
+      const U = mesh.userData, R = U.runs;
+      if (!R || !R.own) continue;
+      if (U.ph) { U.phOn = !xray && (t == null || t <= 1); tmPhase(rig, mesh); continue; }
+      U.range = xray || t >= 2 ? runSpan(R, 'midOnly', 'mid') : t === 1 ? runSpan(R, 'mid', 'near') : runSpan(R, 'mid', 'fine');
+    }
+  }
+  // a phased mesh's range: the phase of the belt's run (a link's pitch) or its wheels' turn (a bolt circle's) it is at
+  function tmPhase(rig, mesh) {
+    const U = mesh.userData, F = U.ph, R = U.runs;
+    if (!U.phOn) { U.range = [R.near[0], 0]; return; }
+    const v = F.by === 'belt' ? rig.bd || 0 : -(rig.bd || 0) / F.r, q = ((v % F.period) + F.period) % F.period, k = Math.min(F.n - 1, Math.floor((q / F.period) * F.n));
+    U.range = [R.near[0] + k * F.each, F.each];
+  }
+
   // ------------------------------------------------------------------ textures and materials
   // The 2D drawing in flat paint (real lighting does the shading), in the part's skin (drawPart puts it on).
   // Offset copies drawn underneath bleed the edge colours outwards so texture filtering at the silhouette
   // never reaches empty texels.
-  function paint(d, flip, skin, at) {
+  function paint(d, flip, skin, at, bare) {
     const [W, H] = texSize(d), cv = document.createElement('canvas'), S = skinFor(skin, d), top = d.shape === 'us4body'; // (a lofted body's texture also has its plan view, on the right)
     const plan = gvPlanned(d); // (a plated part's: its plan and end views below and beside its side view, see plated())
     cv.width = top || plan ? W * 2 : W; cv.height = plan ? H * 2 : H;
-    const ctx = cv.getContext('2d'), kx = W / d.w, ky = H / d.h, p = dummy(d, flip, S ? skin : null), flat = PartPaint.flat, ca = PartPaint.camoAt, xr = PartPaint.xray, av = PartPaint.armour, sh = PartPaint.ship;
-    PartPaint.flat = true; PartPaint.camoAt = at || null; PartPaint.xray = null; PartPaint.armour = false; PartPaint.ship = null; // ([WP16a] a texture is the part's own: never a vessel's context)
+    const ctx = cv.getContext('2d'), kx = W / d.w, ky = H / d.h, p = dummy(d, flip, S ? skin : null), flat = PartPaint.flat, ca = PartPaint.camoAt, xr = PartPaint.xray, av = PartPaint.armour, sh = PartPaint.ship, ba = PartPaint.bare;
+    PartPaint.flat = true; PartPaint.camoAt = at || null; PartPaint.xray = null; PartPaint.armour = false; PartPaint.ship = null; PartPaint.bare = !!bare; // ([WP16a] a texture is the part's own: never a vessel's context; [tank models] bare: its fittings left out)
     try {
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * TAU;
@@ -5215,7 +5313,7 @@ const Parts3D = (() => {
       drawPart(ctx, p, 0.9 / Math.min(kx, ky));
       if (top) { ctx.setTransform(W / (d.depth || d.w), 0, 0, -ky, W * 1.5, H / 2); drawPartTop(ctx, p); }
       if (plan) { ctx.setTransform(1, 0, 0, 1, 0, 0); drawPartViews(ctx, p, W, H); }
-    } finally { PartPaint.flat = flat; PartPaint.camoAt = ca; PartPaint.xray = xr; PartPaint.armour = av; PartPaint.ship = sh; }
+    } finally { PartPaint.flat = flat; PartPaint.camoAt = ca; PartPaint.xray = xr; PartPaint.armour = av; PartPaint.ship = sh; PartPaint.bare = ba; }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'destination-over';
     ctx.fillStyle = S ? S.base : '#a7b0ba'; ctx.fillRect(0, 0, cv.width, H);
@@ -5248,13 +5346,13 @@ const Parts3D = (() => {
   // at: where a camouflaged part is (camoAt), so its pattern runs on from its neighbours'. Those textures go by
   // place too; the oldest of them are let go past 64 (one still in use is simply uploaded again).
   const placed = [];
-  function textureFor(def, flip, skin, at) {
+  function textureFor(def, flip, skin, at, bare) {
     need();
     if (def.gv) flip = false;
-    const s = cleanSkin(skin, def), key = def.type + (flip ? '|f' : '') + (s ? '|s:' + s : '') + (at ? '|@' + at[0] + ',' + at[1] : '');
+    const s = cleanSkin(skin, def), key = def.type + (flip ? '|f' : '') + (s ? '|s:' + s : '') + (at ? '|@' + at[0] + ',' + at[1] : '') + (bare ? '|bare' : '');
     let t = textures.get(key);
     if (!t) {
-      t = new THREE.CanvasTexture(paint(def, flip, s, at));
+      t = new THREE.CanvasTexture(paint(def, flip, s, at, bare));
       t.colorSpace = THREE.SRGBColorSpace;
       t.anisotropy = Math.min(8, aniso);
       textures.set(key, t);
@@ -5284,7 +5382,7 @@ const Parts3D = (() => {
     const k = KINDS[kind] || KINDS.hull, S = skinFor(skin, d);
     if (k.basic) return new THREE.MeshBasicMaterial({ color: k.basic });
     const m = new THREE.MeshStandardMaterial({ color: k.color || 0xffffff, roughness: k.roughness, metalness: k.metalness, envMapIntensity: k.env || 0.8 });
-    if (k.map) m.map = textureFor(d, flip, S ? skin : null, camoAt(at, S));
+    if (k.map) m.map = textureFor(d, flip, S ? skin : null, camoAt(at, S), k.bare);
     if (k.tex) { m.map = gvTex(k.tex, d, S).clone(); m.userData.own = true; } // (its own copy, to run or turn: freeRig lets it go)
     if (k.skin) { if (S && S.camo) m.map = camoMap(S, camoAt(at, S)); else m.color.set(S ? S.base : '#a7b0ba'); } // (a panel in its paint, its camouflage laid on in metres)
     if (S && (k.map || k.skin || BODY_KINDS.has(kind))) {
@@ -5294,6 +5392,7 @@ const Parts3D = (() => {
       m.metalness = S.metal != null ? S.metal : own.metalness;
     }
     if (k.camo && S && S.camo) { m.map = camoMap(S, camoAt(at, S)); m.roughness = S.rough != null ? S.rough : k.roughness; m.metalness = S.metal != null ? S.metal : k.metalness; }
+    else if (k.tank && S) { m.roughness = S.rough != null ? Math.min(S.rough, 0.8) : k.roughness; m.metalness = S.metal != null ? Math.max(S.metal, 0.12) : k.metalness; } // [tank models] (the paint's finish; the bare steel's shine kept a little)
     if (k.vertexColors) m.vertexColors = true;
     if (k.double) m.side = THREE.DoubleSide;
     if (k.opacity) { m.transparent = true; m.opacity = k.opacity; m.userData.glass = true; m.onBeforeCompile = glassHook; m.customProgramCacheKey = glassKey; }
@@ -5481,6 +5580,7 @@ void main() {
       return g;
     }) : [root];
     if (!(d.inner && !builder)) for (const h of holders) instance(m, h, rig); // (inside a hull or turret: never seen in flight, so never built)
+    if (m.tm) { rig.tm = true; rig.bd = 0; for (const mesh of rig.meshes) { const F = mesh.geometry.userData.ph; if (F) { mesh.userData.ph = F; mesh.userData.phOn = true; tmPhase(rig, mesh); } } } // [tank models]
     rig.nozzle = rig.mats.nozzle || null;
     if (!builder && d.thrust && d.plume !== 'none') rig.plumes = holders.flatMap((h) => (d.body && d.body.noz ? d.body.noz[0].z || [0] : [0]).map((z) => makePlume(p, h, z))); // (twin nozzles: a flame each)
     rig.plume = rig.plumes[0] || null;
@@ -5600,7 +5700,8 @@ void main() {
     // floats and skids carry their own struts (armour sits on what it is joined to); [ships] a hull hung under a wing (a
     // flying boat's wingtip float) is strutted to it as a pod is: it floats clear of the wing
     const onWing = d.shull && p.att != null && parts.some((q) => q.id === p.att && q.def.wing);
-    if (d.float || d.shape === 'skid' || (d.gv && !onWing) || !(d.twinZ || d.pod || recipe(d) === 'ecm' || p.att != null)) return;
+    if (d.float || d.shape === 'skid' || (d.gv && !onWing) || (onWing && parts.some((q) => q.def.floatStruts)) || // (a float on a wing with strut frames aboard: the Catalyna's)
+        !(d.twinZ || d.pod || recipe(d) === 'ecm' || p.att != null)) return;
     // (an old pair moved in or out along a wing it is mounted on in the side view hangs on that wing)
     const old = d.twinZ && p.att == null, area = (q) => { const A = partRect(p), B = partRect(q); return spanOverlap(A.l, A.r, B.l, B.r) * spanOverlap(A.b, A.t, B.b, B.t); };
     const wing = old && Math.abs(partZ(p) - d.twinZ) > 5e-4 && parts.filter((q) => q.def.wing && !q.def.twinZ && partsMounted2D(p, q)).sort((a, b) => area(b) - area(a))[0];
@@ -5797,6 +5898,7 @@ void main() {
       if (db) {
         const L = trackLayout(d), B = rig.mats.track, W = rig.mats.rwheel;
         rig.bu = (rig.bu - (db * L.reps) / L.len) % 1; rig.wa = (rig.wa - db / L.rw) % TAU; rig.sa = (rig.sa - db / L.rs) % TAU;
+        if (rig.tm) { rig.bd = (rig.bd + db) % 3600; if (!rig.xray) for (const mesh of rig.meshes) if (mesh.userData.ph) tmPhase(rig, mesh); } // [tank models] (its links and wheels' bolts: the phase they are at)
         if (B && B.map) B.map.offset.x = rig.bu;
         if (W && W.map) W.map.rotation = rig.wa; // (three turns a texture's picture by +rotation: the faces turn with the sprocket)
         if (rig.sprocket) rig.sprocket.rotation.z = rig.sa;
@@ -5833,6 +5935,7 @@ void main() {
     if (d.inner) { const c = shared.color.set(d.gv ? GV_MOD[gvModKind(d)] : '#4fd2ff'); for (const m of rig.matList) if (m.isMeshStandardMaterial) m.color.copy(on ? c : m.userData.c0); }
     fade(rig);
     if (rig.ship) shipXray(rig, on); // [WP16a] (a ship part's classed meshes: their mid run only, no glass, no tall rods)
+    if (rig.tm) tmApply(rig, rig.tmT, on); // [tank models] (X-ray: its far model; then its tier back)
     if (on && d.mods && parts) modsMesh(rig, parts);
     if (rig.modsMesh) rig.modsMesh.visible = on;
   }
@@ -6242,6 +6345,7 @@ void main() {
   };
   const SL_DEF = { type: 'shipLayer' }; // (the layers' own materials: no paint of a part's)
   const TIERS = { high: { on: [20, 2, 0.7], off: [17, 1.7, 0.6] }, low: { on: [Infinity, 3, 1.1], off: [Infinity, 2.5, 0.9] } };
+  const TANK_TIERS = { high: { on: [36, 10, 0], off: [30, 8.5, -Infinity] }, low: { on: [60, 16, 0], off: [50, 13.5, -Infinity] } }; // [tank models] (VesselMesh.tmTier)
   const TIER_WANT = [['mid', 'near', 'tail', 'fine'], ['mid', 'near', 'tail'], ['midOnly', 'mid'], []];
   const slLate = () => performance.now() > SL.due;
   // whether the current step has run its SL.step ms (or the slice is spent): the merge's loops look every SL_CHK units
@@ -7411,8 +7515,36 @@ void main() {
       for (const rig of this.list) pylonsFor(rig, parts, this.group);
     }
 
+    // [tank models] A ground part's model context (TankModels.ctxs: the vehicle's look, the part's side, the fittings the
+    // other parts' boxes leave out), worked out for all the vessel's parts at once and kept per part object (TM_CTX). The
+    // hangar works it out afresh whenever the layout changes (tmLayout), building again any part whose key moved.
+    tmCtxOf(p) {
+      if (!TM_CTX.has(p)) { const ps = this.sparts || []; for (const [q, c] of TankModels.ctxs(ps.includes(p) ? ps : [...ps, p])) TM_CTX.set(q, c); }
+      return TM_CTX.get(p);
+    }
+    tmLayout(parts) {
+      if (!this.tmN || typeof TankModels === 'undefined') return; // (no tank model in this vessel, or no tankmodels.js: nothing to re-key)
+      if (!shipLayout(this, 'tmSnap', parts) && this.tmAtt === tmAttSig(parts)) return;
+      this.tmAtt = tmAttSig(parts);
+      for (const [q, c] of TankModels.ctxs(parts)) TM_CTX.set(q, c);
+      for (const rig of [...this.list]) if (rig.tm && TankModels.key(rig.part.def, TM_CTX.get(rig.part)) !== rig.tmKey) this.reRig(rig);
+    }
+    // [tank models] the vessel's tier for its tank parts, from render3d's px a metre at its nearest point (as a ship's, with
+    // hysteresis; TANK_TIERS: a tank is small, so its details go sooner): on a desktop's High, 0 (all of it) within about
+    // 12 m (the player's own, from the chase camera), 1 (no bolts, beads or rails) to about 50 m, 2 (plain wheels, no
+    // links, hatches or tools) beyond; a gunner's zoom brings them nearer. The hangar draws everything.
+    tmTier(o) {
+      if (this.builder || !(o.k != null && Number.isFinite(o.k))) return;
+      const T = o.quality === 'low' ? TANK_TIERS.low : TANK_TIERS.high, t = Math.min(2, slTierOf(this.tmT == null ? 1 : this.tmT, o.k, o.kd, T));
+      if (t === this.tmT) return;
+      this.tmT = t;
+      for (const rig of this.list) if (rig.tm) tmApply(rig, t);
+    }
+
     add(p) {
-      const obj = buildPart(p, this.builder, this.radial, p.def && p.def.ship && ctxUse(p.def) ? this.ctxOf(p) : undefined), rig = obj.userData.rig; // ([WP16a] a ship part with its context, when its model keys one)
+      const tk = !!(p.def && p.def.gv && tankOn(p.def)); // [tank models]
+      const obj = buildPart(p, this.builder, this.radial, p.def && p.def.ship && ctxUse(p.def) ? this.ctxOf(p) : tk ? this.tmCtxOf(p) : undefined), rig = obj.userData.rig; // ([WP16a] a ship part with its context, when its model keys one; [tank models] a tank part with its)
+      if (rig.tm) { rig.tmKey = TankModels.key(p.def, TM_CTX.get(p)); this.tmN = (this.tmN || 0) + 1; if (this.tmT != null) tmApply(rig, this.tmT); }
       if (this.xray) xrayRig(rig, true, null);
       if (this.wreck) char(rig, true);
       if (rig.ship && !this.shipN) this.shipN = 1; // [WP16a] (a ship part come later opens the dressing's gate)
@@ -7518,6 +7650,7 @@ void main() {
       this.cmd = v.cmd || null; // (the controls, for vectoring nozzles: none in the builder)
       this.gearUp = !!v.gearUp; // ([C5] a tailhook stows with the gear: update)
       gvState(this, v, this.builder ? api.tgOf : null);
+      if (this.builder && (this.tmN || parts.some((p) => p.def && p.def.gv))) this.tmLayout(parts); // [tank models] (the hangar: contexts afresh on a change)
       let rotor = 0;
       for (let i = 0; i < parts.length; i++) {
         const p = parts[i], rig = this.items.get(p) || this.add(p);
@@ -7526,6 +7659,7 @@ void main() {
         if (p.def.air && p.def.air.kind === 'rotor' && p.firing > rotor) rotor = p.firing;
       }
       if (this.list.length > parts.length) this.prune(stamp);
+      if (this.tmN) this.tmTier(o); // [tank models] (its tier: what its tank parts draw)
       this.pylons(parts);
       if (!this.sl) this.dress(parts); // [WP16a] (a ship's dressing: nothing without a ship part; [WP16a a2] in flight her layer's job)
       if (this.builder) this.setXray(api.xray); // (returns at once when nothing changed; a set's host found once its rig is built)
@@ -7742,6 +7876,11 @@ void main() {
     place,
     tint,
     freeGhost: freeRig,
+    // [tank models] false: every ground part from the recipes from before (tests; set it before the meshes are built)
+    get tankModels() { return !TM.off; },
+    set tankModels(on) { TM.off = !on; },
+    // [tank models] the tools tankmodels.js builds with (the ships' models' contract's, and the plated and lathe armour)
+    _tm: { SG, SC, node, hash3, wear, cutColour, camoSplit, plated, latheGeo, outline, merge, geo, THREE: () => { need(); return THREE; }, models, TIERS, runs: runSpan, ctxOf: (p) => TM_CTX.get(p) },
     // [WP16a] the models' contract's internals, for the tests (test/ship-models.test.js, browser/ship-models.mjs) only
     // (and for a2, which builds in background jobs: modelSteps, drain, isSteps, far, ctxOf, shipCasts, runs)
     _ship: { model, modelSteps, drain, isSteps, recipe, node, BUILD, ctxUse, ctxPick, ctxAlone, ctxOf: (p) => shipCtxOf(p), CTX_FORCE, runs: runSpan, coverage, walk: walkModel, SG, SC, FIT,

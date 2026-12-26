@@ -2096,10 +2096,18 @@ const Drone = (() => {
   }
   // The dive (an AI drone's terminal, and a lock-on's): at sp m/s onto t's roof (TOP m over its middle), led for its
   // motion over the time it takes to get there
+  // How far over its middle a dive aims: AIK.TOP, or on a stock vehicle built of real parts (lower than the old
+  // blocks: the TK-34's top is 1.2 m over its middle, not 1.5) its top, where the old 1.5 m put the old TK-34's: so a shallow dive meets the turret, over the gun
+  function topOver(t) {
+    if (t._topOver != null && t._topN === (t.parts && t.parts.length)) return t._topOver;
+    const real = !!(t.parts && t.com && t.bounds && t.parts.some((p) => p.def.real));
+    t._topN = t.parts && t.parts.length;
+    return (t._topOver = real ? Math.min(AIK.TOP, t.bounds.maxY - t.com.y - 0.02) : AIK.TOP);
+  }
   function diveSteer(v, S, t, sp) {
     const r = Math.hypot(t.x, t.y, t.z) || 1;
     let tgo = Math.hypot(t.x - v.x, t.y - v.y, t.z - v.z) / sp;
-    const P = { x: t.x + (t.x / r) * AIK.TOP, y: t.y + (t.y / r) * AIK.TOP, z: t.z + (t.z / r) * AIK.TOP };
+    const up = topOver(t), P = { x: t.x + (t.x / r) * up, y: t.y + (t.y / r) * up, z: t.z + (t.z / r) * up };
     for (let i = 0; i < 2; i++) { // (where it will be: twice round, the time to it from where it will be)
       const qx = P.x + (t.vx || 0) * tgo - v.x, qy = P.y + (t.vy || 0) * tgo - v.y, qz = P.z + (t.vz || 0) * tgo - v.z;
       tgo = Math.hypot(qx, qy, qz) / sp;

@@ -17,7 +17,7 @@
 // 75% of the limit: the Falcon's canard and the Striker's small tail reach 76-80% of it.
 //   node test/planes.test.js [plane,plane,...]
 const G = require('./lib/game.js');
-const ctx = G.load({ props: true });
+const ctx = G.load({ props: true, classic: false });
 const t = G.checks('planes: Aim, the manual law and hold');
 const D = 180 / Math.PI, dt = 1 / 120, G0 = 9.80665;
 const only = process.argv.slice(2).filter((a) => !a.startsWith('-'))[0];

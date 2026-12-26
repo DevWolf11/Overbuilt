@@ -106,13 +106,13 @@ const recipeOf = (d) => (d.body3d ? d.body3d : d.shape === 'sep' && d.side ? 'bo
 
 // ================================================================== 1. what must not move
 {
-  const fixed = {}, looks = {};
+  const fixed = {}, looks = {}, PL62S = new Set(G.run(ctx, `typeof PLANE_PARTS === 'object' ? Object.keys(PLANE_PARTS) : []`)), PL62 = (k) => PL62S.has(k);
   const num = (x) => (Number.isFinite(x) ? +x.toPrecision(12) : x);
   const nums = (o) => JSON.parse(JSON.stringify(o, (k, v) => (typeof v === 'number' ? num(v) : v)));
   let simBad = [];
   for (const k in PARTS) {
     const d = PARTS[k];
-    if (!d.ship || d.family === 'Carriers') continue; // (the carriers' parts came after 727e2d2: their hulls' and models' numbers are pinned in ship-models.json's looks and carrier.test.js)
+    if (!d.ship || d.family === 'Carriers' || PL62(k)) continue; // (the carriers' parts came after 727e2d2: their hulls' and models' numbers are pinned in ship-models.json's looks and carrier.test.js; the Catalyna's hull, PR #62's, too)
     const st = d.style, row = {};
     if (st === 'nvAsm') { const L = ctx.nvAsmLay(d), n = (d.weapon && d.weapon.ammo) || 0; row.mouths = []; for (let i = 0; i < n; i++) row.mouths.push(nums(L.mouth(i))); }
     if (st === 'nvVls') row.cells = nums(ctx.nvVlsLay(d).cells);
@@ -128,7 +128,7 @@ const recipeOf = (d) => (d.body3d ? d.body3d : d.shape === 'sep' && d.side ? 'bo
   const errs = [];
   for (const k in PARTS) {
     const d = PARTS[k];
-    if (d.ship || d.family === 'Carriers') continue; // (the carriers' Tailhook too)
+    if (d.ship || d.family === 'Carriers' || d.real || d.realBase || PL62(k)) continue; // (the carriers' Tailhook too; the stock vehicles' real parts, newer than this baseline, are tank-models.mjs's; the stock planes' own, PR #62's, newer too)
     const r = recipeOf(d), row = {};
     for (const flip of d.gv ? [false] : [false, true]) for (const sk of r === 'wing' || r === 'biplane' ? [null, 'navyGrey', 'woodland'] : [null]) {
       let h;
@@ -374,6 +374,7 @@ const CAPS_B = { // [WP16b] hulls and their dressing (the far loft midOnly, the 
   lcHull: { midOnly: 1250, mid: 12, near: 1450, fine: 0 },
   pontoon: { midOnly: 710, mid: 0, near: 740, fine: 0 },
   stepHull: { midOnly: 1190, mid: 0, near: 1350, fine: 0 },
+  cnHull: { midOnly: 1190, mid: 0, near: 1350, fine: 0 }, // (PR #62: the Catalyna's, the Flying-boat Hull with its deck lowered)
   dress: { midOnly: 0, mid: 0, near: 6000, fine: 10000 },
 };
 const CAPS_C = { // [WP16c] superstructure, drive, kit
@@ -1152,7 +1153,8 @@ const counts = {};
     counts[k] = cnt;
   }
   const nShip = Object.values(PARTS).filter((d) => d.ship).length;
-  t(`4 every ship part's model in every paint and context variant (${nModels} of ${nShip} parts, ${nChecked} distinct shapes) has its runs in order (over an index where it is classed)`, !runBad.length && nShip === 73, runBad.slice(0, 6).join('; '));
+  t(`4 every ship part's model in every paint and context variant (${nModels} of ${nShip} parts, ${nChecked} distinct shapes) has its runs in order (over an index where it is classed)`, !runBad.length && nShip === 74, // (73, and PR #62's Catalyna hull)
+    runBad.slice(0, 6).join('; '));
   t('4 every ship part\'s model lies inside its box (the Gun House in its outline prism, the ring in its lathe outline), at rest, in every paint and context variant', !inBox.length, inBox.slice(0, 8).join('; '));
   t('4 ... its tall rods thin (≤ 6 cm across, ≤ 6 m long; a head ≤ 0.4 m), never more than 6.4 m past its box', !tallBad.length, tallBad.slice(0, 6).join('; '));
   t('4 every role of §3.3\'s limits at its pivot in every context variant (ramp, screws, rudders, outboard, waterjet, the guns\' trunnions and muzzles at +h/2, radars, the close-in gun, the lids over their cells and mouths)', !roleBad.length, roleBad.slice(0, 6).join('; '));

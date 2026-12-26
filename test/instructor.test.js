@@ -27,7 +27,7 @@
 // 16. a flick 3° right or 3° down is reached within 0.75° in under 1 s (the bomber and the Jumbo 1.5 s), no more than 2° past.
 // About four minutes.   node test/instructor.test.js [check numbers, e.g. 1,4]
 const G = require('./lib/game.js');
-const ctx = G.load({ props: true, flight: true });
+const ctx = G.load({ props: true, flight: true, classic: false });
 const t = G.checks("planes: Aim's instructor (the play-test's findings)");
 const D = 180 / Math.PI, dt = 1 / 120, G0 = 9.80665;
 const only = (process.argv[2] || '').split(',').filter(Boolean).map(Number);

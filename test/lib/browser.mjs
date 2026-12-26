@@ -47,7 +47,15 @@ export function watch(page, errs, tag = '', warnings = false) {
 }
 
 // the game in a fresh profile: help seen, hints and AI targets off, low quality
-export async function openGame(page, url, settings = {}) {
+// (PR #62) as test/lib/game.js does, the page is handed the old stock planes (test/lib/classic.js) under their names, so
+// a check that builds on a stock plane's old parts (the Jumbo's fan pods on its wing, the Hornet's Fuselage) tests them as
+// before; the rebuilt ones stay in TEMPLATES_NEW. { classic: false } keeps the game's own.
+const CLASSIC_JS = fs.readFileSync(path.join(ROOT, 'test', 'lib', 'classic.js'), 'utf8').replace(/\nif \(typeof module[^\n]*\n?$/, '');
+export async function classicPlanes(page) {
+  await page.evaluate(`${CLASSIC_JS}
+    window.TEMPLATES_NEW = Object.assign({}, TEMPLATES); for (const k in CLASSIC) if (TEMPLATES[k]) TEMPLATES[k] = CLASSIC[k];`);
+}
+export async function openGame(page, url, settings = {}, { classic = true } = {}) {
   await page.goto(url + 'index.html');
   await page.evaluate((s) => {
     localStorage.clear(); localStorage.setItem('rss.seenHelp', 'true');
@@ -55,6 +63,7 @@ export async function openGame(page, url, settings = {}) {
   }, settings);
   await page.reload();
   await page.waitForTimeout(400);
+  if (classic) await classicPlanes(page);
 }
 
 export function checks(title) {

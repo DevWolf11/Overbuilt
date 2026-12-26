@@ -13,7 +13,8 @@ const src = (root, f) => fs.readFileSync(path.join(root, 'js', f), 'utf8');
 // radar.js and death.js when present), flight (world.js and flight.js), mp (mp.js with Net/UI/Flight stubs), ground
 // (gmode.js and groundai.js, which combat, flight and mp also bring), props (every map's props built: Props.buildAll),
 // drone (false: no drone.js, as before the big update's drones), ship (false: no ship.js, as before the ships update),
-// carrier (false: no carrier.js, as before the carriers update)
+// carrier (false: no carrier.js, as before the carriers update), classic (false: the stock planes as the game has them;
+// by default the old stock planes of test/lib/classic.js under their names, the rebuilt ones in TEMPLATES_NEW)
 function load(opts = {}) {
   const root = opts.root || ROOT;
   const ctx = { console, Math: Object.create(Math), performance: { now: () => 0 } };
@@ -69,6 +70,13 @@ function load(opts = {}) {
   if (gm && has('groundai.js')) run(src(root, 'groundai.js'), 'groundai.js');
   const b = src(root, 'builder.js');
   run(b.match(/const TEMPLATES = \{[\s\S]*?\n\};/)[0] + '\nthis.TEMPLATES = TEMPLATES;', 'builder.js (TEMPLATES)');
+  // (PR #62) the stock planes before they were rebuilt on their own parts, under their own names (test/lib/classic.js),
+  // the rebuilt ones in TEMPLATES_NEW; classic: false keeps TEMPLATES as the game has them
+  if (opts.classic === false) run('this.TEMPLATES_NEW = TEMPLATES;');
+  else {
+    run(fs.readFileSync(path.join(__dirname, 'classic.js'), 'utf8').replace(/\nif \(typeof module[^\n]*\n?$/, '') + '\nthis.CLASSIC = CLASSIC;', 'test/lib/classic.js');
+    run('this.TEMPLATES_NEW = Object.assign({}, TEMPLATES); for (const k in CLASSIC) if (TEMPLATES[k]) TEMPLATES[k] = CLASSIC[k];');
+  }
   const tr = b.match(/function templateRows\(t\) \{[\s\S]*?\n\}/);
   if (tr) run(tr[0], 'builder.js (templateRows)');
   const sc = b.match(/const SHIP_CLASSES = [^\n]*\nfunction shipClass\(t\) \{[\s\S]*?\n\}/); // (the hangar's ship classes, the ships update)
@@ -147,4 +155,7 @@ function checks(title) {
   t.done = () => { console.log(fails ? `${fails} of ${n} FAILED` : `all ${n} passed`); if (fails) process.exitCode = 1; return fails; };
   return t;
 }
-module.exports = { ROOT, load, run, craft, templateRows, sim, stage, checks };
+// (PR #62) the stock planes as the game has them, rebuilt on their own parts, for the baseline suites: [key + '@62', template]
+// for each stock plane test/lib/classic.js keeps under its old name (none on a checkout from before PR #62, or with classic: false)
+const rebuilt = (ctx) => (ctx.CLASSIC && ctx.TEMPLATES_NEW ? Object.keys(ctx.CLASSIC).filter((k) => ctx.TEMPLATES_NEW[k] && ctx.TEMPLATES_NEW[k] !== ctx.CLASSIC[k]).map((k) => [k + '@62', ctx.TEMPLATES_NEW[k]]) : []);
+module.exports = { ROOT, load, run, craft, templateRows, sim, stage, checks, rebuilt };

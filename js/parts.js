@@ -1758,6 +1758,692 @@ function massPerMm(def) {
   MM_MASS.set(def, k);
   return k;
 }
+// ---------------------------------------------------------------- real parts (the tank models' second pass)
+// A stock vehicle's own hull and turret, shaped after the real machine (def.real). Its hit and clash shape is a solid of
+// convex pieces, each the hull of its points (realSolid): what TankModels draws is what shells meet. Its outline (the
+// side silhouette) still drives the 2D art, the builder's armour view and dial, the mass of its plate and every check
+// that reads an outline; each face of the solid takes its thickness from the outline edge it faces (or the sides, EZ),
+// so the dial thickens all of it. Old parts are untouched: the stock vehicles moved onto these.
+// A hull: P its side profile (metres, convex, any origin), zl the lower hull's half width between the tracks, sp the
+// sponsons over them { zo (half width at their foot), yf (their foot: the tracks' tops, in P's frame), k (the side's lean,
+// metres in a metre up) }. A turret: rings [y, xf, xb, zs, nf, nb] up from its base (metres; the ring's axis at x = 0, a
+// superellipse plan: forward xf, back xb, half width zs, exponents nf in front and nb behind), its axis kept at the part's
+// ring.x offset (real.ax: the axis's x in the part's frame).
+function hull2(P) { // the convex hull of 2D points, counter-clockwise
+  const S = P.map((p) => [p[0], p[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]), cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const p of S) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 1e-9) lo.pop(); lo.push(p); }
+  for (let i = S.length - 1; i >= 0; i--) { const p = S[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 1e-9) up.pop(); up.push(p); }
+  lo.pop(); up.pop();
+  return lo.concat(up);
+}
+function simplify2(P, deg) { // drop the corners of a convex polygon that turn less than deg
+  const out = P.slice();
+  for (let again = true; again && out.length > 4;) {
+    again = false;
+    for (let i = 0; i < out.length && out.length > 4; i++) {
+      const a = out[(i + out.length - 1) % out.length], b = out[i], c = out[(i + 1) % out.length];
+      const t = Math.abs(Math.atan2((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]), (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1])));
+      if (t < (deg * Math.PI) / 180) { out.splice(i, 1); again = true; i--; }
+    }
+  }
+  return out;
+}
+// The convex hull of 3D points as its face planes [nx, ny, nz, c] (n·p <= c inside; coplanar faces merged), by
+// incremental insertion. Small inputs (tens to a few hundred points), worked out once per def.
+function hull3(pts) {
+  const P = pts, n = P.length, eps = 1e-7;
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], crs = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dt = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const face = (a, b, c) => { const nn = crs(sub(P[b], P[a]), sub(P[c], P[a])), l = Math.hypot(nn[0], nn[1], nn[2]) || 1; const N = [nn[0] / l, nn[1] / l, nn[2] / l]; return { v: [a, b, c], n: N, c: dt(N, P[a]) }; };
+  // a first tetrahedron
+  let i0 = 0, i1 = -1, i2 = -1, i3 = -1;
+  for (let i = 1; i < n; i++) if (Math.hypot(...sub(P[i], P[i0])) > 1e-6) { i1 = i; break; }
+  for (let i = 1; i < n && i1 >= 0; i++) { const c = crs(sub(P[i1], P[i0]), sub(P[i], P[i0])); if (Math.hypot(...c) > 1e-6) { i2 = i; break; } }
+  for (let i = 1; i < n && i2 >= 0; i++) { const f = face(i0, i1, i2); if (Math.abs(dt(f.n, P[i]) - f.c) > 1e-6) { i3 = i; break; } }
+  if (i3 < 0) return [];
+  let F = [face(i0, i1, i2), face(i0, i2, i3), face(i0, i3, i1), face(i1, i3, i2)];
+  const cen = [0, 1, 2].map((k) => (P[i0][k] + P[i1][k] + P[i2][k] + P[i3][k]) / 4);
+  F = F.map((f) => (dt(f.n, cen) > f.c ? face(f.v[0], f.v[2], f.v[1]) : f));
+  for (let i = 0; i < n; i++) {
+    if (i === i0 || i === i1 || i === i2 || i === i3) continue;
+    const vis = F.filter((f) => dt(f.n, P[i]) - f.c > eps);
+    if (!vis.length) continue;
+    const E = new Map();
+    for (const f of vis) for (let k = 0; k < 3; k++) { const a = f.v[k], b = f.v[(k + 1) % 3], key = a + ',' + b, rk = b + ',' + a; if (E.has(rk)) E.delete(rk); else E.set(key, [a, b]); }
+    F = F.filter((f) => !vis.includes(f));
+    for (const [a, b] of E.values()) F.push(face(a, b, i));
+  }
+  const out = [];
+  for (const f of F) if (!out.some((g) => g[0] * f.n[0] + g[1] * f.n[1] + g[2] * f.n[2] > 1 - 1e-6 && Math.abs(g[3] - f.c) < 1e-5)) out.push([f.n[0], f.n[1], f.n[2], f.c]);
+  return out;
+}
+// the outline edges' roles by their outward normals (the hull's: floor, lower, glacis, roof, rear; a turret's: floor,
+// front, roof, rear) and the factor each takes of the nominal plate
+function realRoles(o, w, h, turret) {
+  const R = [];
+  for (let i = 0; i < o.length; i++) {
+    const P = o[i], Q = o[(i + 1) % o.length], nx = (Q[1] - P[1]) * h, ny = (P[0] - Q[0]) * w, l = Math.hypot(nx, ny) || 1, x = nx / l, y = ny / l;
+    R.push(y < -0.94 ? 'floor' : y > 0.94 ? 'roof' : x > 0 ? (turret ? 'front' : y > 0 ? 'glacis' : 'lower') : 'rear');
+  }
+  return R;
+}
+// A real turret's ring (its plan at one height, about the ring's axis): [y, xf, xb, zs, nf, nb] a superellipse (forward xf,
+// back xb, half width zs, its exponents in front and behind), or [y, 'p', [[x, z], ...]] a convex polygon's half from the
+// front (z = 0) round to the back (z = 0, its other half mirrored). Its radius at polar angle a, and its points.
+function realRingR(r, a) {
+  const c = Math.cos(a), s = Math.sin(a);
+  if (r[1] === 'p') {
+    const H = r[2], zs = Math.abs(s), sg = s < 0 ? -1 : 1;
+    for (let i = 0; i + 1 < H.length; i++) { // (the ray from the axis meets the half it points into: z >= 0, mirrored)
+      const [ax, az] = H[i], [bx, bz] = H[i + 1], ex = bx - ax, ez = bz - az, den = c * ez - zs * ex;
+      if (Math.abs(den) < 1e-12) continue;
+      const tt = (ax * ez - az * ex) / den, u = Math.abs(ex) > Math.abs(ez) ? (c * tt - ax) / ex : (zs * tt - az) / ez;
+      if (tt > 0 && u >= -1e-9 && u <= 1 + 1e-9) return tt;
+    }
+    return 0;
+  }
+  const [, xf, xb, zz, nf, nb] = r, X = c >= 0 ? xf : xb, n = c >= 0 ? nf || 2.4 : nb || nf || 2.4;
+  return 1 / Math.pow(Math.pow(Math.abs(c) / X, n) + Math.pow(Math.abs(s) / zz, n), 1 / n);
+}
+function realRingPts(r, N) {
+  if (r[1] === 'p') { const H = r[2]; return H.map(([x, z]) => [x, r[0], z]).concat(H.slice(1, -1).reverse().map(([x, z]) => [x, r[0], -z])); }
+  return Array.from({ length: N }, (_, i) => { const a = (i / N) * 2 * Math.PI, R = realRingR(r, a); return [Math.cos(a) * R, r[0], Math.sin(a) * R]; });
+}
+// Make a real part's def: its size, outline, armour factors and pieces from o (see above). Its pieces' points are in
+// the part's own frame (centred on its box).
+function realPart(base, o) {
+  const d = Object.assign({ gv: true, real: null }, base), mm = o.mm;
+  let pieces, xs = [], ys = [], zmax = 0, ax = 0;
+  if (o.P) { // a hull: blocks, each a convex profile at a half width (a block with sponsons in three bands); its outline o.P
+    const P = o.P, x0 = Math.min(...P.map((p) => p[0])), x1 = Math.max(...P.map((p) => p[0])), y0 = Math.min(...P.map((p) => p[1])), y1 = Math.max(...P.map((p) => p[1]));
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, sh = (Q) => Q.map(([x, y]) => [x - cx, y - cy]);
+    const clip = (C, yc, keepBelow) => { // a convex profile clipped at yc
+      const out = [];
+      for (let i = 0; i < C.length; i++) {
+        const A = C[i], B = C[(i + 1) % C.length], ia = keepBelow ? A[1] <= yc : A[1] >= yc, ib = keepBelow ? B[1] <= yc : B[1] >= yc;
+        if (ia) out.push(A);
+        if (ia !== ib) { const u = (yc - A[1]) / (B[1] - A[1]); out.push([A[0] + (B[0] - A[0]) * u, yc]); }
+      }
+      return out;
+    };
+    const prismOf = (C, zf) => C.flatMap(([x, y]) => [[x, y, -zf(y)], [x, y, zf(y)]]);
+    // each block's half width by height: knots [y, z] (two at one y: a step), straight between, flat past the ends; a
+    // sponson { zo, yf, k } is a step out at yf and a lean back in by k a metre
+    const knots = (B) => {
+      if (B.zs) return B.zs.map(([y, z]) => [y - cy, z]);
+      if (!B.sp) return [[0, B.z]];
+      const { zo, yf, k } = B.sp, Y = yf - cy;
+      return k > 0 ? [[Y, B.z], [Y, zo], [Y + (zo - B.z) / k, B.z]] : [[Y, B.z], [Y, zo]];
+    };
+    const blocks = (o.blocks || [{ P: o.P, z: o.zl, sp: o.sp }]).map((B) => ({ P: sh(hull2(B.P)), zs: knots(B) }));
+    pieces = [];
+    for (const B of blocks) {
+      const Z = B.zs, band = (ya, yb, za, zb) => { let C = B.P; if (ya > -Infinity) C = clip(C, ya, false); if (yb < Infinity) C = clip(C, yb, true); if (C.length >= 3 && Math.max(...C.map((p) => p[1])) - Math.min(...C.map((p) => p[1])) > 1e-6) pieces.push(prismOf(C, (y) => (yb > ya && Number.isFinite(yb - ya) ? za + ((zb - za) * (y - ya)) / (yb - ya) : za))); };
+      band(-Infinity, Z[0][0], Z[0][1], Z[0][1]);
+      for (let i = 0; i + 1 < Z.length; i++) if (Z[i + 1][0] > Z[i][0] + 1e-9) band(Z[i][0], Z[i + 1][0], Z[i][1], Z[i + 1][1]);
+      band(Z[Z.length - 1][0], Infinity, Z[Z.length - 1][1], Z[Z.length - 1][1]);
+    }
+    d.w = +(x1 - x0).toFixed(4); d.h = +(y1 - y0).toFixed(4); d.depth = 2 * (o.zl || Math.max(...blocks.flatMap((B) => B.zs.map((q) => q[1]))));
+    d.outline = sh(P).map(([x, y]) => [+(x / d.w).toFixed(4), +(y / d.h).toFixed(4)]);
+    const one = blocks.length === 1 && !o.blocks;
+    d.real = { look: o.look, kind: 'hull', x0, pieces, blocks: one ? null : blocks, sp: one && o.sp ? { zo: o.sp.zo, yf: o.sp.yf - cy, k: o.sp.k } : null, zl: o.zl || d.depth / 2, cy };
+  } else { // a turret: the hull of its rings (and its collar, a piece of its own)
+    const N = o.N || 48, rings = o.rings;
+    const raw = rings.map((r) => realRingPts(r, N)), col = o.collar ? o.collar.map((r) => realRingPts(r, N)) : [];
+    const all = raw.flat().concat(col.flat()), x0 = Math.min(...all.map((p) => p[0])), x1 = Math.max(...all.map((p) => p[0])), y0 = Math.min(...all.map((p) => p[1])), y1 = Math.max(...all.map((p) => p[1]));
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, mv = (P) => P.map(([x, y, z]) => [x - cx, y - cy, z]);
+    zmax = Math.max(...all.map((p) => Math.abs(p[2])));
+    ax = -cx;
+    pieces = [mv(raw.flat())];
+    if (col.length) pieces.push(mv(col.flat()));
+    d.w = +(x1 - x0).toFixed(4); d.h = +(y1 - y0).toFixed(4); d.depth = +(2 * zmax).toFixed(4);
+    const S = simplify2(hull2(mv(all).map((p) => [p[0], p[1]])), 9);
+    d.outline = S.map(([x, y]) => [+(x / d.w).toFixed(4), +(y / d.h).toFixed(4)]);
+    const yS = (r) => [r[0] - cy, ...r.slice(1)];
+    d.real = { look: o.look, kind: 'turret', pieces, spec: rings.map(yS), collar: o.collar ? o.collar.map(yS) : null, ax, N, cy, open: o.open || 0 };
+  }
+  const roles = realRoles(d.outline, d.w, d.h, !o.P), top = o.top ?? (o.P ? mm.glacis : mm.front); // (top: the plate the dial reads, else the glacis or the front)
+  d.armour = Object.assign({ mm: top, min: o.min ?? Math.max(10, top - 40), max: o.max ?? top + 60, mat: o.mat || 'steel' }, o.armour || {});
+  d.armour.edge = roles.map((r, i) => +(((o.mmEdge && o.mmEdge[i] != null ? o.mmEdge[i] : mm[r] ?? top) || 0) / top).toFixed(3));
+  d.armour.z = +(mm.side / top).toFixed(3);
+  if (o.open) { d.armour.open = roles.map((r, i) => (r === 'roof' ? i : -1)).filter((i) => i >= 0); d.armour.edge = d.armour.edge.map((e, i) => (roles[i] === 'roof' ? 0 : e)); } // (an open turret: no roof)
+  return d;
+}
+const REAL_SOLID = new Map();
+// A real part's solid: its pieces' face planes, each tagged with the outline edge it takes its plate from (EZ = -1: the
+// sides), and the radius about its centre (for the bounding sphere)
+function realSolid(d) {
+  let S = REAL_SOLID.get(d);
+  if (S) return S;
+  const o = d.outline, w = d.w, h = d.h, E = o.map((P, i) => { const Q = o[(i + 1) % o.length], nx = (Q[1] - P[1]) * h, ny = (P[0] - Q[0]) * w, l = Math.hypot(nx, ny) || 1; return [nx / l, ny / l]; });
+  let R = 0;
+  const P = o.map(([fx, fy]) => [fx * w, fy * h]), segD = (x, y, i) => { const A = P[i], B = P[(i + 1) % P.length], ex = B[0] - A[0], ey = B[1] - A[1], u = clamp(((x - A[0]) * ex + (y - A[1]) * ey) / (ex * ex + ey * ey || 1), 0, 1); return Math.hypot(A[0] + ex * u - x, A[1] + ey * u - y); };
+  const pieces = d.real.pieces.map((pts) => {
+    for (const p of pts) R = Math.max(R, Math.hypot(p[0], p[1], p[2]));
+    return hull3(pts).map(([nx, ny, nz, c]) => {
+      let tag = -1;
+      if (Math.abs(nz) <= 0.55) { // (the outline edge facing its way, the nearest of those that do to the face's middle)
+        const l = Math.hypot(nx, ny) || 1, on = pts.filter((p) => Math.abs(nx * p[0] + ny * p[1] + nz * p[2] - c) < 1e-5), mx = on.reduce((s, p) => s + p[0], 0) / (on.length || 1), my = on.reduce((s, p) => s + p[1], 0) / (on.length || 1);
+        const al = E.map(([ex, ey]) => (nx * ex + ny * ey) / l), top = Math.max(...al);
+        let bd = Infinity;
+        al.forEach((s, i) => { if (s >= top - 0.12) { const dd = segD(mx, my, i) - s * 0.05; if (dd < bd) { bd = dd; tag = i; } } });
+      }
+      return [nx, ny, nz, c, tag];
+    });
+  });
+  S = { pieces, R: R + 0.05 };
+  REAL_SOLID.set(d, S);
+  return S;
+}
+// The real parts themselves, one hull and turret (and a ring set flush in the roof) for each stock vehicle. Plate
+// thicknesses keep each vehicle's balance (the old parts' figures, face by face); the shapes and angles are the real
+// machine's, from its drawings and photographs (metres: x from the hull's tail, y from the ground; a turret's about its
+// ring's axis, y up from its foot). realOf takes everything else (crew, modules, mass, cost) from the part it replaces.
+const REAL_KEEP = new Set(['w', 'h', 'depth', 'outline', 'armour', 'round', 'type', 'maxTemp', 'name', 'desc', 'shape']);
+function realOf(old, over, spec) {
+  const D = PARTS[old], base = {};
+  for (const k in D) if (!REAL_KEEP.has(k)) base[k] = JSON.parse(JSON.stringify(D[k]));
+  base.shape = D.shape === 'thull' ? 'thull' : 'tturret';
+  if (D.armour) spec = Object.assign({ mat: D.armour.mat, min: D.armour.min, max: D.armour.max, armour: D.armour.heat != null ? { heat: D.armour.heat } : undefined }, spec);
+  const d = realPart(Object.assign(base, over), spec);
+  if (spec.roof) d.real.roof = spec.roof.map(([kd, x, z, r, hg]) => [kd, +((x + d.real.ax) / d.w).toFixed(4), +(z / d.depth).toFixed(4), r, hg]); // (GV_ROOF's form)
+  return d;
+}
+const flushRing = (old, name, w) => Object.assign(JSON.parse(JSON.stringify(PARTS[old])), { name, h: 0.08, w, depth: w, realBase: old,
+  desc: name.replace(/ Turret Ring$/, '') + '\'s turret ring, set flush in its roof. ' + PARTS[old].desc.replace(/ Lay it flat on the hull roof[^.]*\./, '') });
+// a convex half plan [[x, z], ...] (front to back, z >= 0) moved in by e (its plates leaning in), or scaled
+function pin(H, e) {
+  const F = H.concat(H.slice(1, -1).reverse().map(([x, z]) => [x, -z])), n = F.length, L = [];
+  for (let i = 0; i < n; i++) { const A = F[i], B = F[(i + 1) % n], dx = B[0] - A[0], dz = B[1] - A[1], l = Math.hypot(dx, dz) || 1, nx = dz / l, nz = -dx / l; L.push([A[0] - nx * e, A[1] - nz * e, dx, dz]); }
+  // (F runs clockwise in x-z seen from above: out is (dz, -dx); each vertex where its two moved edges meet)
+  const out = F.map((_, i) => { const a = L[(i + n - 1) % n], b = L[i], den = a[2] * b[3] - a[3] * b[2]; if (Math.abs(den) < 1e-12) return [b[0], b[1]]; const u = ((b[0] - a[0]) * b[3] - (b[1] - a[1]) * b[2]) / den; return [a[0] + a[2] * u, a[1] + a[3] * u]; });
+  return out.slice(0, H.length).map(([x, z], i) => [+x.toFixed(4), i === 0 || i === H.length - 1 ? 0 : +z.toFixed(4)]);
+}
+const psc = (H, kx, kz) => H.map(([x, z]) => [x * kx, z * (kz ?? kx)]);
+const P_TIGER = [[1.0, 0], [1.0, 0.92], [0.78, 1.14], [0.15, 1.2], [-0.55, 1.15], [-1.05, 0.95], [-1.38, 0.55], [-1.45, 0]];
+const P_M18 = [[0.98, 0], [0.98, 0.5], [0.62, 0.98], [-0.55, 1.02], [-1.2, 0.88], [-1.62, 0.62], [-1.62, 0]];
+const P_M1 = [[1.5, 0], [1.5, 0.56], [1.12, 1.56], [0.25, 1.64], [-1.6, 1.58], [-2.45, 1.32], [-2.45, 0]];
+const P_SPAA = [[1.08, 0], [1.08, 0.98], [0.78, 1.4], [-1.42, 1.42], [-1.62, 1.12], [-1.62, 0]];
+const P_GEP = [[1.18, 0], [1.18, 0.9], [0.9, 1.2], [-1.4, 1.22], [-1.6, 1.02], [-1.6, 0]];
+const P_OSA = [[1.25, 0], [1.25, 0.85], [0.95, 1.2], [-1.0, 1.22], [-1.35, 0.92], [-1.35, 0]];
+const REAL_PARTS = {
+  // ---- TK-34 (the T-34-85): a 6.1 m hull, its glacis 60° from upright, the lower plate 53°, the rear plates 47° and 45°,
+  // the sponsons' sides 40° over 0.5 m tracks, 0.4 m off the ground; a cast turret 2.8 m long with its overhanging bustle
+  hullTK34: realOf('hullMedium', { name: 'TK-34 Hull', desc: 'The TK-34\'s own hull: a long glacis laid back at 60°, sponsons sloping in over the tracks, a driver and a radio operator up front, 20 shells and two fuel tanks inside.' },
+    { look: 't34', P: [[0.55, 0.4], [5.37, 0.4], [6.1, 0.95], [4.84, 1.68], [0.68, 1.68], [0, 0.95]], zl: 1.0, sp: { zo: 1.5, yf: 1.0, k: 0.84 },
+      mm: { glacis: 55, lower: 60, roof: 20, floor: 18, rear: 41, side: 40 } }),
+  turretTK34: realOf('turretCast', { name: 'TK-34 Turret', desc: 'The TK-34\'s long cast turret, its bustle hanging out over the engine deck: a gunner, a commander and a loader, and 16 shells in its back.' },
+    { look: 't34', collar: [[0, 0.95, 0.97, 0.95, 2.1], [0.08, 0.97, 0.99, 0.97, 2.1]],
+      rings: [[0.05, 1.07, 1.57, 1.03, 2.3, 3.4], [0.12, 1.13, 1.64, 1.07, 2.3, 3.4], [0.52, 1.15, 1.68, 1.06, 2.35, 3.5], [0.65, 1.11, 1.64, 1.02, 2.4, 3.5], [0.7, 1.05, 1.59, 0.97, 2.5, 3.6], [0.72, 0.98, 1.54, 0.91, 2.6, 3.6]],
+      mm: { front: 90, side: 58, rear: 50, roof: 20, floor: 20 },
+      roof: [['cupola', -0.3, -0.45, 0.34, 0.2], ['hatch', 0.08, 0.42, 0.27, 0.04], ['vent', -0.75, -0.15, 0.12, 0.07], ['vent', -0.75, 0.15, 0.12, 0.07], ['scope', 0.5, -0.42, 0.06, 0.08], ['scope', 0.5, 0.42, 0.06, 0.08]] }),
+  ringTK34: flushRing('ringM', 'TK-34 Turret Ring', 1.9),
+  // ---- MS-4 (the M4A3 Sherman): a tall 5.84 m hull, upright sponsons the full 2.62 m width, the 47° glacis over a
+  // rounded transmission housing; a round cast turret with a bustle, the rotor shield in front
+  hullMS4: realOf('hullMedium', { name: 'MS-4 Hull', desc: 'The MS-4\'s tall hull: a 47° glacis over its rounded transmission housing, upright sponsons over the tracks, a driver and a co-driver up front.' },
+    { look: 'm4', P: [[0.55, 0.43], [5.0, 0.43], [5.45, 0.6], [5.72, 0.85], [5.84, 1.12], [5.0, 1.9], [0.25, 1.9], [0, 1.65], [0, 1.05], [0.2, 0.6]], zl: 0.8, sp: { zo: 1.31, yf: 1.02, k: 0 },
+      mm: { glacis: 55, lower: 61, roof: 20, floor: 18, rear: 41, side: 40 } }),
+  turretMS4: realOf('turretCast', { name: 'MS-4 Turret', desc: 'The MS-4\'s round cast turret with its bustle: a gunner, a commander and a loader, and 16 shells in its back.' },
+    { look: 'm4', collar: [[0, 0.9, 0.92, 0.9, 2.0], [0.06, 0.92, 0.94, 0.92, 2.0]],
+      rings: [[0.04, 0.95, 1.2, 0.94, 2.0, 2.3], [0.15, 1.0, 1.32, 0.98, 2.0, 2.4], [0.45, 0.98, 1.34, 0.98, 2.0, 2.4], [0.65, 0.88, 1.28, 0.92, 2.0, 2.4], [0.78, 0.7, 1.16, 0.8, 2.1, 2.4], [0.82, 0.55, 1.05, 0.7, 2.2, 2.4]],
+      mm: { front: 90, side: 58, rear: 50, roof: 20, floor: 20 },
+      roof: [['cupola', -0.35, 0.42, 0.3, 0.18], ['hatch', -0.3, -0.42, 0.26, 0.04], ['vent', -0.85, 0, 0.1, 0.06], ['scope', 0.4, -0.4, 0.06, 0.08], ['scope', 0.4, 0.4, 0.06, 0.08]] }),
+  ringMS4: flushRing('ringM', 'MS-4 Turret Ring', 1.9),
+  // ---- Tygr I (the Tiger I): a 6.32 m hull, its superstructure a box overhanging the tracks with an upright 100 mm
+  // front plate, the nose plates below; the horseshoe turret, one bent plate round its sides and back, its front flat
+  hullTygr: realOf('hullHeavy', { name: 'Tygr I Hull', desc: 'The Tygr\'s hull: a box superstructure over the tracks, its 100 mm front plates upright, the nose stepped out below; a driver and a radio operator up front.' },
+    { look: 'tiger', P: [[0.35, 0.47], [5.7, 0.47], [6.32, 1.05], [6.12, 1.5], [5.6, 1.6], [5.6, 1.98], [0.2, 1.98], [0.05, 1.2]],
+      zl: 0.95, blocks: [{ P: [[0.35, 0.47], [5.7, 0.47], [6.32, 1.05], [6.12, 1.5], [5.55, 1.6], [0.15, 1.6], [0.05, 1.2]], z: 0.95 }, { P: [[0.1, 1.15], [5.6, 1.15], [5.6, 1.98], [0.2, 1.98]], z: 1.6 }],
+      mm: { glacis: 100, lower: 100, roof: 25, floor: 25, rear: 80, side: 80 }, mmEdge: [25, 100, 100, 60, 100, 25, 80, 80] }),
+  turretTygr: realOf('turretBox', { name: 'Tygr I Turret', desc: 'The Tygr\'s horseshoe turret: one thick plate bent round its sides and back, a flat front behind the mantlet; three crew and its shells.' },
+    { look: 'tiger', rings: [[0, 'p', P_TIGER], [0.8, 'p', P_TIGER], [0.84, 'p', psc(P_TIGER, 0.97)]],
+      mm: { front: 100, side: 80, rear: 80, roof: 40, floor: 40 },
+      roof: [['cupola', -0.6, -0.55, 0.32, 0.2], ['hatch', -0.15, 0.55, 0.24, 0.04], ['vent', 0.55, 0, 0.1, 0.05]] }),
+  ringTygr: flushRing('ringL', 'Tygr I Turret Ring', 2.2),
+  // ---- StuQ III (the StuG III G): the low hull of its tank, upright panniers over the tracks and a casemate on top
+  // whose sides lean in, its front plates sloped above the gun
+  hullStuQ: realOf('hullCasemate', { name: 'StuQ III Hull', desc: 'The StuQ\'s low hull and casemate: panniers over the tracks, the casemate\'s sides leaning in and its gun in the front plate; four crew inside.' },
+    { look: 'stug', P: [[0.3, 0.4], [4.65, 0.4], [5.4, 0.85], [5.32, 1.25], [5.05, 1.25], [4.85, 1.7], [4.2, 1.98], [1.45, 1.98], [1.3, 1.25], [0.05, 1.25], [0, 0.85]], zl: 1.0,
+      blocks: [{ P: [[0.3, 0.4], [4.65, 0.4], [5.4, 0.85], [5.32, 1.25], [0.05, 1.25], [0, 0.85]], zs: [[1.02, 1.0], [1.02, 1.47]] },
+        { P: [[1.3, 1.25], [5.05, 1.25], [4.85, 1.7], [4.2, 1.98], [1.45, 1.98]], zs: [[1.25, 1.18], [1.98, 0.98]] }],
+      mm: { glacis: 80, lower: 90, roof: 20, floor: 20, rear: 48, side: 48 }, mmEdge: [20, 90, 80, 80, 80, 80, 50, 20, 48, 20, 48] }),
+  // ---- MS-18 (the M18 Hellcat): a low, light hull, its upper sides leaning 23° in, the glacis laid back; an open turret
+  // of thin leaning plates with a long counterweight bustle
+  hullMS18: realOf('hullLight', { name: 'MS-18 Hull', desc: 'The MS-18\'s low, light hull, its sides leaning in over the tracks: fast, and thin everywhere.' },
+    { look: 'm18', P: [[0.4, 0.36], [4.6, 0.36], [5.44, 0.92], [4.55, 1.55], [0.15, 1.55], [0, 1.0]], zl: 0.88, sp: { zo: 1.43, yf: 0.9, k: 0.42 },
+      mm: { glacis: 25, lower: 20, roof: 10, floor: 10, rear: 15, side: 15 } }),
+  turretMS18: realOf('turretOpen', { name: 'MS-18 Turret', desc: 'The MS-18\'s open turret: thin leaning plates, a counterweight bustle behind, no roof.' },
+    { look: 'm18', rings: [[0, 'p', P_M18], [0.72, 'p', pin(P_M18, 0.3)]], open: 0.03,
+      mm: { front: 25, side: 20, rear: 15, roof: 0, floor: 13 } }),
+  ringMS18: flushRing('ringM', 'MS-18 Turret Ring', 1.9),
+  // ---- Leapard 1 (the Leopard 1): a 7.09 m hull with its wedge nose (60° above, 64° below), sponsons nearly upright;
+  // a long cast turret, its front drawn to a point round the mantlet, its sides leaning in, its bustle long
+  hullLeapard: realOf('hullMedium', { name: 'Leapard 1 Hull', desc: 'The Leapard\'s long, low hull: a wedge nose and light plate, built for speed over armour.' },
+    { look: 'leo1', P: [[0.5, 0.44], [5.95, 0.44], [7.09, 1.0], [5.95, 1.62], [0.1, 1.62], [0, 1.05]], zl: 1.0, sp: { zo: 1.62, yf: 1.1, k: 0.15 },
+      mm: { glacis: 55, lower: 61, roof: 20, floor: 18, rear: 41, side: 40 } }),
+  turretLeapard: realOf('turretCast', { name: 'Leapard 1 Turret', desc: 'The Leapard\'s long cast turret, pointed at the front round its mantlet, a bustle and a stowage basket behind.' },
+    { look: 'leo1', collar: [[0, 1.0, 1.0, 1.0, 2.0], [0.06, 1.02, 1.02, 1.02, 2.0]],
+      rings: [[0.04, 1.1, 1.55, 1.12, 1.7, 2.6], [0.14, 1.22, 1.75, 1.2, 1.7, 2.8], [0.45, 1.12, 1.78, 1.06, 1.7, 2.8], [0.7, 0.95, 1.7, 0.88, 1.8, 2.8], [0.8, 0.8, 1.6, 0.74, 1.9, 2.8]],
+      mm: { front: 90, side: 58, rear: 50, roof: 20, floor: 20 },
+      roof: [['cupola', -0.35, 0.45, 0.3, 0.16], ['hatch', -0.35, -0.42, 0.26, 0.04], ['sight', 0.35, 0.42, 0.12, 0.15]] }),
+  ringLeapard: flushRing('ringP', 'Leapard 1 Turret Ring', 2.1),
+  // ---- TK-72 (the T-72B): a 6.86 m hull, its glacis 68° from upright, fenders out over the tracks; the low dome turret
+  // with its thick cheeks
+  hullTK72: realOf('hullMBT', { name: 'TK-72 Hull', desc: 'The TK-72\'s low hull: a glacis laid back at 68° over layered armour, fenders over its tracks, the driver alone up front.' },
+    { look: 't72', P: [[0.3, 0.47], [5.9, 0.47], [6.86, 0.95], [5.3, 1.58], [0.15, 1.58], [0, 1.3]], zl: 1.08, sp: { zo: 1.73, yf: 1.1, k: 0 },
+      top: 260, min: 130, max: 520, mm: { glacis: 157, lower: 260, roof: 21, floor: 21, rear: 42, side: 70 } }),
+  turretTK72: realOf('turretAuto', { name: 'TK-72 Turret', desc: 'The TK-72\'s low cast dome, its cheeks thickened with layered armour, its autoloader\'s carousel below.' },
+    { look: 't72', rings: [[0, 1.14, 1.12, 1.1, 2.0, 2.0], [0.15, 1.25, 1.15, 1.17, 1.9, 2.1], [0.4, 1.14, 1.05, 1.07, 1.9, 2.1], [0.6, 0.86, 0.85, 0.86, 2.0, 2.0], [0.72, 0.52, 0.55, 0.56, 2.0, 2.0]],
+      mm: { front: 420, side: 210, rear: 105, roof: 30, floor: 30 },
+      roof: [['cupola', -0.15, 0.4, 0.34, 0.14], ['hatch', -0.15, -0.4, 0.27, 0.04], ['sight', 0.3, -0.38, 0.13, 0.16]] }),
+  ringTK72: flushRing('ringP', 'TK-72 Turret Ring', 2.1),
+  // ---- MA-1 Abrahm (the M1A1): a 7.92 m hull, its long glacis laid back 79°, the tracks under skirts; the faceted turret,
+  // its cheeks angled back, its sides flat, its bustle long
+  hullMA1: realOf('hullMBT', { hp: 1800, name: 'MA-1 Hull', desc: 'The MA-1\'s long, low hull: a glacis laid almost flat over layered armour, its driver alone up front.' },
+    { look: 'm1', P: [[0.4, 0.48], [7.2, 0.48], [7.92, 1.18], [6.1, 1.55], [0.1, 1.55], [0, 1.0]], zl: 1.16, sp: { zo: 1.8, yf: 1.1, k: 0 },
+      top: 230, min: 120, max: 460, mm: { glacis: 157, lower: 230, roof: 21, floor: 21, rear: 42, side: 70 }, mmEdge: [21, 230, 157, 21, 42, 42] }),
+  turretMA1: realOf('turretWedge', { name: 'MA-1 Turret', desc: 'The MA-1\'s faceted turret: flat cheeks angled back over layered armour, a long bustle with blow-out panels over its ammunition.' },
+    { look: 'm1', rings: [[0, 'p', P_M1], [0.42, 'p', [[1.42, 0], [1.42, 0.56], [1.08, 1.56], [0.25, 1.64], [-1.6, 1.58], [-2.45, 1.32], [-2.45, 0]]], [0.72, 'p', [[0.95, 0], [0.95, 0.52], [0.78, 1.5], [0.25, 1.6], [-1.6, 1.55], [-2.4, 1.28], [-2.4, 0]]]],
+      mm: { front: 500, side: 80, rear: 40, roof: 21, floor: 50 },
+      roof: [['cupola', -0.45, 0.65, 0.3, 0.14], ['hatch', -0.5, -0.62, 0.26, 0.04], ['sight', 0.2, 0.7, 0.15, 0.17]] }),
+  ringMA1: flushRing('ringP', 'MA-1 Turret Ring', 2.3),
+  // ---- ZSY-23 Shilko (the ZSU-23-4): a light boxy hull; a wide flat turret of thin leaning plates
+  hullShilko: realOf('hullLight', { name: 'Shilko Hull', desc: 'The Shilko\'s light, boxy hull, its sides nearly upright over the tracks.' },
+    { look: 'shilka', P: [[0.4, 0.4], [5.7, 0.4], [6.54, 0.95], [5.75, 1.42], [0.1, 1.42], [0, 0.95]], zl: 1.05, sp: { zo: 1.5, yf: 0.9, k: 0.1 },
+      mm: { glacis: 25, lower: 20, roof: 10, floor: 10, rear: 15, side: 15 } }),
+  turretShilko: realOf('turretAA', { name: 'Shilko Turret', desc: 'The Shilko\'s wide, flat turret: its four guns in front, its radar at the back.' },
+    { look: 'shilka', rings: [[0, 'p', P_SPAA], [0.75, 'p', pin(P_SPAA, 0.13)]],
+      mm: { front: 30, side: 20, rear: 20, roof: 15, floor: 15 } }),
+  ringShilko: flushRing('ringM', 'Shilko Turret Ring', 1.9),
+  // ---- Gepardo (the Gepard): the Leapard's hull; a tall box turret, its guns outside its sides, radars above
+  turretGepardo: realOf('turretAA', { name: 'Gepardo Turret', desc: 'The Gepardo\'s tall box turret: a gun each side, the search radar behind, the tracking radar in front.' },
+    { look: 'gepard', rings: [[0, 'p', P_GEP], [0.95, 'p', pin(P_GEP, 0.08)]],
+      mm: { front: 30, side: 20, rear: 20, roof: 15, floor: 15 } }),
+  // ---- BMK-2 (the BMP-2): a long, sharp nose laid back 73°, the sides leaning in over the tracks; a low two-man turret
+  hullBMK2: realOf('hullIFV', { name: 'BMK-2 Hull', desc: 'The BMK-2\'s hull: a long, sharp nose laid well back, the sides leaning in, the troops behind; it swims.' },
+    { look: 'bmp2', P: [[0.3, 0.42], [5.65, 0.42], [6.72, 0.98], [4.4, 1.68], [0.6, 1.68], [0, 1.2], [0.05, 0.85]], zl: 1.12, sp: { zo: 1.57, yf: 1.0, k: 0.28 },
+      mm: { glacis: 30, lower: 24, roof: 15, floor: 10, rear: 15, side: 20 } }),
+  turretBMK2: realOf('turretSmall', { name: 'BMK-2 Turret', desc: 'The BMK-2\'s low two-man turret, its faces leaning in.' },
+    { look: 'bmp2', rings: [[0, 0.92, 0.95, 0.9, 2.6, 2.6], [0.12, 0.95, 0.98, 0.93, 2.6, 2.6], [0.52, 0.66, 0.74, 0.64, 2.6, 2.6], [0.58, 0.55, 0.64, 0.55, 2.6, 2.6]],
+      mm: { front: 30, side: 20, rear: 20, roof: 10, floor: 15 },
+      roof: [['hatch', -0.2, 0.3, 0.25, 0.04], ['scope', 0.3, -0.3, 0.07, 0.08]] }),
+  ringBMK2: flushRing('ringS', 'BMK-2 Turret Ring', 1.4),
+  // ---- Pumo 8×8 (the Sd.Kfz. 234/2): a pointed hull, its upper sides leaning in over the wheels, narrow between them;
+  // the small oval turret
+  hullPumo: realOf('hullWheeled', { name: 'Pumo Hull', desc: 'The Pumo\'s pointed hull, narrow between its eight wheels, its upper sides leaning in.' },
+    { look: 'puma', P: [[0.6, 0.45], [5.9, 0.45], [6.8, 1.1], [5.4, 1.75], [0.5, 1.75], [0, 1.2], [0.15, 0.8]], zs: null, zl: 0.62,
+      blocks: [{ P: [[0.6, 0.45], [5.9, 0.45], [6.8, 1.1], [5.4, 1.75], [0.5, 1.75], [0, 1.2], [0.15, 0.8]], zs: [[1.05, 0.62], [1.05, 1.16], [1.75, 0.92]] }],
+      mm: { glacis: 14, lower: 20, roof: 10, floor: 8, rear: 10, side: 12 } }),
+  turretPumo: realOf('turretSmall', { name: 'Pumo Turret', desc: 'The Pumo\'s small oval turret.' },
+    { look: 'puma', rings: [[0, 0.85, 0.98, 0.8, 2.4, 2.4], [0.5, 0.66, 0.8, 0.63, 2.4, 2.4], [0.55, 0.56, 0.72, 0.55, 2.4, 2.4]],
+      mm: { front: 30, side: 20, rear: 20, roof: 10, floor: 15 },
+      roof: [['hatch', -0.25, 0, 0.26, 0.04]] }),
+  ringPumo: flushRing('ringS', 'Pumo Turret Ring', 1.4),
+  // ---- BRDK-2 Gadfly (the BRDM-2): a boat on four wheels, narrow below its fenders, its sides leaning in above them
+  hullBRDK2: realOf('hullWheeled', { name: 'BRDK-2 Hull', desc: 'The BRDK-2\'s boat hull on four wheels: it swims, and its missiles rise out of its roof.' },
+    { look: 'brdm', P: [[0.4, 0.43], [4.7, 0.43], [5.75, 1.0], [5.2, 1.7], [4.6, 1.95], [0.6, 1.95], [0, 1.45], [0.1, 0.8]], zl: 0.72,
+      blocks: [{ P: [[0.4, 0.43], [4.7, 0.43], [5.75, 1.0], [5.2, 1.7], [4.6, 1.95], [0.6, 1.95], [0, 1.45], [0.1, 0.8]], zs: [[1.12, 0.72], [1.12, 1.17], [1.95, 0.86]] }],
+      mm: { glacis: 14, lower: 20, roof: 10, floor: 8, rear: 10, side: 12 } }),
+  // ---- BK-21 Grod (the BM-21 on its six-wheeled truck): a frame, the bed the launcher turns on, the cab and the bonnet
+  hullBK21: realOf('hullWheeled', { name: 'BK-21 Truck', mods: [{ k: 'crew', role: 'driver', at: [0.187, 0.088, -0.2], r: 0.38, hp: 100 }, { k: 'crew', role: 'commander', at: [0.187, 0.088, 0.2], r: 0.38, hp: 100 }, { k: 'fuel', at: [-0.092, -0.379, 0], r: 0.4, hp: 150 }], desc: 'The BK-21\'s six-wheeled truck: its cab and bonnet up front, the bed its launcher turns on behind. Thin steel all round.' },
+    { look: 'grad', P: [[0, 0.78], [7.35, 0.78], [7.35, 1.55], [7.1, 1.85], [6.0, 1.9], [5.75, 2.6], [4.65, 2.6], [4.6, 1.42], [0, 1.42]], zl: 0.45,
+      blocks: [{ P: [[0, 0.78], [7.35, 0.78], [7.35, 1.12], [0, 1.12]], z: 0.45 }, { P: [[0, 1.16], [4.6, 1.16], [4.6, 1.42], [0, 1.42]], z: 1.15 },
+        { P: [[4.6, 1.2], [6.0, 1.2], [6.0, 1.88], [5.75, 2.6], [4.65, 2.6]], z: 1.1 }, { P: [[6.0, 1.12], [7.35, 1.12], [7.35, 1.55], [7.1, 1.85], [6.0, 1.9]], z: 0.86 }],
+      mm: { glacis: 10, lower: 10, roof: 8, floor: 8, rear: 8, side: 8 }, min: 8 }),
+  ringBK21: flushRing('ringM', 'BK-21 Launcher Ring', 1.9),
+  // ---- OK-8 Hive (the 9K33 Osa): a 9.14 m boat hull on six wheels, its bow a wedge; a big box turret with its radars
+  hullOK8: realOf('hullWheeled', { name: 'OK-8 Hull', desc: 'The OK-8\'s long boat hull on six wheels: it swims, and carries its radars and missiles on one turret.' },
+    { look: 'osa', P: [[0.3, 0.4], [7.8, 0.4], [9.14, 1.1], [8.4, 1.8], [0.2, 1.8], [0, 1.2]], zl: 0.8,
+      blocks: [{ P: [[0.3, 0.4], [7.8, 0.4], [9.14, 1.1], [8.4, 1.8], [0.2, 1.8], [0, 1.2]], zs: [[1.3, 0.8], [1.3, 1.375], [1.8, 1.3]] }],
+      mm: { glacis: 14, lower: 20, roof: 10, floor: 8, rear: 10, side: 12 } }),
+  turretOK8: realOf('turretAA', { name: 'OK-8 Turret', desc: 'The OK-8\'s big turret: its missiles either side, its radars above.' },
+    { look: 'osa', rings: [[0, 'p', P_OSA], [0.9, 'p', pin(P_OSA, 0.1)]],
+      mm: { front: 30, side: 20, rear: 20, roof: 15, floor: 15 } }),
+  ringOK8: flushRing('ringP', 'OK-8 Turret Ring', 2.1),
+};
+for (const k in REAL_PARTS) { const d = REAL_PARTS[k]; d.type = k; d.maxTemp = d.maxTemp || 2000; PARTS[k] = d; }
+
+// ---- the real planes (the planes update): the stock planes rebuilt on parts lofted to the real aircraft's lines, after
+// the look-alike jets' way (shape ruLoft: the sections are the 2D art, the 3D body and the clash shape at once). Their
+// physics is the old parts' (mass, fuel, crew, control, thrust, the wings' area and span), so a stock plane flies as it
+// did; only how it looks, and where its wheels and guns are, follow the real one. Stations are metres from the tail's
+// end (y) and down from the thrust line (x); plBody measures a part's box from its sections.
+function ruCut(s, y0, y1) {
+  const at = (y) => {
+    for (let i = 1; i < s.length; i++) if (s[i][0] >= y - 1e-9) {
+      const a = s[i - 1], b = s[i], t = b[0] > a[0] ? (y - a[0]) / (b[0] - a[0]) : 1;
+      return a.map((v, k) => (k === 0 ? y : v == null || b[k] == null ? undefined : +(v + (b[k] - v) * t).toFixed(4)));
+    }
+    return [y, ...s[s.length - 1].slice(1)];
+  };
+  const out = [at(Math.max(y0, s[0][0]))];
+  for (const r of s) if (r[0] > out[0][0] + 1e-6 && r[0] < y1 - 1e-6) out.push(r);
+  if (y1 > out[out.length - 1][0] + 1e-6) out.push(at(Math.min(y1, s[s.length - 1][0])));
+  return out;
+}
+function plBody(y0, y1, hull, glass, def) {
+  let tp = Infinity, bt = -Infinity, hw = 0;
+  for (const L of [...hull, ...(glass || [])]) for (const r of L.s) { tp = Math.min(tp, r[1]); bt = Math.max(bt, r[2]); hw = Math.max(hw, r[3]); }
+  const xc = +((tp + bt) / 2).toFixed(3);
+  return Object.assign({ shape: 'ruLoft', w: +(bt - tp).toFixed(3), h: +(y1 - y0).toFixed(3), depth: +(2 * hw).toFixed(3), plX: xc, plY: +((y0 + y1) / 2).toFixed(3),
+    loft: ruG(xc, y0, ...hull), glass: glass ? ruG(xc, y0, ...glass) : undefined }, def);
+}
+// the Mustang (after the P-51D): a slim oval fuselage, the V12 under a long cowling, a bubble canopy over a cut-down
+// spine, the radiator scoop under the belly behind the wing, a laminar wing with a straight leading edge
+const MST_BODY = [[0, -0.34, -0.06, 0.02], [0.4, -0.36, 0.06, 0.07], [1.4, -0.42, 0.26, 0.17], [2.6, -0.47, 0.44, 0.29], [3.8, -0.52, 0.58, 0.39],
+  [4.4, -0.54, 0.64, 0.42], [5.5, -0.56, 0.74, 0.47], [6.5, -0.56, 0.76, 0.48], [7.0, -0.55, 0.74, 0.47], [7.8, -0.52, 0.66, 0.46], [8.6, -0.47, 0.6, 0.43],
+  [9.2, -0.36, 0.4, 0.36]].map((r) => [r[0], r[1], r[2], r[3], undefined, 2.3, 2.3]);
+const MST_SCOOP = [[2.5, 0.3, 0.42, 0.1], [3.2, 0.35, 0.86, 0.3], [4.0, 0.45, 1.06, 0.36], [4.6, 0.55, 1.1, 0.37], [5.3, 0.62, 1.06, 0.36]].map((r) => [...r, undefined, 2.6, 2.6]);
+const MST_GLASS = [[4.55, -0.58, -0.54, 0.1, -0.56], [5.0, -0.95, -0.55, 0.3, -0.58], [5.6, -1.15, -0.55, 0.36, -0.6], [6.1, -1.17, -0.55, 0.36, -0.6],
+  [6.55, -1.05, -0.55, 0.33, -0.6], [6.95, -0.7, -0.55, 0.3, -0.58]];
+// the Camel: round at the cowling, slab-sided behind it (the superellipse's n), the hump a loft of its own
+const CAM_BODY = [[0, -0.27, 0.02, 0.05, undefined, 3, 3], [0.8, -0.32, 0.14, 0.17, undefined, 3.5, 3.5], [2.0, -0.42, 0.32, 0.3, undefined, 4, 4], [3.2, -0.52, 0.5, 0.4, undefined, 4, 4],
+  [4.2, -0.6, 0.6, 0.47, undefined, 4, 4], [5.0, -0.62, 0.62, 0.5, undefined, 3.6, 3.6], [5.6, -0.61, 0.62, 0.56, undefined, 2.2, 2.2], [6.2, -0.6, 0.6, 0.6, 0, 2, 2], [6.55, -0.52, 0.52, 0.52, 0, 2, 2]];
+const CAM_HUMP = [[4.55, -0.58, -0.3, 0.06, -0.45], [4.8, -0.74, -0.3, 0.26, -0.5], [5.35, -0.76, -0.3, 0.28, -0.5], [5.6, -0.66, -0.3, 0.24, -0.5]];
+const CAM_SCREEN = [[4.3, -0.62, -0.58, 0.18, -0.6], [4.42, -0.86, -0.58, 0.19, -0.62], [4.5, -0.8, -0.58, 0.2, -0.62], [4.55, -0.74, -0.58, 0.2, -0.62]];
+// the Catalyna (after the PBY-5): her boat hull's bottom as before (the same keel, chines, step and waterline breadths, so
+// she floats, planes and breaks free as she did), its deck lowered to carry a round-topped upper hull; the bow turret
+// and the cockpit's glazing on it; the wing on a pylon over it
+const CN_TOP = [[-9, -1.0, -0.95, 0.3, -0.98, 2, 8], [-7, -1.55, -0.2, 0.62, -0.25, 2.2, 8], [-5, -1.75, -0.12, 0.98, -0.18, 2.2, 8], [-2, -1.95, -0.12, 1.42, -0.18, 2.3, 8],
+  [5, -2.0, -0.12, 1.45, -0.18, 2.3, 8], [7, -1.85, -0.12, 1.25, -0.18, 2.2, 8], [8.3, -1.4, -0.4, 0.8, -0.45, 2, 6], [9.05, -0.55, -0.45, 0.1, -0.5, 2, 4]];
+const CN_PIT = [[5.25, -1.98, -1.75, 0.6, -1.85], [5.75, -2.32, -1.78, 1.0, -1.95], [6.6, -2.3, -1.78, 1.05, -1.95], [7.05, -2.0, -1.75, 0.85, -1.85]];
+const CN_BOW = [[7.9, -1.6, -1.45, 0.4, -1.5], [8.2, -1.95, -1.45, 0.42, -1.55], [8.5, -1.9, -1.4, 0.38, -1.5], [8.75, -1.6, -1.3, 0.2, -1.4]];
+const CN_PYLON = [[-0.2, -2.0, -1.9, 0.05, undefined, 2, 2], [0.4, -2.75, -1.9, 0.26, undefined, 2, 2], [2.4, -2.75, -1.9, 0.32, undefined, 2, 2], [3.2, -2.75, -1.9, 0.22, undefined, 2, 2], [3.6, -2.75, -2.0, 0.05, undefined, 2, 2]];
+// the Skylark (a four-seat high-wing trainer of the classic kind): a slim tail boom, a cabin with windows all round
+// under the wing, a short cowling; the Seagull is the same plane on floats
+const SKY_BODY = [[0, -0.52, -0.36, 0.06, undefined, 2, 2], [1.0, -0.56, -0.24, 0.17, undefined, 2.2, 2.2], [2.4, -0.68, 0.06, 0.32, undefined, 3, 3], [3.6, -0.92, 0.36, 0.5, undefined, 3.6, 3],
+  [4.4, -1.04, 0.5, 0.57, undefined, 4, 3], [5.4, -1.05, 0.55, 0.58, undefined, 4, 3], [6.25, -0.62, 0.52, 0.55, undefined, 3, 3], [6.9, -0.48, 0.42, 0.48, undefined, 2.5, 2.5], [7.3, -0.34, 0.3, 0.3, undefined, 2, 2]];
+const SKY_GLASS = [[3.75, -0.9, -0.55, 0.51, -0.6], [4.4, -1.02, -0.5, 0.585, -0.58], [5.4, -1.03, -0.52, 0.595, -0.6], [5.9, -0.95, -0.55, 0.57, -0.6], [6.3, -0.64, -0.6, 0.53, -0.62]];
+// the Bushhopper (a two-seat bush plane of the classic kind): a slab-sided fabric fuselage, the high wing on the cabin
+// roof, windows all round, big soft tyres
+const BH_BODY = [[0, -0.3, -0.1, 0.04, undefined, 3, 3], [1.5, -0.36, 0.08, 0.2, undefined, 4, 4], [3.5, -0.55, 0.35, 0.33, undefined, 4.5, 4.5], [5.5, -0.85, 0.5, 0.36, undefined, 5, 5],
+  [6.8, -0.9, 0.52, 0.37, undefined, 5, 5], [7.4, -0.55, 0.48, 0.36, undefined, 4, 4], [8.0, -0.4, 0.38, 0.33, undefined, 3, 3], [8.4, -0.3, 0.26, 0.24, undefined, 2.4, 2.4]];
+const BH_GLASS = [[5.6, -0.84, -0.4, 0.37, -0.45], [6.2, -0.88, -0.3, 0.378, -0.4], [6.9, -0.88, -0.32, 0.378, -0.42], [7.45, -0.56, -0.52, 0.36, -0.55]];
+// the Barnstormer (a two-seat biplane trainer of the classic kind): a deep slab-sided fuselage with two open cockpits,
+// a bare radial engine on its nose, two staggered wings on struts
+const BS_BODY = [[0, -0.4, -0.12, 0.05, undefined, 3, 3], [1.0, -0.45, 0.05, 0.18, undefined, 4, 4], [2.5, -0.58, 0.35, 0.33, undefined, 4, 4], [4.0, -0.66, 0.55, 0.42, undefined, 4.5, 4.5],
+  [5.4, -0.68, 0.6, 0.45, undefined, 4, 4], [6.1, -0.6, 0.58, 0.48, undefined, 2.8, 2.8], [6.35, -0.5, 0.5, 0.45, 0, 2.2, 2.2]];
+const BS_SCREEN = [[4.25, -0.68, -0.64, 0.16, -0.66], [4.36, -0.9, -0.64, 0.17, -0.68], [4.42, -0.86, -0.64, 0.18, -0.68]];
+const BS_SCREEN2 = [[5.45, -0.69, -0.65, 0.16, -0.67], [5.56, -0.9, -0.65, 0.17, -0.69], [5.62, -0.86, -0.65, 0.18, -0.69]];
+// the Albatross (a sailplane of the modern kind): a slim pod with a long canopy, a thin boom, a T-tail, a long tapered
+// wing with its water ballast inside
+const AL_BODY = [[0, -0.18, -0.02, 0.05, undefined, 2, 2], [1.5, -0.2, 0.04, 0.09, undefined, 2, 2], [3.5, -0.25, 0.12, 0.13, undefined, 2, 2], [4.6, -0.38, 0.32, 0.27, undefined, 2.4, 2.2],
+  [5.6, -0.48, 0.45, 0.32, undefined, 2.4, 2.2], [7.0, -0.46, 0.45, 0.32, undefined, 2.4, 2.2], [8.0, -0.3, 0.32, 0.22, undefined, 2.2, 2.2], [8.6, -0.05, 0.05, 0.03, undefined, 2, 2]];
+const AL_GLASS = [[6.2, -0.46, -0.4, 0.2, -0.42], [6.7, -0.68, -0.38, 0.29, -0.42], [7.5, -0.66, -0.36, 0.3, -0.4], [8.2, -0.38, -0.32, 0.2, -0.34]];
+// (the jets) a body that takes over an old part's job: everything the old part carries but its shape and size
+const PL_SHAPE = ['shape', 'w', 'h', 'depth', 'style', 'facets', 'canopy', 'type', 'botW', 'body3d', 'name', 'desc'];
+function plFrom(base, def) { // (and as much frontal area as the old part had: fill, set once the body's size is known)
+  const B = PARTS[base], o = Object.assign({}, B); for (const k of PL_SHAPE) delete o[k];
+  o.areaOf = B.w * (B.depth || B.w) * (['fuselage', 'tailcone', 'jetnose', 'airnose', 'cockpit'].includes(B.shape) ? 0.785 : 1); return Object.assign(o, def);
+}
+function plWingOf(base, def, plan) { return Object.assign({}, PARTS[base], { plainTip: true }, def, { wing: Object.assign({}, PARTS[base].wing, { planform: undefined, plan }) }); }
+const plRound = (rows, n) => rows.map((r) => [r[0], r[1], r[2], r[3], r[4], r[5] || n, r[6] || r[5] || n]);
+// the Hornet and the Striker (a swept-wing day fighter of the early jet age): a round body round one turbojet, the
+// intake in its nose, a bubble canopy well forward, a wing and tail swept at 35°
+const HN_BODY = plRound([[3.0, -0.74, 0.74, 0.74], [4.5, -0.86, 0.84, 0.85], [6.5, -0.9, 0.86, 0.87], [8.2, -0.86, 0.8, 0.8], [9.8, -0.7, 0.68, 0.68], [10.8, -0.58, 0.58, 0.58], [11.2, -0.55, 0.55, 0.55]], 2);
+const HN_SPINE = plRound([[3.2, -0.86, -0.55, 0.12], [5.0, -1.02, -0.55, 0.2], [6.8, -1.08, -0.5, 0.24], [7.6, -1.04, -0.5, 0.26]], 2);
+const HN_GLASS = [[7.6, -1.0, -0.6, 0.26, -0.7], [8.2, -1.28, -0.6, 0.42, -0.72], [8.9, -1.34, -0.6, 0.45, -0.74], [9.5, -1.18, -0.62, 0.4, -0.72], [9.95, -0.8, -0.62, 0.3, -0.7]];
+// the Viper and the Falcon (a canard delta of the fourth generation): a flat blended body over a chin intake, the
+// cockpit high on the nose, two fins leaning out
+const VP_BODY = plRound([[4.0, -0.78, 0.7, 0.9, undefined, 2.6], [6.0, -0.82, 0.72, 1.02, undefined, 2.8], [8.0, -0.8, 0.62, 0.92, undefined, 2.6], [10.0, -0.74, 0.5, 0.74, undefined, 2.3],
+  [11.6, -0.64, 0.46, 0.6, undefined, 2.1], [12.8, -0.5, 0.42, 0.48], [13.6, -0.34, 0.3, 0.32], [14.2, -0.06, 0.04, 0.05]], 2);
+const VP_INTAKE = plRound([[5.0, 0.3, 0.8, 0.5, undefined, 3], [7.0, 0.36, 1.12, 0.6, undefined, 3.4], [9.3, 0.4, 1.18, 0.62, undefined, 3.4], [9.7, 0.4, 1.18, 0.62, undefined, 3.4]], 3);
+const VP_GLASS = [[10.4, -0.74, -0.5, 0.36, -0.6], [11.0, -1.12, -0.5, 0.46, -0.62], [11.8, -1.16, -0.48, 0.46, -0.62], [12.6, -0.82, -0.44, 0.38, -0.56], [12.95, -0.54, -0.42, 0.3, -0.5]];
+// the Kestrel (a swing-wing two-seat interceptor): a wide, flat body between two box intakes, the wing roots in a fixed
+// glove, a long canopy over the pilot and the radar operator
+const KS_BODY = plRound([[4.0, -0.64, 0.72, 1.35, undefined, 3.6], [6.0, -0.66, 0.76, 1.5, undefined, 4], [9.0, -0.68, 0.78, 1.5, undefined, 4], [10.6, -0.7, 0.72, 1.12, undefined, 3.4],
+  [11.5, -0.72, 0.66, 0.82, undefined, 2.6], [13.5, -0.68, 0.6, 0.72, undefined, 2.2], [15.0, -0.52, 0.46, 0.52], [16.0, -0.3, 0.28, 0.3], [16.7, -0.05, 0.05, 0.05]], 2);
+const KS_GLASS = [[11.9, -0.8, -0.56, 0.38, -0.64], [12.5, -1.16, -0.56, 0.5, -0.66], [14.0, -1.2, -0.56, 0.52, -0.66], [14.9, -0.92, -0.52, 0.44, -0.62], [15.25, -0.62, -0.48, 0.34, -0.56]];
+// the Jumbo (a twin-engined wide-body airliner): a round tube, the tail swept up to the fin, a rounded nose with the
+// flight deck's windscreen; the Stratobomber (a six-engined jet bomber of the fifties, cut to two pods): a slimmer tube,
+// a fighter's bubble canopy over the crew, a glazed nose for the bomb aimer
+const JB_BODY = plRound([[0, -1.25, -0.6, 0.16], [1.5, -1.38, 0.02, 0.62], [3.0, -1.45, 0.8, 1.18], [4.5, -1.5, 1.4, 1.48], [6.0, -1.5, 1.5, 1.5], [16.5, -1.5, 1.5, 1.5],
+  [17.8, -1.4, 1.42, 1.42], [18.9, -1.12, 1.24, 1.16], [19.6, -0.66, 0.94, 0.72], [19.9, -0.2, 0.6, 0.25]], 2);
+const JB_SCREEN = [[17.7, -1.38, -0.9, 1.0, -1.1], [18.3, -1.3, -0.92, 1.06, -1.1], [18.85, -1.1, -0.95, 1.06, -1.04], [19.15, -0.96, -0.95, 0.9, -0.98]];
+const BM_BODY = plRound([[0, -1.05, -0.45, 0.14], [1.5, -1.12, 0.1, 0.55], [3.0, -1.2, 0.84, 1.0], [4.5, -1.25, 1.25, 1.2], [6.0, -1.28, 1.28, 1.22], [15.5, -1.28, 1.28, 1.22],
+  [17.0, -1.12, 1.18, 1.08], [18.4, -0.8, 0.98, 0.84], [19.4, -0.46, 0.66, 0.5], [19.9, -0.1, 0.3, 0.12]], 2);
+const BM_GLASS = [[16.6, -1.24, -0.9, 0.34, -1.0], [17.1, -1.74, -0.9, 0.54, -1.04], [17.8, -1.8, -0.88, 0.56, -1.02], [18.35, -1.48, -0.84, 0.48, -0.98], [18.65, -1.0, -0.8, 0.36, -0.9]];
+const BM_NOSE = [[19.0, -0.62, 0.82, 0.66, 0.1], [19.5, -0.42, 0.62, 0.46, 0.1], [19.94, -0.08, 0.28, 0.1, 0.1]];
+// the Spectre (a faceted stealth striker of the first kind): flat facets meeting in hard edges, a pyramid over a flat
+// belly, a faceted canopy, a wing swept at 67°
+const SP_BODY = [[4.0, -0.55, 0.62, 1.2, 0.3, 1, 5], [6.0, -0.8, 0.72, 1.45, 0.32, 1, 5], [9.0, -0.95, 0.72, 1.45, 0.32, 1, 5], [12.0, -0.9, 0.66, 1.05, 0.3, 1, 5],
+  [14.0, -0.7, 0.54, 0.75, 0.26, 1, 4], [16.0, -0.4, 0.34, 0.4, 0.14, 1, 3], [17.6, -0.03, 0.06, 0.03, 0.02, 1, 2]];
+const SP_GLASS = [[13.3, -0.82, -0.62, 0.3, -0.72], [13.9, -1.1, -0.62, 0.46, -0.76], [15.0, -0.98, -0.56, 0.46, -0.72], [15.6, -0.72, -0.5, 0.36, -0.62]];
+const PLANE_PARTS = {
+  mstAft: plBody(0, 4.4, [{ s: ruCut(MST_BODY, 0, 4.4) }, { s: ruCut(MST_SCOOP, 0, 4.4) }], null,
+    { family: 'Mustang', cat: 'air', name: 'Mustang Rear Fuselage', mass: 0.1, fuel: 0.2, ru: 'mstAft', tier: 1, cost: 2200,
+      desc: 'The slim rear fuselage of a WWII fighter, with the radiator scoop under its belly.' }),
+  mstPit: plBody(4.4, 7.0, [{ s: ruCut(MST_BODY, 4.4, 7.0) }, { s: ruCut(MST_SCOOP, 4.4, 7.0), open: true }], [{ s: MST_GLASS, n: 2, nb: 6, frames: [0.82] }],
+    { family: 'Mustang', cat: 'cabins', name: 'Mustang Cockpit', mass: 0.6, fuel: 1.8, control: 3, torque: 2200, crew: 1, breakSpeed: 12, ru: 'mstPit', tier: 1, cost: 4000,
+      desc: 'The middle of a WWII fighter: a bubble canopy all round, the wing\'s roots and the fuel tanks under it, the mouth of the radiator scoop.' }),
+  mstCowl: plBody(7.0, 9.2, [{ s: ruCut(MST_BODY, 7.0, 9.2) }], null,
+    { family: 'Mustang', cat: 'air', name: 'Mustang Cowling', mass: 0.5, aero: true, ru: 'mstCowl', tier: 1, cost: 600,
+      desc: 'The long cowling over the V12 itself, its exhaust stacks along each side and the carburettor\'s intake under the chin. Put the propeller on its nose.' }),
+  mstProp: Object.assign({}, PARTS.propV12, { family: 'Mustang', name: 'Mustang Propeller', w: 3, h: 1.0, blades: 4, spinR: 0.37,
+    desc: 'A four-bladed propeller 3 m across behind a pointed spinner, driven by the V12 under the cowling.' }),
+  mstWing: { family: 'Mustang', cat: 'wings', name: 'Mustang Wing', w: 0.4, h: 2.65, mass: 0.45, shape: 'wing',
+    wing: Object.assign({}, PARTS.wingElliptical.wing, { planform: undefined, plan: [[0, 1.325, -1.325], [0.94, 1.03, -0.3], [0.985, 0.93, -0.22], [1, 0.72, -0.08]] }),
+    plainTip: true, breakSpeed: 14, tier: 1, cost: 3000, desc: 'A laminar-flow wing with a straight leading edge and square-cut tips, 11.8 m across: fast, but it stalls sharply.' },
+  mstTail: { family: 'Mustang', cat: 'wings', name: 'Mustang Tailplane', w: 0.14, h: 1.3, mass: 0.12, shape: 'elevator',
+    wing: { area: 5, span: 4.2, control: 0.35, plan: [[0, 0.65, -0.65], [0.86, 0.48, -0.36], [0.97, 0.34, -0.26], [1, 0.18, -0.16]] }, plainTip: true, breakSpeed: 14, tier: 1, cost: 900,
+    desc: 'A small tailplane with rounded tips and elevators, set across the tail at mid-height.' },
+  mstFin: { family: 'Mustang', cat: 'wings', name: 'Mustang Fin', w: 1.45, h: 2.5, depth: 0.14, mass: 0.1, shape: 'vtail', body3d: 'ruFin', ru: 'fin',
+    ruFin: { rte: 0, tle: 0.36, tte: 0, cant: 0 }, tier: 1, cost: 400, desc: 'A tall fin with a long dorsal fillet and a big rudder (Q/E).' },
+  mstGear: Object.assign({}, PARTS.gearR, { family: 'Mustang', name: 'Mustang Main Gear', w: 1.6, h: 0.7, twinZ: 1.8, wheel: Object.assign({}, PARTS.gearR.wheel, { r: 0.36, track: 0 }),
+    desc: 'Two long legs 3.6 m apart that fold inwards into the wing (G): a wide, steady track on the ground.' }),
+  mstTailWheel: Object.assign({}, PARTS.tailWheel, { flush: true, family: 'Mustang', name: 'Mustang Tail Wheel', w: 0.9, h: 0.45, wheel: Object.assign({}, PARTS.tailWheel.wheel, { r: 0.19 }), retract: undefined,
+    desc: 'A small steerable tail wheel on a long leg: it sits the plane nose-high, as a taildragger does.' }),
+  mstGuns: Object.assign({}, PARTS.gunPods, { family: 'Mustang', name: 'Mustang Wing Guns', w: 0.12, h: 0.9, depth: 0.5, shape: 'gun', twinZ: 2.3, aero: undefined,
+    desc: 'Three heavy machine guns in each wing, firing out of its leading edge.' }),
+  // the Camel (after the Sopwith Camel F.1, 1.17 times its size so the old wings' numbers fit): a round cowling over a
+  // rotary engine, a deep slab-sided fuselage with the hump over its twin guns, an open cockpit, staggered wings
+  camAft: plBody(0, 3.4, [{ s: ruCut(CAM_BODY, 0, 3.4) }], null,
+    { family: 'Camel', cat: 'air', name: 'Camel Rear Fuselage', mass: 0.15, aero: true, ru: 'camAft', tier: 0, cost: 500,
+      desc: 'The fabric-covered rear of a WWI fighter\'s box-girder fuselage, tapering to the tail.' }),
+  camPit: plBody(3.4, 5.6, [{ s: ruCut(CAM_BODY, 3.4, 5.6) }, { s: CAM_HUMP }], [{ s: CAM_SCREEN, n: 2, nb: 2 }],
+    { family: 'Camel', cat: 'cabins', name: 'Camel Cockpit', mass: 0.7, control: 3, torque: 2200, crew: 1, breakSpeed: 12, ru: 'camPit', tier: 0, cost: 4500,
+      desc: 'An open cockpit behind a little windscreen, and the hump over the guns in front of it.' }),
+  camCowl: plBody(5.6, 6.55, [{ s: ruCut(CAM_BODY, 5.6, 6.55), open: true }], null,
+    { family: 'Camel', cat: 'air', name: 'Camel Cowling', mass: 0.18, fuel: 1, aero: true, ru: 'camCowl', tier: 0, cost: 500,
+      desc: 'The round cowling over a rotary engine, open at the front for the air, with the fuel tank behind it. Put the propeller on its nose.' }),
+  camProp: Object.assign({}, PARTS.propeller, { family: 'Camel', name: 'Camel Propeller', h: 0.7, blades: 2, spinR: 0.22,
+    desc: 'A two-bladed wooden propeller 2.6 m across.' }),
+  camWing: Object.assign({}, PARTS.wingBiplane, { family: 'Camel', name: 'Camel Wings', h: 1.6,
+    wing: Object.assign({}, PARTS.wingBiplane.wing, { stagger: 0.46, plan: [[0, 0.8, -0.8], [0.9, 0.8, -0.8], [0.97, 0.74, -0.8], [1, 0.62, -0.62]] }), plainTip: true,
+    desc: 'Two staggered wings, 10 m across, braced by a pair of struts each side and wires: lots of lift and very strong, but draggy.' }),
+  camTail: { family: 'Camel', cat: 'wings', name: 'Camel Tailplane', w: 0.1, h: 1.2, mass: 0.12, shape: 'elevator',
+    wing: { area: 5, span: 3.4, control: 0.35, plan: [[0, 0.5, -0.7], [0.6, 0.42, -0.7], [0.85, 0.24, -0.62], [1, -0.08, -0.4]] }, plainTip: true, breakSpeed: 14, tier: 0, cost: 900,
+    desc: 'A tailplane with rounded tips and big elevators, low on the tail.' },
+  // (the stock Small Gear's very wheels and legs, set into the fuselage as the real V-struts are: flush, so the body
+  // around their tops is no overlap, and the Camel stands on the ground exactly as before)
+  camGear: Object.assign({}, PARTS.gearS, { flush: true, family: 'Camel', name: 'Camel Gear', desc: 'Two wire-spoked wheels on a V of struts, with a rubber-sprung axle between them.' }),
+  camFin: { family: 'Camel', cat: 'wings', name: 'Camel Fin', w: 1.25, h: 1.4, depth: 0.08, mass: 0.1, shape: 'vtail', body3d: 'ruFin', ru: 'fin',
+    ruFin: { rte: 0, tle: 0.55, tte: 0.08, cant: 0 }, tier: 0, cost: 400, desc: 'A small fin and a big round rudder (Q/E).' },
+  cnHull: Object.assign({}, PARTS.stepHull, { family: 'Catalyna', name: 'Catalyna Hull',
+    shull: Object.assign({}, PARTS.stepHull.shull, { st: [[-9, 1.0, 0.6, 0.3, 0.2, 1], [-5, 0.2, -0.5, 0.995, 0.9, 1.2], [-1.1, 0.2, -1.05, 1.47, 1.45, 1.3], [-0.95, 0.2, -1.3, 1.47, 1.45, 1.3],
+      [5, 0.2, -1.1, 1.47, 1.45, 1.3], [8, 0.2, -0.4, 0.725, 0.6, 1.2], [9, 0.8, 0.4, 0.125, 0.05, 1]] }),
+    desc: 'A flying boat\'s 18 m planing bottom, stepped under its middle so it skims up onto the plane and breaks free of the water: the lower half of her hull. Turn it along a plane\'s nose and put the Catalyna Upper Hull on it.' }),
+  cnBow: plBody(3.6, 9.05, [{ s: ruCut(CN_TOP, 3.6, 9.05) }], [{ s: CN_PIT, n: 2.4, nb: 6, frames: [0.35, 0.7] }, { s: CN_BOW, n: 2, nb: 4, frames: [0.5] }],
+    { flush: true, family: 'Catalyna', cat: 'cabins', name: 'Catalyna Bow', mass: 0.62, control: 3, torque: 2500, crew: 1, inHull: true, aero: true, breakSpeed: 12, ru: 'cnBow', tier: 1, cost: 4500,
+      desc: 'The round top of a flying boat\'s bow: the glazed turret and the cockpit with windows all round. It sits on the Catalyna Hull, inside its outline, so it adds no drag of its own.' }),
+  cnAft: plBody(-9, 3.6, [{ s: ruCut(CN_TOP, -9, 3.6) }], null,
+    { flush: true, family: 'Catalyna', cat: 'air', name: 'Catalyna Upper Hull', mass: 0.01, inHull: true, aero: true, ru: 'cnAft', tier: 1, cost: 600,
+      desc: 'The round top of a flying boat\'s hull behind the cockpit, narrowing to the tail. It sits on the Catalyna Hull, inside its outline.' }),
+  cnPylon: plBody(-0.2, 3.6, [{ s: CN_PYLON }], null,
+    { family: 'Catalyna', cat: 'air', name: 'Catalyna Wing Pylon', mass: 0.05, aero: true, ru: 'cnPylon', tier: 1, cost: 500,
+      desc: 'The streamlined tower that lifts a flying boat\'s wing and engines high above the spray, the flight engineer inside it.' }),
+  cnWing: Object.assign({}, PARTS.wingStraightL, { family: 'Catalyna', name: 'Catalyna Wing', plainTip: true,
+    wing: Object.assign({}, PARTS.wingStraightL.wing, { plan: [[0, 1.7, -1.7], [0.42, 1.7, -1.7], [0.94, 1.12, -0.62], [1, 0.82, -0.42]] }),
+    desc: 'A long parasol wing, 30 m across: a broad straight centre and tapering outer panels with the floats under their tips. It lifts a lot at low speed and sips fuel.' }),
+  cnEngine: Object.assign({}, PARTS.propL, { family: 'Catalyna', name: 'Catalyna Radial Engine', mass: 0.9, blades: 3, spinR: 0.24, nacelle: [3.4, 0.68],
+    desc: 'A big radial engine in a round cowling on the wing\'s leading edge, its nacelle running back over the wing, turning a three-bladed propeller.' }),
+  cnStrut: { flush: true, family: 'Catalyna', cat: 'air', name: 'Catalyna Float Struts', w: 2.4, h: 1.2, depth: 0.12, mass: 0.02, twinZ: 12.6, shape: 'girder', body3d: 'plStrut', fill: 0.1, floatStruts: true, aero: true, tier: 1, cost: 300,
+    desc: 'A pair of strut frames from the wing\'s outer panels down to the floats (with these aboard, floats under the wing hang on them, not on pylons).' },
+  cnFin: { family: 'Catalyna', cat: 'wings', name: 'Catalyna Fin', w: 3.4, h: 3.4, depth: 0.18, mass: 0.25, shape: 'vtail', body3d: 'ruFin', ru: 'fin',
+    ruFin: { rte: 0, tle: 0.42, tte: 0.04, cant: 0 }, tier: 1, cost: 800, desc: 'A tall fin rising from the hull\'s tail, a big rudder behind it (Q/E).' },
+  cnTail: Object.assign({}, PARTS.elevatorL, { family: 'Catalyna', name: 'Catalyna Tailplane', plainTip: true,
+    wing: Object.assign({}, PARTS.elevatorL.wing, { plan: [[0, 1.1, -1.1], [0.8, 0.95, -1.05], [0.95, 0.6, -0.95], [1, 0.2, -0.6]] }),
+    desc: 'A broad tailplane set part way up the fin, with big elevators.' }),
+  skAft: plBody(0, 3.6, [{ s: ruCut(SKY_BODY, 0, 3.6) }], null,
+    { family: 'Skylark', cat: 'air', name: 'Skylark Tail Boom', mass: 0.15, fuel: 0.3, aero: true, ru: 'skAft', tier: 0, cost: 400,
+      desc: 'A light plane\'s slim rear fuselage, sweeping up to the tail.' }),
+  skCab: plBody(3.6, 6.25, [{ s: ruCut(SKY_BODY, 3.6, 6.25) }], [{ s: SKY_GLASS, n: 4, nb: 8, frames: [0.3, 0.62] }],
+    { family: 'Skylark', cat: 'cabins', name: 'Skylark Cabin', mass: 0.63, fuel: 0.7, control: 3, torque: 2500, crew: 1, aero: true, breakSpeed: 12, ru: 'skCab', tier: 0, cost: 4500,
+      desc: 'A four-seat cabin with windows all round, a big curved windscreen and the fuel under the seats. The wing goes on its roof.' }),
+  skCowl: plBody(6.25, 7.3, [{ s: ruCut(SKY_BODY, 6.25, 7.3) }], null,
+    { family: 'Skylark', cat: 'air', name: 'Skylark Cowling', mass: 0.45, aero: true, ru: 'skCowl', tier: 0, cost: 500,
+      desc: 'The short cowling over a flat-four engine, its air inlets either side of the spinner. Put the propeller on its nose.' }),
+  skProp: Object.assign({}, PARTS.propeller, { family: 'Skylark', name: 'Skylark Propeller', h: 0.75, blades: 2, spinR: 0.27,
+    desc: 'A two-bladed metal propeller 2.6 m across behind a round spinner.' }),
+  skWing: Object.assign({}, PARTS.wing, { family: 'Skylark', name: 'Skylark Wing', h: 2.0, plainTip: true,
+    wing: Object.assign({}, PARTS.wing.wing, { dihedral: 0.03, plan: [[0, 1.0, -1.0], [0.45, 1.0, -1.0], [0.97, 0.78, -0.66], [1, 0.7, -0.6]] }),
+    desc: 'A high wing 13 m across, straight inboard and tapered out to the tips, with big flaps. Forgiving and slow to stall.' }),
+  skStrut: { flush: true, family: 'Skylark', cat: 'air', name: 'Skylark Wing Struts', w: 1.35, h: 0.3, depth: 5.2, mass: 0.02, shape: 'girder', body3d: 'plBrace', brace: [2.6, 0.52], fill: 0.03, aero: true, tier: 0, cost: 200,
+    desc: 'A pair of struts from the bottom of the cabin out to the wings.' },
+  skTail: { family: 'Skylark', cat: 'wings', name: 'Skylark Tailplane', w: 0.12, h: 1.2, mass: 0.12, shape: 'elevator',
+    wing: { area: 5, span: 3.4, control: 0.35, plan: [[0, 0.6, -0.6], [0.7, 0.45, -0.6], [0.95, 0.28, -0.55], [1, 0.15, -0.4]] }, plainTip: true, breakSpeed: 14, tier: 0, cost: 900,
+    desc: 'A tailplane with an elevator across its whole span, at the bottom of the tail.' },
+  skFin: { family: 'Skylark', cat: 'wings', name: 'Skylark Fin', w: 1.5, h: 2.1, depth: 0.12, mass: 0.1, shape: 'vtail', body3d: 'ruFin', ru: 'fin',
+    ruFin: { rte: 0, tle: 0.6, tte: 0.18, cant: 0 }, tier: 0, cost: 400, desc: 'A swept fin with a long fillet along the boom, and a rudder (Q/E).' },
+  skMain: Object.assign({}, PARTS.gear, { family: 'Skylark', name: 'Skylark Main Gear', w: 1.35, h: 0.7, wheel: Object.assign({}, PARTS.gear.wheel, { r: 0.3, track: 2.5 }), pant: true,
+    desc: 'Two sprung steel legs 2.5 m apart, their wheels in streamlined fairings.' }),
+  skNose: Object.assign({}, PARTS.gear, { flush: true, family: 'Skylark', name: 'Skylark Nose Gear', w: 1.4, h: 0.6, wheel: Object.assign({}, PARTS.gear.wheel, { r: 0.26, track: 0, brake: false }), pant: true,
+    desc: 'A single nose wheel in a fairing on a sprung leg under the cowling.' }),
+  bhAft: plBody(0, 5.5, [{ s: ruCut(BH_BODY, 0, 5.5) }], null,
+    { family: 'Bushhopper', cat: 'air', name: 'Bushhopper Fuselage', mass: 0.05, fuel: 0.25, aero: true, ru: 'bhAft', tier: 0, cost: 500,
+      desc: 'The fabric-covered, slab-sided rear of a bush plane\'s steel-tube fuselage.' }),
+  bhCab: plBody(5.5, 7.4, [{ s: ruCut(BH_BODY, 5.5, 7.4) }], [{ s: BH_GLASS, n: 5, nb: 8, frames: [0.45] }],
+    { family: 'Bushhopper', cat: 'cabins', name: 'Bushhopper Cabin', mass: 0.4, fuel: 0.95, control: 3, torque: 1500, crew: 1, aero: true, breakSpeed: 11, ru: 'bhCab', tier: 0, cost: 2500,
+      desc: 'A narrow two-seat cabin, one behind the other, with windows all round, a skylight and the fuel under the floor. The wing goes on its roof.' }),
+  bhCowl: plBody(7.4, 8.4, [{ s: ruCut(BH_BODY, 7.4, 8.4) }], null,
+    { family: 'Bushhopper', cat: 'air', name: 'Bushhopper Cowling', mass: 0.32, aero: true, ru: 'bhCowl', tier: 0, cost: 400,
+      desc: 'The small cowling over a flat-four engine. Put the propeller on its nose.' }),
+  bhProp: Object.assign({}, PARTS.propS, { family: 'Bushhopper', name: 'Bushhopper Propeller', blades: 2, spinR: 0.2,
+    desc: 'A two-bladed propeller 1.9 m across.' }),
+  bhWing: Object.assign({}, PARTS.wing, { family: 'Bushhopper', name: 'Bushhopper Wing', h: 1.9, plainTip: true,
+    wing: Object.assign({}, PARTS.wing.wing, { dihedral: 0.02, plan: [[0, 0.95, -0.95], [0.95, 0.95, -0.95], [0.99, 0.82, -0.9], [1, 0.62, -0.78]] }),
+    desc: 'A plain rectangular high wing 13 m across with rounded tips: slow, gentle and short on the runway.' }),
+  bhStrut: { flush: true, family: 'Bushhopper', cat: 'air', name: 'Bushhopper Wing Struts', w: 1.45, h: 0.3, depth: 5, mass: 0.02, shape: 'girder', body3d: 'plBrace', brace: [2.5, 0.38], fill: 0.03, aero: true, tier: 0, cost: 200,
+    desc: 'A pair of struts from the bottom of the fuselage out to the wings.' },
+  bhTail: { family: 'Bushhopper', cat: 'wings', name: 'Bushhopper Tailplane', w: 0.1, h: 1.1, mass: 0.12, shape: 'elevator',
+    wing: { area: 5, span: 3.2, control: 0.35, plan: [[0, 0.55, -0.55], [0.75, 0.48, -0.55], [0.95, 0.3, -0.5], [1, 0.1, -0.35]] }, plainTip: true, breakSpeed: 14, tier: 0, cost: 900,
+    desc: 'A rounded tailplane braced to the fin, with big elevators.' },
+  bhFin: { family: 'Bushhopper', cat: 'wings', name: 'Bushhopper Fin', w: 1.15, h: 1.3, depth: 0.08, mass: 0.05, shape: 'vtail', body3d: 'ruFin', ru: 'fin',
+    ruFin: { rte: 0, tle: 0.45, tte: 0, cant: 0 }, tier: 0, cost: 250, desc: 'A small rounded fin and a big rudder (Q/E).' },
+  bhGear: Object.assign({}, PARTS.gearS, { flush: true, family: 'Bushhopper', name: 'Bushhopper Gear', w: 1.05, wheel: Object.assign({}, PARTS.gearS.wheel, { r: 0.38, track: 1.9 }),
+    desc: 'A sprung V of legs with big, soft balloon tyres for rough strips.' }),
+  bsAft: plBody(0, 4.0, [{ s: ruCut(BS_BODY, 0, 4.0) }], [{ s: BS_SCREEN, n: 2, nb: 2 }],
+    { family: 'Barnstormer', cat: 'air', name: 'Barnstormer Rear Fuselage', mass: 0.59, aero: true, ru: 'bsAft', tier: 1, cost: 1000,
+      desc: 'The deep fabric-covered rear of a biplane\'s fuselage, with the pupil\'s open cockpit and its little windscreen.' }),
+  bsPit: plBody(4.0, 6.35, [{ s: ruCut(BS_BODY, 4.0, 6.35) }], [{ s: BS_SCREEN2, n: 2, nb: 2 }],
+    { family: 'Barnstormer', cat: 'cabins', name: 'Barnstormer Cockpit', mass: 0.61, fuel: 1, control: 3, torque: 2500, crew: 1, aero: true, breakSpeed: 12, ru: 'bsPit', radial: [6.6, 0.62, 7], tier: 1, cost: 4500,
+      desc: 'The front of a biplane\'s fuselage: the fuel tank and the instructor\'s open cockpit under the top wing, and the bare radial engine on its nose, its cylinders out in the wind.' }),
+  bsProp: Object.assign({}, PARTS.propL, { family: 'Barnstormer', name: 'Barnstormer Propeller', h: 0.9, blades: 2, spinR: 0.2,
+    desc: 'A big two-bladed propeller 3.4 m across, turned by the radial engine behind it. Lots of torque: the plane wants to roll.' }),
+  bsWingTop: Object.assign({}, PARTS.wing, { family: 'Barnstormer', name: 'Barnstormer Top Wing', h: 1.7, plainTip: true,
+    wing: Object.assign({}, PARTS.wing.wing, { plan: [[0, 0.85, -0.85], [0.95, 0.85, -0.85], [1, 0.62, -0.72]] }),
+    desc: 'The top wing of a biplane, straight and square-tipped, its ailerons out at the tips. Pair it with the bottom wing below.' }),
+  bsWingLow: Object.assign({}, PARTS.wing, { family: 'Barnstormer', name: 'Barnstormer Bottom Wing', h: 1.7, plainTip: true,
+    wing: Object.assign({}, PARTS.wing.wing, { dihedral: 0.06, plan: [[0, 0.85, -0.85], [0.95, 0.85, -0.85], [1, 0.62, -0.72]] }),
+    desc: 'The bottom wing of a biplane, set a little behind the top one and angled up towards its tips.' }),
+  bsStruts: { family: 'Barnstormer', cat: 'air', name: 'Barnstormer Interplane Struts', w: 1.65, h: 1.3, depth: 0.1, mass: 0.02, twinZ: 3.3, shape: 'girder', body3d: 'plStrut', fill: 0.1, aero: true, tier: 1, cost: 300,
+    desc: 'A pair of N-struts that hold a biplane\'s two wings apart, out along the span.' },
+  bsCabane: { flush: true, family: 'Barnstormer', cat: 'air', name: 'Barnstormer Cabane Struts', w: 0.3, h: 1.1, depth: 0.1, mass: 0.01, twinZ: 0.42, shape: 'girder', body3d: 'plStrut', fill: 0.1, aero: true, tier: 1, cost: 200,
+    desc: 'The short struts that carry a biplane\'s top wing over the fuselage.' },
+  bsTail: { family: 'Barnstormer', cat: 'wings', name: 'Barnstormer Tailplane', w: 0.1, h: 1.2, mass: 0.12, shape: 'elevator',
+    wing: { area: 5, span: 3.4, control: 0.35, plan: [[0, 0.6, -0.6], [0.75, 0.52, -0.6], [0.95, 0.32, -0.52], [1, 0.1, -0.36]] }, plainTip: true, breakSpeed: 14, tier: 1, cost: 900,
+    desc: 'A rounded tailplane with big elevators, braced to the fin.' },
+  bsFin: { family: 'Barnstormer', cat: 'wings', name: 'Barnstormer Fin', w: 1.4, h: 1.5, depth: 0.08, mass: 0.1, shape: 'vtail', body3d: 'ruFin', ru: 'fin',
+    ruFin: { rte: 0, tle: 0.42, tte: 0, cant: 0 }, tier: 1, cost: 400, desc: 'A rounded fin and a big balanced rudder (Q/E).' },
+  bsGear: Object.assign({}, PARTS.gearS, { family: 'Barnstormer', name: 'Barnstormer Gear', w: 1.4, wheel: Object.assign({}, PARTS.gearS.wheel, { r: 0.34, track: 2.0 }),
+    desc: 'Tall sprung legs 2 m apart: a steady stance for a nose-high taildragger.' }),
+  alAft: plBody(0, 4.6, [{ s: ruCut(AL_BODY, 0, 4.6) }], null,
+    { family: 'Albatross', cat: 'air', name: 'Albatross Tail Boom', mass: 0.1, fuel: 0.68, fill: 2.2, aero: true, ru: 'alAft', tier: 0, cost: 300,
+      desc: 'A sailplane\'s thin composite tail boom, with a ballast tank to trim her.' }),
+  alPod: plBody(4.6, 8.6, [{ s: ruCut(AL_BODY, 4.6, 8.6) }], [{ s: AL_GLASS, n: 2, nb: 6, frames: [0.25] }],
+    { family: 'Albatross', cat: 'cabins', name: 'Albatross Cockpit Pod', mass: 0.67, fuel: 0.52, fill: 2.45, control: 3, torque: 1500, crew: 1, aero: true, breakSpeed: 11, ru: 'alPod', tier: 0, cost: 2800,
+      desc: 'A sailplane\'s slender pod: the pilot lies back under one long canopy, a ballast tank behind the seat. The wing goes on its shoulders.' }),
+  alWing: Object.assign({}, PARTS.wingGlider, { family: 'Albatross', name: 'Albatross Wing', plainTip: true,
+    wing: Object.assign({}, PARTS.wingGlider.wing, { plan: [[0, 0.7, -0.7], [0.5, 0.62, -0.62], [0.86, 0.47, -0.45], [1, 0.3, -0.24]] }),
+    desc: 'A very long, thin wing 19 m across in three tapering panels: hardly any drag, so it glides for miles. Fragile at high speed.' }),
+  alTail: { family: 'Albatross', cat: 'wings', name: 'Albatross Tailplane', w: 0.08, h: 0.9, mass: 0.12, shape: 'elevator',
+    wing: { area: 5, span: 3.0, control: 0.35, plan: [[0, 0.45, -0.45], [0.9, 0.32, -0.42], [1, 0.22, -0.36]] }, plainTip: true, breakSpeed: 14, tier: 0, cost: 900,
+    desc: 'A slim tailplane for the top of a T-tail, with an elevator.' },
+  alFin: { family: 'Albatross', cat: 'wings', name: 'Albatross Fin', w: 1.35, h: 1.35, depth: 0.1, mass: 0.1, shape: 'vtail', body3d: 'ruFin', ru: 'fin',
+    ruFin: { rte: 0, tle: 0.75, tte: 0.4, cant: 0 }, tier: 0, cost: 400, desc: 'A tall swept fin with a rudder (Q/E): the tailplane goes on top of it.' },
+  alGear: Object.assign({}, PARTS.gearS, { flush: true, family: 'Albatross', name: 'Albatross Gear', w: 0.55, wheel: Object.assign({}, PARTS.gearS.wheel, { r: 0.24, track: 0.6 }),
+    desc: 'Two small wheels side by side under the pod, half sunk into it.' }),
+  // ---- the Hornet and the Striker
+  hnAft: plBody(3.0, 7.4, [{ s: ruCut(HN_BODY, 3.0, 7.4) }, { s: ruCut(HN_SPINE, 3.0, 7.4) }], null,
+    plFrom('fuselage', { family: 'Hornet', name: 'Hornet Fuselage', mass: 0.53, aero: true, ru: 'hnAft', tier: 2, desc: 'A swept-wing fighter\'s round middle, its fuel tanks round the jet pipe and a spine behind the canopy. Fly it with a turbojet on its tail.' })),
+  hnNose: plBody(7.4, 11.2, [{ s: ruCut(HN_BODY, 7.4, 11.2), open: true }, { s: ruCut(HN_SPINE, 7.4, 11.2) }], [{ s: HN_GLASS, n: 2, nb: 6, frames: [0.3] }],
+    plFrom('cockpitJet', { family: 'Hornet', name: 'Hornet Nose', mass: 0.62, ru: 'hnNose', desc: 'An early jet fighter\'s nose: the engine\'s intake in its mouth, a bubble canopy. Room inside for a radar set (Radar tab).' })),
+  hnWing: plWingOf('wingSwept', { family: 'Hornet', name: 'Hornet Wing', desc: 'A thin wing swept at 35°, with slats on its leading edge. Fast and steady, but not for slow flying.' },
+    [[0, 2.0, -1.6], [0.16, 1.9, -1.6], [1, -1.3, -2.45]]),
+  hnTail: plWingOf('elevator', { family: 'Hornet', name: 'Hornet Tailplane', desc: 'A swept all-moving tailplane: it keeps its bite near the speed of sound.' },
+    [[0, 0.75, -0.75], [0.16, 0.7, -0.75], [1, -0.45, -1.1]]),
+  hnFin: Object.assign({}, PARTS.vtail, { family: 'Hornet', name: 'Hornet Fin', body3d: 'ruFin', ru: 'fin', ruFin: { rte: 0, tle: 0.62, tte: 0.2, cant: 0 }, desc: 'A tall fin swept back at 35°, with a rudder.' }),
+  // ---- the Viper and the Falcon
+  vpAft: plBody(4.0, 8.0, [{ s: ruCut(VP_BODY, 4.0, 8.0) }, { s: ruCut(VP_INTAKE, 4.0, 8.0) }], null,
+    plFrom('fuselage', { family: 'Viper', name: 'Viper Fuselage', aero: true, ru: 'vpAft', tier: 3, desc: 'A delta fighter\'s flat, blended middle over the intake duct. Its engine goes on its tail.' })),
+  vpMid: plBody(8.0, 10.0, [{ s: ruCut(VP_BODY, 8.0, 10.0) }, { s: ruCut(VP_INTAKE, 8.0, 10.0), open: true }], null,
+    plFrom('fuselageS', { family: 'Viper', name: 'Viper Intake', aero: true, ru: 'vpMid', tier: 3, desc: 'The chin intake under a delta fighter\'s cockpit, with its splitter plate.' })),
+  vpNose: plBody(10.0, 14.2, [{ s: ruCut(VP_BODY, 10.0, 14.2) }], [{ s: VP_GLASS, n: 2, nb: 6, frames: [0.22] }],
+    plFrom('cockpitJet', { family: 'Viper', name: 'Viper Nose', ru: 'vpNose', desc: 'A modern fighter\'s nose: the cockpit high under a one-piece canopy, the radome in front. Room inside for a radar set (Radar tab).' })),
+  vpWing: plWingOf('wingDelta', { family: 'Viper', name: 'Viper Delta Wing', desc: 'A big cropped delta: lots of lift and fuel, and gentle at high angles of attack. Fly it with canards.' },
+    [[0, 3.5, -3.5], [0.18, 3.3, -3.5], [0.92, -2.2, -3.45], [1, -2.6, -3.3]]),
+  vpCanard: plWingOf('canard', { family: 'Viper', name: 'Viper Canards', desc: 'Small swept foreplanes beside the cockpit, moved by the stick.' },
+    [[0, 0.6, -0.6], [0.2, 0.55, -0.6], [1, -0.4, -0.65]]),
+  vpFin: Object.assign({}, PARTS.vtailTwin, { family: 'Viper', name: 'Viper Fins', body3d: 'ruFin', ru: 'fin', ruFin: { rte: 0.05, tle: 0.55, tte: 0.15, cant: 0.26 }, desc: 'Two swept fins leaning outwards, with rudders.' }),
+  // ---- the Kestrel
+  ksAft: plBody(4.0, 7.5, [{ s: ruCut(KS_BODY, 4.0, 7.5) }], null,
+    plFrom('fuselageIntake', { family: 'Kestrel', name: 'Kestrel Engine Bay', aero: true, ru: 'ksAft', tier: 3, desc: 'The wide, flat back of a swing-wing interceptor between its two engine ducts.' })),
+  ksMid: plBody(7.5, 11.5, [{ s: ruCut(KS_BODY, 7.5, 11.5) }], null,
+    plFrom('fuselage', { family: 'Kestrel', name: 'Kestrel Wing Glove', aero: true, ru: 'ksMid', tier: 3, desc: 'The fixed glove the swing wings pivot in, and the box intakes either side of it.' })),
+  ksNose: plBody(11.5, 16.7, [{ s: ruCut(KS_BODY, 11.5, 16.7) }], [{ s: KS_GLASS, n: 2, nb: 6, frames: [0.36, 0.62] }],
+    plFrom('cockpitTandem', { family: 'Kestrel', name: 'Kestrel Nose', ru: 'ksNose', desc: 'A long nose with the pilot and the radar operator under one canopy, the radome in front. Room inside for a radar set (Radar tab).' })),
+  ksFin: Object.assign({}, PARTS.vtailTwin, { family: 'Kestrel', name: 'Kestrel Fins', body3d: 'ruFin', ru: 'fin', ruFin: { rte: 0.02, tle: 0.6, tte: 0.22, cant: 0.08 }, desc: 'Two swept fins standing on the engine bay, with rudders.' }),
+  ksTail: plWingOf('elevator', { family: 'Kestrel', name: 'Kestrel Tailplane', desc: 'Wide all-moving tailplanes that also roll the plane when the wings are back.' },
+    [[0, 0.75, -0.75], [0.3, 0.7, -0.8], [1, -0.55, -1.05]]),
+  // ---- the Jumbo and the Stratobomber
+  jbAft: plBody(0, 4.5, [{ s: ruCut(JB_BODY, 0, 4.5) }], null,
+    plFrom('tailconeW', { family: 'Jumbo', name: 'Jumbo Tail Cone', aero: true, ru: 'jbAft', desc: 'An airliner\'s tail, swept up to the fin, the auxiliary power unit\'s exhaust in its tip.' })),
+  jbBody: plBody(4.5, 10.5, [{ s: ruCut(JB_BODY, 4.5, 10.5) }], null,
+    plFrom('fuselageW', { family: 'Jumbo', name: 'Jumbo Cabin', ru: 'jbBody', win: true, desc: 'Six metres of a wide-body airliner\'s cabin: two aisles, a row of windows, the doors and the fuel in the wing box below.' })),
+  jbFwd: plBody(10.5, 16.5, [{ s: ruCut(JB_BODY, 10.5, 16.5) }], null,
+    plFrom('fuselageW', { family: 'Jumbo', name: 'Jumbo Forward Cabin', ru: 'jbBody', win: true, desc: 'The front six metres of a wide-body airliner\'s cabin, with the boarding doors.' })),
+  jbNose: plBody(16.5, 19.9, [{ s: ruCut(JB_BODY, 16.5, 19.9) }], [{ s: JB_SCREEN, n: 2.4, nb: 6, frames: [0.28, 0.6] }],
+    plFrom('cockpitAir', { family: 'Jumbo', name: 'Jumbo Flight Deck', ru: 'jbNose', desc: 'A wide-body\'s rounded nose, its flight deck behind six windscreen panes.' })),
+  jbWing: plWingOf('wingL', { family: 'Jumbo', name: 'Jumbo Wing', desc: 'A long wing swept at 30° with raked tips, flaps along its trailing edge and its fuel inside. Hang the engines under it.' },
+    [[0, 2.5, -2.5], [0.11, 2.5, -2.5], [0.36, 1.1, -2.3], [1, -2.6, -3.3]]),
+  jbTail: plWingOf('elevatorL', { family: 'Jumbo', name: 'Jumbo Tailplane', desc: 'An airliner\'s swept tailplane with elevators.' },
+    [[0, 1.1, -1.1], [0.2, 1.0, -1.1], [1, -0.8, -1.5]]),
+  jbFin: Object.assign({}, PARTS.vtailL, { family: 'Jumbo', name: 'Jumbo Fin', body3d: 'ruFin', ru: 'fin', ruFin: { rte: 0, tle: 0.58, tte: 0.26, cant: 0 }, desc: 'A tall swept fin with a rudder.' }),
+  bmAft: plBody(0, 4.5, [{ s: ruCut(BM_BODY, 0, 4.5) }], null,
+    plFrom('tailconeW', { family: 'Stratobomber', name: 'Stratobomber Tail', aero: true, ru: 'bmAft', tier: 2, desc: 'A jet bomber\'s slim tail, swept up to the fin.' })),
+  bmBody: plBody(4.5, 10.5, [{ s: ruCut(BM_BODY, 4.5, 10.5) }], null,
+    plFrom('fuselageW', { family: 'Stratobomber', name: 'Stratobomber Fuselage', ru: 'bmBody', tier: 2, desc: 'Six metres of a jet bomber\'s fuselage: fuel tanks and the bomb bay.' })),
+  bmFwd: plBody(10.5, 16.5, [{ s: ruCut(BM_BODY, 10.5, 16.5) }], null,
+    plFrom('fuselageW', { family: 'Stratobomber', name: 'Stratobomber Forward Fuselage', ru: 'bmBody', tier: 2, desc: 'The front of a jet bomber\'s fuselage, under the turret: fuel and the crew\'s gear.' })),
+  bmNose: plBody(16.5, 19.9, [{ s: ruCut(BM_BODY, 16.5, 19.9) }], [{ s: BM_GLASS, n: 2, nb: 6, frames: [0.3, 0.62] }, { s: BM_NOSE, n: 2, nb: 2, frames: [0.5] }],
+    plFrom('cockpitAir', { family: 'Stratobomber', name: 'Stratobomber Nose', ru: 'bmNose', tier: 2, desc: 'A jet bomber\'s nose: the crew under a fighter-like bubble canopy, the bomb aimer in the glazed tip.' })),
+  bmWing: plWingOf('wingL', { family: 'Stratobomber', name: 'Stratobomber Wing', desc: 'A long, thin wing swept at 35°, flexing in turbulence. Hang the engines under it.' },
+    [[0, 2.5, -2.5], [0.09, 2.5, -2.5], [1, -2.9, -3.8]]),
+  // ---- the Spectre
+  spBay: plBody(4.0, 8.0, [{ s: ruCut(SP_BODY, 4.0, 8.0) }], null,
+    plFrom('bombBay', { family: 'Spectre', name: 'Spectre Bomb Bay', ru: 'spBay', desc: 'A stealth striker\'s faceted belly with four bombs inside, behind doors that open only to drop them.' })),
+  spBody: plBody(8.0, 13.0, [{ s: ruCut(SP_BODY, 8.0, 13.0) }], null,
+    plFrom('fuselageStealth', { family: 'Spectre', name: 'Spectre Fuselage', aero: true, ru: 'spBody', stealth: 0.6522, // (its box smaller than the Stealth Fuselage's, the Spectre as stealthy as before: 0.4709)
+       desc: 'A stealth striker\'s faceted middle: every face tilted to throw radar away, the fuel inside.' })),
+  spNose: plBody(13.0, 17.6, [{ s: ruCut(SP_BODY, 13.0, 17.6) }], [{ s: SP_GLASS, n: 1, nb: 6, frames: [0.3] }],
+    plFrom('cockpitStealth', { family: 'Spectre', name: 'Spectre Nose', ru: 'spNose', desc: 'A faceted pyramid of a nose with a faceted, gold-tinted canopy. Radar barely sees it. Room inside for a radar set (Radar tab).' })),
+  spWing: plWingOf('wingDelta', { family: 'Spectre', name: 'Spectre Wing', desc: 'A wing swept back at 67°, faceted like the body: lifts well enough, hides better.' },
+    [[0, 3.5, -3.5], [0.3, 2.6, -3.5], [1, -3.3, -3.5]]),
+  ksWing: Object.assign({}, PARTS.wingSwing, { family: 'Kestrel', name: 'Kestrel Swing Wings', plainTip: true }),
+};
+for (const k in PLANE_PARTS) {
+  const d = PLANE_PARTS[k]; for (const f in d) if (d[f] === undefined) delete d[f];
+  if (d.areaOf) { d.fill = +(d.areaOf / (d.w * d.depth)).toFixed(3); delete d.areaOf; } d.type = k; d.maxTemp = d.maxTemp || 2000; PARTS[k] = d; }
 function armourMassT(def, mm) { const a = def.armour; return a && Number.isFinite(mm) ? def.mass + massPerMm(def) * (mm - a.mm) : def.mass; }
 function armourCostDelta(def, mm) {
   const m = cleanMm(mm, def);
@@ -2039,7 +2725,8 @@ function outlineDummy(d, flip) { return { def: d, type: d.type, x: 0, y: 0, flip
 const CLASH_PAD = { cockpit: 0.11, cockpitS: 0.09, cockpitJet: 0.22, cockpitAir: 0.21, cockpitWarbird: 0.11, heatShield: 0.07, heatShieldL: 0.1,
   us4f4Nose: 0.04, us4f4Intakes: 0.08, us4f4Gun: 0.05, us4f16Nose: 0.03, us4f16Intake: 0.16, us4f15Nose: 0.04, us4f15Intakes: 0.05,
   ruIRST: 0.13, ruAL41F1: 0.12, ruAL41: 0.12, ruAL31: 0.11, ruR25: 0.1, ruRD33: 0.1, ruNacelle27: 0.03, ruNacelle29: 0.03, ruNacelle57: 0.03,
-  us5Eng22: 0.11, us5Eng35: 0.11, us5Gun: 0.13, us5Bay22: 0.04 };
+  us5Eng22: 0.11, us5Eng35: 0.11, us5Gun: 0.13, us5Bay22: 0.04,
+  mstCowl: 0.1, camPit: 0.09, bsPit: 0.05 }; // (PR #62: the Mustang's carburettor intake, the Camel's guns, the Barnstormer's windscreen)
 const CLASH_BOXED = new Set(['prometheus', 'hawk', 'floats', 'dropTanks', 'cockpitTandem', 'cockpitStealth', 'us5Nose22', 'us5Nose35', 'us5Aft35', 'ruNose21',
   'us4f4Engines', 'us4f16Engine', 'us4f15Engines']);
 const CLASH_STEP = 0.01; // (the outline's extent is looked up every centimetre up the part)
@@ -2051,6 +2738,11 @@ function clashShape(d, flip) {
   const r = d.body3d || (d.shape === 'sep' && d.side ? 'box' : PART_RECIPE[d.shape] || (LATHE_SHAPES.has(d.shape) ? 'lathe' : 'extrude'));
   const keep = CLASH_BOXED.has(d.type), round = r === 'lathe' && !keep, flat = r === 'extrude' && !d.fin && !d.leg && !keep, loft = (r === 'us5' || r === 'ruLoft' || r === 'us4body' || r === 'shipHull') && !d.wheel && !isSurface(d) && !keep;
   let polys = round || flat || loft ? partOutline(d, flip) : [];
+  // (PR #62) a stock plane's body (plBody: plY) wears its canopies on top of its hull, where the jets' sit inside theirs,
+  // and some of its lofts end inside the part (the Mustang's scoop at its mouth, a windscreen's front): its outline here
+  // is every loft, hull and glass, each run 1.2 cm on past its own ends (the flat end face, met on the centimetre
+  // lattice from the outside), clipped to the hull's length (past it the box, as for every part). The jets' as before.
+  if (loft && d.plY != null && r === 'ruLoft') polys = plClash(d);
   if (round && PART_PROFILE[d.shape]) { const c = pathRecorder(); partPath(c, outlineDummy(d, flip)); polys = polys.concat(c.polys.filter((q) => q.length >= 6)); }
   if (!polys.length) S = { box: true, round: false, polys: [[-d.w / 2, -d.h / 2, d.w / 2, -d.h / 2, d.w / 2, d.h / 2, -d.w / 2, d.h / 2]], ys: [-d.h / 2, d.h / 2], depth: 0, pad: 0 };
   else {
@@ -2061,6 +2753,25 @@ function clashShape(d, flip) {
   }
   CLASH_SHAPES.set(key, S);
   return S;
+}
+function plClash(d) {
+  const L = ruLofts(d), all = [...L.hull, ...L.glass].map((l) => l.st).filter((st) => st.length > 1);
+  const ys = L.hull.flatMap((l) => l.st.map((s) => s.y)), a = Math.min(...ys), b = Math.max(...ys), out = [];
+  for (const st0 of all) {
+    const st = [{ y: st0[0].y - 0.012, top: st0[0].top, bot: st0[0].bot }, ...st0, { y: st0[st0.length - 1].y + 0.012, top: st0[st0.length - 1].top, bot: st0[st0.length - 1].bot }], c = [];
+    for (let i = 0; i < st.length; i++) {
+      const s = st[i]; if (s.y >= a && s.y <= b) c.push(s);
+      const n = st[i + 1];
+      if (n && n.y > s.y) for (const y of [a, b]) if (s.y < y && n.y > y) { const k = (y - s.y) / (n.y - s.y); c.push({ y, top: s.top + (n.top - s.top) * k, bot: s.bot + (n.bot - s.bot) * k }); }
+    }
+    c.sort((p, q) => p.y - q.y);
+    if (c.length < 2) continue;
+    const P = [];
+    for (const q of c) P.push(q.top, q.y);
+    for (let i = c.length - 1; i >= 0; i--) P.push(c[i].bot, c[i].y);
+    out.push(P);
+  }
+  return out;
 }
 // The shape's extent across at local height ly: [lo, hi, solid]. Past the ends of its outline, but still inside its
 // box, it is the box (solid: fittings drawn beyond the outline, such as nozzles); null in a gap of the outline.
@@ -2103,8 +2814,32 @@ function sectionsCut(sa, za, ra, da, sb, zb, rb, db) {
 // Do two parts whose boxes overlap also overlap in shape, by more than m? Parts lying across each other (one
 // turned a quarter) are left to their boxes. Sampled at every height where either outline turns and at quarters
 // in between (between them each edge runs straight, so how far they cut in rises and falls only once).
+// A real hull (d.real, upright and unflipped) meets a part turned across it (a launcher laid along it, a gun) by its
+// solid pieces, not its box: a truck's launcher over its bed, behind its cab. The other part is its box; no old part
+// takes this path.
+function realHullClash(h, o, m) {
+  const S = realSolid(h.def), R = partRect(o), hd = partDepth(o) / 2, X0 = R.l - h.x, X1 = R.r - h.x, Y0 = R.b - h.y, Y1 = R.t - h.y;
+  for (const z of partZs(o)) {
+    const Z0 = z - hd - partZ(h), Z1 = z + hd - partZ(h);
+    for (let k = 0; k < S.pieces.length; k++) {
+      const pts = h.def.real.pieces[k];
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); z0 = Math.min(z0, p[2]); z1 = Math.max(z1, p[2]); }
+      if (x0 >= X1 - m || x1 <= X0 + m || y0 >= Y1 - m || y1 <= Y0 + m || z0 >= Z1 - m || z1 <= Z0 + m) continue;
+      let apart = false;
+      for (const [nx, ny, nz, c] of S.pieces[k]) { // (all eight corners outside one face: apart)
+        const near = Math.min(nx * X0, nx * X1) + Math.min(ny * Y0, ny * Y1) + Math.min(nz * Z0, nz * Z1);
+        if (near - c >= m) { apart = true; break; }
+      }
+      if (!apart) return true;
+    }
+  }
+  return false;
+}
+const realUp = (p) => !!(p.def.real && p.def.real.kind === 'hull' && !((p.rot || 0) & 3) && !p.flip);
 function shapesClash(a, b, m) {
   const A = clashShape(a.def, a.flip), B = clashShape(b.def, b.flip), ka = (a.rot || 0) & 3, kb = (b.rot || 0) & 3;
+  if ((ka & 1) !== (kb & 1) && (realUp(a) || realUp(b))) return realUp(a) ? realHullClash(a, b, m) : realHullClash(b, a, m);
   if ((A.box && B.box) || (ka & 1) !== (kb & 1)) return true;
   const RA = partRect(a), RB = partRect(b), odd = ka & 1, e = 1e-4;
   const lo = Math.max(odd ? RA.l : RA.b, odd ? RB.l : RB.b) + e, hi = Math.min(odd ? RA.r : RA.t, odd ? RB.r : RB.t) - e;
@@ -2653,12 +3388,15 @@ function skinOf(p) { return p.skin || ownSkin(p.def); }
 // With flat = true, parts are painted without fake cylinder shading (used for 3D textures,
 // where real lighting does the shading). skin: the SKINS entry of the part being drawn, if any
 // (set by drawPart only).
-const PartPaint = { flat: false, skin: null, camoAt: null, xray: null, armour: false, ship: null }; // camoAt: [x, y], where a part drawn at the origin really is (a 3D texture), so its camouflage lines up with its neighbours'
+const PartPaint = { flat: false, skin: null, camoAt: null, xray: null, armour: false, ship: null, bare: false }; // camoAt: [x, y], where a part drawn at the origin really is (a 3D texture), so its camouflage lines up with its neighbours'
 // xray: the builder's X-ray (the design's parts, or true): armour drawn as an outline over a faint fill, what is inside
 // (inner parts, built-in crew and stores) on top; armour: its armour view (plate edges coloured by thickness). The
 // builder sets both around its blueprint only (ground update parts: gvDraw at the end of this file).
 // ship [WP16a]: while the builder's blueprint or World's 2D view draws a design with a ship part, its model context
 // (shipPaintOf: the vessel's { stealth, aegis, no, name }, parts, and of(p) for a part's { nb, bay, egg }); null otherwise
+// bare [tank models]: a 3D texture for a ground part whose fittings are built in 3D (tankmodels.js): its plates, seams,
+// rivets, welds and grime only, every fitting drawn on them (lamps, hooks, tools, boxes, drums, grilles, hatches, slits,
+// ports, the turret's roof fittings) left out
 function darkGradient0(ctx, l, r) { // stealth grey
   if (PartPaint.flat) return '#4b5058';
   const g = ctx.createLinearGradient(l, 0, r, 0);
@@ -5026,55 +5764,57 @@ function gvHull(ctx, p, lw) {
     gvSeam(ctx, lw, [[xe, ys], [xe, t]], true);
     gvSeam(ctx, lw, [[G[0] - k * 1.6, t - k * 0.6], [N[0] - k * 1.6, N[1]]], true);
   }
-  // fittings, by type
-  const up = ys + (t - ys) * 0.5, hr = Math.min(0.09, h * 0.07);
-  if (ty === 'hullLight') {
-    gvGrille(ctx, lw, l + w * 0.05, ys + (t - ys) * 0.22, w * 0.2, (t - ys) * 0.55, 8);
-    gvCable(ctx, lw, l + w * 0.36, l + w * 0.78, up);
-  } else if (ty === 'hullMedium') {
-    for (const f of [0.04, 0.17]) gvDrum(ctx, lw, l + w * f, ys + (t - ys) * 0.14, w * 0.12, (t - ys) * 0.66);
-    gvCable(ctx, lw, l + w * 0.34, l + w * 0.7, up);
-    ctx.lineWidth = Math.max(lw, 0.025); ctx.strokeStyle = gvTone(-0.3); // a handrail for riding infantry
-    ctx.beginPath(); ctx.moveTo(l + w * 0.36, t - 0.1); ctx.lineTo(l + w * 0.66, t - 0.1);
-    for (const f of [0.38, 0.51, 0.64]) { ctx.moveTo(l + w * f, t - 0.1); ctx.lineTo(l + w * f, t); }
-    ctx.stroke();
-  } else if (ty === 'hullHeavy') {
-    gvTool(ctx, lw, l + w * 0.38, l + w * 0.72, ys + (t - ys) * 0.68);
-    gvCable(ctx, lw, l + w * 0.36, l + w * 0.86, ys + (t - ys) * 0.32);
-    gvBox(ctx, lw, l + w * 0.05, ys + (t - ys) * 0.15, w * 0.16, (t - ys) * 0.55);
-    ctx.lineWidth = lw * 0.7; ctx.strokeStyle = 'rgba(12,14,10,0.5)'; // the interlocked plates' joints at the front
-    ctx.beginPath();
-    for (let i = 0; i < 4; i++) { const yy = ys + ((t - ys) * (i + 0.5)) / 4, xx = front(yy) - 0.14; ctx.moveTo(xx, yy - 0.05); ctx.lineTo(xx + 0.07, yy - 0.05); ctx.lineTo(xx + 0.07, yy + 0.05); ctx.lineTo(xx, yy + 0.05); }
-    ctx.stroke();
-  } else if (ty === 'hullMBT') {
-    gvBox(ctx, lw, l + w * 0.03, ys + (t - ys) * 0.2, w * 0.2, (t - ys) * 0.62, -0.05);
-    gvGrille(ctx, lw, l + w * 0.005, b + h * 0.12, w * 0.025, h * 0.3, 2);
-    gvBox(ctx, lw, l + w * 0.62, ys + (t - ys) * 0.25, w * 0.09, (t - ys) * 0.5, -0.1);
-  } else if (ty === 'hullIFV') {
-    for (const f of [0.14, 0.27, 0.4]) gvPort(ctx, lw, l + w * f, ys + (t - ys) * 0.42, Math.min(0.07, h * 0.04));
-    gvSlit(ctx, lw, front(t - 0.16) - 0.36, t - 0.16, 0.18, 0.05);
-    ctx.lineWidth = lw * 0.9; ctx.strokeStyle = 'rgba(255,255,236,0.2)'; // the trim vane, folded on the glacis
-    ctx.beginPath(); ctx.moveTo(N[0] - 0.12, N[1] + 0.02); ctx.lineTo(G[0] - 0.12, G[1] - 0.02); ctx.stroke();
-    gvBox(ctx, lw, l + w * 0.5, ys + (t - ys) * 0.2, w * 0.12, (t - ys) * 0.5, -0.07);
-  } else if (ty === 'hullWheeled') {
-    const dx = x - w * 0.02, dw = w * 0.14; // a side door, its hinges and handle
-    ctx.lineWidth = lw * 0.8; ctx.strokeStyle = 'rgba(12,14,10,0.6)'; ctx.strokeRect(dx - dw / 2, ys - (t - ys) * 0.1, dw, (t - ys) * 0.88);
-    ctx.fillStyle = '#2a2e30'; for (const f of [0.2, 0.62]) ctx.fillRect(dx - dw / 2 - 0.02, ys + (t - ys) * f, 0.05, 0.08);
-    ctx.fillRect(dx + dw * 0.32, ys + (t - ys) * 0.42, 0.04, 0.12);
-    gvSlit(ctx, lw, front(t - 0.15) - 0.42, t - 0.15, 0.2, 0.05);
-    gvBox(ctx, lw, l + w * 0.04, ys + (t - ys) * 0.18, w * 0.13, (t - ys) * 0.55);
-    gvPort(ctx, lw, l + w * 0.3, ys + (t - ys) * 0.45, 0.05);
-  } else if (ty === 'hullCasemate') {
-    gvSlit(ctx, lw, front(t - 0.2) - 0.3, t - 0.2, 0.18, 0.05);
-    gvBox(ctx, lw, l + w * 0.06, ys + (t - ys) * 0.25, w * 0.16, (t - ys) * 0.45);
-    gvTool(ctx, lw, l + w * 0.36, l + w * 0.66, ys + (t - ys) * 0.3);
-    gvRivets(ctx, gvAlong(front(ys + 0.1) - 0.08, ys + 0.1, G[0] - 0.08, t - 0.08, 0.2, 0.05), 0.025); // the bolted-on front plate
+  if (!PartPaint.bare) {
+    // fittings, by type
+    const up = ys + (t - ys) * 0.5, hr = Math.min(0.09, h * 0.07);
+    if (ty === 'hullLight') {
+      gvGrille(ctx, lw, l + w * 0.05, ys + (t - ys) * 0.22, w * 0.2, (t - ys) * 0.55, 8);
+      gvCable(ctx, lw, l + w * 0.36, l + w * 0.78, up);
+    } else if (ty === 'hullMedium') {
+      for (const f of [0.04, 0.17]) gvDrum(ctx, lw, l + w * f, ys + (t - ys) * 0.14, w * 0.12, (t - ys) * 0.66);
+      gvCable(ctx, lw, l + w * 0.34, l + w * 0.7, up);
+      ctx.lineWidth = Math.max(lw, 0.025); ctx.strokeStyle = gvTone(-0.3); // a handrail for riding infantry
+      ctx.beginPath(); ctx.moveTo(l + w * 0.36, t - 0.1); ctx.lineTo(l + w * 0.66, t - 0.1);
+      for (const f of [0.38, 0.51, 0.64]) { ctx.moveTo(l + w * f, t - 0.1); ctx.lineTo(l + w * f, t); }
+      ctx.stroke();
+    } else if (ty === 'hullHeavy') {
+      gvTool(ctx, lw, l + w * 0.38, l + w * 0.72, ys + (t - ys) * 0.68);
+      gvCable(ctx, lw, l + w * 0.36, l + w * 0.86, ys + (t - ys) * 0.32);
+      gvBox(ctx, lw, l + w * 0.05, ys + (t - ys) * 0.15, w * 0.16, (t - ys) * 0.55);
+      ctx.lineWidth = lw * 0.7; ctx.strokeStyle = 'rgba(12,14,10,0.5)'; // the interlocked plates' joints at the front
+      ctx.beginPath();
+      for (let i = 0; i < 4; i++) { const yy = ys + ((t - ys) * (i + 0.5)) / 4, xx = front(yy) - 0.14; ctx.moveTo(xx, yy - 0.05); ctx.lineTo(xx + 0.07, yy - 0.05); ctx.lineTo(xx + 0.07, yy + 0.05); ctx.lineTo(xx, yy + 0.05); }
+      ctx.stroke();
+    } else if (ty === 'hullMBT') {
+      gvBox(ctx, lw, l + w * 0.03, ys + (t - ys) * 0.2, w * 0.2, (t - ys) * 0.62, -0.05);
+      gvGrille(ctx, lw, l + w * 0.005, b + h * 0.12, w * 0.025, h * 0.3, 2);
+      gvBox(ctx, lw, l + w * 0.62, ys + (t - ys) * 0.25, w * 0.09, (t - ys) * 0.5, -0.1);
+    } else if (ty === 'hullIFV') {
+      for (const f of [0.14, 0.27, 0.4]) gvPort(ctx, lw, l + w * f, ys + (t - ys) * 0.42, Math.min(0.07, h * 0.04));
+      gvSlit(ctx, lw, front(t - 0.16) - 0.36, t - 0.16, 0.18, 0.05);
+      ctx.lineWidth = lw * 0.9; ctx.strokeStyle = 'rgba(255,255,236,0.2)'; // the trim vane, folded on the glacis
+      ctx.beginPath(); ctx.moveTo(N[0] - 0.12, N[1] + 0.02); ctx.lineTo(G[0] - 0.12, G[1] - 0.02); ctx.stroke();
+      gvBox(ctx, lw, l + w * 0.5, ys + (t - ys) * 0.2, w * 0.12, (t - ys) * 0.5, -0.07);
+    } else if (ty === 'hullWheeled') {
+      const dx = x - w * 0.02, dw = w * 0.14; // a side door, its hinges and handle
+      ctx.lineWidth = lw * 0.8; ctx.strokeStyle = 'rgba(12,14,10,0.6)'; ctx.strokeRect(dx - dw / 2, ys - (t - ys) * 0.1, dw, (t - ys) * 0.88);
+      ctx.fillStyle = '#2a2e30'; for (const f of [0.2, 0.62]) ctx.fillRect(dx - dw / 2 - 0.02, ys + (t - ys) * f, 0.05, 0.08);
+      ctx.fillRect(dx + dw * 0.32, ys + (t - ys) * 0.42, 0.04, 0.12);
+      gvSlit(ctx, lw, front(t - 0.15) - 0.42, t - 0.15, 0.2, 0.05);
+      gvBox(ctx, lw, l + w * 0.04, ys + (t - ys) * 0.18, w * 0.13, (t - ys) * 0.55);
+      gvPort(ctx, lw, l + w * 0.3, ys + (t - ys) * 0.45, 0.05);
+    } else if (ty === 'hullCasemate') {
+      gvSlit(ctx, lw, front(t - 0.2) - 0.3, t - 0.2, 0.18, 0.05);
+      gvBox(ctx, lw, l + w * 0.06, ys + (t - ys) * 0.25, w * 0.16, (t - ys) * 0.45);
+      gvTool(ctx, lw, l + w * 0.36, l + w * 0.66, ys + (t - ys) * 0.3);
+      gvRivets(ctx, gvAlong(front(ys + 0.1) - 0.08, ys + 0.1, G[0] - 0.08, t - 0.08, 0.2, 0.05), 0.025); // the bolted-on front plate
+    }
+    if (five && st !== 'composite') gvLamp(ctx, lw, G[0] - hr * 1.6, t - hr * 1.3, hr);
+    else if (five) { ctx.fillStyle = '#22262a'; ctx.fillRect(G[0] - 0.22, t - 0.08, 0.14, 0.05); ctx.fillStyle = '#e9e2c4'; ctx.fillRect(G[0] - 0.1, t - 0.075, 0.03, 0.04); }
   }
-  if (five && st !== 'composite') gvLamp(ctx, lw, G[0] - hr * 1.6, t - hr * 1.3, hr);
-  else if (five) { ctx.fillStyle = '#22262a'; ctx.fillRect(G[0] - 0.22, t - 0.08, 0.14, 0.05); ctx.fillStyle = '#e9e2c4'; ctx.fillRect(G[0] - 0.1, t - 0.075, 0.03, 0.04); }
   gvGrime(ctx, l, r, b, t);
   ctx.restore();
-  if (five) { gvHook(ctx, lw, P[1][0] + (N[0] - P[1][0]) * 0.35, b + (N[1] - b) * 0.35, Math.min(0.06, h * 0.04)); gvHook(ctx, lw, l + 0.1, b + h * 0.12, Math.min(0.06, h * 0.04)); }
+  if (five && !PartPaint.bare) { gvHook(ctx, lw, P[1][0] + (N[0] - P[1][0]) * 0.35, b + (N[1] - b) * 0.35, Math.min(0.06, h * 0.04)); gvHook(ctx, lw, l + 0.1, b + h * 0.12, Math.min(0.06, h * 0.04)); }
   ctx.strokeStyle = GV_INK; ctx.lineWidth = lw;
   gvPoly(ctx, P); ctx.stroke();
 }
@@ -5091,48 +5831,49 @@ function gvTurret(ctx, p, lw) {
   ctx.lineWidth = k; ctx.strokeStyle = 'rgba(255,255,236,0.18)';
   ctx.beginPath(); ctx.moveTo(P[n - 1][0], t); for (let i = n - 2; i >= 1; i--) ctx.lineTo(P[i][0], P[i][1]); ctx.stroke();
   ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.moveTo(P[n - 1][0], t); ctx.lineTo(P[0][0], b); ctx.lineTo(P[1][0], b); ctx.stroke();
-  const mid = y + h * 0.08;
+  const mid = y + h * 0.08, F = !PartPaint.bare; // (F: its fittings, unless bare)
   if (st === 'small') {
     gvRivets(ctx, [...gvAlong(back(b + 0.06), b + 0.06, front(b + 0.06) - 0.04, b + 0.06, 0.16, 0.06), ...gvAlong(back(t - 0.06) + 0.04, t - 0.06, front(t - 0.06) - 0.04, t - 0.06, 0.16, 0.06)], 0.018);
-    gvSlit(ctx, lw, front(mid) - 0.32, mid, 0.16, 0.04);
-    gvPort(ctx, lw, l + w * 0.24, y - h * 0.08, 0.045);
+    if (F) gvSlit(ctx, lw, front(mid) - 0.32, mid, 0.16, 0.04);
+    if (F) gvPort(ctx, lw, l + w * 0.24, y - h * 0.08, 0.045);
   } else if (st === 'box') {
     gvSeam(ctx, lw, [[front(t - 0.05) - 0.16, t - 0.02], [front(b + 0.05) - 0.16, b + 0.02]], true);
     gvSeam(ctx, lw, [[l, t - 0.12], [rf - 0.1, t - 0.12]], true);
-    gvSlit(ctx, lw, front(mid) - 0.5, mid, 0.2, 0.05);
-    gvPort(ctx, lw, x - w * 0.02, y - h * 0.12, 0.06);
-    ctx.lineWidth = lw * 0.8; ctx.strokeStyle = 'rgba(12,14,10,0.5)'; ctx.beginPath(); ctx.arc(l + w * 0.22, y, h * 0.2, 0, TAU); ctx.stroke(); // the escape hatch
-    gvRivets(ctx, gvAlong(l + w * 0.22 - h * 0.15, y + h * 0.15, l + w * 0.22 + h * 0.15, y + h * 0.15, 0.1, 0), 0.016);
+    if (F) gvSlit(ctx, lw, front(mid) - 0.5, mid, 0.2, 0.05);
+    if (F) gvPort(ctx, lw, x - w * 0.02, y - h * 0.12, 0.06);
+    if (F) { ctx.lineWidth = lw * 0.8; ctx.strokeStyle = 'rgba(12,14,10,0.5)'; ctx.beginPath(); ctx.arc(l + w * 0.22, y, h * 0.2, 0, TAU); ctx.stroke(); } // the escape hatch
+    if (F) gvRivets(ctx, gvAlong(l + w * 0.22 - h * 0.15, y + h * 0.15, l + w * 0.22 + h * 0.15, y + h * 0.15, 0.1, 0), 0.016);
   } else if (st === 'wedge') {
     gvSeam(ctx, lw, [[back(b + h * 0.2), b + h * 0.2], [front(b + h * 0.2), b + h * 0.2]]);
     gvSeam(ctx, lw, [[x + w * 0.1, b], [x + w * 0.02, t]]); // the cheek's composite block
     ctx.lineWidth = lw * 0.5; ctx.strokeStyle = 'rgba(12,14,10,0.3)';
     for (const e of [0.08, 0.16]) { ctx.beginPath(); ctx.moveTo(front(b) - e, b); ctx.lineTo(P[2][0] - e, P[2][1]); ctx.lineTo(P[3][0] - e * 0.7, t); ctx.stroke(); }
     const x0 = l + w * 0.03, x1 = l + w * 0.3, y0 = b + h * 0.36, y1 = t - h * 0.08; // the bustle rack: rails, bars, and kit strapped in it
-    gvBox(ctx, lw, x0 + 0.06, y0 + 0.02, (x1 - x0) * 0.45, (y1 - y0) * 0.6, -0.14);
-    ctx.fillStyle = '#4c4a3a'; ctx.fillRect(x0 + (x1 - x0) * 0.55, y0 + 0.02, (x1 - x0) * 0.35, (y1 - y0) * 0.45);
-    ctx.lineWidth = Math.max(lw * 0.8, 0.022); ctx.strokeStyle = '#2b2e2c';
-    ctx.beginPath(); ctx.moveTo(x0, y1); ctx.lineTo(x1, y1); ctx.moveTo(x0, y0); ctx.lineTo(x1, y0);
-    for (let i = 0; i <= 6; i++) { const xx = x0 + ((x1 - x0) * i) / 6; ctx.moveTo(xx, y0); ctx.lineTo(xx, y1); }
-    ctx.stroke();
-    gvGrille(ctx, lw, x + w * 0.05, b + h * 0.3, w * 0.1, h * 0.12, 4);
+    if (F) {
+      gvBox(ctx, lw, x0 + 0.06, y0 + 0.02, (x1 - x0) * 0.45, (y1 - y0) * 0.6, -0.14);
+      ctx.fillStyle = '#4c4a3a'; ctx.fillRect(x0 + (x1 - x0) * 0.55, y0 + 0.02, (x1 - x0) * 0.35, (y1 - y0) * 0.45);
+      ctx.lineWidth = Math.max(lw * 0.8, 0.022); ctx.strokeStyle = '#2b2e2c';
+      ctx.beginPath(); ctx.moveTo(x0, y1); ctx.lineTo(x1, y1); ctx.moveTo(x0, y0); ctx.lineTo(x1, y0);
+      for (let i = 0; i <= 6; i++) { const xx = x0 + ((x1 - x0) * i) / 6; ctx.moveTo(xx, y0); ctx.lineTo(xx, y1); }
+      ctx.stroke();
+    }
+    if (F) gvGrille(ctx, lw, x + w * 0.05, b + h * 0.3, w * 0.1, h * 0.12, 4);
   } else if (st === 'open') {
     ctx.fillStyle = gvTone(-0.42); ctx.fillRect(l, t - h * 0.1, w, h * 0.1); // the far wall's inside, over the open top
     gvSeam(ctx, lw, [[l, t - h * 0.1], [rf, t - h * 0.1]]);
     gvRivets(ctx, gvAlong(l + 0.08, b + 0.08, front(b + 0.08) - 0.06, b + 0.08, 0.2, 0.04), 0.02);
-    gvBox(ctx, lw, l + w * 0.04, b + h * 0.2, w * 0.2, h * 0.42, -0.1);
+    if (F) gvBox(ctx, lw, l + w * 0.04, b + h * 0.2, w * 0.2, h * 0.42, -0.1);
   } else if (st === 'aa') {
-    for (let i = 0; i < 3; i++) gvSlit(ctx, lw, l + w * (0.38 + i * 0.13), t - h * 0.16, 0.14, 0.05);
-    ctx.lineWidth = lw * 0.8; ctx.strokeStyle = 'rgba(12,14,10,0.55)'; ctx.strokeRect(l + w * 0.12, b + h * 0.12, w * 0.2, h * 0.62); // a side door
-    ctx.fillStyle = '#2a2e30'; ctx.fillRect(l + w * 0.29, b + h * 0.4, 0.035, 0.1);
-    gvGrille(ctx, lw, l + w * 0.4, b + h * 0.12, w * 0.24, h * 0.18, 7);
+    if (F) for (let i = 0; i < 3; i++) gvSlit(ctx, lw, l + w * (0.38 + i * 0.13), t - h * 0.16, 0.14, 0.05);
+    if (F) { ctx.lineWidth = lw * 0.8; ctx.strokeStyle = 'rgba(12,14,10,0.55)'; ctx.strokeRect(l + w * 0.12, b + h * 0.12, w * 0.2, h * 0.62); ctx.fillStyle = '#2a2e30'; ctx.fillRect(l + w * 0.29, b + h * 0.4, 0.035, 0.1); } // a side door
+    if (F) gvGrille(ctx, lw, l + w * 0.4, b + h * 0.12, w * 0.24, h * 0.18, 7);
     gvSeam(ctx, lw, [[l, t - h * 0.3], [front(t - h * 0.3), t - h * 0.3]]);
   }
   gvGrime(ctx, l, r, b, t, 0.22, 0.5);
   ctx.restore();
   ctx.strokeStyle = GV_INK; ctx.lineWidth = lw;
   gvPoly(ctx, P); ctx.stroke();
-  gvRoof(ctx, p, lw);
+  if (F) gvRoof(ctx, p, lw);
 }
 
 // What stands on a turret's roof, by type (2D and 3D, parts3d.js builds them in its paint): [kind, x as a share of w,
@@ -5147,7 +5888,7 @@ const GV_ROOF = {
   turretAA: [['hatch', -0.28, -0.22, 0.25, 0.04], ['hatch', -0.28, 0.22, 0.25, 0.04]],
 };
 function gvRoof(ctx, p, lw) {
-  const F = GV_ROOF[p.def.type];
+  const F = GV_ROOF[p.def.type] || (p.def.real && p.def.real.roof);
   if (!F) return;
   const d = p.def, t = p.y + d.h / 2;
   for (const [k, fx, , s, hg] of F) {
@@ -5180,7 +5921,7 @@ function gvCastPath(ctx, d, x, y) {
   ctx.closePath();
 }
 function gvCast(ctx, p, lw) {
-  const d = p.def, x = p.x, y = p.y, w = d.w, h = d.h, l = x - w / 2, r = x + w / 2, b = y - h / 2, t = y + h / 2, auto = d.style === 'auto';
+  const d = p.def, x = p.x, y = p.y, w = d.w, h = d.h, l = x - w / 2, r = x + w / 2, b = y - h / 2, t = y + h / 2, auto = d.style === 'auto', F = !PartPaint.bare;
   ctx.beginPath(); gvCastPath(ctx, d, x, y); ctx.fillStyle = gvFill(ctx, b, t, l, r); ctx.fill();
   ctx.save(); ctx.clip();
   gvShade(ctx, l, r, b, t);
@@ -5194,9 +5935,9 @@ function gvCast(ctx, p, lw) {
   ctx.strokeStyle = 'rgba(255,255,236,0.16)'; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(l, b + h * 0.1); ctx.lineTo(r, b + h * 0.1); ctx.stroke();
   if (auto) {
     gvSeam(ctx, lw, [[l, y - h * 0.08], [r, y - h * 0.08]]);
-    for (const f of [0.08, 0.2]) gvBox(ctx, lw, l + w * f, b + h * 0.16, w * 0.1, h * 0.32, -0.1); // stowage boxes on its back
-    gvSlit(ctx, lw, x + w * 0.18, y + h * 0.12, 0.16, 0.04);
-  } else {
+    if (F) for (const f of [0.08, 0.2]) gvBox(ctx, lw, l + w * f, b + h * 0.16, w * 0.1, h * 0.32, -0.1); // stowage boxes on its back
+    if (F) gvSlit(ctx, lw, x + w * 0.18, y + h * 0.12, 0.16, 0.04);
+  } else if (F) {
     gvSlit(ctx, lw, x + w * 0.14, y - h * 0.02, 0.18, 0.045);
     gvPort(ctx, lw, x - w * 0.12, y - h * 0.12, 0.05);
     gvRivets(ctx, [[x - w * 0.24, t - h * 0.2], [x + w * 0.2, t - h * 0.2]], 0.03); // the lifting eyes' bosses
@@ -5207,7 +5948,7 @@ function gvCast(ctx, p, lw) {
   ctx.restore();
   ctx.strokeStyle = GV_INK; ctx.lineWidth = lw;
   ctx.beginPath(); gvCastPath(ctx, d, x, y); ctx.stroke();
-  gvRoof(ctx, p, lw);
+  if (F) gvRoof(ctx, p, lw);
 }
 
 // ---- turret rings (tring): a steel band with its bolt ring (revolved in 3D)
@@ -5895,34 +6636,34 @@ function gvPlan(ctx, p, lw) {
     else if (st === 'loader') { ctx.fillStyle = '#3b3f38'; ctx.fillRect(l, n, w, D); ctx.beginPath(); ctx.arc(0, 0, Math.min(w, D) * 0.46, 0, TAU); ctx.fillStyle = '#5b4a2a'; ctx.fill(); ctx.fillStyle = '#c9a24a'; for (let i = 0; i < 22; i++) { const a = (i / 22) * TAU; ctx.beginPath(); ctx.arc(Math.cos(a) * w * 0.36, Math.sin(a) * D * 0.36, 0.05, 0, TAU); ctx.fill(); } }
     return;
   }
-  const P = gvPts(d, 0, 0), m = P.length, xr = P[m - 1][0], xg = P[m - 2][0]; // the roof: from the top rear to its front edge
+  const P = gvPts(d, 0, 0), m = P.length, xr = P[m - 1][0], xg = P[m - 2][0], F = !PartPaint.bare; // the roof: from the top rear to its front edge (F: its fittings, unless bare)
   if (d.shape === 'thull') {
     const xn = P[2][0], xf = Math.max(P[1][0], xn);
     gvSeam(ctx, lw, [[xg, n], [xg, f]], true); if (xn !== xg) gvSeam(ctx, lw, [[xn, n], [xn, f]], true);
     // the engine deck: grilles either side of an access plate
     const e0 = xr + w * 0.03, e1 = xr + w * (st === 'composite' ? 0.26 : 0.3);
-    for (const s of [-1, 1]) gvGrille(ctx, lw, e0, s > 0 ? D * 0.06 : -D * 0.4, e1 - e0, D * 0.34, 9);
-    ctx.fillStyle = gvTone(-0.08); ctx.fillRect(e0, -D * 0.05, e1 - e0, D * 0.1); ctx.strokeRect(e0, -D * 0.05, e1 - e0, D * 0.1);
+    if (F) for (const s of [-1, 1]) gvGrille(ctx, lw, e0, s > 0 ? D * 0.06 : -D * 0.4, e1 - e0, D * 0.34, 9);
+    if (F) { ctx.fillStyle = gvTone(-0.08); ctx.fillRect(e0, -D * 0.05, e1 - e0, D * 0.1); ctx.strokeRect(e0, -D * 0.05, e1 - e0, D * 0.1); }
     ctx.strokeRect(e1 + 0.05, -D * 0.38, w * 0.08, D * 0.76); // the engine bay's hatch plate
     // the crew's hatches: the driver's (on the glacis of a sloped medium hull, in the middle of a modern one) and the
     // radio operator's
     const hr = Math.min(0.3, D * 0.12), xh = xg - hr * 1.6;
-    if (ty === 'hullMedium') { ctx.fillStyle = gvTone(-0.06); ctx.fillRect(xg + (xn - xg) * 0.2, -D * 0.33, (xn - xg) * 0.38, D * 0.22); ctx.strokeRect(xg + (xn - xg) * 0.2, -D * 0.33, (xn - xg) * 0.38, D * 0.22); gvHatch(ctx, lw, xh, D * 0.25, hr); }
+    if (!F) { /* (the hatches are built) */ } else if (ty === 'hullMedium') { ctx.fillStyle = gvTone(-0.06); ctx.fillRect(xg + (xn - xg) * 0.2, -D * 0.33, (xn - xg) * 0.38, D * 0.22); ctx.strokeRect(xg + (xn - xg) * 0.2, -D * 0.33, (xn - xg) * 0.38, D * 0.22); gvHatch(ctx, lw, xh, D * 0.25, hr); }
     else if (st === 'composite') gvHatch(ctx, lw, xh, 0, hr);
     else if (ty === 'hullIFV') { gvHatch(ctx, lw, xh, -D * 0.27, hr); for (const s of [-1, 1]) for (const k of [0.36, 0.5]) { ctx.fillStyle = gvTone(-0.07); ctx.fillRect(xr + w * k, s > 0 ? D * 0.06 : -D * 0.4, w * 0.12, D * 0.34); ctx.strokeRect(xr + w * k, s > 0 ? D * 0.06 : -D * 0.4, w * 0.12, D * 0.34); } }
     else if (ty !== 'hullCasemate') { gvHatch(ctx, lw, xh, -D * 0.25, hr); gvHatch(ctx, lw, xh, D * 0.25, hr); }
     else { gvHatch(ctx, lw, xr + w * 0.42, -D * 0.25, hr); gvHatch(ctx, lw, xr + w * 0.42, D * 0.25, hr); ctx.fillStyle = '#16191c'; ctx.fillRect(xg + 0.05, -D * 0.12, Math.max(0.1, (xn - xg) * 0.25), D * 0.24); } // (the casemate's gun port)
-    if (st !== 'composite') { // headlights and spare track links on the glacis
+    if (F && st !== 'composite') { // headlights and spare track links on the glacis
       for (const s of [-1, 1]) { ctx.fillStyle = '#2d3238'; ctx.fillRect(xn - 0.22, s * D * 0.4 - 0.08, 0.16, 0.16); ctx.fillStyle = '#e9e2c4'; ctx.fillRect(xn - 0.08, s * D * 0.4 - 0.06, 0.04, 0.12); }
       if (ty === 'hullMedium' || ty === 'hullHeavy') { ctx.fillStyle = '#3b4045'; const xm = (xg + xn) / 2; for (let i = 0; i < 4; i++) { ctx.fillRect(xm - 0.08, D * (0.04 + i * 0.07), 0.16, D * 0.05); } }
     }
-    gvRivets(ctx, [[xr + 0.15, n + 0.12], [xr + 0.15, f - 0.12], [xg - 0.15, n + 0.12], [xg - 0.15, f - 0.12]], 0.045); // lifting eyes
+    if (F) gvRivets(ctx, [[xr + 0.15, n + 0.12], [xr + 0.15, f - 0.12], [xg - 0.15, n + 0.12], [xg - 0.15, f - 0.12]], 0.045); // lifting eyes
     if (st === 'rivet') gvRivets(ctx, [...gvAlong(xr, n + 0.07, xf, n + 0.07, 0.22, 0.1), ...gvAlong(xr, f - 0.07, xf, f - 0.07, 0.22, 0.1)], 0.022);
   } else { // a turret's roof: periscopes, vents, lifting eyes; a wedge's blow-out panels; an AA turret's mount for a radar
     gvSeam(ctx, lw, [[xg, n], [xg, f]], true);
     ctx.fillStyle = '#16191c';
-    for (const s of [-1, 1]) ctx.fillRect(xg - 0.32, s * D * 0.34 - 0.05, 0.12, 0.1);
-    gvRivets(ctx, [[xr + 0.12, n + 0.1], [xr + 0.12, f - 0.1], [xg - 0.12, n + 0.1], [xg - 0.12, f - 0.1]], 0.04);
+    if (F) for (const s of [-1, 1]) ctx.fillRect(xg - 0.32, s * D * 0.34 - 0.05, 0.12, 0.1);
+    if (F) gvRivets(ctx, [[xr + 0.12, n + 0.1], [xr + 0.12, f - 0.1], [xg - 0.12, n + 0.1], [xg - 0.12, f - 0.1]], 0.04);
     if (st === 'wedge') for (const s of [-1, 1]) { ctx.fillStyle = gvTone(-0.1); ctx.fillRect(xr + 0.06, s > 0 ? D * 0.04 : -D * 0.36, w * 0.24, D * 0.32); ctx.strokeRect(xr + 0.06, s > 0 ? D * 0.04 : -D * 0.36, w * 0.24, D * 0.32); }
     if (st === 'aa') { ctx.beginPath(); ctx.arc(xr + w * 0.2, 0, D * 0.2, 0, TAU); ctx.strokeStyle = 'rgba(10,12,8,0.6)'; ctx.stroke(); }
     if (st === 'open') { ctx.fillStyle = gvTone(-0.45); ctx.fillRect(l + 0.06, n + 0.06, w - 0.12, D - 0.12); } // (the open top, seen into)
@@ -5932,26 +6673,26 @@ function gvEnd(ctx, p, lw, end) {
   if (CV_KIT.has(p.def.style)) { cvKitEnd(ctx, p, lw, end); return; } // [C1] (a carrier's flight deck)
   if (SH_KIT.has(p.def.style)) { shKitEnd(ctx, p, lw, end); return; } // [WP2] (the ships update's kit)
   if (NV_KIT.has(p.def.style)) { nvKitEnd(ctx, p, lw, end); return; } // [WP9] (its naval weapons)
-  const d = p.def, w = d.w, h = d.h, D = d.depth || w, n = -D / 2, f = D / 2, b = -h / 2, t = h / 2, ty = d.type;
+  const d = p.def, w = d.w, h = d.h, D = d.depth || w, n = -D / 2, f = D / 2, b = -h / 2, t = h / 2, ty = d.type, F = !PartPaint.bare; // (F: its fittings, unless bare)
   ctx.fillStyle = gvFill(ctx, b, t, n, f); ctx.fillRect(n - 0.2, b - 0.2, D + 0.4, h + 0.4);
   gvShade(ctx, n, f, b, t);
   ctx.lineWidth = lw; ctx.strokeStyle = 'rgba(10,12,8,0.55)';
   if (d.shape === 'thull') {
     if (end > 0) { // tow hooks; a heavy hull's upright front plate: the driver's visor
-      for (const s of [-1, 1]) gvHook(ctx, lw, s * D * 0.33, b + h * 0.14, Math.min(0.07, h * 0.05));
-      if (ty === 'hullHeavy' || ty === 'hullCasemate') { gvSlit(ctx, lw, D * 0.12, t - h * 0.24, D * 0.18, h * 0.05); gvPort(ctx, lw, -D * 0.25, t - h * 0.3, Math.min(0.1, D * 0.04)); }
+      if (F) for (const s of [-1, 1]) gvHook(ctx, lw, s * D * 0.33, b + h * 0.14, Math.min(0.07, h * 0.05));
+      if (F && (ty === 'hullHeavy' || ty === 'hullCasemate')) { gvSlit(ctx, lw, D * 0.12, t - h * 0.24, D * 0.18, h * 0.05); gvPort(ctx, lw, -D * 0.25, t - h * 0.3, Math.min(0.1, D * 0.04)); }
       gvSeam(ctx, lw, [[n, b + h * 0.3], [f, b + h * 0.3]]);
     } else { // exhausts, a hatch for the gearbox, tail lights and tow hooks
       const ex = d.style === 'composite' ? 0 : 1;
-      if (ex) for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * D * 0.3, t - h * 0.32, Math.min(0.13, h * 0.1), 0, TAU); ctx.fillStyle = '#3a2f28'; ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(s * D * 0.3, t - h * 0.32, Math.min(0.07, h * 0.05), 0, TAU); ctx.fillStyle = '#121212'; ctx.fill(); }
+      if (!F) { /* (exhausts, the gearbox's hatch, tail lights and hooks are built) */ } else if (ex) for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * D * 0.3, t - h * 0.32, Math.min(0.13, h * 0.1), 0, TAU); ctx.fillStyle = '#3a2f28'; ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(s * D * 0.3, t - h * 0.32, Math.min(0.07, h * 0.05), 0, TAU); ctx.fillStyle = '#121212'; ctx.fill(); }
       else gvGrille(ctx, lw, -D * 0.38, t - h * 0.55, D * 0.76, h * 0.38, 14);
-      if (ty === 'hullMedium') gvHatch(ctx, lw, 0, t - h * 0.4, Math.min(0.32, h * 0.25));
+      if (F && ty === 'hullMedium') gvHatch(ctx, lw, 0, t - h * 0.4, Math.min(0.32, h * 0.25));
       else if (ty === 'hullIFV') for (const s of [-1, 1]) { ctx.strokeRect(s > 0 ? D * 0.04 : -D * 0.36, b + h * 0.15, D * 0.32, h * 0.7); ctx.fillStyle = '#2a2e30'; ctx.fillRect(s * D * 0.08 - 0.03, b + h * 0.45, 0.06, 0.12); } // the troop doors
-      for (const s of [-1, 1]) { ctx.fillStyle = '#c2302a'; ctx.fillRect(s * D * 0.44 - 0.04, t - h * 0.12, 0.08, 0.05); gvHook(ctx, lw, s * D * 0.36, b + h * 0.12, Math.min(0.07, h * 0.05)); }
+      if (F) for (const s of [-1, 1]) { ctx.fillStyle = '#c2302a'; ctx.fillRect(s * D * 0.44 - 0.04, t - h * 0.12, 0.08, 0.05); gvHook(ctx, lw, s * D * 0.36, b + h * 0.12, Math.min(0.07, h * 0.05)); }
     }
   } else if (d.shape === 'tturret') {
-    if (end > 0) { ctx.fillStyle = gvTone(-0.2); ctx.fillRect(-D * 0.22, b + h * 0.15, D * 0.44, h * 0.6); gvSlit(ctx, lw, -D * 0.38, t - h * 0.3, D * 0.1, h * 0.06); } // the gun's port (the mantlet covers it)
-    else if (d.style === 'box' || d.style === 'aa') { gvBox(ctx, lw, -D * 0.4, b + h * 0.15, D * 0.8, h * 0.55); }
+    if (end > 0) { ctx.fillStyle = gvTone(-0.2); ctx.fillRect(-D * 0.22, b + h * 0.15, D * 0.44, h * 0.6); if (F) gvSlit(ctx, lw, -D * 0.38, t - h * 0.3, D * 0.1, h * 0.06); } // the gun's port (the mantlet covers it)
+    else if (!F) { /* (bins, racks and ports are built) */ } else if (d.style === 'box' || d.style === 'aa') { gvBox(ctx, lw, -D * 0.4, b + h * 0.15, D * 0.8, h * 0.55); }
     else if (d.style === 'wedge') { ctx.fillStyle = '#3a3c34'; ctx.fillRect(-D * 0.45, b + h * 0.2, D * 0.9, h * 0.6); }
     else gvPort(ctx, lw, 0, 0, Math.min(0.08, h * 0.08));
   } else if (d.style === 'sight') { ctx.fillStyle = d.thermal ? '#0f1416' : '#16303f'; ctx.fillRect(-D * 0.3, b + h * 0.25, D * 0.6, h * 0.4); ctx.fillStyle = 'rgba(127,216,255,0.4)'; ctx.fillRect(-D * 0.18, b + h * 0.35, D * 0.14, h * 0.15); }

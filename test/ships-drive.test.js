@@ -6,7 +6,7 @@
 // (a stock template is used instead where one exists). §gates: old craft unchanged; costs.
 //   node test/ships-drive.test.js
 const G = require('./lib/game.js');
-const ctx = G.load({ combat: true, flight: true });
+const ctx = G.load({ combat: true, flight: true, classic: false });
 const R = (c) => G.run(ctx, c);
 const t = G.checks('ships: §drive, §contact, §decks, §cross (WP6)');
 const D = 180 / Math.PI, KN = 1.943844;

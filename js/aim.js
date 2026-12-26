@@ -106,6 +106,13 @@ function aimShape(p) {
   const d = p.def, S = { p, boxes: partBoxes(p), poly: null, rad: 0 };
   if (d.outline) { S.poly = []; const o = v3(); for (const [fx, fy] of d.outline) { aimPt(p, fx * d.w, fy * d.h, o); S.poly.push(o.x, o.y); } }
   else if ((d.round || d.shape === 'tcast' || d.shape === 'tring') && !(p.rot & 1)) S.rad = d.w / 2;
+  if (d.real && d.real.kind === 'hull' && !(p.rot & 3) && !p.flip) { // (a real hull, upright: a box round each of its solid's pieces, so a truck's cab stands in the way only where it stands; an outline that bends in, no outline test)
+    const z0 = partZ(p);
+    S.boxes = d.real.pieces.map((pts) => { const B = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity];
+      for (const q of pts) { B[0] = Math.min(B[0], p.x + q[0]); B[1] = Math.max(B[1], p.x + q[0]); B[2] = Math.min(B[2], p.y + q[1]); B[3] = Math.max(B[3], p.y + q[1]); B[4] = Math.min(B[4], z0 + q[2]); B[5] = Math.max(B[5], z0 + q[2]); }
+      return B; });
+    const o = d.outline; if (o.some((P, i) => { const Q = o[(i + 1) % o.length], R = o[(i + 2) % o.length]; return (Q[0] - P[0]) * (R[1] - Q[1]) - (Q[1] - P[1]) * (R[0] - Q[0]) < -1e-9; })) S.poly = null;
+  }
   return S;
 }
 // is (x, y, z) within r of the shape

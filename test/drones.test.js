@@ -673,7 +673,7 @@ t('a bay\'s anti-drone gun is loaded (150 rounds) and a tank\'s kit is listed (c
       const plate = C.parts.filter((p) => p.def.control).reduce((a, p) => a + Combat.maxHp(p.def) - (p.hp == null ? Combat.maxHp(p.def) : p.hp), 0);
       out.front = { r: Armour.fb.shot && Armour.fb.shot.r, boom: !!v.dl.boom, crew: Math.round(c0 - crewHp(C)), plate: Math.round(plate) }; }
     // 40 dives into a roof cage over an MA-1's turret: plain shaped charges, then tandem
-    const caged = () => { const T = PARTS.turretWedge; return kit('ma1', [{ type: 'cdCage', x: -0.3, y: 2.495 + T.h / 2 + 0.375 + 0.01, rot: 0, flip: false, att: 5 }], 'Caged MA-1'); };
+    const caged = () => { const T = PARTS.turretMA1; return kit('ma1', [{ type: 'cdCage', x: templateRows(TEMPLATES.ma1)[5].x + T.real.ax, y: templateRows(TEMPLATES.ma1)[5].y + T.h / 2 + 0.375 + 0.01, rot: 0, flip: false, att: 5 }], 'Caged MA-1'); };
     for (const [key, rows] of [['plain', rowsOf('bumble')], ['tandem', rowsOf('bumble').map((r) => (r.type === 'drCharge' ? { ...r, type: 'drChargeT' } : r))]]) {
       let crushed = 0, n = 0, met = 0;
       for (let i = 0; i < 40; i++) {
@@ -704,9 +704,9 @@ t('a bay\'s anti-drone gun is loaded (150 rounds) and a tank\'s kit is listed (c
     const deck = (C) => add3(topOf2(C, C.parts[0]), deckOff(C), 1);
     out.light = drop(designOf('ms18'), deck);
     out.heavy = drop(designOf('tygr'), deck);
-    const T = PARTS.turretWedge;
+    const T = PARTS.turretMA1;
     out.bare = drop(designOf('ma1'), (C) => topOf2(C, C.parts[5]));
-    out.cage = drop(kit('ma1', [{ type: 'cdCage', x: -0.3, y: 2.495 + T.h / 2 + 0.375 + 0.01, rot: 0, flip: false, att: 5 }]), (C) => topOf2(C, C.parts.find((p) => p.def.cage)));
+    out.cage = drop(kit('ma1', [{ type: 'cdCage', x: templateRows(TEMPLATES.ma1)[5].x + T.real.ax, y: templateRows(TEMPLATES.ma1)[5].y + T.h / 2 + 0.375 + 0.01, rot: 0, flip: false, att: 5 }]), (C) => topOf2(C, C.parts.find((p) => p.def.cage)));
     // a manual detonation 30 m up: a TK-34 below it takes nothing; SAFE, FIRE says so
     { const { F, v } = pilot(); const C = park(F, designOf('tk34'), 0.1); go(F, 1); const h0 = hpOf(C);
       Drone.detonate(v, F, null, null, null, 'fire'); const safe = F.log.slice(-1)[0];
@@ -1261,8 +1261,10 @@ t('a bay\'s anti-drone gun is loaded (150 rounds) and a tank\'s kit is listed (c
     gl.first >= 15 && gl.first <= 80 && gk.first >= 25 && gk.first <= 85, [gl, gk]);
   // hits to kill a modern tank (drones one after another, 4 s apart): good spots (the roofs, the turret's back and ring, the
   // side above the tracks) in one or two, poor ones (the glacis, the turret's face) in three or four; an MA-1 never died of
-  // poor-spot hits before (0 of 30 within 8)
-  const kg = S.killTable(S.kills(H, 'bumble', 'ma1', S.GOOD, 10)), kp = S.killTable(S.kills(H, 'bumble', 'ma1', S.POOR, 10)), k72 = S.killTable(S.kills(H, 'bumble', 'tk72', S.POOR, 8));
+  // poor-spot hits before (0 of 30 within 8). (The real tanks) the real MA-1's glacis lies almost flat in front of its gun,
+  // so a dive from ahead meets the plate where the old block hull's gun took it: a median of 3 poor-spot hits (4 before),
+  // over 20 runs, its hull 1,800 hp (at 1,500 two charges stopped, 45% each, and their blasts' bit more knocked it out in two)
+  const kg = S.killTable(S.kills(H, 'bumble', 'ma1', S.GOOD, 10)), kp = S.killTable(S.kills(H, 'bumble', 'ma1', S.POOR, 20)), k72 = S.killTable(S.kills(H, 'bumble', 'tk72', S.POOR, 8));
   t(`13 an MA-1: good-spot Bumbles destroy it within two hits 60% or more (${kg.k2}%; median ${kg.med}); poor-spot ones within four 40% or more (${kp.k4}%; median ${kp.med}, 3-5), most of them disabling something (${kp.dis}%)`,
     kg.k2 >= 60 && kg.med <= 2 && kp.k4 >= 40 && kp.med >= 3 && kp.med <= 5 && kp.dis >= 50, [kg, kp]);
   t(`13 ...a TK-72: poor-spot hits (its bricks too) within four 40% or more (${k72.k4}%; median ${k72.med})`, k72.k4 >= 40 && k72.med <= 5, k72);

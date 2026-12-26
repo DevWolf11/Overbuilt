@@ -6626,7 +6626,8 @@ void obDirectCheap( const in IncidentLight L, const in vec3 n, const in vec3 v, 
         const k = pxk / Math.max(1, d - ext / 2), P = e.root.position, c = qunrot(v.q, camSim.x - P.x, camSim.y - P.y, camSim.z - P.z, SQC);
         q.k = k; q.kd = k * pr; q.pxk = pxk * pr;
         q.cam.x = c.x + v.com.x; q.cam.y = c.y + v.com.y; q.cam.z = c.z + (v.com.z || 0);
-      } else q.k = q.kd = null;
+      } else if (e.vm.tmN) { const k = pxk / Math.max(1, d - ext / 2); q.k = k; q.kd = k * pr; } // [tank models] (a ground vehicle's tier: px a metre at its nearest point, as a ship's)
+      else q.k = q.kd = null;
       q.hide = e.vm.sl && v.sh && v.sh.cv && typeof Carrier !== 'undefined' ? deckSync(F, v, e) : null; // [rest] (a carrier: her wires pulled out and her deck crew, near; the static wires' part hidden while drawn here)
       e.vm.sync(v, q);
       if (e.vm.lit && e.vm.lit.length) e.vm.flameOrder(api.bench.flameAll ? 1 : flameVis(x, y, z, camSim), FLAME_HID); // (a flame behind a cloud goes before it, or dims as its jet does)

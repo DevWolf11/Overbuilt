@@ -21,6 +21,10 @@ const WANT = {
   // a little past each jet's top speed up high (FS-4 about 2.2, FS-16 2.05, FS-15 2.5)
   us4f4Wing: [1600, 2.6], us4f16Wing: [1620, 2.4], us4f16Lerx: [2000, 0], us4f15Wing: [1620, 2.85],
   drWing: [288, 0], // (the big update's drone wing: 80 m/s; its tail is a control surface)
+  // (PR #62) the stock planes' own wings: each as strong as the wing it was drawn from
+  mstWing: [850, 0.74], camWing: [560, 0.48], cnWing: [750, 0.66], skWing: [850, 0.74], bhWing: [850, 0.74], bsWingTop: [850, 0.74],
+  bsWingLow: [850, 0.74], alWing: [500, 0.5], hnWing: [1350, 1.7], vpWing: [1600, 0], jbWing: [950, 1.02], bmWing: [950, 1.02],
+  spWing: [1600, 0], ksWing: [1550, 2.5],
 };
 const wings = Object.keys(ctx.PARTS).filter((k) => ctx.PARTS[k].wing && !ctx.PARTS[k].wing.control);
 t('every fixed wing has a limit in the table', wings.every((k) => WANT[k]), wings.filter((k) => !WANT[k]).join(','));

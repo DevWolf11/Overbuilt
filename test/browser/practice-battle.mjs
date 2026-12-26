@@ -61,7 +61,7 @@ const tk34 = () => { const t = TEMPLATES.tk34; return { name: t.name, kind: t.ki
   // (P4 play-test) knocked out with its turret thrown off: the HUD counts the crew against the crew it set out with (it read
   // 2/2 with the turret's men gone with it) and says Knocked out (not "Damage 8%")
   const kc = await ev(() => { Render3D.skipDraw = true; const v = Flight.active; Flight.updateHUD(true); const n0 = Armour.crewOf(v).crew.length;
-    Armour.knockOut(v, Flight, 'crew'); const t = v.parts.find((p) => p.type === 'turretCast'); if (t) Flight.ripParts(v, [t]); Flight.updateHUD(true);
+    Armour.knockOut(v, Flight, 'crew'); const t = v.parts.find((p) => p.def.place === 'ring' && p.def.mods); /* (its turret: the TK-34's own since the real tanks) */ if (t) Flight.ripParts(v, [t]); Flight.updateHUD(true);
     return { n0, left: Armour.crewOf(v).crew.length, crew: $('#t-crew').textContent, dmg: $('#row-dmg').hidden ? '' : $('#t-dmg').textContent }; });
   ok('knocked out, its turret thrown: the crew counted against the crew it set out with, and Damage says Knocked out', kc.left < kc.n0 && kc.crew.endsWith(`/${kc.n0}`) && kc.dmg === 'Knocked out', kc);
   await page.waitForFunction(() => !$('#modal').hidden && document.querySelector('#modal .rsp'), null, { timeout: 60000 });

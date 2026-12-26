@@ -173,7 +173,7 @@ const Armour = (() => {
     const list = v.parts.map((p) => {
       const d = p.def, gv = !!d.gv, part = gv && !!(d.inner || d.module === 'breech' || d.module === 'ring');
       return { p, d, gv, zc: partZ(p), G: gv ? geo(d) : null, round: !!d.round, aim: !!d.aim && !d.ring, ty: d.aim ? -d.h / 2 + (d.aim.pivot ?? 0.5) * d.h : 0,
-        rot: p.rot & 3, g: (v.tgOf && v.tgOf.get(p.id)) || null, part, cand: part || (gv && !!d.mods), sh: !!d.shull }; // ([WP8] sh: a ship's hull, hit by its own triangles: Ship.hullRay)
+        rot: p.rot & 3, g: (v.tgOf && v.tgOf.get(p.id)) || null, part, cand: part || (gv && !!d.mods), sh: !!d.shull, rl: !!d.real }; // (rl: a real part, hit by its solid: realRay) // ([WP8] sh: a ship's hull, hit by its own triangles: Ship.hullRay)
     });
     v._arm = { parts: v.parts, n: v.parts.length, tg: v.tgOf, list };
     return list;
@@ -229,7 +229,7 @@ const Armour = (() => {
     const o = d.outline || BOX_OUTLINE, m = o.length, w = d.w, h = d.h, nx = [], ny = [], c = [];
     for (let i = 0; i < m; i++) { const P = o[i], Q = o[(i + 1) % m]; nx[i] = (Q[1] - P[1]) * h; ny[i] = (P[0] - Q[0]) * w; c[i] = nx[i] * P[0] * w + ny[i] * P[1] * h; }
     const dp = partDepth({ def: d });
-    G = { m, nx, ny, c, hd: dp / 2, R: 0.5 * Math.hypot(w, h, dp) + 0.05, r: w / 2, hh: h / 2, sl: ((d.round && d.round.slope) || 0) * RAD };
+    G = { m, nx, ny, c, hd: dp / 2, R: Math.max(0.5 * Math.hypot(w, h, dp) + 0.05, d.real ? realSolid(d).R : 0), r: w / 2, hh: h / 2, sl: ((d.round && d.round.slope) || 0) * RAD };
     GEO.set(d, G);
     return G;
   }
@@ -256,6 +256,30 @@ const Armour = (() => {
     l = Math.hypot(n1x, n1y, n1z) || 1;
     H.edge1 = e1; H.n1.x = n1x / l; H.n1.y = n1y / l; H.n1.z = n1z / l; H.box = false;
     return true;
+  }
+  // A real part (parts.js realSolid): each convex piece by Cyrus-Beck over its face planes, the one the segment enters
+  // first taken (a piece it starts inside, the one it leaves last); a face's tag is the outline edge it takes its plate
+  // from, or EZ (-1) for the sides, so faceMm needs nothing new.
+  function realRay(p, A, B, H) {
+    const S = realSolid(p.def), dx = B.x - A.x, dy = B.y - A.y, dz = B.z - A.z;
+    let got = false;
+    for (const F of S.pieces) {
+      let t0 = -Infinity, t1 = Infinity, f0 = null, f1 = null, out = false;
+      for (const f of F) {
+        const num = f[3] - f[0] * A.x - f[1] * A.y - f[2] * A.z, den = f[0] * dx + f[1] * dy + f[2] * dz;
+        if (den * den < 1e-24) { if (num < 0) { out = true; break; } continue; }
+        const t = num / den;
+        if (den < 0) { if (t > t0) { t0 = t; f0 = f; } } else if (t < t1) { t1 = t; f1 = f; }
+        if (t0 > t1) { out = true; break; }
+      }
+      if (out || t1 < 0 || t0 > 1 || !f1) continue;
+      if (got && (t0 > H.t0 || (t0 === H.t0 && t1 <= H.t1))) continue;
+      got = true;
+      H.t0 = t0; H.t1 = t1; H.box = false;
+      if (f0) { H.edge = f0[4]; H.n.x = f0[0]; H.n.y = f0[1]; H.n.z = f0[2]; } else { H.edge = f1[4]; H.n.x = -f1[0]; H.n.y = -f1[1]; H.n.z = -f1[2]; }
+      H.edge1 = f1[4]; H.n1.x = f1[0]; H.n1.y = f1[1]; H.n1.z = f1[2];
+    }
+    return got;
   }
   // A round part: an upright cylinder (radius w/2, height h) with its caps. Its wall's normal is radial, tilted up by
   // round.slope (a cast turret's sides lean in); u: the cosine of the bearing from its front (+x), for the thickness.
@@ -320,7 +344,7 @@ const Armour = (() => {
     if (segD2(A, B, cx, cy, r.zc) > R * R) return false;
     PA.x = A.x; PA.y = A.y; PA.z = A.z; PB.x = B.x; PB.y = B.y; PB.z = B.z;
     ownR(r, PA, true); ownR(r, PB, true);
-    return r.round ? cyl(p, PA, PB, H) : r.sh ? Ship.hullRay(p, PA, PB, H) : prism(p, PA, PB, H); // ([WP8] a hull: what is drawn is what is hit)
+    return r.round ? cyl(p, PA, PB, H) : r.sh ? Ship.hullRay(p, PA, PB, H) : r.rl ? realRay(p, PA, PB, H) : prism(p, PA, PB, H); // ([WP8] a hull: what is drawn is what is hit)
   }
   // the squared distance from (x, y, z) to the segment A -> B
   function segD2(A, B, x, y, z) {
@@ -1092,7 +1116,7 @@ const Armour = (() => {
   // (an old cab) all of it. null: nothing. mods collects [host, i, dmg]; at is the blast (sim).
   const blastTmp = v3();
   function blastK(v, p, d, blast, k, he, mods, at) {
-    const D = p.def, he0 = he ?? 3 * blast, hd = he0 * Math.pow(1 - Math.max(0, d) / blast, 1.5);
+    const D = p.def, he0 = he ?? 3 * blast, hd = he0 * Math.pow(1 - Math.max(0, D.real && at ? Math.max(d, realOut(v, p, at)) : d) / blast, 1.5); // (a real part: from its own plates, not the sphere round its box: a long hull's reaches over its turret)
     if (D.inner) {
       const host = v.byId && p.att != null ? v.byId.get(p.att) : null;
       if (!host || !host.def.armour || !at) return 0.5 * k;
@@ -1135,6 +1159,13 @@ const Armour = (() => {
     outPart(v, blastTmp, blastTmp);
     return len(blastTmp.x - at.x, blastTmp.y - at.y, blastTmp.z - at.z) - Math.max(p.def.w, p.def.h) / 2;
   }
+  // how far the point (sim) lies outside real part p's nearest piece (a lower bound of its distance; under 0 inside)
+  function realOut(v, p, at) {
+    const L = simOwn(v, p, at, blastTmp);
+    let near = Infinity;
+    for (const F of realSolid(p.def).pieces) { let o = -Infinity; for (const f of F) o = Math.max(o, f[0] * L.x + f[1] * L.y + f[2] * L.z - f[3]); near = Math.min(near, o); }
+    return near;
+  }
   // the thinnest face of p that looks toward the point (sim; one on a face, or just under it, faces it): 0 for an open
   // one, or with the point deep inside
   function thinnest(v, p, at) {
@@ -1145,6 +1176,10 @@ const Armour = (() => {
       const r = Math.hypot(L.x, L.z);
       if (r > w / 2 - m0) t = Math.min(t, faceMm(p, ESIDE, L.x / (r || 1)));
       if (L.y > h / 2 - m0 || L.y < -h / 2 + m0) t = Math.min(t, faceMm(p, ETOP, 0));
+    } else if (D.real) { // (a real part: the faces within m0 of the point of each piece it is within m0 of; farther out, the nearest piece's faces it lies beyond: never none)
+      const Ps = realSolid(D).pieces, out = Ps.map((F) => { let o = -Infinity; for (const f of F) o = Math.max(o, f[0] * L.x + f[1] * L.y + f[2] * L.z - f[3]); return o; });
+      const near = Math.min(...out);
+      Ps.forEach((F, k) => { if (out[k] < m0 || out[k] === near) for (const f of F) if (f[0] * L.x + f[1] * L.y + f[2] * L.z > f[3] - m0) t = Math.min(t, faceMm(p, f[4], 0)); });
     } else {
       const o = D.outline || BOX_OUTLINE, m = o.length;
       for (let i = 0; i < m; i++) {

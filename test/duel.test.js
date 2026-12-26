@@ -116,7 +116,7 @@ var forged = JSON.parse(JSON.stringify(rv.serialize())); forged.parts[0].mrounds
 var fv = Vessel.restore(forged); fv.kind = 'tank'; fv.rebuildGroups(); var fRounds = Armour.crewOf(fv).stores.map((e) => e.rounds).join(), fRaw = JSON.stringify(fv.parts[0].mrounds);`);
 // ...and who has taken a dead man's seat, or is about to
 R(`var save = (v) => { const b = Vessel.restore(JSON.parse(JSON.stringify(v.serialize()))); b.kind = 'tank'; b.rebuildGroups(); return b; };
-var sw1 = save(dv), sw1Has = Armour.has(sw1, 'driver'), sw1Roles = JSON.stringify(sw1.parts.find((p) => p.type === 'turretCast').roles);
+var sw1 = save(dv), sw1Has = Armour.has(sw1, 'driver'), sw1Roles = JSON.stringify(sw1.parts.find((p) => p.type === 'turretTK34').roles);
 var pv = tank(__tanks.tk34, 0, 0), PF = world(pv); Combat.reset(PF); go(PF, 0.5); var ph = pv.parts[0];
 Armour.modDamage(pv, ph, ph.def.mods.findIndex((m) => m.role === 'driver'), 1000, PF, null); go(PF, 1);
 var sw2 = save(pv), sw2Pend = JSON.stringify(sw2.swaps), PF2 = world(sw2); Combat.reset(PF2); var sw2Before = Armour.has(sw2, 'driver'); go(PF2, 3.5); var sw2After = Armour.has(sw2, 'driver');
