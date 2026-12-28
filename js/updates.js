@@ -16,6 +16,13 @@ const UPDATE_ERAS = [
 const updateEra = (u) => UPDATE_ERAS.find((e) => u.pr >= e.from) || UPDATE_ERAS[UPDATE_ERAS.length - 1];
 
 const UPDATES = [
+  { pr: 63, date: '2026-12-28', tag: 'Skins', title: 'Planes with real skins', short: 'Panel lines, rivets, fabric, grime and exhaust soot on every stock plane and jet.',
+    full: [
+      `**Every plane, a real skin.** The stock planes and the look-alike jets aren't smooth toys any more. Their bodies have panel joints running round them and seams running down their sides, rows of rivets, access hatches with their screws, and the canopy sits on a shadowed sill. Their wings have their ribs, their spars and the hinge line of the flaps and ailerons.`,
+      `**Built the way each one was.** The Mustang and the Skylark are riveted metal; the Catalyna is riveted heavier still; the airliner and the bomber have long smooth panels; the jets have flush rivets and a lot of hatches. The Camel, the Barnstormer and the Bushhopper are fabric over a frame, so you see the stringers under the cloth, the rib tapes and the lacing along the belly. The sailplane is smooth composite with hardly a line on it, and the stealth jets are kept almost clean.`,
+      `**They look used.** Grime gathers under the belly, rain streaks run back from the panels, the Mustang's exhaust stacks leave long soot trails down its sides, the light planes' exhaust stains their bellies, the Camel's rotary engine spatters castor oil back along its body, and the jets' tails are darkened by the heat.`,
+      `**Free for your battery.** All of it is painted into the paint the planes already wear, or into their wings' own colours: no new textures, no extra draw calls, and only a few more points in each wing. Nothing else changes: your own designs, other parts and how every plane flies are exactly as before.`,
+    ] },
   { pr: 62, date: '2026-12-25', tag: 'Models', title: 'Real tanks, real planes', short: 'Every stock tank and every stock plane rebuilt: real hulls and turrets, real airframes.',
     full: [
       `**Planes, rebuilt.** Every stock plane has a new airframe. The three that come from history are built after the real ones: the Mustang has its slim fuselage, its long cowling with the exhaust stacks down each side, the scoop under its belly, its bubble canopy and its laminar wing; the Camel its short, slab-sided body, the hump over its guns, the rotary engine's cylinders in its open cowling and its staggered wings; the Catalyna her boat hull with the round top, the glazed bow turret, the cockpit with windows all round, and her wing on a pylon high over it, with struts down from it to the floats under its tips.`,

@@ -323,18 +323,18 @@ const Parts3D = (() => {
 
   // Lofts sections through stations { o: leading edge point, A: chord direction, B: thickness direction,
   // c: chord, t: half thickness, col, lead: leading edge colour }, with flat caps at both ends.
-  function sweep(st, shape) {
-    const S = shape === 'foil' ? FOIL : ELLIPSE, closed = S === ELLIPSE, M = S.length, pos = [], col = [], idx = [];
+  function sweep(st, shape, prof) {
+    const S = prof || (shape === 'foil' ? FOIL : ELLIPSE), closed = S === ELLIPSE, M = S.length, pos = [], col = [], idx = [];
     const P = (i) => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
     const nrm = (a, b, c) => {
       const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
       return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     };
     const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    for (const s of st) for (const [f, q] of S) {
-      const a = f * s.c, b = q * s.t, c = f < 0.07 && s.lead ? s.lead : s.col;
+    for (const s of st) for (const [f, q, dk] of S) {
+      const a = f * s.c, b = q * s.t, c = f < 0.07 && s.lead ? s.lead : s.col, k = (1 - (dk || 0)) * (1 - (s.dk || 0)); // (dk: a panel line's darkening, AFW)
       pos.push(s.o[0] + s.A[0] * a + s.B[0] * b, s.o[1] + s.A[1] * a + s.B[1] * b, s.o[2] + s.A[2] * a + s.B[2] * b);
-      col.push(c[0], c[1], c[2]);
+      col.push(c[0] * k, c[1] * k, c[2] * k);
     }
     for (let j = 0; j + 1 < st.length; j++) for (let i = 0; i < (closed ? M : M - 1); i++) {
       const a = j * M + i, b = j * M + ((i + 1) % M);
@@ -369,7 +369,7 @@ const Parts3D = (() => {
     const sw = o.sweep != null ? o.sweep : wd.sweep, th = o.thick || w;
     const taper = wd.taper != null ? wd.taper : 0.45, back = sw ? Math.tan(sw) * half : 0.08 * half;
     const dih = wd.dihedral != null && Math.abs(wd.dihedral) > 0.03 ? wd.dihedral : 0, cd = Math.cos(dih), sd = Math.sin(dih);
-    if (wd.plan) return camoUV(planGeo(wd.plan, half, th, cd, sd, white, lead, tip), camo);
+    if (wd.plan) return camoUV(planGeo(wd.plan, half, th, cd, sd, white, lead, tip, afWing(d)), camo);
     const chord = (s) => wd.planform === 'ellipse' ? h * Math.max(0.2, Math.sqrt(1 - s * s * 0.96)) : h * (1 - taper * s);
     const ck = wd.crank; // a cranked wing: outer panels from span fraction ck.at at their own dihedral, with a dog-tooth (see wingAt)
     const A = [[-1, tip], [-0.86, tip], [-0.86, white], [-0.4, white], [0, white], [0.4, white], [0.86, white], [0.86, tip], [1, tip]];
@@ -399,7 +399,8 @@ const Parts3D = (() => {
     });
     // a cranked wing: each panel its own loft with its own ends, so the dog-tooth's step is a flat face
     const runs = ck ? parts.flatMap((st) => st.reduce((R, q, i) => { if (i && q.s === ck.at && st[i - 1].s === ck.at) R.push([]); R[R.length - 1].push(q); return R; }, [[]])) : parts;
-    const g = runs.length > 1 ? merge(runs.map((st) => sweep(st, 'foil'))) : sweep(runs[0], 'foil');
+    const aw = afWing(d), sw1 = (st) => (aw ? sweep(afRibs(st, aw, half * cd), 'foil', aw.prof) : sweep(st, 'foil')); // [planes] (its panel lines)
+    const g = runs.length > 1 ? merge(runs.map(sw1)) : sw1(runs[0]);
     if (!wd.winglets) return camoUV(g, camo);
     const fins = [g];
     for (const a of o.half ? [o.half] : [-1, 1]) { // an upturned fin at each tip, swept back
@@ -419,7 +420,7 @@ const Parts3D = (() => {
   // A wing drawn to its planform (def.wing.plan, the Russian look-alike jets): a station at each corner of the plan,
   // tip bands from 86% of the half-span, tip to tip in one piece, or each half on its own when the plan leaves the
   // middle open (tailerons beside the engines).
-  function planGeo(P, half, th, cd, sd, white, lead, tip) {
+  function planGeo(P, half, th, cd, sd, white, lead, tip, aw) {
     const ss = [];
     for (const r of P) if (r[0] < 0.86) ss.push([r[0], white]);
     ss.push([0.86, white], [0.86, tip]);
@@ -428,8 +429,45 @@ const Parts3D = (() => {
       const [le, te] = planAt(P, s);
       return { o: [-s * half * sd, le, sg * s * half * cd], A: [0, -1, 0], B: [cd, 0, sg * sd], c: Math.max(0.02, le - te), t: (th / 2) * (1 - 0.4 * s), col, lead };
     });
-    if (P[0][0] > 0.001) return merge([sweep(half1(-1), 'foil'), sweep(half1(1), 'foil')]);
-    return sweep(half1(-1).reverse().concat(half1(1).slice(1)), 'foil');
+    const sw1 = (st) => (aw ? sweep(afRibs(st, aw, half * cd), 'foil', aw.prof) : sweep(st, 'foil')); // [planes] (its panel lines)
+    if (P[0][0] > 0.001) return merge([sw1(half1(-1)), sw1(half1(1))]);
+    return sw1(half1(-1).reverse().concat(half1(1).slice(1)));
+  }
+  // [planes] A wing's panel lines (AFW), in its vertex colours: its ribs (stations a little either side of each, the
+  // middle one darker: afRibs) and its spars and the hinge line of its flaps and ailerons (samples of the section either
+  // side of each, the middle one darker: the profile afProf gives sweep). null: a wing that wears none (old parts).
+  function afWing(d) {
+    const K = afKind(d), W = K && K.wing;
+    if (!W) return null;
+    const P = FOIL.slice(0, 13), Q = FOIL.slice(13), cuts = [...W.spars, W.hinge].sort((a, b) => a - b), e = 0.015;
+    const side = (S, sg, up) => { // one surface's samples with the lines' put in, in the surface's own order
+      const out = S.map((q) => [q[0], q[1]]);
+      for (const f of cuts) for (const [ff, dk] of [[f - e, 0], [f, W.la], [f + e, 0]]) {
+        const q = [ff, sg * foil(ff), dk];
+        const i = out.findIndex((r) => (up ? r[0] < ff : r[0] > ff)); // (the first surface runs from the trailing edge forwards, the second back)
+        out.splice(i < 0 ? out.length : i, 0, q);
+      }
+      return out;
+    };
+    return { W, prof: [...side(P, 1, true), ...side(Q, -1, false)] };
+  }
+  function afRibs(st, aw, half) {
+    if (!aw || !aw.W.rib || st.length < 2) return st;
+    const W = aw.W, R = [], e = 0.04, dk = W.ribLit ? -W.la * 0.5 : W.la, out = [st[0]];
+    for (let z = W.rib; z < half - 0.1; z += W.rib) R.push(z, -z);
+    const at = (a, b, t, k) => {
+      const L = (u, v) => u + (v - u) * t, B = [L(a.B[0], b.B[0]), L(a.B[1], b.B[1]), L(a.B[2], b.B[2])], n = Math.hypot(...B) || 1;
+      return Object.assign({}, t < 0.5 ? a : b, { o: [L(a.o[0], b.o[0]), L(a.o[1], b.o[1]), L(a.o[2], b.o[2])], B: B.map((v) => v / n), c: L(a.c, b.c), t: L(a.t, b.t), s: a.s != null && b.s != null ? L(a.s, b.s) : a.s, dk: k });
+    };
+    for (let i = 1; i < st.length; i++) {
+      const a = st[i - 1], b = st[i], za = a.o[2], zb = b.o[2];
+      if (Math.abs(zb - za) > 1e-4) {
+        const hit = R.filter((r) => (r - za) * (r - zb) < 0 && Math.abs(r - za) > 2 * e && Math.abs(r - zb) > 2 * e).sort((u, v) => (u - v) * Math.sign(zb - za));
+        for (const r of hit) for (const [dz, k] of [[-e, 0], [0, dk], [e, 0]]) { const zz = r + dz * Math.sign(zb - za); out.push(at(a, b, (zz - za) / (zb - za), k)); }
+      }
+      out.push(b);
+    }
+    return out;
   }
   // A camouflaged wing takes the pattern as seen from above: u and v from where a point is across and along it.
   function camoUV(g, on) {
@@ -5293,6 +5331,155 @@ const Parts3D = (() => {
     U.range = [R.near[0] + k * F.each, F.each];
   }
 
+  // ------------------------------------------------------------------ airframe skins (the planes' detail pass)
+  // The stock planes' own parts (PLANE_PARTS) and the look-alike jets' (ru*, us4*, us5*) wear a skin in 3D: panel lines
+  // that run round the body at its frames and along it at its seams, rivet rows, access panels with their screws,
+  // fabric's stringers, rib tapes and lacing, a canopy's sill in shadow, grime under the belly, rain streaks and exhaust
+  // soot running aft. All of it is painted into the part's own texture (paint), after its 2D art, over the art alone
+  // (source-atop: the outline is the art's), so the 2D view, the geometry, the draw calls and the shaders stay as they
+  // were. A wing's lines are in its vertex colours (wingGeo: AFW). AF.off (Parts3D.planeSkin = false): the plain paint.
+  const AF = { off: false };
+  // the kind of skin each family wears: frame (m between the lines round the body, 0 none), seams (fractions of the
+  // body's height down from its top), rivet (m between rivets, 0 none), la (a line's darkness), panels (a metre),
+  // grime (under the belly), streak (a metre), fabric (stringers and rib tapes instead of plates), tail (soot over that
+  // many metres at the tail end)
+  const AF_KIND = {
+    metal: { frame: 0.8, seams: [0.3, 0.68], rivet: 0.07, ra: 0.2, la: 0.34, panels: 0.45, grime: 0.2, streak: 0.5, wing: { rib: 0.7, spars: [0.22, 0.6], hinge: 0.74, la: 0.15 } },
+    heavy: { frame: 0.9, seams: [0.24, 0.5, 0.76], rivet: 0.06, ra: 0.28, la: 0.36, panels: 0.3, grime: 0.24, streak: 0.7, wing: { rib: 0.8, spars: [0.22, 0.6], hinge: 0.74, la: 0.17 } },
+    liner: { frame: 1.6, seams: [0.22, 0.47, 0.8], rivet: 0.09, ra: 0.16, la: 0.28, panels: 0.22, grime: 0.12, streak: 0.35, wing: { rib: 1.4, spars: [0.18, 0.62], hinge: 0.76, la: 0.11 } },
+    jet: { frame: 1.05, seams: [0.32, 0.64], rivet: 0.06, ra: 0.1, la: 0.3, panels: 0.8, screws: true, grime: 0.15, streak: 0.4, wing: { rib: 0.9, spars: [0.25, 0.6], hinge: 0.76, la: 0.13 } },
+    stealth: { frame: 2.2, seams: [0.5], rivet: 0, la: 0.15, panels: 0.22, grime: 0.08, streak: 0.18, wing: { rib: 0, spars: [], hinge: 0.8, la: 0.08 } },
+    fabric: { fabric: true, frame: 0.42, seams: [0.14, 0.28, 0.42, 0.56, 0.7, 0.84], lace: 0.94, la: 0.16, grime: 0.22, streak: 0.4, wing: { rib: 0.32, spars: [], hinge: 0.78, la: 0.1 } },
+    cowl: { frame: 0.5, seams: [0.45], rivet: 0.11, ra: 0.3, fast: true, la: 0.36, panels: 0, grime: 0.28, streak: 0.6, wing: null },
+    comp: { frame: 0, seams: [], la: 0.22, panels: 0.08, grime: 0.05, streak: 0.12, wing: { rib: 0, spars: [], hinge: 0.8, la: 0.09 } },
+  };
+  const AF_FAMILY = { Mustang: 'metal', Skylark: 'metal', Catalyna: 'heavy', Hornet: 'jet', Viper: 'jet', Kestrel: 'jet', Jumbo: 'liner', Stratobomber: 'liner',
+    Spectre: 'stealth', Albatross: 'comp', Camel: 'fabric', Barnstormer: 'fabric', Bushhopper: 'fabric' };
+  const AF_PART = { camCowl: 'cowl', bhCowl: 'cowl', mstCowl: 'cowl', skCowl: 'cowl', cnPylon: 'metal' };
+  // soot: [family, from (the plane's station, m), to, where (fraction down the body, or x from the thrust line with abs), width (m), darkness]
+  const AF_SOOT = [['Mustang', 8.45, 4.4, 'stacks', 0.3, 0.8], ['Skylark', null, 1.6, 0.86, 0.14, 0.32], ['Bushhopper', null, 1.6, 0.84, 0.13, 0.32],
+    ['Camel', null, 2.4, 0.72, 0.32, 0.3], ['Barnstormer', null, 2.2, 0.62, 0.22, 0.28]];
+  const AF_TAIL = { hnAft: 1.0, vpAft: 1.0, ksAft: 1.1, jbAft: 0.5, bmAft: 0.5, spBody: 0.6, us5Aft22: 0.9, us5Aft35: 0.9 };
+  // whether a part wears a skin, and which
+  function afKind(d) {
+    if (AF.off || !d || !d.type) return null;
+    const own = typeof PLANE_PARTS !== 'undefined' && hasOwn(PLANE_PARTS, d.type), jet = /^(ru|us4|us5)/.test(d.type);
+    if (!own && !jet) return null;
+    const k = AF_PART[d.type] || (own ? AF_FAMILY[d.family] : d.stealth || /^us5/.test(d.type) ? 'stealth' : 'jet');
+    return k ? AF_KIND[k] : null;
+  }
+  function afRand(s) { // a stream of numbers in [0, 1) from the part's key (mulberry32): the same skin every time
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+    return () => { h = (h + 0x6d2b79f5) | 0; let t = Math.imul(h ^ (h >>> 15), 1 | h); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  // The skin over one view of the art (x0..x0+W columns): each row's extent read from the art's own pixels (its bleed of
+  // 3 px taken off), then the details drawn row by row in pixels. plan: the top view (no belly, no sill).
+  function afView(ctx, d, K, W, H, x0, plan, S) {
+    const id = ctx.getImageData ? ctx.getImageData(x0, 0, W, H) : null, img = id && id.data, a = new Int16Array(H).fill(-1), b = new Int16Array(H).fill(-1);
+    if (!img || typeof img.length !== 'number' || img.length < W * H * 4) return; // (no pixels to read: a stand-in canvas, the Node tests')
+    for (let j = 0; j < H; j++) {
+      let l = -1, r = -1;
+      for (let i = 0; i < W; i++) if (img[(j * W + i) * 4 + 3] > 200) { if (l < 0) l = i; r = i; }
+      if (l >= 0 && r - l > 8) { a[j] = l + 3; b[j] = r - 3; }
+    }
+    const ky = H / d.h, kx = plan ? W / (d.depth || d.w) : W / d.w, rnd = afRand(d.type + (plan ? '|p' : '')), dark = S && skinLum(S.base) < 0.25;
+    const ink = (al) => `rgba(14,16,20,${al})`, lit = (al) => `rgba(255,255,255,${dark ? al * 1.6 : al})`;
+    const rows = []; for (let j = 0; j < H; j++) if (a[j] >= 0) rows.push(j);
+    if (!rows.length) return;
+    const top = rows[0], bot = rows[rows.length - 1], at = (j, k) => x0 + Math.round(a[j] + (b[j] - a[j]) * k);
+    const sta = (j) => (H / 2 - j - 0.5) / ky + (d.plY != null ? d.plY : d.h / 2); // (the plane's station at row j, m)
+    ctx.save(); ctx.globalCompositeOperation = 'source-atop';
+    // grime: the lower third of the body darker towards the belly (the art's paler belly under it), then a faint dusting all over
+    if (!plan && K.grime) for (const j of rows) {
+      const g0 = at(j, 0.58), g1 = x0 + b[j] + 3;
+      if (g1 - g0 < 2) continue;
+      const gr = ctx.createLinearGradient(g0, 0, g1, 0);
+      gr.addColorStop(0, 'rgba(46,38,28,0)'); gr.addColorStop(1, `rgba(46,38,28,${K.grime})`);
+      ctx.fillStyle = gr; ctx.fillRect(g0, j, g1 - g0, 1);
+    }
+    // soot from the engine's exhaust, running aft (down the rows) and fading
+    const sootOf = AF_SOOT.filter((q) => q[0] === d.family);
+    for (const [, s0, s1, where, wd, dk] of sootOf) {
+      const fam = Object.keys(PLANE_PARTS).filter((k) => PLANE_PARTS[k].family === d.family && PLANE_PARTS[k].shape === 'ruLoft');
+      const cw = fam.filter((k) => /Cowl/.test(k)), front = s0 != null ? s0 : Math.max(...fam.map((k) => PARTS[k].plY + PARTS[k].h / 2)) - 0.05;
+      const end = s0 != null ? s1 : (cw.length ? Math.max(...cw.map((k) => PARTS[k].plY - PARTS[k].h / 2)) : front) - s1;
+      let xAbs = null;
+      if (where === 'stacks') { const c = PARTS.mstCowl, s = ruAt(c, 7.9 - (c.plY - c.h / 2)); xAbs = s.mid - (s.mid - s.top) * 0.45 + c.plX; }
+      for (const j of rows) {
+        const st = sta(j);
+        if (st > front || st < end || plan) continue;
+        const f = (front - st) / Math.max(0.1, front - end), al = dk * Math.pow(1 - f, 1.4);
+        const cx = xAbs != null ? x0 + W / 2 + (xAbs - d.plX) * kx : at(j, where), hw = (wd * (0.6 + f * 0.8) * kx) / 2;
+        const gr = ctx.createLinearGradient(cx - hw, 0, cx + hw, 0);
+        gr.addColorStop(0, 'rgba(18,15,12,0)'); gr.addColorStop(0.45, `rgba(18,15,12,${al})`); gr.addColorStop(0.6, `rgba(18,15,12,${al})`); gr.addColorStop(1, 'rgba(18,15,12,0)');
+        ctx.fillStyle = gr; ctx.fillRect(cx - hw, j, hw * 2, 1);
+      }
+    }
+    const tail = AF_TAIL[d.type] || ((d.ru === 'jet' || /Eng/.test(d.type)) && d.air ? 0.9 : 0); // (heat and soot at a jet's tail end)
+    if (tail && !plan) for (const j of rows) { const f = 1 - (bot - j) / (tail * ky); if (f > 0) { ctx.fillStyle = `rgba(30,26,22,${0.34 * f * f})`; ctx.fillRect(x0 + a[j] - 3, j, b[j] - a[j] + 6, 1); } }
+    // rain streaks from the panels' edges, aft
+    const nS = Math.round(K.streak * d.h * (plan ? 1 : 1.6));
+    for (let i = 0; i < nS; i++) {
+      const j0 = top + Math.floor(rnd() * (bot - top)), k = 0.08 + rnd() * 0.86, len = (0.3 + rnd() * 1.2) * ky, w = 1 + Math.floor(rnd() * 3), al = 0.04 + rnd() * 0.06;
+      if (a[j0] < 0) continue;
+      const x = at(j0, k), gr = ctx.createLinearGradient(0, j0, 0, j0 + len);
+      gr.addColorStop(0, `rgba(40,34,28,${al})`); gr.addColorStop(1, 'rgba(40,34,28,0)');
+      ctx.fillStyle = gr; ctx.fillRect(x, j0, w, len);
+    }
+    const line = (x, j, n, al) => { ctx.fillStyle = ink(al); ctx.fillRect(x, j, n, 1); ctx.fillStyle = lit(al * 0.4); ctx.fillRect(x, j + 1, n, 1); };
+    const seam = (k, al, light) => { // a line along the body, k of the way down
+      for (let j = top; j <= bot; j++) { if (a[j] < 0) continue; const x = at(j, k); ctx.fillStyle = light ? lit(al) : ink(al); ctx.fillRect(x, j, 1, 1); ctx.fillStyle = light ? ink(al) : lit(al * 0.4); ctx.fillRect(x + 1, j, 1, 1); }
+    };
+    // frames round the body (and a joint line at each end of the part), with their rivets
+    const fr = [top + 1, bot - 1];
+    if (K.frame) { let last = sta(top); for (let j = top + 1; j < bot; j++) { const s = sta(j); if (Math.floor(s / K.frame) !== Math.floor(last / K.frame) && j - top > 3 && bot - j > 3) fr.push(j); last = s; } }
+    for (const j of fr) {
+      if (a[j] < 0) continue;
+      if (K.fabric) { ctx.fillStyle = lit(0.045); ctx.fillRect(x0 + a[j], j - 1, b[j] - a[j], 3); ctx.fillStyle = ink(0.1); for (let x = a[j]; x < b[j]; x += 3) ctx.fillRect(x0 + x, j, 1, 1); continue; }
+      line(x0 + a[j], j, b[j] - a[j] + 1, K.la);
+      if (K.rivet) { const p = Math.max(2, Math.round(K.rivet * kx)); ctx.fillStyle = ink(K.ra); for (let x = a[j] + 1; x < b[j]; x += p) ctx.fillRect(x0 + x, j - 2, K.fast ? 2 : 1, K.fast ? 2 : 1); }
+    }
+    // seams along it (fabric: its stringers as ridges), with rivets; a fabric body's lacing under it
+    for (const k of K.seams) {
+      seam(k, K.fabric ? 0.05 : K.la, K.fabric);
+      if (K.rivet) { const p = Math.max(2, Math.round(K.rivet * ky)); ctx.fillStyle = ink(K.ra); for (let j = top + 2; j < bot - 1; j += p) if (a[j] >= 0) ctx.fillRect(at(j, k) - 2, j, K.fast ? 2 : 1, K.fast ? 2 : 1); }
+    }
+    if (K.lace && !plan) { ctx.fillStyle = ink(0.3); for (let j = top + 2; j < bot - 1; j += 4) if (a[j] >= 0) ctx.fillRect(at(j, K.lace) - 1, j, 3, 2); }
+    // access panels: rounded plates with their screws, kept off the ends
+    const nP = Math.round((K.panels || 0) * d.h * (plan ? 0.6 : 1));
+    for (let i = 0; i < nP; i++) {
+      const pw = (0.18 + rnd() * 0.32) * ky, ph = (0.12 + rnd() * 0.24) * kx, j = top + 4 + Math.floor(rnd() * Math.max(1, bot - top - pw - 8)), k = 0.15 + rnd() * 0.6;
+      if (a[j] < 0 || a[Math.min(bot, Math.round(j + pw))] < 0) continue;
+      const x = at(j, k), hh = Math.min(ph, (b[j] - a[j]) * 0.3);
+      if (hh < 3 || pw < 3) continue;
+      ctx.strokeStyle = ink(K.la * 0.9); ctx.lineWidth = 1; ctx.beginPath(); ctx.roundRect(x + 0.5, j + 0.5, hh, pw, 2); ctx.stroke();
+      ctx.strokeStyle = lit(K.la * 0.35); ctx.beginPath(); ctx.roundRect(x + 1.5, j + 1.5, hh, pw, 2); ctx.stroke();
+      if (K.screws) { ctx.fillStyle = ink(0.35); for (const [u, v] of [[2, 2], [hh - 3, 2], [2, pw - 3], [hh - 3, pw - 3]]) ctx.fillRect(Math.round(x + u), Math.round(j + v), 1, 1); }
+    }
+    // a canopy's sill: its frame dark, a soft shadow on the body under it
+    if (!plan && d.shape === 'ruLoft') for (const L of ruLofts(d).glass) {
+      for (let i = 0; i + 1 < L.st.length; i++) {
+        const s = L.st[i], e = L.st[i + 1], j0 = Math.round(H / 2 - e.y * ky), j1 = Math.round(H / 2 - s.y * ky);
+        for (let j = Math.min(j0, j1); j <= Math.max(j0, j1); j++) {
+          const t = j1 === j0 ? 0 : (j - j1) / (j0 - j1), m = s.mid + (e.mid - s.mid) * t, x = Math.round(x0 + W / 2 + m * kx);
+          ctx.fillStyle = ink(0.55); ctx.fillRect(x - 1, j, 2, 1);
+          const gr = ctx.createLinearGradient(x + 1, 0, x + 7, 0); gr.addColorStop(0, ink(0.22)); gr.addColorStop(1, ink(0));
+          ctx.fillStyle = gr; ctx.fillRect(x + 1, j, 6, 1);
+        }
+      }
+    }
+    ctx.restore();
+  }
+  // a part's skin over its texture's views (the side, and a us4 body's plan beside it)
+  function afSkin(ctx, d, S, W, H, top) {
+    const K = afKind(d);
+    if (!K) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    afView(ctx, d, K, W, H, 0, false, S);
+    if (top) afView(ctx, d, K, W, H, W, true, S);
+  }
+
   // ------------------------------------------------------------------ textures and materials
   // The 2D drawing in flat paint (real lighting does the shading), in the part's skin (drawPart puts it on).
   // Offset copies drawn underneath bleed the edge colours outwards so texture filtering at the silhouette
@@ -5313,6 +5500,7 @@ const Parts3D = (() => {
       drawPart(ctx, p, 0.9 / Math.min(kx, ky));
       if (top) { ctx.setTransform(W / (d.depth || d.w), 0, 0, -ky, W * 1.5, H / 2); drawPartTop(ctx, p); }
       if (plan) { ctx.setTransform(1, 0, 0, 1, 0, 0); drawPartViews(ctx, p, W, H); }
+      afSkin(ctx, d, S, W, H, top); // (the planes' skins: their panel lines, rivets and weathering)
     } finally { PartPaint.flat = flat; PartPaint.camoAt = ca; PartPaint.xray = xr; PartPaint.armour = av; PartPaint.ship = sh; PartPaint.bare = ba; }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'destination-over';
@@ -7877,6 +8065,19 @@ void main() {
     tint,
     freeGhost: freeRig,
     // [tank models] false: every ground part from the recipes from before (tests; set it before the meshes are built)
+    // (planes) false: the stock planes' and the jets' bodies and wings in their plain paint (set it before the meshes are built)
+    get planeSkin() { return !AF.off; },
+    _afPaint: (type, skin) => { need(); return paint(PARTS[type], false, skin || null); }, // (the tests: a part's 3D texture as a canvas)
+    _afGeo: (type, skin) => { // (the tests: a part's model built afresh, summed: its vertices, colours and positions)
+      need(); ensureShared();
+      const d = PARTS[type], out = { v: 0, c: 0, p: 0 }, walk = (n) => {
+        for (const [g] of n.pieces || []) { const P = g.attributes.position, C = g.attributes.color; out.v += P.count; for (let i = 0; i < P.array.length; i++) out.p += P.array[i] * ((i % 7) + 1); if (C) for (let i = 0; i < C.array.length; i++) out.c += C.array[i]; }
+        for (const sn of n.subs || []) walk(sn);
+      };
+      walk(BUILD[recipe(d)](d, false, skin ? cleanSkin(skin, d) : null));
+      return out;
+    },
+    set planeSkin(on) { AF.off = !on; },
     get tankModels() { return !TM.off; },
     set tankModels(on) { TM.off = !on; },
     // [tank models] the tools tankmodels.js builds with (the ships' models' contract's, and the plated and lathe armour)
