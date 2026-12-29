@@ -123,8 +123,11 @@ const recipeOf = (d) => (d.body3d ? d.body3d : d.shape === 'sep' && d.side ? 'bo
     if (Object.keys(row).length) fixed['sim:' + k] = row;
   }
   t('1 the outboard\'s propeller height is shOutboardLay\'s hub, the foils\' height and chord shFoilLay\'s', !simBad.length, simBad.join('; '));
-  // every part that isn't a ship's, exactly; a wing (its paint in its geometry) also in a paint and a camouflage
+  // every part that isn't a ship's, exactly; a wing (its paint in its geometry) also in a paint and a camouflage (the
+  // jets' wings in their plain paint, PR #63's skins off: the skins are plane-skin.mjs's)
   let nOld = 0;
+  const skin0 = P3.planeSkin;
+  if (skin0 !== undefined) P3.planeSkin = false;
   const errs = [];
   for (const k in PARTS) {
     const d = PARTS[k];
@@ -138,6 +141,7 @@ const recipeOf = (d) => (d.body3d ? d.body3d : d.shape === 'sep' && d.side ? 'bo
     }
     fixed['model:' + k] = row;
   }
+  if (skin0 !== undefined) P3.planeSkin = skin0;
   // every ship part as it draws, in each ship paint
   let nShip = 0;
   for (const k in PARTS) {
